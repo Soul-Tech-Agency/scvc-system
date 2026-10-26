@@ -1,0 +1,502 @@
+use std::collections::{HashMap, HashSet};
+
+use axum::Json;
+use axum::extract::State;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::StaffState;
+use super::employee::EmploymentKindData;
+use crate::application::usecases::time_sheet::TimeSheetView;
+use crate::application::usecases::time_sheet::close::CloseTimeSheetRequest;
+use crate::application::usecases::time_sheet::day::{
+    DayEmployee, DayToCheck, GetTimeSheetDayRequest, TimeSheetDay,
+};
+use crate::application::usecases::time_sheet::get::GetTimeSheetRequest;
+use crate::application::usecases::time_sheet::get_own::GetOwnTimeSheetRequest;
+use crate::application::usecases::time_sheet::reopen::ReopenTimeSheetRequest;
+use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
+use crate::enterprise::value_objects::pairing::{Pair, PunchMark};
+use crate::enterprise::value_objects::time_sheet::SheetDay;
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PunchMarkData {
+    punch_id: Uuid,
+    at: DateTime<Utc>,
+    adjusted: bool,
+}
+
+impl PunchMarkData {
+    fn new(mark: PunchMark, adjusted: &HashSet<Uuid>) -> Self {
+        Self {
+            punch_id: mark.punch_id,
+            at: mark.at,
+            adjusted: adjusted.contains(&mark.punch_id),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PairData {
+    entrada: PunchMarkData,
+    #[schema(required = true)]
+    saida: Option<PunchMarkData>,
+    minutes: i64,
+    long: bool,
+    in_progress: bool,
+    incomplete: bool,
+}
+
+impl PairData {
+    fn new(pair: &Pair, adjusted: &HashSet<Uuid>) -> Self {
+        Self {
+            entrada: PunchMarkData::new(pair.entrada(), adjusted),
+            saida: pair
+                .saida()
+                .map(|saida| PunchMarkData::new(saida, adjusted)),
+            minutes: pair.minutes(),
+            long: pair.long(),
+            in_progress: pair.in_progress(),
+            incomplete: pair.incomplete(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DisregardedPunchData {
+    punch_id: Uuid,
+    at: DateTime<Utc>,
+}
+
+fn pairs(day: &SheetDay, adjusted: &HashSet<Uuid>) -> Vec<PairData> {
+    day.pairs()
+        .iter()
+        .map(|pair| PairData::new(pair, adjusted))
+        .collect()
+}
+
+fn disregarded(day: &SheetDay) -> Vec<DisregardedPunchData> {
+    day.disregarded()
+        .iter()
+        .map(|mark| DisregardedPunchData {
+            punch_id: mark.punch_id,
+            at: mark.at,
+        })
+        .collect()
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SheetDayData {
+    date: NaiveDate,
+    pairs: Vec<PairData>,
+    disregarded: Vec<DisregardedPunchData>,
+    minutes: i64,
+    incomplete: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ClosingData {
+    id: Uuid,
+    employee_id: Uuid,
+    #[schema(example = "2026-10")]
+    month: String,
+    signed_on: NaiveDate,
+    closed_by: Uuid,
+    #[schema(required = true, example = "Ana Souza")]
+    closed_by_name: Option<String>,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    reopened_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    reopened_by: Option<Uuid>,
+    #[schema(required = true)]
+    reopened_by_name: Option<String>,
+    #[schema(required = true)]
+    reopen_reason: Option<String>,
+}
+
+impl ClosingData {
+    fn new(closing: &TimeSheetClosing, names: &HashMap<Uuid, String>) -> Self {
+        let reopening = closing.reopening();
+        Self {
+            id: closing.id(),
+            employee_id: closing.employee_id(),
+            month: closing.month().label(),
+            signed_on: closing.signed_on(),
+            closed_by: closing.closed_by(),
+            closed_by_name: names.get(&closing.closed_by()).cloned(),
+            created_at: closing.created_at(),
+            reopened_at: reopening.map(|reopening| reopening.at),
+            reopened_by: reopening.map(|reopening| reopening.by),
+            reopened_by_name: reopening.and_then(|reopening| names.get(&reopening.by).cloned()),
+            reopen_reason: reopening.map(|reopening| reopening.reason.clone()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ClosingBody {
+    data: ClosingData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ServerMeta {
+    server_time: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TimeSheetData {
+    employee_id: Uuid,
+    #[schema(example = "2026-10")]
+    month: String,
+    #[schema(required = true)]
+    company_name: Option<String>,
+    #[schema(required = true)]
+    company_document: Option<String>,
+    #[schema(required = true, example = "José da Silva")]
+    employee_name: Option<String>,
+    #[schema(required = true)]
+    employee_document: Option<String>,
+    employee_kind: EmploymentKindData,
+    job_title: String,
+    admitted_on: NaiveDate,
+    days: Vec<SheetDayData>,
+    total_minutes: i64,
+    days_with_punches: usize,
+    #[schema(required = true)]
+    closing: Option<ClosingData>,
+}
+
+impl TimeSheetData {
+    fn new(view: &TimeSheetView) -> Self {
+        Self {
+            employee_id: view.employee.id(),
+            month: view.sheet.month().label(),
+            company_name: view.header.company_name.clone(),
+            company_document: view.header.company_document.clone(),
+            employee_name: view.header.employee_name.clone(),
+            employee_document: view.header.employee_document.clone(),
+            employee_kind: view.employee.kind().into(),
+            job_title: view.employee.job_title().to_string(),
+            admitted_on: view.employee.admitted_on(),
+            days: view
+                .sheet
+                .days()
+                .iter()
+                .map(|day| SheetDayData {
+                    date: day.date(),
+                    pairs: pairs(day, &view.adjusted),
+                    disregarded: disregarded(day),
+                    minutes: day.minutes(),
+                    incomplete: day.incomplete(),
+                })
+                .collect(),
+            total_minutes: view.sheet.total_minutes(),
+            days_with_punches: view.sheet.days_worked(),
+            closing: view
+                .closing
+                .as_ref()
+                .map(|closing| ClosingData::new(closing, &view.names)),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TimeSheetBody {
+    data: TimeSheetData,
+    meta: ServerMeta,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckReasonData {
+    LongPair,
+    Incomplete,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DayEmployeeData {
+    employee_id: Uuid,
+    #[schema(required = true, example = "José da Silva")]
+    employee_name: Option<String>,
+    kind: EmploymentKindData,
+    pairs: Vec<PairData>,
+    disregarded: Vec<DisregardedPunchData>,
+    minutes: i64,
+}
+
+impl DayEmployeeData {
+    fn new(listed: &DayEmployee, adjusted: &HashSet<Uuid>) -> Self {
+        Self {
+            employee_id: listed.employee.id(),
+            employee_name: listed.name.clone(),
+            kind: listed.employee.kind().into(),
+            pairs: pairs(&listed.day, adjusted),
+            disregarded: disregarded(&listed.day),
+            minutes: listed.day.minutes(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DayToCheckData {
+    employee_id: Uuid,
+    #[schema(required = true)]
+    employee_name: Option<String>,
+    date: NaiveDate,
+    reasons: Vec<CheckReasonData>,
+}
+
+impl DayToCheckData {
+    fn new(check: &DayToCheck) -> Self {
+        let reasons = [
+            check.long_pair.then_some(CheckReasonData::LongPair),
+            check.incomplete.then_some(CheckReasonData::Incomplete),
+        ];
+        Self {
+            employee_id: check.employee_id,
+            employee_name: check.employee_name.clone(),
+            date: check.date,
+            reasons: reasons.into_iter().flatten().collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TimeSheetDayData {
+    date: NaiveDate,
+    employees: Vec<DayEmployeeData>,
+    days_to_check: Vec<DayToCheckData>,
+}
+
+impl TimeSheetDayData {
+    fn new(view: &TimeSheetDay) -> Self {
+        Self {
+            date: view.date,
+            employees: view
+                .employees
+                .iter()
+                .map(|listed| DayEmployeeData::new(listed, &view.adjusted))
+                .collect(),
+            days_to_check: view.to_check.iter().map(DayToCheckData::new).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TimeSheetDayBody {
+    data: TimeSheetDayData,
+    meta: ServerMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TimeSheetDayQuery {
+    #[param(example = "2026-10-16")]
+    date: Option<NaiveDate>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CloseTimeSheetBody {
+    #[schema(example = "2026-11-03")]
+    signed_on: Option<NaiveDate>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ReopenTimeSheetBody {
+    #[schema(example = "Faltou a saída do dia 16")]
+    reason: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/employees/{id}/time-sheets/{month}",
+    operation_id = "staff_time_sheet_get",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The employee's id"),
+        ("month" = String, Path, description = "The month, `yyyy-mm`", example = "2026-10"),
+    ),
+    responses(
+        (status = 200, description = "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended", body = TimeSheetBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `time_punch:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company, or removed; also to an employee without `time_punch:read` (`not_found`)", body = ErrorBody),
+        (status = 422, description = "A month not in `yyyy-mm` (`invalid`, with `field` `month`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath((employee_id, month)): ApiPath<(Uuid, String)>,
+) -> Result<Json<TimeSheetBody>, UseCaseError> {
+    let response = usecases
+        .get_time_sheet
+        .handle(&actor, GetTimeSheetRequest { employee_id, month })
+        .await?;
+    Ok(Json(TimeSheetBody {
+        data: TimeSheetData::new(&response.data),
+        meta: ServerMeta {
+            server_time: response.server_time,
+        },
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/employees/me/time-sheets/{month}",
+    operation_id = "staff_time_sheet_get_own",
+    tag = "staff",
+    security(("session" = [])),
+    params(("month" = String, Path, description = "The month, `yyyy-mm`", example = "2026-10")),
+    responses(
+        (status = 200, description = "The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed", body = TimeSheetBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 422, description = "The caller isn't a current employee of the company (`not_an_employee`), or a month not in `yyyy-mm` (`invalid`, with `field` `month`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get_own(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(month): ApiPath<String>,
+) -> Result<Json<TimeSheetBody>, UseCaseError> {
+    let response = usecases
+        .get_own_time_sheet
+        .handle(&actor, GetOwnTimeSheetRequest { month })
+        .await?;
+    Ok(Json(TimeSheetBody {
+        data: TimeSheetData::new(&response.data),
+        meta: ServerMeta {
+            server_time: response.server_time,
+        },
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/time-sheets/day",
+    operation_id = "staff_time_sheet_day",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(TimeSheetDayQuery),
+    responses(
+        (status = 200, description = "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (registered employees always, diaristas only when they punched), and the days of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, newest first; not paginated", body = TimeSheetDayBody),
+        (status = 400, description = "Malformed date (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `time_punch:read` (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn day(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<TimeSheetDayQuery>,
+) -> Result<Json<TimeSheetDayBody>, UseCaseError> {
+    let response = usecases
+        .get_time_sheet_day
+        .handle(&actor, GetTimeSheetDayRequest { date: query.date })
+        .await?;
+    Ok(Json(TimeSheetDayBody {
+        data: TimeSheetDayData::new(&response.data),
+        meta: ServerMeta {
+            server_time: response.server_time,
+        },
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/employees/{id}/time-sheets/{month}/close",
+    operation_id = "staff_time_sheet_close",
+    tag = "staff",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The employee's id"),
+        ("month" = String, Path, description = "The month, `yyyy-mm`", example = "2026-10"),
+    ),
+    request_body = CloseTimeSheetBody,
+    responses(
+        (status = 200, description = "The closing: the month's punches no longer change until it is reopened", body = ClosingBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The month is already closed (`month_already_closed`), or was closed or punched at the same time (`conflict`); close again", body = ErrorBody),
+        (status = 422, description = "The month hasn't ended (`month_not_ended`), or invalid data (`invalid`, with `field`: `month`, `signed_on`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn close(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath((employee_id, month)): ApiPath<(Uuid, String)>,
+    ApiJson(body): ApiJson<CloseTimeSheetBody>,
+) -> Result<Json<ClosingBody>, UseCaseError> {
+    let response = usecases
+        .close_time_sheet
+        .handle(
+            &actor,
+            CloseTimeSheetRequest {
+                employee_id,
+                month,
+                signed_on: body.signed_on,
+            },
+        )
+        .await?;
+    Ok(Json(ClosingBody {
+        data: ClosingData::new(&response.data, &response.names),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/employees/{id}/time-sheets/{month}/reopen",
+    operation_id = "staff_time_sheet_reopen",
+    tag = "staff",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The employee's id"),
+        ("month" = String, Path, description = "The month, `yyyy-mm`", example = "2026-10"),
+    ),
+    request_body = ReopenTimeSheetBody,
+    responses(
+        (status = 200, description = "The closing, reopened with who, when, and why; the month can be adjusted and closed again", body = ClosingBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company, or the month isn't closed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The month was reopened at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: `month`, `reason`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reopen(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath((employee_id, month)): ApiPath<(Uuid, String)>,
+    ApiJson(body): ApiJson<ReopenTimeSheetBody>,
+) -> Result<Json<ClosingBody>, UseCaseError> {
+    let response = usecases
+        .reopen_time_sheet
+        .handle(
+            &actor,
+            ReopenTimeSheetRequest {
+                employee_id,
+                month,
+                reason: body.reason,
+            },
+        )
+        .await?;
+    Ok(Json(ClosingBody {
+        data: ClosingData::new(&response.data, &response.names),
+    }))
+}

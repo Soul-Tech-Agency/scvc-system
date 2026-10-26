@@ -1,0 +1,468 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::{StaffState, present};
+use crate::application::usecases::employee::EmployeeLabels;
+use crate::application::usecases::employee::get::GetEmployeeRequest;
+use crate::application::usecases::employee::get_own::GetOwnEmployeeRequest;
+use crate::application::usecases::employee::list::ListEmployeesRequest;
+use crate::application::usecases::employee::purge::PurgeEmployeeRequest;
+use crate::application::usecases::employee::register::RegisterEmployeeRequest;
+use crate::application::usecases::employee::remove::RemoveEmployeeRequest;
+use crate::application::usecases::employee::terminate::TerminateEmployeeRequest;
+use crate::application::usecases::employee::update::UpdateEmployeeRequest;
+use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::value_objects::employment_kind::{EmploymentKind, EmploymentStatus};
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EmploymentKindData {
+    Registered,
+    DayLaborer,
+}
+
+impl From<EmploymentKind> for EmploymentKindData {
+    fn from(kind: EmploymentKind) -> Self {
+        match kind {
+            EmploymentKind::Registered => Self::Registered,
+            EmploymentKind::DayLaborer => Self::DayLaborer,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EmploymentStatusData {
+    Active,
+    Terminated,
+}
+
+impl From<EmploymentStatus> for EmploymentStatusData {
+    fn from(status: EmploymentStatus) -> Self {
+        match status {
+            EmploymentStatus::Active => Self::Active,
+            EmploymentStatus::Terminated => Self::Terminated,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterEmployeeBody {
+    partner_id: Uuid,
+    #[schema(value_type = Option<EmploymentKindData>, example = "registered")]
+    kind: Option<String>,
+    user_id: Option<Uuid>,
+    #[schema(example = "Operador de secador")]
+    job_title: Option<String>,
+    #[schema(example = "2024-03-01")]
+    admitted_on: Option<NaiveDate>,
+    notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateEmployeeBody {
+    job_title: Option<String>,
+    admitted_on: Option<NaiveDate>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    notes: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    user_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<NaiveDate>)]
+    terminated_on: Option<Option<NaiveDate>>,
+    version: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TerminateEmployeeBody {
+    #[schema(example = "2026-09-30")]
+    terminated_on: Option<NaiveDate>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmployeeData {
+    id: Uuid,
+    partner_id: Uuid,
+    #[schema(required = true, example = "José da Silva")]
+    partner_name: Option<String>,
+    #[schema(required = true)]
+    partner_document: Option<String>,
+    kind: EmploymentKindData,
+    #[schema(example = "Operador de secador")]
+    job_title: String,
+    admitted_on: NaiveDate,
+    #[schema(required = true)]
+    terminated_on: Option<NaiveDate>,
+    status: EmploymentStatusData,
+    #[schema(required = true)]
+    user_id: Option<Uuid>,
+    #[schema(required = true, example = "14999999999")]
+    user_phone: Option<String>,
+    #[schema(required = true)]
+    user_is_member: Option<bool>,
+    #[schema(required = true)]
+    notes: Option<String>,
+    version: i64,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl EmployeeData {
+    fn new(employee: &Employee, labels: &EmployeeLabels) -> Self {
+        Self {
+            id: employee.id(),
+            partner_id: employee.partner_id(),
+            partner_name: labels
+                .partner_name(employee.partner_id())
+                .map(str::to_string),
+            partner_document: labels
+                .partner_document(employee.partner_id())
+                .map(str::to_string),
+            kind: employee.kind().into(),
+            job_title: employee.job_title().to_string(),
+            admitted_on: employee.admitted_on(),
+            terminated_on: employee.terminated_on(),
+            status: employee.status(labels.today()).into(),
+            user_id: employee.user_id(),
+            user_phone: employee
+                .user_id()
+                .and_then(|user_id| labels.user_phone(user_id))
+                .map(str::to_string),
+            user_is_member: employee
+                .user_id()
+                .map(|user_id| labels.user_is_member(user_id)),
+            notes: employee.notes().map(str::to_string),
+            version: employee.version(),
+            created_at: employee.created_at(),
+            deleted_at: employee.deleted_at(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmployeeBody {
+    data: EmployeeData,
+}
+
+impl EmployeeBody {
+    fn new(employee: &Employee, labels: &EmployeeLabels) -> Self {
+        Self {
+            data: EmployeeData::new(employee, labels),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmployeeListBody {
+    data: Vec<EmployeeData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct EmployeeListQuery {
+    #[param(example = "active")]
+    status: Option<String>,
+    #[param(value_type = Option<EmploymentKindData>)]
+    kind: Option<String>,
+    partner_id: Option<Uuid>,
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/employees",
+    operation_id = "staff_employee_register",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    request_body = RegisterEmployeeBody,
+    responses(
+        (status = 201, description = "The employee, `active`; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:create`, or `time_punch:update` with a `user_id` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such partner in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The person is already an active employee (`employee_exists`), the account is linked to another employee (`employee_account_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`; the records of one person never overlap)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterEmployeeBody>,
+) -> Result<(StatusCode, Json<EmployeeBody>), UseCaseError> {
+    let response = usecases
+        .register_employee
+        .handle(
+            &actor,
+            RegisterEmployeeRequest {
+                partner_id: body.partner_id,
+                kind: body.kind,
+                user_id: body.user_id,
+                job_title: body.job_title,
+                admitted_on: body.admitted_on,
+                notes: body.notes,
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(EmployeeBody::new(&response.data, &response.labels)),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/employees",
+    operation_id = "staff_employee_list",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(EmployeeListQuery),
+    responses(
+        (status = 200, description = "The company's employees not removed, by `admitted_on` (newest first), then `id`; `status` is `active` (the default), `terminated`, or `all`", body = EmployeeListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, `status`, or `kind` (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<EmployeeListQuery>,
+) -> Result<Json<EmployeeListBody>, UseCaseError> {
+    let response = usecases
+        .list_employees
+        .handle(
+            &actor,
+            ListEmployeesRequest {
+                status: query.status,
+                kind: query.kind,
+                partner_id: query.partner_id,
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+    Ok(Json(EmployeeListBody {
+        data: response
+            .data
+            .iter()
+            .map(|employee| EmployeeData::new(employee, &response.labels))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/employees/me",
+    operation_id = "staff_employee_get_own",
+    tag = "staff",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The current employee linked to the logged-in account in the active company; no permission needed", body = EmployeeBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 404, description = "The account isn't linked to a current employee of the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get_own(
+    State(usecases): StaffState,
+    actor: Actor,
+) -> Result<Json<EmployeeBody>, UseCaseError> {
+    let response = usecases
+        .get_own_employee
+        .handle(&actor, GetOwnEmployeeRequest)
+        .await?;
+    Ok(Json(EmployeeBody::new(&response.data, &response.labels)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/employees/{id}",
+    operation_id = "staff_employee_get",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The employee's id")),
+    responses(
+        (status = 200, description = "The employee", body = EmployeeBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company, or removed; also to an employee without `employee:read` (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<EmployeeBody>, UseCaseError> {
+    let response = usecases
+        .get_employee
+        .handle(&actor, GetEmployeeRequest { id })
+        .await?;
+    Ok(Json(EmployeeBody::new(&response.data, &response.labels)))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/employees/{id}",
+    operation_id = "staff_employee_update",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The employee's id")),
+    request_body(
+        content = UpdateEmployeeBody,
+        description = "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), and the `version` read; any other field, `kind` included, answers 400"
+    ),
+    responses(
+        (status = 200, description = "The employee with the changes; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:update`, or `time_punch:update` when `user_id` links, changes, or unlinks the account (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), or another `version` (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`; the records of one person never overlap)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateEmployeeBody>,
+) -> Result<Json<EmployeeBody>, UseCaseError> {
+    let response = usecases
+        .update_employee
+        .handle(
+            &actor,
+            UpdateEmployeeRequest {
+                id,
+                job_title: body.job_title,
+                admitted_on: body.admitted_on,
+                notes: body.notes,
+                user_id: body.user_id,
+                terminated_on: body.terminated_on,
+                version: body.version,
+            },
+        )
+        .await?;
+    Ok(Json(EmployeeBody::new(&response.data, &response.labels)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/employees/{id}/terminate",
+    operation_id = "staff_employee_terminate",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The employee's id")),
+    request_body = TerminateEmployeeBody,
+    responses(
+        (status = 200, description = "The employee with `terminated_on`; his linked `user_id` stays, for the screen to offer removing the member; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The employee was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A date missing, before the admission, before the last valid punch, or on or after the admission of the person's next record (`invalid`, with `field` `terminated_on`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn terminate(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<TerminateEmployeeBody>,
+) -> Result<Json<EmployeeBody>, UseCaseError> {
+    let response = usecases
+        .terminate_employee
+        .handle(
+            &actor,
+            TerminateEmployeeRequest {
+                id,
+                terminated_on: body.terminated_on,
+            },
+        )
+        .await?;
+    Ok(Json(EmployeeBody::new(&response.data, &response.labels)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/employees/{id}",
+    operation_id = "staff_employee_remove",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The employee's id")),
+    responses(
+        (status = 200, description = "The employee, removed; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The employee was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The employee has punches (`employee_has_records`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<EmployeeBody>, UseCaseError> {
+    let response = usecases
+        .remove_employee
+        .handle(&actor, RemoveEmployeeRequest { id })
+        .await?;
+    Ok(Json(EmployeeBody::new(&response.data, &response.labels)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/employees/{id}/purge",
+    operation_id = "staff_employee_purge",
+    tag = "staff",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The employee's id")),
+    responses(
+        (status = 200, description = "The employee as he was before being deleted for good, removed or not", body = EmployeeBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner purges (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "A punch arrived at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The employee has punches (`employee_has_records`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn purge(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<EmployeeBody>, UseCaseError> {
+    let response = usecases
+        .purge_employee
+        .handle(&actor, PurgeEmployeeRequest { id })
+        .await?;
+    Ok(Json(EmployeeBody::new(&response.data, &response.labels)))
+}

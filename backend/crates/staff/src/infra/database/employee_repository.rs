@@ -1,0 +1,544 @@
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::{conflict, corrupt};
+use crate::application::repositories::traits::employee_repository::{
+    EmployeeFilter, EmployeeRepository, StatusFilter,
+};
+use crate::enterprise::entities::employee::{Employee, EmployeeRecord};
+use crate::enterprise::value_objects::employment_kind::EmploymentKind;
+
+macro_rules! select_employees {
+    () => {
+        "SELECT id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
+                notes, version, created_at, deleted_at
+         FROM staff.employees"
+    };
+}
+
+macro_rules! list_filter {
+    () => {
+        " WHERE company_id = $1 AND deleted_at IS NULL
+            AND ($2::text = 'all'
+                 OR ($2 = 'active' AND (terminated_on IS NULL OR terminated_on >= $3))
+                 OR ($2 = 'terminated' AND terminated_on < $3))
+            AND ($4::text IS NULL OR kind = $4)
+            AND ($5::uuid IS NULL OR partner_id = $5)"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct EmployeeRow {
+    id: Uuid,
+    company_id: Uuid,
+    partner_id: Uuid,
+    kind: String,
+    user_id: Option<Uuid>,
+    job_title: String,
+    admitted_on: NaiveDate,
+    terminated_on: Option<NaiveDate>,
+    notes: Option<String>,
+    version: i64,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl EmployeeRow {
+    fn into_employee(self) -> Result<Employee, RepositoryError> {
+        Employee::restore(EmployeeRecord {
+            id: self.id,
+            company_id: self.company_id,
+            partner_id: self.partner_id,
+            kind: EmploymentKind::parse(&self.kind).map_err(corrupt)?,
+            user_id: self.user_id,
+            job_title: self.job_title,
+            admitted_on: self.admitted_on,
+            terminated_on: self.terminated_on,
+            notes: self.notes,
+            version: self.version,
+            created_at: self.created_at,
+            deleted_at: self.deleted_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+fn employees(rows: Vec<EmployeeRow>) -> Result<Vec<Employee>, RepositoryError> {
+    rows.into_iter().map(EmployeeRow::into_employee).collect()
+}
+
+fn status(filter: StatusFilter) -> &'static str {
+    match filter {
+        StatusFilter::Active => "active",
+        StatusFilter::Terminated => "terminated",
+        StatusFilter::All => "all",
+    }
+}
+
+pub struct PgEmployeeRepository {
+    pool: PgPool,
+}
+
+impl PgEmployeeRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn fetch(
+        &self,
+        query: &'static str,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Employee>, RepositoryError> {
+        sqlx::query_as::<_, EmployeeRow>(query)
+            .bind(company_id)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(EmployeeRow::into_employee)
+            .transpose()
+    }
+}
+
+#[async_trait]
+impl EmployeeRepository for PgEmployeeRepository {
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Employee>, RepositoryError> {
+        self.fetch(
+            concat!(
+                select_employees!(),
+                " WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL"
+            ),
+            company_id,
+            id,
+        )
+        .await
+    }
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Employee>, RepositoryError> {
+        self.fetch(
+            concat!(select_employees!(), " WHERE company_id = $1 AND id = $2"),
+            company_id,
+            id,
+        )
+        .await
+    }
+
+    async fn find_current_by_user(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        today: NaiveDate,
+    ) -> Result<Option<Employee>, RepositoryError> {
+        sqlx::query_as::<_, EmployeeRow>(concat!(
+            select_employees!(),
+            " WHERE company_id = $1 AND user_id = $2 AND deleted_at IS NULL
+                AND admitted_on <= $3 AND (terminated_on IS NULL OR terminated_on >= $3)
+              ORDER BY admitted_on DESC, id DESC
+              LIMIT 1"
+        ))
+        .bind(company_id)
+        .bind(user_id)
+        .bind(today)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(EmployeeRow::into_employee)
+        .transpose()
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &EmployeeFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Employee>, RepositoryError> {
+        let kind = filter.kind.map(EmploymentKind::as_str);
+        let rows = sqlx::query_as::<_, EmployeeRow>(concat!(
+            select_employees!(),
+            list_filter!(),
+            " ORDER BY admitted_on DESC, id DESC LIMIT $6 OFFSET $7"
+        ))
+        .bind(company_id)
+        .bind(status(filter.status))
+        .bind(filter.today)
+        .bind(kind)
+        .bind(filter.partner_id)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?;
+        let total: i64 = sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM staff.employees",
+            list_filter!()
+        ))
+        .bind(company_id)
+        .bind(status(filter.status))
+        .bind(filter.today)
+        .bind(kind)
+        .bind(filter.partner_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Page {
+            items: employees(rows)?,
+            total,
+        })
+    }
+
+    async fn all(&self, company_id: Uuid) -> Result<Vec<Employee>, RepositoryError> {
+        employees(
+            sqlx::query_as::<_, EmployeeRow>(concat!(
+                select_employees!(),
+                " WHERE company_id = $1 AND deleted_at IS NULL ORDER BY admitted_on, id"
+            ))
+            .bind(company_id)
+            .fetch_all(&self.pool)
+            .await?,
+        )
+    }
+
+    async fn of_partner(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+    ) -> Result<Vec<Employee>, RepositoryError> {
+        employees(
+            sqlx::query_as::<_, EmployeeRow>(concat!(
+                select_employees!(),
+                " WHERE company_id = $1 AND partner_id = $2 AND deleted_at IS NULL
+                  ORDER BY admitted_on, id"
+            ))
+            .bind(company_id)
+            .bind(partner_id)
+            .fetch_all(&self.pool)
+            .await?,
+        )
+    }
+
+    async fn account_in_use(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        except: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM staff.employees
+               WHERE company_id = $1 AND user_id = $2 AND id <> $3
+                 AND deleted_at IS NULL AND terminated_on IS NULL)",
+        )
+        .bind(company_id)
+        .bind(user_id)
+        .bind(except)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn register(
+        &self,
+        employee: &Employee,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO staff.employees
+               (id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
+                notes, version, created_at, deleted_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        )
+        .bind(employee.id())
+        .bind(employee.company_id())
+        .bind(employee.partner_id())
+        .bind(employee.kind().as_str())
+        .bind(employee.user_id())
+        .bind(employee.job_title())
+        .bind(employee.admitted_on())
+        .bind(employee.terminated_on())
+        .bind(employee.notes())
+        .bind(employee.version())
+        .bind(employee.created_at())
+        .bind(employee.deleted_at())
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        employee: &Employee,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE staff.employees
+             SET user_id = $3, job_title = $4, admitted_on = $5, terminated_on = $6, notes = $7,
+                 deleted_at = $8, version = version + 1
+             WHERE id = $1 AND company_id = $2 AND version = $9",
+        )
+        .bind(employee.id())
+        .bind(employee.company_id())
+        .bind(employee.user_id())
+        .bind(employee.job_title())
+        .bind(employee.admitted_on())
+        .bind(employee.terminated_on())
+        .bind(employee.notes())
+        .bind(employee.deleted_at())
+        .bind(employee.version())
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(conflict("staff.employees"));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn purge(
+        &self,
+        employee: &Employee,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "DELETE FROM staff.time_sheet_closings c
+             USING staff.employees e
+             WHERE c.employee_id = e.id AND e.id = $1 AND e.company_id = $2",
+        )
+        .bind(employee.id())
+        .bind(employee.company_id())
+        .execute(&mut *tx)
+        .await?;
+        let deleted = sqlx::query("DELETE FROM staff.employees WHERE id = $1 AND company_id = $2")
+            .bind(employee.id())
+            .bind(employee.company_id())
+            .execute(&mut *tx)
+            .await?;
+        if deleted.rows_affected() != 1 {
+            return Err(conflict("staff.employees"));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{World, date};
+    use crate::infra::database::testing::{action, migrate};
+
+    async fn stored(pool: &PgPool) -> (PgEmployeeRepository, World) {
+        migrate(pool).await;
+        let world = World::new();
+        let repository = PgEmployeeRepository::new(pool.clone());
+        for employee in [&world.jose, &world.maria, &world.antonio] {
+            repository
+                .register(employee, &action(employee.id()))
+                .await
+                .unwrap();
+        }
+        (repository, world)
+    }
+
+    fn page() -> PageRequest {
+        PageRequest::new(None, None).unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn registers_reads_back_and_finds_the_employee_by_his_account(pool: PgPool) {
+        let (repository, world) = stored(&pool).await;
+
+        let jose = repository
+            .find_by_id(world.company_id, world.jose.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let own = repository
+            .find_current_by_user(world.company_id, world.jose_user, date("2026-10-16"))
+            .await
+            .unwrap();
+        let before_admission = repository
+            .find_current_by_user(world.company_id, world.jose_user, date("2024-02-29"))
+            .await
+            .unwrap();
+        let elsewhere = repository
+            .find_by_id(Uuid::now_v7(), world.jose.id())
+            .await
+            .unwrap();
+
+        assert_eq!(jose.job_title(), world.jose.job_title());
+        assert_eq!(
+            jose.created_at().timestamp_micros(),
+            world.jose.created_at().timestamp_micros()
+        );
+        assert_eq!(own.map(|employee| employee.id()), Some(world.jose.id()));
+        assert!(before_admission.is_none());
+        assert!(elsewhere.is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_by_status_kind_and_partner_newest_admission_first(pool: PgPool) {
+        let (repository, world) = stored(&pool).await;
+        let mut maria = world.maria.clone();
+        maria.terminate(Some(date("2025-01-31")), None).unwrap();
+        repository.save(&maria, &action(maria.id())).await.unwrap();
+        let filter = |status: StatusFilter, kind: Option<EmploymentKind>| EmployeeFilter {
+            status,
+            kind,
+            partner_id: None,
+            today: date("2026-10-16"),
+        };
+
+        let active = repository
+            .list(
+                world.company_id,
+                &filter(StatusFilter::Active, None),
+                &page(),
+            )
+            .await
+            .unwrap();
+        let terminated = repository
+            .list(
+                world.company_id,
+                &filter(StatusFilter::Terminated, None),
+                &page(),
+            )
+            .await
+            .unwrap();
+        let diaristas = repository
+            .list(
+                world.company_id,
+                &filter(StatusFilter::All, Some(EmploymentKind::DayLaborer)),
+                &page(),
+            )
+            .await
+            .unwrap();
+        let of_jose = repository
+            .list(
+                world.company_id,
+                &EmployeeFilter {
+                    partner_id: Some(world.jose.partner_id()),
+                    ..filter(StatusFilter::All, None)
+                },
+                &page(),
+            )
+            .await
+            .unwrap();
+
+        let ids = |page: &Page<Employee>| page.items.iter().map(Employee::id).collect::<Vec<_>>();
+        assert_eq!(ids(&active), [world.antonio.id(), world.jose.id()]);
+        assert_eq!(active.total, 2);
+        assert_eq!(ids(&terminated), [world.maria.id()]);
+        assert_eq!(ids(&diaristas), [world.antonio.id()]);
+        assert_eq!(ids(&of_jose), [world.jose.id()]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn saving_needs_the_version_read_and_bumps_it(pool: PgPool) {
+        let (repository, world) = stored(&pool).await;
+        let mut jose = world.jose.clone();
+        jose.change_job_title(Some("Encarregado")).unwrap();
+
+        repository.save(&jose, &action(jose.id())).await.unwrap();
+        let stale = repository.save(&jose, &action(jose.id())).await;
+        let stored = repository
+            .find_by_id(world.company_id, jose.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
+        assert_eq!(stored.version(), 2);
+        assert_eq!(stored.job_title(), "Encarregado");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn one_active_employee_per_person_and_per_account(pool: PgPool) {
+        let (repository, world) = stored(&pool).await;
+        let twin = Employee::new(crate::enterprise::entities::employee::NewEmployee {
+            company_id: world.company_id,
+            partner_id: world.jose.partner_id(),
+            kind: Some("registered"),
+            user_id: None,
+            job_title: Some("Operador"),
+            admitted_on: Some(date("2026-10-01")),
+            notes: None,
+        })
+        .unwrap();
+        let same_account = Employee::new(crate::enterprise::entities::employee::NewEmployee {
+            company_id: world.company_id,
+            partner_id: Uuid::now_v7(),
+            kind: Some("registered"),
+            user_id: Some(world.jose_user),
+            job_title: Some("Operador"),
+            admitted_on: Some(date("2026-10-01")),
+            notes: None,
+        })
+        .unwrap();
+
+        for employee in [&twin, &same_account] {
+            assert!(matches!(
+                repository.register(employee, &action(employee.id())).await,
+                Err(RepositoryError::Conflict(_))
+            ));
+        }
+        assert!(
+            repository
+                .account_in_use(world.company_id, world.jose_user, Uuid::now_v7())
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repository
+                .account_in_use(world.company_id, world.jose_user, world.jose.id())
+                .await
+                .unwrap()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn removed_employees_leave_the_reads_and_purge_deletes_the_row(pool: PgPool) {
+        let (repository, world) = stored(&pool).await;
+        let mut maria = world.maria.clone();
+        maria.remove();
+        repository.save(&maria, &action(maria.id())).await.unwrap();
+
+        let gone = repository
+            .find_by_id(world.company_id, maria.id())
+            .await
+            .unwrap();
+        let any = repository
+            .find_any(world.company_id, maria.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let all = repository.all(world.company_id).await.unwrap();
+        repository.purge(&any, &action(maria.id())).await.unwrap();
+
+        assert!(gone.is_none());
+        assert_eq!(all.len(), 2);
+        assert!(
+            repository
+                .find_any(world.company_id, maria.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+}

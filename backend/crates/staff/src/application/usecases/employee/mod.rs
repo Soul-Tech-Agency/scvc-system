@@ -1,0 +1,170 @@
+pub mod clear_purged_partner;
+pub mod get;
+pub mod get_own;
+pub mod list;
+pub mod purge;
+pub mod register;
+pub mod remove;
+pub mod terminate;
+pub mod update;
+
+use std::collections::HashMap;
+
+use chrono::NaiveDate;
+use serde_json::{Value, json};
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{conflict, rule, unique};
+use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
+use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
+use crate::enterprise::entities::employee::{Employee, PunchSpan};
+use crate::enterprise::value_objects::calendar::date_of;
+
+pub const PERSONAL_FIELDS: [&str; 2] = ["/job_title", "/notes"];
+const EMPLOYEE_EXISTS: &str = "Esta pessoa já é funcionário ativo desta companhia.";
+const ACCOUNT_IN_USE: &str = "Esta conta já está ligada a outro funcionário.";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmployeeLabels {
+    partners: HashMap<Uuid, DirectoryPartner>,
+    phones: HashMap<Uuid, String>,
+    today: NaiveDate,
+    personal_hidden: bool,
+}
+
+impl EmployeeLabels {
+    pub async fn load(
+        partners: &dyn PartnerDirectory,
+        memberships: &dyn MembershipDirectory,
+        company_id: Uuid,
+        employees: &[&Employee],
+        today: NaiveDate,
+    ) -> Result<Self, UseCaseError> {
+        let partner_ids = unique(employees.iter().map(|employee| employee.partner_id()));
+        let user_ids = unique(employees.iter().filter_map(|employee| employee.user_id()));
+        let partners = if partner_ids.is_empty() {
+            HashMap::new()
+        } else {
+            partners.find(company_id, &partner_ids).await?
+        };
+        let phones = if user_ids.is_empty() {
+            HashMap::new()
+        } else {
+            memberships.phones(company_id, &user_ids).await?
+        };
+        Ok(Self {
+            partners,
+            phones,
+            today,
+            personal_hidden: false,
+        })
+    }
+
+    pub fn for_actor(mut self, actor: &Actor) -> Self {
+        self.personal_hidden = !actor.has("employee:read");
+        self
+    }
+
+    pub fn partner_name(&self, partner_id: Uuid) -> Option<&str> {
+        self.partners
+            .get(&partner_id)
+            .map(|partner| partner.name.as_str())
+    }
+
+    pub fn partner_document(&self, partner_id: Uuid) -> Option<&str> {
+        self.partners
+            .get(&partner_id)
+            .map(|partner| partner.document.as_str())
+            .filter(|_| !self.personal_hidden)
+    }
+
+    pub fn user_phone(&self, user_id: Uuid) -> Option<&str> {
+        self.phones
+            .get(&user_id)
+            .map(String::as_str)
+            .filter(|_| !self.personal_hidden)
+    }
+
+    pub fn user_is_member(&self, user_id: Uuid) -> bool {
+        self.phones.contains_key(&user_id)
+    }
+
+    pub fn today(&self) -> NaiveDate {
+        self.today
+    }
+}
+
+pub fn employee_json(employee: &Employee) -> Value {
+    json!({
+        "partner_id": employee.partner_id(),
+        "kind": employee.kind().as_str(),
+        "user_id": employee.user_id(),
+        "job_title": employee.job_title(),
+        "admitted_on": employee.admitted_on(),
+        "terminated_on": employee.terminated_on(),
+        "notes": employee.notes(),
+        "deleted_at": employee.deleted_at(),
+    })
+}
+
+pub(crate) async fn punch_span(
+    punches: &dyn TimePunchRepository,
+    employee: &Employee,
+) -> Result<Option<PunchSpan>, UseCaseError> {
+    Ok(punches
+        .valid_span(employee.company_id(), employee.id())
+        .await?
+        .map(|span| PunchSpan {
+            first: date_of(span.first),
+            last: date_of(span.last),
+        }))
+}
+
+pub(crate) fn employee_exists() -> UseCaseError {
+    conflict("employee_exists", EMPLOYEE_EXISTS)
+}
+
+pub(crate) async fn check_account(
+    memberships: &dyn MembershipDirectory,
+    employees: &dyn EmployeeRepository,
+    employee: &Employee,
+    user_id: Uuid,
+) -> Result<(), UseCaseError> {
+    if !memberships
+        .user_names(&[user_id])
+        .await?
+        .contains_key(&user_id)
+    {
+        return Err(UseCaseError::NotFound("user"));
+    }
+    if !memberships
+        .is_member(employee.company_id(), user_id)
+        .await?
+    {
+        return Err(rule(
+            "not_a_member",
+            "Esta conta não é membro da companhia.",
+        ));
+    }
+    check_account_free(employees, employee).await
+}
+
+pub(crate) async fn check_account_free(
+    employees: &dyn EmployeeRepository,
+    employee: &Employee,
+) -> Result<(), UseCaseError> {
+    let Some(user_id) = employee.user_id() else {
+        return Ok(());
+    };
+    if employee.holds_uniqueness()
+        && employees
+            .account_in_use(employee.company_id(), user_id, employee.id())
+            .await?
+    {
+        return Err(conflict("employee_account_in_use", ACCOUNT_IN_USE));
+    }
+    Ok(())
+}

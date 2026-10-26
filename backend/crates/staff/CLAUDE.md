@@ -68,7 +68,7 @@ time_punch:read  time_punch:update
 face_check:read  face_check:update
 ```
 
-- `employee:update` also covers linking or unlinking an account and terminating. Adding the member itself is `party`'s `member:create`.
+- `employee:update` also covers terminating, and linking or unlinking an account, which also needs `time_punch:update` (see Employee in `docs/employees.md`). Adding the member itself is `party`'s `member:create`.
 - `time_punch:read`: every employee's punches and sheets; `time_punch:update`: adjusting punches, closing and reopening months. An employee never adjusts a punch, not even his own.
 - `face_check:*` belong to the second slice (`docs/face-check.md`): seeing the photos of failed checks and reviewing them, recording consents and reference photos.
 

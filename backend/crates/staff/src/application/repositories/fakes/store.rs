@@ -1,0 +1,149 @@
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::entities::time_punch::TimePunch;
+use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
+use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
+use crate::enterprise::value_objects::month::Month;
+
+#[derive(Default)]
+pub struct FakeStore {
+    pub(super) employees: Mutex<Vec<Employee>>,
+    pub(super) punches: Mutex<Vec<TimePunch>>,
+    pub(super) adjustments: Mutex<Vec<TimePunchAdjustment>>,
+    pub(super) closings: Mutex<Vec<TimeSheetClosing>>,
+    actions: Mutex<Vec<ActionPerformed>>,
+    inbox: Mutex<HashSet<(Uuid, &'static str)>>,
+}
+
+pub(super) fn paginate<T>(items: Vec<T>, page: &PageRequest) -> Page<T> {
+    let total = items.len() as i64;
+    let offset = usize::try_from(page.offset()).unwrap();
+    let limit = usize::try_from(page.limit()).unwrap();
+    Page {
+        items: items.into_iter().skip(offset).take(limit).collect(),
+        total,
+    }
+}
+
+pub(super) fn conflict(table: &str) -> RepositoryError {
+    RepositoryError::Conflict(table.to_string())
+}
+
+impl FakeStore {
+    pub fn with_employee(self, employee: Employee) -> Self {
+        self.employees.lock().unwrap().push(employee);
+        self
+    }
+
+    pub fn add_employee(&self, employee: Employee) {
+        self.employees.lock().unwrap().push(employee);
+    }
+
+    pub fn add_punch(&self, punch: TimePunch) {
+        self.punches.lock().unwrap().push(punch);
+    }
+
+    pub fn add_adjustment(&self, adjustment: TimePunchAdjustment) {
+        self.adjustments.lock().unwrap().push(adjustment);
+    }
+
+    pub fn add_closing(&self, closing: TimeSheetClosing) {
+        self.closings.lock().unwrap().push(closing);
+    }
+
+    pub fn update_employee(&self, id: Uuid, change: impl FnOnce(&mut Employee)) {
+        let mut employees = self.employees.lock().unwrap();
+        let employee = employees
+            .iter_mut()
+            .find(|employee| employee.id() == id)
+            .unwrap();
+        change(employee);
+    }
+
+    pub fn update_closing(&self, index: usize, change: impl FnOnce(&mut TimeSheetClosing)) {
+        let mut closings = self.closings.lock().unwrap();
+        change(&mut closings[index]);
+    }
+
+    pub fn update_punch(&self, id: Uuid, change: impl FnOnce(&mut TimePunch)) {
+        let mut punches = self.punches.lock().unwrap();
+        let punch = punches.iter_mut().find(|punch| punch.id() == id).unwrap();
+        change(punch);
+    }
+
+    pub fn employee(&self, id: Uuid) -> Option<Employee> {
+        self.employees
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|employee| employee.id() == id)
+            .cloned()
+    }
+
+    pub fn employees(&self) -> Vec<Employee> {
+        self.employees.lock().unwrap().clone()
+    }
+
+    pub fn punch(&self, id: Uuid) -> Option<TimePunch> {
+        self.punches
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|punch| punch.id() == id)
+            .cloned()
+    }
+
+    pub fn punches(&self) -> Vec<TimePunch> {
+        self.punches.lock().unwrap().clone()
+    }
+
+    pub fn adjustments(&self) -> Vec<TimePunchAdjustment> {
+        self.adjustments.lock().unwrap().clone()
+    }
+
+    pub fn closings(&self) -> Vec<TimeSheetClosing> {
+        self.closings.lock().unwrap().clone()
+    }
+
+    pub fn actions(&self) -> Vec<ActionPerformed> {
+        self.actions.lock().unwrap().clone()
+    }
+
+    pub(super) fn record(&self, action: &ActionPerformed) {
+        self.actions.lock().unwrap().push(action.clone());
+    }
+
+    pub(super) fn first_entry(&self, entry: &InboxEntry) -> bool {
+        self.inbox
+            .lock()
+            .unwrap()
+            .insert((entry.event_id, entry.subscriber))
+    }
+
+    pub(super) fn employee_is_live(&self, company_id: Uuid, employee_id: Uuid) -> bool {
+        self.employees.lock().unwrap().iter().any(|employee| {
+            employee.id() == employee_id
+                && employee.company_id() == company_id
+                && !employee.is_removed()
+        })
+    }
+
+    pub(super) fn open_months(&self, employee_id: Uuid) -> Vec<Month> {
+        let mut months: Vec<Month> = self
+            .closings
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|closing| closing.employee_id() == employee_id && !closing.is_reopened())
+            .map(TimeSheetClosing::month)
+            .collect();
+        months.sort();
+        months
+    }
+}
