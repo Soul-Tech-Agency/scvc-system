@@ -257,6 +257,21 @@ pub async fn find_settings(
     })
 }
 
+pub async fn find_employee_payment_partner_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT employee_id FROM finance.employee_payments WHERE company_id = $1
+         UNION
+         SELECT partner_id FROM finance.titles WHERE company_id = $1 AND origin = 'employee_payment'
+         ORDER BY 1",
+    )
+    .bind(company_id)
+    .fetch_all(pool)
+    .await?)
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
@@ -656,6 +671,68 @@ mod tests {
         assert_eq!(
             fee(never_saved).await.unwrap().drying_cleaning_fee_per_sack,
             None
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn finds_the_partners_with_employee_payments_of_the_company_only(pool: PgPool) {
+        migrate(&pool).await;
+        let (company, elsewhere) = (Uuid::now_v7(), Uuid::now_v7());
+        let (paid, titled, supplier, other) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        let category_id = category(&pool, company, "Folha", "expense").await;
+        let other_category = category(&pool, elsewhere, "Folha", "expense").await;
+        for (company_id, employee_id, category_id, status) in [
+            (company, paid, category_id, "canceled"),
+            (elsewhere, other, other_category, "registered"),
+        ] {
+            sqlx::query(
+                "INSERT INTO finance.employee_payments
+                   (id, company_id, employee_id, kind, reference_month, amount, due_on,
+                    category_id, status, created_at)
+                 VALUES ($1, $2, $3, 'salary', '2026-09-01', 100, '2026-10-05', $4, $5, $6)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company_id)
+            .bind(employee_id)
+            .bind(category_id)
+            .bind(status)
+            .bind(Utc::now())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        for (partner_id, origin) in [(titled, "employee_payment"), (supplier, "purchase")] {
+            sqlx::query(
+                "INSERT INTO finance.titles
+                   (id, company_id, kind, partner_id, description, category_id, origin,
+                    origin_id, created_at, deleted_at)
+                 VALUES ($1, $2, 'payable', $3, 'Conta', $4, $5, $6, $7, $7)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company)
+            .bind(partner_id)
+            .bind(category_id)
+            .bind(origin)
+            .bind(Uuid::now_v7())
+            .bind(Utc::now())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let mut expected = vec![paid, titled];
+        expected.sort();
+
+        assert_eq!(
+            find_employee_payment_partner_ids(&pool, company)
+                .await
+                .unwrap(),
+            expected
         );
     }
 }

@@ -51,6 +51,7 @@ impl RegisterRequestRecordUseCase {
             duration_ms: i32::try_from(handled.duration_ms).unwrap_or(i32::MAX),
             ip: handled.ip,
             user_agent: handled.user_agent,
+            assistant_connection_id: handled.assistant_connection_id,
             occurred_at: request.occurred_at,
         })?;
 
@@ -97,6 +98,27 @@ mod tests {
             handled,
             inbox,
         }
+    }
+
+    #[tokio::test]
+    async fn keeps_the_assistant_connection_the_request_carries() {
+        let repository = Arc::new(FakeRequestRecordRepository::default());
+        let connection_id = Uuid::now_v7();
+        let mut event = handled(CallerKind::User(Uuid::now_v7()));
+        event.assistant_connection_id = Some(connection_id);
+
+        RegisterRequestRecordUseCase::new(repository.clone())
+            .handle(
+                &Caller::system(Some(event.request_id)),
+                request(event, inbox()),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            repository.all()[0].assistant_connection_id(),
+            Some(connection_id)
+        );
     }
 
     #[tokio::test]

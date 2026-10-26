@@ -81,6 +81,11 @@ pub struct CompanyPurged {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompanyAssistantDisabled {
+    pub company_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartnerPurged {
     pub partner_id: Uuid,
     pub company_id: Uuid,
@@ -111,6 +116,7 @@ impl_event!(
     CompanyPurgeCanceled,
     CompanyExportRequested,
     CompanyPurged,
+    CompanyAssistantDisabled,
     PartnerPurged,
     PartnerPaymentAccountChanged,
 );
@@ -176,6 +182,7 @@ mod tests {
             owner_ids: vec![id(), id()],
         });
         assert_round_trip(CompanyPurged { company_id: id() });
+        assert_round_trip(CompanyAssistantDisabled { company_id: id() });
         assert_round_trip(PartnerPurged {
             partner_id: id(),
             company_id: id(),

@@ -120,6 +120,7 @@ mod tests {
             name: company.name().to_string(),
             document: company.document().clone(),
             kind: company.kind(),
+            assistant_enabled: company.assistant_enabled(),
             version: company.version(),
             created_at: company.created_at(),
             deleted_at: Some(at),

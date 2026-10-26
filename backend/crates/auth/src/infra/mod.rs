@@ -1,7 +1,10 @@
 pub mod database;
 pub mod events;
+pub mod gateways;
 pub mod http;
 pub mod jobs;
+
+use std::fmt;
 
 use crate::application::usecases::login_code::IssuedCode;
 use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
@@ -10,6 +13,27 @@ use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
 pub struct Settings {
     pub code_secret: CodeSecret,
     pub log_codes: bool,
+}
+
+#[derive(Clone)]
+pub struct AssistantSettings {
+    pub issuer: String,
+    pub app_url: String,
+    pub resource: String,
+    pub redirect_uris: Vec<String>,
+    pub introspection_secret: String,
+}
+
+impl fmt::Debug for AssistantSettings {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("AssistantSettings")
+            .field("issuer", &self.issuer)
+            .field("app_url", &self.app_url)
+            .field("resource", &self.resource)
+            .field("redirect_uris", &self.redirect_uris)
+            .finish_non_exhaustive()
+    }
 }
 
 fn log_code(settings: &Settings, issued: Option<&IssuedCode>) {

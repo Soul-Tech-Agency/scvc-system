@@ -211,6 +211,7 @@ mod tests {
                 std::env::temp_dir().join(format!("jobs-{}", Uuid::now_v7())),
             )),
             fiscal: None,
+            client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
         }
     }
 

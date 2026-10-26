@@ -7,16 +7,16 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
 use shared_kernel::http::{ErrorBody, error_response};
-use shared_kernel::{Caller, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
     FinanceCostDirectory, FinancePlantingExpenses, InventoryHarvestCatalog,
-    InventoryProductCatalog, InventoryStockDirectory, PartyAuthActorDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
-    PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
+    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
+    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
+    PartyPartnerDirectory, PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
 use crate::gateways::Gateways;
@@ -89,6 +89,41 @@ pub async fn permissions(
     }))
 }
 
+#[derive(Serialize)]
+struct AssistantEmployeesBody {
+    data: Vec<AssistantEmployee>,
+}
+
+#[derive(Serialize)]
+struct AssistantEmployee {
+    id: uuid::Uuid,
+    name: String,
+    document: String,
+}
+
+async fn assistant_employees(
+    State(pool): State<PgPool>,
+    actor: Actor,
+) -> Result<Json<AssistantEmployeesBody>, UseCaseError> {
+    if actor.caller().assistant_connection_id().is_none() {
+        return Err(UseCaseError::NotFound("route"));
+    }
+    let company_id = actor.company_id();
+    let mut former_ids = staff::find_employee_partner_ids(&pool, company_id).await?;
+    former_ids.extend(finance::find_employee_payment_partner_ids(&pool, company_id).await?);
+    Ok(Json(AssistantEmployeesBody {
+        data: party::find_employee_partners(&pool, company_id, &former_ids)
+            .await?
+            .into_iter()
+            .map(|partner| AssistantEmployee {
+                id: partner.id,
+                name: partner.name,
+                document: partner.document,
+            })
+            .collect(),
+    }))
+}
+
 async fn not_found() -> Response {
     UseCaseError::NotFound("route").into_response()
 }
@@ -121,7 +156,11 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .collect()
 }
 
-fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
+fn api_routes(
+    pool: PgPool,
+    config: &Config,
+    gateways: &Gateways,
+) -> Result<Router, crate::BoxError> {
     let catalog = permission_catalog();
     let users = Arc::new(PartyUserDirectory::new(pool.clone()));
     let actors = Arc::new(PartyAuthActorDirectory::new(pool.clone()));
@@ -221,13 +260,32 @@ fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
             gateways.file_storage.clone(),
         ));
 
-    match &gateways.fiscal {
+    let routes = match &config.assistant {
+        Some(settings) => routes
+            .merge(
+                Router::new()
+                    .route(
+                        middleware::ASSISTANT_EMPLOYEES_PATH,
+                        get(assistant_employees),
+                    )
+                    .with_state(pool.clone()),
+            )
+            .merge(auth::assistant_router(
+                pool.clone(),
+                settings.clone(),
+                Arc::new(PartyAssistantCompanyDirectory::new(pool.clone())),
+                gateways.client_metadata.clone(),
+            )?),
+        None => routes,
+    };
+
+    Ok(match &gateways.fiscal {
         Some(fiscal_gateways) => routes.merge(company_kind::serving(
             fiscal::router(pool.clone(), fiscal_ports(&pool), fiscal_gateways.clone()),
             fiscal::COMPANY_KINDS,
         )),
         None => routes,
-    }
+    })
 }
 
 fn api(routes: Router, config: &Config, pool: &PgPool) -> Router {
@@ -245,8 +303,8 @@ pub fn build(
     config: &Config,
     gateways: &Gateways,
     spec: utoipa::openapi::OpenApi,
-) -> Router {
-    let api = api(api_routes(pool.clone(), config, gateways), config, &pool);
+) -> Result<Router, crate::BoxError> {
+    let api = api(api_routes(pool.clone(), config, gateways)?, config, &pool);
     let router = Router::new().route("/health", get(health)).with_state(pool);
 
     let router = match config.environment {
@@ -265,12 +323,12 @@ pub fn build(
         Environment::Production => router,
     };
 
-    middleware::secure_responses(
+    Ok(middleware::secure_responses(
         router
             .method_not_allowed_fallback(method_not_allowed)
             .merge(api),
         config.environment,
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -286,6 +344,7 @@ mod tests {
 
     fn config(environment: Environment) -> Config {
         Config {
+            assistant: None,
             database_url: String::new(),
             database_max_connections: 20,
             bind_address: "127.0.0.1:0".parse().unwrap(),
@@ -313,6 +372,21 @@ mod tests {
                 std::env::temp_dir().join(format!("router-{}", uuid::Uuid::now_v7())),
             )),
             fiscal: None,
+            client_metadata: Arc::new(ClaudeMetadata),
+        }
+    }
+
+    struct ClaudeMetadata;
+
+    #[async_trait::async_trait]
+    impl auth::ClientMetadataGateway for ClaudeMetadata {
+        async fn fetch(&self, client_id: &str) -> Result<auth::ClientMetadata, UseCaseError> {
+            Ok(auth::ClientMetadata {
+                client_id: client_id.to_string(),
+                client_name: Some("Claude".to_string()),
+                redirect_uris: vec!["https://claude.ai/api/mcp/auth_callback".to_string()],
+                token_endpoint_auth_method: Some("none".to_string()),
+            })
         }
     }
 
@@ -335,7 +409,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let response = get_path(router, "/health").await;
 
@@ -353,7 +428,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let response = get_path(router, "/health").await;
 
@@ -367,7 +443,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         for path in ["/health", "/permissions", "/nothing/here"] {
             let response = get_path(router.clone(), path).await;
@@ -389,7 +466,8 @@ mod tests {
             &config(Environment::Development),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let response = get_path(router, "/permissions").await;
 
@@ -405,7 +483,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
         pool.close().await;
 
         let response = get_path(router, "/health").await;
@@ -424,7 +503,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let response = get_path(router, "/nothing-here").await;
 
@@ -440,7 +520,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let response = get_path(router, "/health").await;
 
@@ -454,7 +535,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let response = router
             .oneshot(
@@ -482,7 +564,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
         let request = || {
             Request::post("/auth/login")
                 .header("x-forwarded-for", "203.0.113.7")
@@ -512,7 +595,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
         let request = |path: &str| {
             Request::post(path)
                 .header("x-forwarded-for", "203.0.113.8")
@@ -551,7 +635,8 @@ mod tests {
             &config(Environment::Development),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let spec = get_path(router.clone(), "/openapi.json").await;
         let docs = get_path(router, "/docs").await;
@@ -569,7 +654,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         assert_eq!(
             get_path(router.clone(), "/openapi.json").await.status(),
@@ -611,7 +697,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let response = router
             .oneshot(Request::post("/health").body(Body::empty()).unwrap())
@@ -646,7 +733,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let response = router
             .oneshot(sign_up_request(
@@ -681,7 +769,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
         router
             .clone()
             .oneshot(sign_up_request(
@@ -715,7 +804,8 @@ mod tests {
                 &config(Environment::Production),
                 &gateways(),
                 openapi::spec(),
-            );
+            )
+            .unwrap();
 
             let response = get_path(router, path).await;
 
@@ -733,7 +823,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let response = router
             .oneshot(Request::delete("/users").body(Body::empty()).unwrap())
@@ -753,7 +844,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         let response = router
             .oneshot(
@@ -843,6 +935,10 @@ mod tests {
 
     impl Running {
         async fn start(pool: PgPool) -> Self {
+            Self::start_with(pool, config(Environment::Production)).await
+        }
+
+        async fn start_with(pool: PgPool, config: Config) -> Self {
             party::migrate(&pool).await.unwrap();
             auth::migrate(&pool).await.unwrap();
             notification::migrate(&pool).await.unwrap();
@@ -857,7 +953,6 @@ mod tests {
             drying::migrate(&pool).await.unwrap();
             farming::migrate(&pool).await.unwrap();
             data_export::migrate(&pool).await.unwrap();
-            let config = config(Environment::Production);
             let gateways = gateways();
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
@@ -865,7 +960,7 @@ mod tests {
                 crate::subscribers(&pool, &config, messages.clone(), &gateways),
             );
             Self {
-                router: build(pool.clone(), &config, &gateways, openapi::spec()),
+                router: build(pool.clone(), &config, &gateways, openapi::spec()).unwrap(),
                 pool,
                 dispatcher,
                 messages,
@@ -3865,7 +3960,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
         let removed_company = format!("/companies/{}/purge", Uuid::now_v7());
         let request = |path: &str| {
             Request::post(path)
@@ -4786,7 +4882,8 @@ mod tests {
             &config(Environment::Development),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         for path in ["/docs", "/openapi.json"] {
             let response = get_path(router.clone(), path).await;
@@ -4831,7 +4928,8 @@ mod tests {
             &config(Environment::Production),
             &gateways(),
             openapi::spec(),
-        );
+        )
+        .unwrap();
 
         for path in ["/docs", "/openapi.json"] {
             let response = get_path(router.clone(), path).await;
@@ -4892,5 +4990,660 @@ mod tests {
         .unwrap();
         assert_eq!(session_ip.as_deref(), Some("203.0.113.51"));
         assert_eq!(audited, ["203.0.113.51", "203.0.113.50"]);
+    }
+
+    const MCP_URL: &str = "https://mcp.example.com/mcp";
+    const MCP_SECRET: &str = "an-introspection-secret-of-32-chars!!";
+    const CLIENT_ID: &str = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+    const REDIRECT_URI: &str = "https://claude.ai/api/mcp/auth_callback";
+    const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+    fn assistant_config(resource: &str) -> Config {
+        Config {
+            assistant: Some(auth::AssistantSettings {
+                issuer: "https://api.example.com".to_string(),
+                app_url: "https://app.example.com".to_string(),
+                resource: resource.to_string(),
+                redirect_uris: vec![REDIRECT_URI.to_string()],
+                introspection_secret: MCP_SECRET.to_string(),
+            }),
+            ..config(Environment::Production)
+        }
+    }
+
+    async fn send_form(
+        router: &Router,
+        path: &str,
+        authorization: Option<&str>,
+        form: &[(&str, &str)],
+    ) -> (StatusCode, Value) {
+        let mut builder =
+            Request::post(path).header("content-type", "application/x-www-form-urlencoded");
+        if let Some(authorization) = authorization {
+            builder = builder.header("authorization", authorization);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                builder
+                    .body(Body::from(serde_urlencoded::to_string(form).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn mcp_get(
+        router: &Router,
+        path: &str,
+        token: &str,
+        secret: Option<&str>,
+    ) -> (StatusCode, Value) {
+        let mut builder = Request::get(path).header("authorization", format!("Bearer {token}"));
+        if let Some(secret) = secret {
+            builder = builder.header("x-mcp-secret", secret);
+        }
+        let response = router
+            .clone()
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    struct Connected {
+        api: Running,
+        session: String,
+        company: String,
+        access: String,
+    }
+
+    async fn connect_assistant(pool: PgPool) -> Connected {
+        let api = Running::start_with(pool, assistant_config(MCP_URL)).await;
+        let session = api.sign_up_and_log_in().await;
+        let company = api.company_of(&session).await;
+        let (status, _, body) = api
+            .call(
+                "PUT",
+                "/company/assistant",
+                Some(&session),
+                Some(&company),
+                Some(json!({ "enabled": true })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        let query = serde_urlencoded::to_string([
+            ("response_type", "code"),
+            ("client_id", CLIENT_ID),
+            ("redirect_uri", REDIRECT_URI),
+            ("state", "xyz"),
+            ("code_challenge", CHALLENGE),
+            ("code_challenge_method", "S256"),
+            ("scope", "read"),
+            ("resource", MCP_URL),
+        ])
+        .unwrap();
+        let response = api
+            .router
+            .clone()
+            .oneshot(
+                Request::get(format!("/oauth/authorize?{query}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let request = response.headers()["location"]
+            .to_str()
+            .unwrap()
+            .strip_prefix("https://app.example.com/conectar-assistente?request=")
+            .unwrap()
+            .to_string();
+
+        let consent = format!("/auth/assistant/authorizations/{request}/consent");
+        let response = api
+            .router
+            .clone()
+            .oneshot(
+                Request::post(&consent)
+                    .header("cookie", format!("session={session}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({ "company_id": company, "scope": "read" }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let (status, _, allowed) = api
+            .call(
+                "POST",
+                &consent,
+                Some(&session),
+                None,
+                Some(json!({ "company_id": company, "scope": "read" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{allowed}");
+        let redirect_to = allowed["data"]["redirect_to"].as_str().unwrap();
+        let pairs: Vec<(String, String)> =
+            serde_urlencoded::from_str(redirect_to.split_once('?').unwrap().1).unwrap();
+        let code = pairs
+            .iter()
+            .find(|(name, _)| name == "code")
+            .unwrap()
+            .1
+            .clone();
+
+        let (status, issued) = send_form(
+            &api.router,
+            "/oauth/token",
+            None,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", REDIRECT_URI),
+                ("client_id", CLIENT_ID),
+                ("code_verifier", VERIFIER),
+                ("resource", MCP_URL),
+            ],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{issued}");
+        let access = issued["access_token"].as_str().unwrap().to_string();
+        Connected {
+            api,
+            session,
+            company,
+            access,
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_assistant_connects_reads_through_the_mcp_and_stops_after_the_revocation(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            company,
+            access,
+            ..
+        } = connect_assistant(pool).await;
+
+        let (status, active) = send_form(
+            &api.router,
+            "/oauth/introspect",
+            Some(&format!("Bearer {MCP_SECRET}")),
+            &[("token", &access)],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(active["active"], true);
+        assert_eq!(active["aud"], MCP_URL);
+        assert_eq!(active["company_id"], company.as_str());
+
+        let (status, partners) = mcp_get(&api.router, "/partners", &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::OK, "{partners}");
+        assert!(partners["data"].is_array());
+
+        let (status, _) = send_form(
+            &api.router,
+            "/oauth/revoke",
+            None,
+            &[("token", &access), ("client_id", CLIENT_ID)],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, body) = mcp_get(&api.router, "/partners", &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    }
+
+    #[sqlx::test]
+    async fn the_assistant_reads_only_its_connection_s_company_and_each_read_is_recorded_via_the_assistant(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool).await;
+        let (status, _, other) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&session),
+                None,
+                Some(json!({
+                    "name": "Cerealista Outra Safra",
+                    "document": "11.444.777/0001-61",
+                    "kind": "grain_merchant"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{other}");
+        let other = other["data"]["id"].as_str().unwrap().to_string();
+        let (status, _, partner) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&other),
+                Some(json!({
+                    "name": "João da Silva",
+                    "phone": "(14) 98888-7777",
+                    "document": "529.982.247-25",
+                    "types": ["producer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+
+        let response = api
+            .router
+            .clone()
+            .oneshot(
+                Request::get("/partners")
+                    .header("authorization", format!("Bearer {access}"))
+                    .header("x-mcp-secret", MCP_SECRET)
+                    .header("x-company-id", &other)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let partners: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(partners["data"], json!([]), "{partners}");
+
+        api.dispatcher.deliver_pending().await;
+        let request_id: Uuid = headers["x-request-id"].to_str().unwrap().parse().unwrap();
+        let (recorded_company, connection): (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+            "SELECT company_id, assistant_connection_id FROM audit.request_records
+             WHERE request_id = $1",
+        )
+        .bind(request_id)
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(recorded_company, Some(company.parse().unwrap()));
+        assert!(connection.is_some());
+    }
+
+    #[sqlx::test]
+    async fn an_assistant_token_needs_the_mcp_secret_and_the_mcp_audience(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant(pool).await;
+
+        for secret in [None, Some("another-secret-of-at-least-32-characters")] {
+            let (status, _) = mcp_get(&api.router, "/partners", &access, secret).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{secret:?}");
+        }
+        let elsewhere = build(
+            api.pool.clone(),
+            &assistant_config("https://other.example.com/mcp"),
+            &gateways(),
+            openapi::spec(),
+        )
+        .unwrap();
+        let (status, _) = mcp_get(&elsewhere, "/partners", &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) = mcp_get(&api.router, "/partners", &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn an_owner_s_assistant_is_never_owner_reads_only_its_scope_and_writes_nothing(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool).await;
+
+        let (status, _, _) = api
+            .call(
+                "GET",
+                "/integration-keys",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) =
+            mcp_get(&api.router, "/integration-keys", &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        let response = api
+            .router
+            .clone()
+            .oneshot(
+                Request::patch("/me")
+                    .header("authorization", format!("Bearer {access}"))
+                    .header("x-mcp-secret", MCP_SECRET)
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({ "name": "Outro" }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let name: String = sqlx::query_scalar("SELECT name FROM party.users")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(name, "Dora");
+    }
+
+    #[sqlx::test]
+    async fn losing_the_membership_fails_the_next_call_and_revokes_the_connection(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant(pool).await;
+        sqlx::query("UPDATE party.members SET deleted_at = now()")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+
+        let (status, _) = mcp_get(&api.router, "/partners", &access, Some(MCP_SECRET)).await;
+
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let revoked: bool =
+            sqlx::query_scalar("SELECT revoked_at IS NOT NULL FROM auth.assistant_connections")
+                .fetch_one(&api.pool)
+                .await
+                .unwrap();
+        assert!(revoked);
+    }
+
+    #[sqlx::test]
+    async fn a_disabled_assistant_fails_the_next_call_before_its_event_is_delivered(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant(pool).await;
+        sqlx::query("UPDATE party.companies SET assistant_enabled = false")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+
+        let (status, _) = mcp_get(&api.router, "/partners", &access, Some(MCP_SECRET)).await;
+
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn the_mcp_gets_the_company_s_employees_removed_ones_included_and_nobody_else_does(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool).await;
+        let (status, _, created) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "name": "José da Silva",
+                    "document": "111.444.777-35",
+                    "phone": "(14) 96666-6666",
+                    "types": ["employee"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let id = created["data"]["id"].as_str().unwrap();
+        let (status, _, _) = api
+            .call(
+                "DELETE",
+                &format!("/partners/{id}"),
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert!(status.is_success(), "{status}");
+
+        let (status, employees) = mcp_get(
+            &api.router,
+            "/assistant/employees",
+            &access,
+            Some(MCP_SECRET),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            employees,
+            json!({ "data": [{ "id": id, "name": "José da Silva", "document": "11144477735" }] })
+        );
+        let (status, _, _) = api
+            .call(
+                "GET",
+                "/assistant/employees",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = mcp_get(&api.router, "/assistant/employees", &access, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn the_mcp_gets_former_employees_whose_employee_type_was_removed(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool.clone()).await;
+        let mut ids = Vec::new();
+        for (name, document, phone) in [
+            ("Ana Lima", "529.982.247-25", "(14) 95555-5555"),
+            ("Rui Costa", "390.533.447-05", "(14) 94444-4444"),
+        ] {
+            let (status, _, created) = api
+                .call(
+                    "POST",
+                    "/partners",
+                    Some(&session),
+                    Some(&company),
+                    Some(json!({
+                        "name": name,
+                        "document": document,
+                        "phone": phone,
+                        "types": ["producer"]
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            ids.push(
+                created["data"]["id"]
+                    .as_str()
+                    .unwrap()
+                    .parse::<Uuid>()
+                    .unwrap(),
+            );
+        }
+        let company_id: Uuid = company.parse().unwrap();
+        sqlx::query(
+            "INSERT INTO staff.employees
+               (id, company_id, partner_id, kind, job_title, admitted_on, terminated_on, version,
+                created_at)
+             VALUES ($1, $2, $3, 'registered', 'Operador', '2025-01-01', '2025-06-01', 1, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(ids[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+        let category_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ($1, $2, 'Folha', 'expense', now())",
+        )
+        .bind(category_id)
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.employee_payments
+               (id, company_id, employee_id, kind, reference_month, amount, due_on, category_id,
+                status, created_at)
+             VALUES ($1, $2, $3, 'salary', '2026-09-01', 100, '2026-10-05', $4, 'registered', now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(ids[1])
+        .bind(category_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (status, employees) = mcp_get(
+            &api.router,
+            "/assistant/employees",
+            &access,
+            Some(MCP_SECRET),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK, "{employees}");
+        let mut found: Vec<&str> = employees["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|employee| employee["name"].as_str().unwrap())
+            .collect();
+        found.sort();
+        assert_eq!(found, ["Ana Lima", "Rui Costa"]);
+    }
+
+    #[test]
+    fn every_read_permission_is_in_an_assistant_scope_or_never_granted() {
+        let granted: Vec<&str> = auth::assistant_scope_permissions()
+            .into_iter()
+            .flat_map(|(_, permissions)| permissions.iter().copied())
+            .collect();
+        for permission in permission_catalog()
+            .iter()
+            .filter(|permission| permission.ends_with(":read"))
+        {
+            assert!(
+                granted.contains(permission)
+                    || auth::ASSISTANT_NEVER_GRANTED
+                        .iter()
+                        .any(|never| permission.starts_with(never)),
+                "{permission}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_read_in_the_spec_is_classified_open_or_closed_to_the_assistant() {
+        let spec = serde_json::to_value(openapi::spec()).unwrap();
+        let classified: std::collections::BTreeMap<&str, &str> =
+            include_str!("../../assistant-reads.txt")
+                .lines()
+                .filter_map(|line| line.split_once(' '))
+                .map(|(id, class)| (id, class.trim()))
+                .collect();
+        let mut reads = std::collections::BTreeSet::new();
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            let Some(operation_id) = methods["get"]["operationId"].as_str() else {
+                continue;
+            };
+            reads.insert(operation_id);
+            let concrete: String = path
+                .split('/')
+                .map(|segment| {
+                    if segment.starts_with('{') {
+                        "x"
+                    } else {
+                        segment
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/");
+            let closed = match classified.get(operation_id) {
+                Some(&"open") => false,
+                Some(&"closed") => true,
+                other => panic!(
+                    "classify {operation_id} ({path}) as open or closed in backend/assistant-reads.txt, not {other:?}"
+                ),
+            };
+            assert_eq!(
+                middleware::is_closed_to_assistant(&concrete),
+                closed,
+                "{operation_id} {path}"
+            );
+        }
+        let stale: Vec<_> = classified
+            .keys()
+            .filter(|id| !reads.contains(*id))
+            .collect();
+        assert!(stale.is_empty(), "not GET reads in the spec: {stale:?}");
+    }
+
+    #[sqlx::test]
+    async fn the_api_refuses_an_assistant_token_on_routes_outside_the_module_reads(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool).await;
+        for path in [
+            "/companies",
+            "/auth/sessions",
+            "/me/contact-changes",
+            "/company-exports",
+            "/assistant-connections?view=own",
+            "/members",
+            "/change-records",
+            "/request-records",
+            "/integration-keys",
+            "/permissions",
+            "/fiscal-profile",
+            "/employees",
+            "/time-punches",
+            "/employee-payments",
+        ] {
+            let (status, body) = mcp_get(&api.router, path, &access, Some(MCP_SECRET)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {body}");
+        }
+        for path in ["/companies", "/auth/sessions", "/permissions"] {
+            let (status, _, _) = api
+                .call("GET", path, Some(&session), Some(&company), None)
+                .await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+        }
+        for path in ["/me", "/company", "/partners"] {
+            let (status, body) = mcp_get(&api.router, path, &access, Some(MCP_SECRET)).await;
+            assert_eq!(status, StatusCode::OK, "{path} {body}");
+        }
     }
 }

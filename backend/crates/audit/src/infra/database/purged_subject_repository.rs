@@ -226,8 +226,10 @@ mod tests {
     };
     use crate::application::usecases::fixtures::{
         change_record, change_record_fields, inbox, minutes_ago, request_record,
+        request_record_fields,
     };
     use crate::enterprise::entities::change_record::ANONYMIZED;
+    use crate::enterprise::entities::request_record::RequestRecord;
     use crate::infra::database::change_record_repository::PgChangeRecordRepository;
     use crate::infra::database::request_record_repository::PgRequestRecordRepository;
     use crate::infra::database::testing::{migrate, outbox_payloads};
@@ -393,6 +395,39 @@ mod tests {
             })
             .unwrap();
         assert_eq!(untouched.anonymized_at(), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purged_user_keeps_the_assistant_connection_of_its_records(pool: PgPool) {
+        let db = Db::new(pool).await;
+        let (company_id, user_id, connection_id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let mut request =
+            request_record_fields(Some(company_id), CallerKind::User(user_id), minutes_ago(2));
+        request.assistant_connection_id = Some(connection_id);
+        db.requests
+            .register(RequestRecord::new(request).unwrap(), Utc::now(), &inbox())
+            .await
+            .unwrap();
+        let mut change =
+            change_record_fields(Some(company_id), CallerKind::User(user_id), minutes_ago(1));
+        change.assistant_connection_id = Some(connection_id);
+        db.change(ChangeRecord::new(change).unwrap()).await;
+
+        let counts = db.anonymize(PurgedSubject::user(user_id)).await.unwrap();
+
+        assert_eq!(counts.request_records, 1);
+        assert_eq!(counts.change_records, 1);
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM audit.request_records
+                     WHERE assistant_connection_id = $1 AND anonymized_at IS NOT NULL)
+                  + (SELECT count(*) FROM audit.change_records
+                     WHERE assistant_connection_id = $1 AND anonymized_at IS NOT NULL)",
+        )
+        .bind(connection_id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(kept, 2);
     }
 
     #[sqlx::test(migrations = false)]

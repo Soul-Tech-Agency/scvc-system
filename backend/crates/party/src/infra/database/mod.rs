@@ -483,6 +483,7 @@ mod tests {
                 name: source.name().to_string(),
                 document: source.document().clone(),
                 kind: source.kind(),
+                assistant_enabled: false,
                 version: 1,
                 created_at: instant,
                 deleted_at: None,

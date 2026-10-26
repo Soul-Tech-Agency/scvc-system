@@ -33,6 +33,8 @@ pub struct ChangeRecordData {
     before: Option<serde_json::Value>,
     #[schema(required = true, value_type = Option<Object>)]
     after: Option<serde_json::Value>,
+    #[schema(required = true)]
+    assistant_connection_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     #[schema(required = true)]
     anonymized_at: Option<DateTime<Utc>>,
@@ -52,6 +54,7 @@ impl From<&Named<ChangeRecord>> for ChangeRecordData {
             entity_id: record.entity_id(),
             before: record.before().cloned(),
             after: record.after().cloned(),
+            assistant_connection_id: record.assistant_connection_id(),
             occurred_at: record.occurred_at(),
             anonymized_at: record.anonymized_at(),
         }

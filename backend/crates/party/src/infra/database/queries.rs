@@ -8,9 +8,9 @@ use uuid::Uuid;
 use super::partner_repository::{AddressRow, partner_types};
 use super::payment_account_repository::AccountRow;
 use super::{corrupt, stored_email};
-use crate::application::queries::company::CompanySummary;
+use crate::application::queries::company::{AssistantCompany, CompanySummary};
 use crate::application::queries::member::{MemberContact, MembershipSummary};
-use crate::application::queries::partner::{PartnerDetails, PartnerSummary};
+use crate::application::queries::partner::{EmployeePartner, PartnerDetails, PartnerSummary};
 use crate::application::queries::payment_account::PaymentAccountSummary;
 use crate::application::queries::user::{UserContact, UserSummary};
 use crate::enterprise::value_objects::contact::Contact;
@@ -58,6 +58,27 @@ pub async fn find_partners(
             })
         })
         .collect()
+}
+
+pub async fn find_employee_partners(
+    pool: &PgPool,
+    company_id: Uuid,
+    former_ids: &[Uuid],
+) -> Result<Vec<EmployeePartner>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, name, document FROM party.partners
+         WHERE company_id = $1 AND ('employee' = ANY(types) OR id = ANY($2))
+         ORDER BY id",
+    )
+    .bind(company_id)
+    .bind(former_ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, document)| EmployeePartner { id, name, document })
+        .collect())
 }
 
 pub async fn find_primary_payment_accounts(
@@ -162,6 +183,34 @@ pub async fn find_membership(
         })
     })
     .transpose()
+}
+
+pub async fn find_assistant_companies(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<AssistantCompany>, RepositoryError> {
+    let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
+        "SELECT c.id, c.name, m.role, c.assistant_enabled
+         FROM party.members m
+         JOIN party.companies c ON c.id = m.company_id
+         WHERE m.user_id = $1
+           AND m.deleted_at IS NULL AND c.deleted_at IS NULL
+         ORDER BY c.name, c.id",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|(company_id, name, role, assistant_enabled)| {
+            Ok(AssistantCompany {
+                company_id,
+                name,
+                owner: role.parse::<Role>().map_err(corrupt)? == Role::Owner,
+                assistant_enabled,
+            })
+        })
+        .collect()
 }
 
 pub async fn find_member_contacts(
@@ -428,6 +477,96 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn find_assistant_companies_lists_the_users_current_companies_by_name(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let companies = PgCompanyRepository::new(pool.clone());
+        let mut enabled = Company::new(
+            "Agro Alfa",
+            Document::new("39053344705").unwrap(),
+            CompanyKind::Farm,
+            f.owner.id(),
+        )
+        .unwrap();
+        enabled
+            .add_member(f.ana.id(), Role::Restricted, permissions(&[]))
+            .unwrap();
+        companies
+            .register(&enabled, &action(enabled.id()))
+            .await
+            .unwrap();
+        let mut stored = companies.find_by_id(enabled.id()).await.unwrap().unwrap();
+        stored.set_assistant_enabled(true);
+        companies
+            .save(&stored, &action(stored.id()), &[])
+            .await
+            .unwrap();
+        let mut left = Company::new(
+            "Agro Beta",
+            Document::new("12345678909").unwrap(),
+            CompanyKind::Farm,
+            f.owner.id(),
+        )
+        .unwrap();
+        let left_member = left
+            .add_member(f.ana.id(), Role::Restricted, permissions(&[]))
+            .unwrap()
+            .id();
+        left.remove_member(left_member).unwrap();
+        companies.register(&left, &action(left.id())).await.unwrap();
+        let mut removed = Company::new(
+            "Agro Gama",
+            Document::new("52998224725").unwrap(),
+            CompanyKind::Farm,
+            f.ana.id(),
+        )
+        .unwrap();
+        removed.remove();
+        companies
+            .register(&removed, &action(removed.id()))
+            .await
+            .unwrap();
+
+        let ana = find_assistant_companies(&pool, f.ana.id()).await.unwrap();
+        let owner = find_assistant_companies(&pool, f.owner.id()).await.unwrap();
+
+        assert_eq!(
+            ana,
+            [
+                AssistantCompany {
+                    company_id: enabled.id(),
+                    name: "Agro Alfa".to_string(),
+                    owner: false,
+                    assistant_enabled: true,
+                },
+                AssistantCompany {
+                    company_id: f.company.id(),
+                    name: "Cerealista Boa Safra".to_string(),
+                    owner: false,
+                    assistant_enabled: false,
+                },
+            ]
+        );
+        assert_eq!(
+            owner
+                .iter()
+                .map(|company| (company.name.as_str(), company.owner))
+                .collect::<Vec<_>>(),
+            [
+                ("Agro Alfa", true),
+                ("Agro Beta", true),
+                ("Cerealista Boa Safra", true)
+            ]
+        );
+        assert!(
+            find_assistant_companies(&pool, Uuid::now_v7())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn find_member_contacts_lists_each_member_with_the_owner_flag(pool: PgPool) {
         migrate(&pool).await;
         let f = fixture(&pool).await;
@@ -525,6 +664,68 @@ mod tests {
                 phone: f.ana.phone().clone(),
             }]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_employee_partners_includes_removed_and_former_ones_of_the_company_only(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut active = partner(f.company.id(), "João", "52998224725");
+        let mut removed = partner(f.company.id(), "Maria", "11144477735");
+        let producer = partner(f.company.id(), "Pedro", "39053344705");
+        for employee in [&mut active, &mut removed] {
+            employee
+                .change_types(vec![PartnerType::Producer, PartnerType::Employee])
+                .unwrap();
+        }
+        for partner in [&active, &removed, &producer] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+        removed.remove();
+        repository
+            .save(&removed, &action(removed.id()))
+            .await
+            .unwrap();
+
+        let mut found = find_employee_partners(&pool, f.company.id(), &[])
+            .await
+            .unwrap();
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        let with_former = find_employee_partners(&pool, f.company.id(), &[producer.id()])
+            .await
+            .unwrap();
+        let elsewhere = find_employee_partners(&pool, Uuid::now_v7(), &[producer.id()])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found,
+            [
+                EmployeePartner {
+                    id: active.id(),
+                    name: "João".to_string(),
+                    document: "52998224725".to_string(),
+                },
+                EmployeePartner {
+                    id: removed.id(),
+                    name: "Maria".to_string(),
+                    document: "11144477735".to_string(),
+                },
+            ]
+        );
+        assert_eq!(with_former.len(), 3);
+        assert!(
+            with_former
+                .iter()
+                .any(|partner| partner.id == producer.id())
+        );
+        assert!(elsewhere.is_empty());
     }
 
     #[sqlx::test(migrations = false)]

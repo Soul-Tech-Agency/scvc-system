@@ -23,6 +23,7 @@ pub struct ChangeRecord {
     personal_fields: Vec<String>,
     subject_ids: Vec<Uuid>,
     read_permission: Option<String>,
+    assistant_connection_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     anonymized_at: Option<DateTime<Utc>>,
 }
@@ -40,6 +41,7 @@ pub struct ChangeRecordFields {
     pub personal_fields: Vec<String>,
     pub subject_ids: Vec<Uuid>,
     pub read_permission: Option<String>,
+    pub assistant_connection_id: Option<Uuid>,
     pub occurred_at: DateTime<Utc>,
 }
 
@@ -78,6 +80,7 @@ impl ChangeRecord {
             personal_fields: fields.personal_fields,
             subject_ids: fields.subject_ids,
             read_permission: fields.read_permission,
+            assistant_connection_id: fields.assistant_connection_id,
             occurred_at: fields.occurred_at,
             anonymized_at,
         })
@@ -137,6 +140,10 @@ impl ChangeRecord {
 
     pub fn read_permission(&self) -> Option<&str> {
         self.read_permission.as_deref()
+    }
+
+    pub fn assistant_connection_id(&self) -> Option<Uuid> {
+        self.assistant_connection_id
     }
 
     pub fn occurred_at(&self) -> DateTime<Utc> {
@@ -248,6 +255,7 @@ mod tests {
             personal_fields: vec!["/name".to_string(), "/phone".to_string()],
             subject_ids: Vec::new(),
             read_permission: None,
+            assistant_connection_id: None,
             occurred_at: Utc::now(),
         }
     }

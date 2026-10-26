@@ -54,6 +54,7 @@ pub fn request_record_fields(
         duration_ms: 12,
         ip: Some("203.0.113.7".to_string()),
         user_agent: Some("Mozilla/5.0".to_string()),
+        assistant_connection_id: None,
         occurred_at,
     }
 }
@@ -84,6 +85,7 @@ pub fn change_record_fields(
         personal_fields: vec!["/name".to_string()],
         subject_ids: Vec::new(),
         read_permission: None,
+        assistant_connection_id: None,
         occurred_at,
     }
 }

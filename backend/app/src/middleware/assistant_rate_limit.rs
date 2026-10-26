@@ -1,0 +1,159 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
+use axum::middleware::Next;
+use axum::response::Response;
+use shared_kernel::Actor;
+use shared_kernel::http::error_response;
+use uuid::Uuid;
+
+use crate::middleware::rate_limit::RateLimiter;
+
+pub const TOO_MANY: &str = "Muitas solicitações do assistente. Tente novamente em instantes.";
+const LIMIT: usize = 60;
+const WINDOW: Duration = Duration::from_secs(60);
+pub const EMPLOYEES_PATH: &str = "/assistant/employees";
+
+#[derive(Clone)]
+pub struct AssistantRateLimit {
+    members: Arc<RateLimiter<(Uuid, Uuid)>>,
+    companies: Arc<RateLimiter<Uuid>>,
+}
+
+impl AssistantRateLimit {
+    pub fn new() -> Self {
+        Self {
+            members: RateLimiter::shared(LIMIT, WINDOW),
+            companies: RateLimiter::shared(LIMIT, WINDOW),
+        }
+    }
+}
+
+fn assistant_of(request: &Request) -> Option<(Uuid, Uuid)> {
+    let actor = request.extensions().get::<Actor>()?;
+    actor.caller().assistant_connection_id()?;
+    Some((actor.company_id(), actor.user_id()?))
+}
+
+pub async fn limit(
+    State(rate_limit): State<AssistantRateLimit>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let allowed = match assistant_of(&request) {
+        Some((company_id, user_id)) if request.uri().path() != EMPLOYEES_PATH => {
+            let now = Instant::now();
+            rate_limit.members.allow((company_id, user_id), now)
+                && rate_limit.companies.allow(company_id, now)
+        }
+        _ => true,
+    };
+
+    if allowed {
+        next.run(request).await
+    } else {
+        error_response(StatusCode::TOO_MANY_REQUESTS, "too_many_requests", TOO_MANY)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use axum::Router;
+    use axum::body::Body;
+    use axum::routing::get;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    fn router() -> Router {
+        Router::new()
+            .route("/things", get(|| async { "ok" }))
+            .route(EMPLOYEES_PATH, get(|| async { "ok" }))
+            .layer(axum::middleware::from_fn_with_state(
+                AssistantRateLimit::new(),
+                limit,
+            ))
+    }
+
+    fn actor(company_id: Uuid, user_id: Uuid, assistant: bool) -> Actor {
+        let actor = Actor::user(None, user_id, company_id, false, BTreeSet::new());
+        if assistant {
+            actor.with_assistant_connection(Uuid::now_v7())
+        } else {
+            actor
+        }
+    }
+
+    async fn statuses(router: &Router, path: &str, actor: &Actor, times: usize) -> Vec<StatusCode> {
+        let mut statuses = Vec::new();
+        for _ in 0..times {
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::get(path)
+                        .extension(actor.clone())
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            statuses.push(response.status());
+        }
+        statuses
+    }
+
+    #[tokio::test]
+    async fn a_member_s_assistant_makes_sixty_calls_a_minute_and_then_gets_429() {
+        let router = router();
+        let ana = actor(Uuid::now_v7(), Uuid::now_v7(), true);
+
+        let statuses = statuses(&router, "/things", &ana, 61).await;
+
+        assert!(
+            statuses[..60]
+                .iter()
+                .all(|status| *status == StatusCode::OK)
+        );
+        assert_eq!(statuses[60], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn the_company_s_budget_stops_every_member_s_assistant() {
+        let router = router();
+        let company_id = Uuid::now_v7();
+        let ana = actor(company_id, Uuid::now_v7(), true);
+        let bruno = actor(company_id, Uuid::now_v7(), true);
+        let other = actor(Uuid::now_v7(), Uuid::now_v7(), true);
+        statuses(&router, "/things", &ana, 30).await;
+        statuses(&router, "/things", &bruno, 30).await;
+
+        assert_eq!(
+            statuses(&router, "/things", &bruno, 1).await,
+            [StatusCode::TOO_MANY_REQUESTS]
+        );
+        assert_eq!(
+            statuses(&router, "/things", &other, 1).await,
+            [StatusCode::OK]
+        );
+    }
+
+    #[tokio::test]
+    async fn screens_and_the_employee_list_are_not_counted() {
+        let router = router();
+        let (company_id, user_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let screen = actor(company_id, user_id, false);
+        let assistant = actor(company_id, user_id, true);
+
+        let screens = statuses(&router, "/things", &screen, 70).await;
+        let employees = statuses(&router, EMPLOYEES_PATH, &assistant, 70).await;
+        let calls = statuses(&router, "/things", &assistant, 60).await;
+
+        for statuses in [screens, employees, calls] {
+            assert!(statuses.iter().all(|status| *status == StatusCode::OK));
+        }
+    }
+}

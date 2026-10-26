@@ -5,16 +5,30 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::gateways::client_metadata::{ClientMetadata, ClientMetadataGateway};
+pub use application::ports::assistant_companies::{AssistantCompany, AssistantCompanyDirectory};
 pub use application::ports::user_directory::{DirectoryUser, UserDirectory};
+pub use application::queries::assistant::AssistantTokenIdentity;
 pub use application::queries::integration_key::{IntegrationKeySummary, KeyIdentity};
 pub use application::queries::session::SessionIdentity;
+pub use enterprise::value_objects::assistant_scope::NEVER_GRANTED as ASSISTANT_NEVER_GRANTED;
 pub use enterprise::value_objects::contact::Contact;
 pub use enterprise::value_objects::login_code::code_secret::CodeSecret;
-pub use infra::Settings;
-pub use infra::database::queries::{authenticate_key, authenticate_session, find_integration_keys};
+pub use infra::database::queries::{
+    authenticate_assistant_token, authenticate_key, authenticate_session, find_integration_keys,
+};
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, ClientIp, CurrentSession, router};
-pub use infra::jobs::clean_up;
+pub use infra::gateways::client_metadata::HttpClientMetadataGateway;
+pub use infra::http::{ApiDoc, ClientIp, CurrentSession, assistant_router, router};
+pub use infra::jobs::{clean_up, revoke_assistant_connection};
+pub use infra::{AssistantSettings, Settings};
+
+pub fn assistant_scope_permissions() -> Vec<(&'static str, &'static [&'static str])> {
+    enterprise::value_objects::assistant_scope::AssistantScope::ALL
+        .iter()
+        .map(|scope| (scope.as_str(), scope.permissions()))
+        .collect()
+}
 
 pub const PERMISSIONS: &[&str] = &[
     "integration_key:create",

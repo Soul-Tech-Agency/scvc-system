@@ -94,7 +94,7 @@ async fn serve() -> Result<(), BoxError> {
     migrate(&pool).await?;
 
     let messages = message_gateway(&config.messaging)?;
-    let router = router::build(pool.clone(), &config, &gateways, openapi::spec());
+    let router = router::build(pool.clone(), &config, &gateways, openapi::spec())?;
     let shutdown = CancellationToken::new();
     let dispatcher = tokio::spawn(
         Dispatcher::new(

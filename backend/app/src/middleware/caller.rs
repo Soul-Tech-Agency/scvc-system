@@ -1,5 +1,5 @@
 use axum::extract::{Request, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use shared_kernel::http::{ActorUse, CompanyRejection};
@@ -15,6 +15,23 @@ use crate::middleware::company_kind::ActiveCompanyKind;
 use crate::middleware::request_id::RequestId;
 
 const COMPANY_HEADER: &str = "x-company-id";
+const CLOSED_TO_ASSISTANT: &[&str] = &[
+    "health",
+    ".well-known",
+    "oauth",
+    "auth",
+    "assistant-connections",
+    "integration-keys",
+    "change-records",
+    "request-records",
+    "company-exports",
+    "members",
+    "employees",
+    "employee-payments",
+    "time-punches",
+    "time-sheets",
+    "fiscal-profile",
+];
 
 #[derive(Clone)]
 pub struct Identify {
@@ -35,6 +52,7 @@ enum ActiveCompany {
 
 enum Rejection {
     KeyWithoutCompany,
+    AssistantRevoked,
     Repository(RepositoryError),
 }
 
@@ -47,7 +65,9 @@ impl From<RepositoryError> for Rejection {
 impl IntoResponse for Rejection {
     fn into_response(self) -> Response {
         match self {
-            Rejection::KeyWithoutCompany => UseCaseError::Unauthenticated.into_response(),
+            Rejection::KeyWithoutCompany | Rejection::AssistantRevoked => {
+                UseCaseError::Unauthenticated.into_response()
+            }
             Rejection::Repository(error) => UseCaseError::Repository(error).into_response(),
         }
     }
@@ -60,15 +80,32 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
         .get::<Identity>()
         .cloned()
         .unwrap_or(Identity::Anonymous);
-    let caller = Caller::new(request_id, caller_kind(&identity));
+    let caller = match &identity {
+        Identity::Assistant { connection_id, .. } => {
+            Caller::new(request_id, caller_kind(&identity))
+                .with_assistant_connection(*connection_id)
+        }
+        _ => Caller::new(request_id, caller_kind(&identity)),
+    };
     let slot = request.extensions().get::<RecordSlot>().cloned();
     let record = |company: RecordedCompany| {
         if let Some(slot) = &slot {
             slot.fill(&caller, company);
         }
     };
-    if let Identity::Integration { company_id, .. } = &identity {
+    if let Identity::Integration { company_id, .. } | Identity::Assistant { company_id, .. } =
+        &identity
+    {
         record(RecordedCompany::Always(*company_id));
+    }
+
+    if matches!(identity, Identity::Assistant { .. })
+        && (!matches!(*request.method(), Method::GET | Method::HEAD)
+            || is_closed_to_assistant(request.uri().path()))
+    {
+        let mut response = UseCaseError::Forbidden("assistant").into_response();
+        response.extensions_mut().insert(caller);
+        return response;
     }
 
     if let Some(ip) = client_ip::of(&request) {
@@ -124,10 +161,25 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
     response
 }
 
+pub fn is_closed_to_assistant(path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').skip(1).collect();
+    match segments.as_slice() {
+        ["companies", ..] | ["permissions", ..] | ["purchase-requests", "person-names", ..] => true,
+        ["me", _, ..] => true,
+        ["invoices", _, "pdf" | "xml", ..] => true,
+        ["partners", _, "payment-accounts", ..] => true,
+        ["observations", _, "attachments", ..] => true,
+        [root, ..] => CLOSED_TO_ASSISTANT.contains(root),
+        [] => false,
+    }
+}
+
 fn caller_kind(identity: &Identity) -> CallerKind {
     match identity {
         Identity::Anonymous => CallerKind::Anonymous,
-        Identity::User { user_id, .. } => CallerKind::User(*user_id),
+        Identity::User { user_id, .. } | Identity::Assistant { user_id, .. } => {
+            CallerKind::User(*user_id)
+        }
         Identity::Integration { key_id, .. } => CallerKind::Integration(*key_id),
     }
 }
@@ -177,6 +229,47 @@ async fn active_company(
                 company.kind,
             ))
         }
+        Identity::Assistant {
+            user_id,
+            company_id,
+            connection_id,
+            permissions,
+        } => {
+            let Some(membership) = party::find_membership(pool, *company_id, *user_id).await?
+            else {
+                revoke(pool, request_id, *company_id, *connection_id).await;
+                return Err(Rejection::AssistantRevoked);
+            };
+            let enabled = party::find_assistant_companies(pool, *user_id)
+                .await?
+                .iter()
+                .any(|company| company.company_id == *company_id && company.assistant_enabled);
+            if !enabled {
+                return Err(Rejection::AssistantRevoked);
+            }
+            let permissions = if membership.owner {
+                permissions.clone()
+            } else {
+                membership
+                    .permissions
+                    .intersection(permissions)
+                    .cloned()
+                    .collect()
+            };
+            Ok(ActiveCompany::Resolved(
+                Actor::user(request_id, *user_id, *company_id, false, permissions)
+                    .with_assistant_connection(*connection_id),
+                membership.company_kind,
+            ))
+        }
+    }
+}
+
+async fn revoke(pool: &PgPool, request_id: Option<Uuid>, company_id: Uuid, connection_id: Uuid) {
+    if let Err(error) =
+        auth::revoke_assistant_connection(pool.clone(), request_id, company_id, connection_id).await
+    {
+        tracing::error!(%connection_id, %error, "assistant connection not revoked");
     }
 }
 
@@ -205,6 +298,53 @@ mod tests {
             headers.insert(COMPANY_HEADER, HeaderValue::from_str(value).unwrap());
         }
         headers
+    }
+
+    #[test]
+    fn the_assistant_reaches_module_reads_but_not_accounts_audit_exports_or_employees() {
+        for path in [
+            "/companies",
+            "/permissions",
+            "/purchase-requests/person-names",
+            "/me/contact-changes",
+            "/auth/sessions",
+            "/auth/assistant/authorizations/x",
+            "/assistant-connections",
+            "/integration-keys/x",
+            "/change-records",
+            "/request-records/x",
+            "/company-exports",
+            "/company-exports/x/download",
+            "/members/x",
+            "/employees/me/time-sheets/2026-10",
+            "/employee-payments/summary",
+            "/time-punches",
+            "/time-sheets/day",
+            "/fiscal-profile",
+            "/invoices/x/pdf",
+            "/invoices/x/xml",
+            "/partners/x/payment-accounts/y",
+            "/observations/x/attachments/y/preview",
+            "/health",
+            "/.well-known/oauth-authorization-server",
+            "/oauth/authorize",
+        ] {
+            assert!(is_closed_to_assistant(path), "{path}");
+        }
+        for path in [
+            "/me",
+            "/company",
+            "/partners",
+            "/partners/x",
+            "/invoices/x",
+            "/observations/x",
+            "/purchase-requests",
+            "/assistant/employees",
+            "/titles",
+            "/field-costs",
+        ] {
+            assert!(!is_closed_to_assistant(path), "{path}");
+        }
     }
 
     #[test]

@@ -22,6 +22,7 @@ use crate::application::usecases::company::request_purge::{
     RequestCompanyPurgeRequest, RequestRemovedCompanyPurgeRequest,
 };
 use crate::application::usecases::company::update::UpdateCompanyRequest;
+use crate::application::usecases::company::update_assistant::UpdateCompanyAssistantRequest;
 use crate::enterprise::entities::company::Company;
 use crate::enterprise::entities::company_purge_request::CompanyPurgeRequest;
 use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus as PurgeStatus;
@@ -136,6 +137,12 @@ pub struct UpdateCompanyBody {
     name: Option<String>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateCompanyAssistantBody {
+    enabled: bool,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MembershipData {
     member_id: Uuid,
@@ -151,6 +158,7 @@ pub struct CompanyData {
     #[schema(example = "11222333000181")]
     document: String,
     kind: CompanyKind,
+    assistant_enabled: bool,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -179,6 +187,7 @@ impl CompanyData {
             name: company.name().to_string(),
             document: company.document().as_str().to_string(),
             kind: company.kind(),
+            assistant_enabled: company.assistant_enabled(),
             created_at: company.created_at(),
             deleted_at: company.deleted_at(),
             membership,
@@ -337,6 +346,40 @@ pub async fn update(
     let response = usecases
         .update_company
         .handle(&actor, UpdateCompanyRequest { name: request.name })
+        .await?;
+    Ok(body(&response.data, actor.caller()))
+}
+
+#[utoipa::path(
+    put,
+    path = "/company/assistant",
+    operation_id = "party_company_update_assistant",
+    tag = "party",
+    security(("session" = []), ("integration_key" = [])),
+    request_body = UpdateCompanyAssistantBody,
+    responses(
+        (status = 200, description = "The company with `assistant_enabled` set; the same value as stored changes nothing. Disabling it ends every assistant connection of the company", body = CompanyBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only an owner enables or disables the assistant; an integration key never does (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The company was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update_assistant(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiJson(request): ApiJson<UpdateCompanyAssistantBody>,
+) -> Result<Json<CompanyBody>, UseCaseError> {
+    let response = usecases
+        .update_company_assistant
+        .handle(
+            &actor,
+            UpdateCompanyAssistantRequest {
+                enabled: request.enabled,
+            },
+        )
         .await?;
     Ok(body(&response.data, actor.caller()))
 }

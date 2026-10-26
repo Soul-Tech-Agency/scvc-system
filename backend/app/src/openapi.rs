@@ -219,7 +219,7 @@ mod tests {
                         .parse::<u16>()
                         .map(|status| status >= 400)
                         .unwrap_or(false);
-                    if is_error {
+                    if is_error && !matches!(path.as_str(), "/oauth/token" | "/oauth/revoke") {
                         assert_eq!(
                             response["content"]["application/json"]["schema"]["$ref"],
                             "#/components/schemas/ErrorBody",
@@ -389,7 +389,7 @@ mod tests {
                 if operation["security"].is_array() {
                     assert!(has("401"), "{method} {path} has no 401");
                 }
-                if takes_input {
+                if takes_input && path != "/oauth/introspect" {
                     assert!(has("400"), "{method} {path} has no 400");
                 }
                 if is_paged {

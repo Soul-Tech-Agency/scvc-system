@@ -1,3 +1,4 @@
+mod assistant_rate_limit;
 mod audit;
 mod authentication;
 mod caller;
@@ -20,6 +21,9 @@ use sqlx::PgPool;
 
 use crate::config::{Config, Environment};
 
+pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
+#[cfg(test)]
+pub use caller::is_closed_to_assistant;
 pub use timeout::is_upload;
 
 pub fn apply(router: Router, config: &Config, pool: &PgPool) -> Router {
@@ -33,6 +37,10 @@ fn apply_with(
     timeouts: timeout::Timeouts,
 ) -> Router {
     router
+        .layer(from_fn_with_state(
+            assistant_rate_limit::AssistantRateLimit::new(),
+            assistant_rate_limit::limit,
+        ))
         .layer(from_fn_with_state(
             user_rate_limit::UserRateLimit::new(),
             user_rate_limit::limit,
@@ -54,11 +62,16 @@ fn apply_with(
             csrf::check,
         ))
         .layer(from_fn_with_state(
-            pool.clone(),
+            authentication::Authenticate::new(pool.clone(), config.assistant.as_ref()),
             authentication::authenticate,
         ))
         .layer(from_fn_with_state(
-            rate_limit::RateLimit::new(),
+            rate_limit::RateLimit::new(
+                config
+                    .assistant
+                    .as_ref()
+                    .map(|settings| settings.introspection_secret.as_str()),
+            ),
             rate_limit::limit,
         ))
         .layer(from_fn_with_state(timeouts, timeout::limit))
@@ -97,6 +110,7 @@ mod tests {
 
     fn config() -> Config {
         Config {
+            assistant: None,
             database_url: String::new(),
             database_max_connections: 20,
             bind_address: "127.0.0.1:0".parse().unwrap(),

@@ -33,6 +33,8 @@ pub struct RequestRecordData {
     status: i16,
     #[schema(example = 42)]
     duration_ms: i32,
+    #[schema(required = true)]
+    assistant_connection_id: Option<Uuid>,
     #[schema(required = true, example = "203.0.113.7")]
     ip: Option<String>,
     #[schema(required = true)]
@@ -56,6 +58,7 @@ impl From<&Named<RequestRecord>> for RequestRecordData {
             params: record.params().clone(),
             status: record.status(),
             duration_ms: record.duration_ms(),
+            assistant_connection_id: record.assistant_connection_id(),
             ip: record.ip().map(str::to_string),
             user_agent: record.user_agent().map(str::to_string),
             occurred_at: record.occurred_at(),
@@ -81,6 +84,8 @@ pub struct RequestRecordSummaryData {
     status: i16,
     #[schema(example = 42)]
     duration_ms: i32,
+    #[schema(required = true)]
+    assistant_connection_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     #[schema(required = true)]
     anonymized_at: Option<DateTime<Utc>>,
@@ -99,6 +104,7 @@ impl From<&Named<RequestRecord>> for RequestRecordSummaryData {
             route: record.route().to_string(),
             status: record.status(),
             duration_ms: record.duration_ms(),
+            assistant_connection_id: record.assistant_connection_id(),
             occurred_at: record.occurred_at(),
             anonymized_at: record.anonymized_at(),
         }

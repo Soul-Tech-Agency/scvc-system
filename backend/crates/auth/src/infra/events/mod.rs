@@ -1,3 +1,4 @@
+mod assistant_connections;
 mod company_purge_requested;
 mod company_purged;
 mod company_removed;
@@ -12,6 +13,8 @@ use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
 use super::Settings;
+use crate::application::usecases::assistant::purge_of::PurgeConnectionsUseCase;
+use crate::application::usecases::assistant::revoke_of::RevokeConnectionsUseCase;
 use crate::application::usecases::integration_key::purge_of_company::PurgeCompanyKeysUseCase;
 use crate::application::usecases::integration_key::revoke_of_company::RevokeCompanyKeysUseCase;
 use crate::application::usecases::login_code::send_company_purge_code::SendCompanyPurgeCodeUseCase;
@@ -19,10 +22,12 @@ use crate::application::usecases::login_code::send_contact_change_code::SendCont
 use crate::application::usecases::login_code::send_sign_up_code::SendSignUpCodeUseCase;
 use crate::application::usecases::purge_user_credentials::PurgeUserCredentialsUseCase;
 use crate::application::usecases::session::end_of_user::EndUserSessionsUseCase;
+use crate::infra::database::assistant_repository::PgAssistantRepository;
 use crate::infra::database::credential_repository::PgCredentialRepository;
 use crate::infra::database::integration_key_repository::PgIntegrationKeyRepository;
 use crate::infra::database::login_code_repository::PgLoginCodeRepository;
 use crate::infra::database::session_repository::PgSessionRepository;
+use assistant_connections::AssistantConnectionsSubscriber;
 use company_purge_requested::CompanyPurgeRequestedSubscriber;
 use company_purged::CompanyPurgedSubscriber;
 use company_removed::CompanyRemovedSubscriber;
@@ -35,7 +40,8 @@ pub fn subscribers(pool: PgPool, settings: Settings) -> Vec<Arc<dyn EventSubscri
     let login_codes = Arc::new(PgLoginCodeRepository::new(pool.clone()));
     let sessions = Arc::new(PgSessionRepository::new(pool.clone()));
     let credentials = Arc::new(PgCredentialRepository::new(pool.clone()));
-    let keys = Arc::new(PgIntegrationKeyRepository::new(pool));
+    let keys = Arc::new(PgIntegrationKeyRepository::new(pool.clone()));
+    let assistant = Arc::new(PgAssistantRepository::new(pool));
 
     vec![
         Arc::new(UserRegisteredSubscriber::new(
@@ -62,6 +68,21 @@ pub fn subscribers(pool: PgPool, settings: Settings) -> Vec<Arc<dyn EventSubscri
         Arc::new(CompanyPurgedSubscriber::new(PurgeCompanyKeysUseCase::new(
             keys,
         ))),
+        Arc::new(AssistantConnectionsSubscriber::company_assistant_disabled(
+            RevokeConnectionsUseCase::new(assistant.clone()),
+        )),
+        Arc::new(AssistantConnectionsSubscriber::company_removed(
+            RevokeConnectionsUseCase::new(assistant.clone()),
+        )),
+        Arc::new(AssistantConnectionsSubscriber::user_removed(
+            RevokeConnectionsUseCase::new(assistant.clone()),
+        )),
+        Arc::new(AssistantConnectionsSubscriber::company_purged(
+            PurgeConnectionsUseCase::new(assistant.clone()),
+        )),
+        Arc::new(AssistantConnectionsSubscriber::user_purged(
+            PurgeConnectionsUseCase::new(assistant),
+        )),
     ]
 }
 
@@ -96,6 +117,14 @@ mod tests {
                 ("auth.UserPurged", "UserPurged"),
                 ("auth.CompanyRemoved", "CompanyRemoved"),
                 ("auth.CompanyPurged", "CompanyPurged"),
+                (
+                    "auth.assistant.CompanyAssistantDisabled",
+                    "CompanyAssistantDisabled"
+                ),
+                ("auth.assistant.CompanyRemoved", "CompanyRemoved"),
+                ("auth.assistant.UserRemoved", "UserRemoved"),
+                ("auth.assistant.CompanyPurged", "CompanyPurged"),
+                ("auth.assistant.UserPurged", "UserPurged"),
             ]
         );
     }
@@ -105,9 +134,14 @@ mod tests {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
 
         for subscriber in subscribers(pool, settings()) {
-            assert_eq!(
-                subscriber.name(),
-                format!("auth.{}", subscriber.event_type())
+            assert!(
+                [
+                    format!("auth.{}", subscriber.event_type()),
+                    format!("auth.assistant.{}", subscriber.event_type()),
+                ]
+                .contains(&subscriber.name().to_string()),
+                "{}",
+                subscriber.name()
             );
         }
     }
