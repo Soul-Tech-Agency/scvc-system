@@ -26,6 +26,7 @@ use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentSt
 use crate::enterprise::value_objects::freight_method::FreightMethod;
 use crate::enterprise::value_objects::freight_terms::FreightTerms;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
+use crate::enterprise::value_objects::owner_group::OwnerGroup;
 use crate::enterprise::value_objects::paid_days::days_of;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -65,6 +66,9 @@ const BROKERAGES: &str = "financeiro/corretagens.csv";
 const COMMISSIONS: &str = "financeiro/comissoes.csv";
 const QUALITY_STANDARDS: &str = "financeiro/padroes_de_classificacao.csv";
 const CONTRACT_QUALITY_ITEMS: &str = "financeiro/classificacao_dos_contratos.csv";
+const HARVEST_CLOSINGS: &str = "financeiro/fechamentos_de_safra.csv";
+const HARVEST_CLOSING_OWNERS: &str = "financeiro/saldos_dos_fechamentos.csv";
+const HARVEST_CLOSING_TICKETS: &str = "financeiro/tickets_das_sobras.csv";
 
 const PAGE_ROWS: i64 = 1_000;
 const FIRST_LINE: (Uuid, i16) = (Uuid::nil(), 0);
@@ -107,6 +111,9 @@ pub async fn export_company(
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
         employee_payments(&mut tx, company_id).await?,
         shareholders(&mut tx, company_id).await?,
+        harvest_closings(&mut tx, company_id).await?,
+        harvest_closing_owners(&mut tx, company_id).await?,
+        harvest_closing_tickets(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -1423,6 +1430,245 @@ async fn shareholders(
         csv.row([CsvField::uuid(id)]);
     }
     csv.finish(SHAREHOLDERS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct HarvestClosingRow {
+    id: Uuid,
+    harvest_id: Uuid,
+    product_id: Uuid,
+    bought: i64,
+    bought_unpriced: i64,
+    average_purchase_price: Option<i64>,
+    sold: i64,
+    sold_unpriced: i64,
+    average_sale_price: Option<i64>,
+    gain_per_sack: Option<i64>,
+    gross_result: Option<i64>,
+    to_deliver: i64,
+    to_receive: i64,
+    company_stock: i64,
+    uncovered: i64,
+    carried_surplus_quantity: i64,
+    carried_surplus_value: i64,
+    surplus_quantity: i64,
+    surplus_price_per_sack: Option<i64>,
+    surplus_value: i64,
+    surplus_status: Option<String>,
+    surplus_movement_id: Option<Uuid>,
+    surplus_rejection_code: Option<String>,
+    partial: bool,
+    closed_at: DateTime<Utc>,
+    closed_by: Uuid,
+    reopened_at: Option<DateTime<Utc>>,
+    reopened_by: Option<Uuid>,
+    reopen_reason: Option<String>,
+}
+
+async fn harvest_closings(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id do fechamento",
+        "Id da safra",
+        "Id do produto",
+        "Comprado (kg)",
+        "Comprado sem preço (kg)",
+        "Preço médio de compra por saca",
+        "Vendido (kg)",
+        "Vendido sem preço (kg)",
+        "Preço médio de venda por saca",
+        "Ganho por saca",
+        "Resultado bruto",
+        "A entregar (kg)",
+        "A receber (kg)",
+        "Estoque da companhia (kg)",
+        "Falta para cobrir as vendas (kg)",
+        "Sobra já lançada (kg)",
+        "Valor da sobra já lançada",
+        "Sobra técnica (kg)",
+        "Preço da sobra por saca",
+        "Valor da sobra",
+        "Situação da sobra",
+        "Id do movimento da sobra",
+        "Código da recusa da sobra",
+        "Parcial",
+        "Fechado em",
+        "Fechado por",
+        "Reaberto em",
+        "Reaberto por",
+        "Motivo da reabertura",
+    ]);
+    each_row(
+        conn,
+        "SELECT c.id, c.harvest_id, p.product_id, p.bought, p.bought_unpriced,
+                p.average_purchase_price, p.sold, p.sold_unpriced, p.average_sale_price,
+                p.gain_per_sack, p.gross_result, p.to_deliver, p.to_receive, p.company_stock,
+                p.uncovered, p.carried_surplus_quantity, p.carried_surplus_value,
+                p.surplus_quantity, p.surplus_price_per_sack, p.surplus_value, p.surplus_status,
+                p.surplus_movement_id, p.surplus_rejection_code, c.partial, c.closed_at,
+                c.closed_by, c.reopened_at, c.reopened_by, c.reopen_reason
+         FROM finance.harvest_closing_products p
+         JOIN finance.harvest_closings c ON c.id = p.closing_id
+         WHERE c.company_id = $1 AND (p.closing_id, p.product_id) > ($2, $3)
+         ORDER BY p.closing_id, p.product_id
+         LIMIT $4",
+        company_id,
+        (Uuid::nil(), Uuid::nil()),
+        |row: &HarvestClosingRow| (row.id, row.product_id),
+        |row: HarvestClosingRow| {
+            let status = row
+                .surplus_status
+                .as_deref()
+                .map(|status| {
+                    labels::surplus_status(status).ok_or_else(|| {
+                        RepositoryError::Unexpected(
+                            format!("unknown surplus status {status}").into(),
+                        )
+                    })
+                })
+                .transpose()?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.harvest_id),
+                CsvField::uuid(row.product_id),
+                kilograms(row.bought),
+                kilograms(row.bought_unpriced),
+                row.average_purchase_price
+                    .map(CsvField::money)
+                    .unwrap_or_default(),
+                kilograms(row.sold),
+                kilograms(row.sold_unpriced),
+                row.average_sale_price
+                    .map(CsvField::money)
+                    .unwrap_or_default(),
+                row.gain_per_sack.map(CsvField::money).unwrap_or_default(),
+                row.gross_result.map(CsvField::money).unwrap_or_default(),
+                kilograms(row.to_deliver),
+                kilograms(row.to_receive),
+                kilograms(row.company_stock),
+                kilograms(row.uncovered),
+                kilograms(row.carried_surplus_quantity),
+                CsvField::money(row.carried_surplus_value),
+                kilograms(row.surplus_quantity),
+                row.surplus_price_per_sack
+                    .map(CsvField::money)
+                    .unwrap_or_default(),
+                CsvField::money(row.surplus_value),
+                status.map(CsvField::text).unwrap_or_default(),
+                row.surplus_movement_id
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
+                row.surplus_rejection_code
+                    .map(CsvField::text)
+                    .unwrap_or_default(),
+                CsvField::boolean(row.partial),
+                CsvField::date_time(row.closed_at),
+                CsvField::uuid(row.closed_by),
+                row.reopened_at.map(CsvField::date_time).unwrap_or_default(),
+                row.reopened_by.map(CsvField::uuid).unwrap_or_default(),
+                row.reopen_reason.map(CsvField::text).unwrap_or_default(),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(HARVEST_CLOSINGS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct HarvestClosingOwnerRow {
+    closing_id: Uuid,
+    product_id: Uuid,
+    owner_id: Option<Uuid>,
+    quantity: i64,
+    owner_group: String,
+}
+
+async fn harvest_closing_owners(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<HarvestClosingOwnerRow> = sqlx::query_as(
+        "SELECT o.closing_id, o.product_id, o.owner_id, o.quantity, o.owner_group
+         FROM finance.harvest_closing_owners o
+         JOIN finance.harvest_closings c ON c.id = o.closing_id
+         WHERE c.company_id = $1
+         ORDER BY o.closing_id, o.product_id, o.owner_id NULLS FIRST",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id do fechamento",
+        "Id do produto",
+        "Id do dono",
+        "Quantidade (kg)",
+        "Grupo",
+    ]);
+    for row in rows {
+        let group: OwnerGroup = row.owner_group.parse().map_err(corrupt)?;
+        csv.row([
+            CsvField::uuid(row.closing_id),
+            CsvField::uuid(row.product_id),
+            row.owner_id.map(CsvField::uuid).unwrap_or_default(),
+            kilograms(row.quantity),
+            CsvField::text(labels::owner_group(group)),
+        ]);
+    }
+    csv.finish(HARVEST_CLOSING_OWNERS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct HarvestClosingTicketRow {
+    closing_id: Uuid,
+    ticket_id: Uuid,
+    product_id: Uuid,
+    quantity: i64,
+    second_weighing_at: DateTime<Utc>,
+    customer_id: Option<Uuid>,
+}
+
+async fn harvest_closing_tickets(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id do fechamento",
+        "Id do ticket",
+        "Id do produto",
+        "Quantidade (kg)",
+        "Data da 2ª pesagem",
+        "Id do comprador",
+    ]);
+    each_row(
+        conn,
+        "SELECT t.closing_id, t.ticket_id, t.product_id, t.quantity, t.second_weighing_at,
+                t.customer_id
+         FROM finance.harvest_closing_tickets t
+         JOIN finance.harvest_closings c ON c.id = t.closing_id
+         WHERE c.company_id = $1 AND (t.closing_id, t.ticket_id) > ($2, $3)
+         ORDER BY t.closing_id, t.ticket_id
+         LIMIT $4",
+        company_id,
+        (Uuid::nil(), Uuid::nil()),
+        |row: &HarvestClosingTicketRow| (row.closing_id, row.ticket_id),
+        |row: HarvestClosingTicketRow| {
+            csv.row([
+                CsvField::uuid(row.closing_id),
+                CsvField::uuid(row.ticket_id),
+                CsvField::uuid(row.product_id),
+                kilograms(row.quantity),
+                CsvField::date_time(row.second_weighing_at),
+                row.customer_id.map(CsvField::uuid).unwrap_or_default(),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(HARVEST_CLOSING_TICKETS).map_err(corrupt)
 }
 
 fn percentage(hundredths: i32) -> CsvField<'static> {

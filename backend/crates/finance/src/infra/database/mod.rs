@@ -10,6 +10,7 @@ pub mod employee_payment_repository;
 pub mod export;
 pub mod fixation_repository;
 pub mod freight_repository;
+pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod monthly_withholding_repository;
 pub mod purchase_repository;
@@ -85,6 +86,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         quality_standards: Arc::new(
             quality_standard_repository::PgQualityStandardRepository::new(pool.clone()),
         ),
+        harvest_closings: Arc::new(harvest_closing_repository::PgHarvestClosingRepository::new(
+            pool.clone(),
+        )),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }

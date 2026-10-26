@@ -166,6 +166,12 @@ pub trait TicketRepository: Send + Sync {
         change: Option<StockAnswer<'_>>,
     ) -> Result<bool, RepositoryError>;
 
+    async fn answer_reposts(
+        &self,
+        inbox: &InboxEntry,
+        reposts: &[Admission],
+    ) -> Result<bool, RepositoryError>;
+
     async fn purge(&self, ticket: &Ticket, action: &ActionPerformed)
     -> Result<(), RepositoryError>;
 

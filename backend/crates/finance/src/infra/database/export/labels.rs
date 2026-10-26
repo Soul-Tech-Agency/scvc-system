@@ -15,6 +15,7 @@ use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentSt
 use crate::enterprise::value_objects::freight_method::FreightMethod;
 use crate::enterprise::value_objects::freight_terms::FreightTerms;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
+use crate::enterprise::value_objects::owner_group::OwnerGroup;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::quality_limit::{QualityLimitKind, QualityUnit};
@@ -228,6 +229,22 @@ pub fn freight_method(method: FreightMethod) -> &'static str {
         FreightMethod::PerTon => "Por tonelada",
         FreightMethod::PerHour => "Por hora",
         FreightMethod::Fixed => "Valor fixo",
+    }
+}
+
+pub fn surplus_status(status: &str) -> Option<&'static str> {
+    match status {
+        "requested" => Some("Aguardando o estoque"),
+        "recorded" => Some("Lançada no estoque"),
+        "rejected" => Some("Recusada pelo estoque"),
+        _ => None,
+    }
+}
+
+pub fn owner_group(group: OwnerGroup) -> &'static str {
+    match group {
+        OwnerGroup::House => "Da casa",
+        OwnerGroup::ThirdParty => "Terceiros",
     }
 }
 

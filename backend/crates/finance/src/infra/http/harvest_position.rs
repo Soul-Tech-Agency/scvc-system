@@ -1,5 +1,6 @@
 use axum::Json;
 use axum::extract::State;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiQuery, ErrorBody};
 use shared_kernel::{Actor, UseCaseError};
@@ -111,12 +112,19 @@ pub struct HarvestPositionTotals {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestPositionClosingData {
+    id: Uuid,
+    closed_at: DateTime<Utc>,
+    partial: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct HarvestPositionData {
     harvest_id: Uuid,
     #[schema(example = "Soja 2025/26")]
     harvest_name: String,
-    #[schema(required = true, value_type = Option<Object>)]
-    closing: Option<serde_json::Value>,
+    #[schema(required = true)]
+    closing: Option<HarvestPositionClosingData>,
     products: Vec<ProductPositionData>,
     totals: HarvestPositionTotals,
 }
@@ -134,7 +142,7 @@ pub struct HarvestPositionBody {
     security(("session" = []), ("integration_key" = [])),
     params(HarvestPositionQuery),
     responses(
-        (status = 200, description = "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is always `null` for now (the closing)", body = HarvestPositionBody),
+        (status = 200, description = "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live", body = HarvestPositionBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
@@ -160,7 +168,11 @@ pub async fn position(
         data: HarvestPositionData {
             harvest_id: response.harvest_id,
             harvest_name: response.harvest_name,
-            closing: None,
+            closing: response.closing.map(|closing| HarvestPositionClosingData {
+                id: closing.id(),
+                closed_at: closing.closed_at(),
+                partial: closing.partial(),
+            }),
             products: response.products.into_iter().map(Into::into).collect(),
             totals: HarvestPositionTotals {
                 bought: response.bought,

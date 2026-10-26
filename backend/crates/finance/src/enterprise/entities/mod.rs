@@ -8,6 +8,7 @@ pub mod contract_link;
 pub mod employee_payment;
 pub mod fixation;
 pub mod freight;
+pub mod harvest_closing;
 pub mod input_purchase;
 pub mod monthly_withholding;
 pub mod producer_withholding;

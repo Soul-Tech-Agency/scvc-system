@@ -151,6 +151,22 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
         "employee_payments"
     );
     check_versions!(state.freights, &changes.freights, "freights");
+    check_versions!(
+        state.harvest_closings,
+        &changes.harvest_closings,
+        "harvest_closings"
+    );
+    for change in &changes.harvest_closings {
+        if let Stored::New(closing) = change
+            && state.harvest_closings.iter().any(|stored| {
+                stored.company_id() == closing.company_id()
+                    && stored.harvest_id() == closing.harvest_id()
+                    && stored.reopened_at().is_none()
+            })
+        {
+            return Err(conflict("harvest_closings_in_force_key"));
+        }
+    }
     for touched in &changes.touched_contracts {
         let current = state
             .contracts
@@ -362,6 +378,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.deleted_brokerages.is_empty()
             || !changes.commissions.is_empty()
             || !changes.deleted_commissions.is_empty()
+            || !changes.harvest_closings.is_empty()
             || !changes.events.is_empty();
         assert!(
             !writes || !changes.actions.is_empty(),
@@ -402,6 +419,7 @@ impl UnitOfWork for FakeFinance {
             deleted_commissions,
             quality_standards,
             contract_qualities,
+            harvest_closings,
             actions,
             events,
             inbox,
@@ -542,6 +560,7 @@ impl UnitOfWork for FakeFinance {
         apply_versioned!(state.input_purchases, input_purchases);
         apply_versioned!(state.employee_payments, employee_payments);
         apply_versioned!(state.freights, freights);
+        apply_versioned!(state.harvest_closings, harvest_closings);
         apply_plain!(state.brokerages, brokerages);
         state.brokerages.retain(|stored| {
             !deleted_brokerages

@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::{Ports, Repositories};
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
@@ -190,6 +191,7 @@ pub struct Kit {
     pub partners: Arc<FakePartnerDirectory>,
     pub tickets: Arc<FakeTicketDirectory>,
     pub stock: Arc<FakeStockDirectory>,
+    pub members: Arc<FakeMemberDirectory>,
     pub soybean: ProductInfo,
     pub corn: ProductInfo,
     pub diesel: ProductInfo,
@@ -228,6 +230,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         brokerages: store.clone(),
         commissions: store.clone(),
         quality_standards: store.clone(),
+        harvest_closings: store.clone(),
         unit_of_work: store.clone(),
     }
 }
@@ -242,11 +245,13 @@ fn product(name: &str, category: &str, subcategory: &str, unit: &str) -> Product
     }
 }
 
-fn harvest(name: &str, crop: &str) -> HarvestInfo {
+fn harvest(name: &str, crop: &str, starts_on: &str, ends_on: &str) -> HarvestInfo {
     HarvestInfo {
         id: Uuid::now_v7(),
         name: name.to_string(),
         crop: crop.to_string(),
+        starts_on: date(starts_on),
+        ends_on: date(ends_on),
     }
 }
 
@@ -257,9 +262,9 @@ impl Kit {
         let soybean = product("Soja", "grain", "soybean", "kilogram");
         let corn = product("Milho", "grain", "corn", "kilogram");
         let diesel = product("Diesel S10", "fuel", "diesel_s10", "liter");
-        let harvest_now = harvest("Soja 2025/26", "soybean");
-        let old_harvest = harvest("Soja 2024/25", "soybean");
-        let corn_harvest = harvest("Milho 2026", "corn");
+        let harvest_now = harvest("Soja 2025/26", "soybean", "2025-09-01", "2026-04-30");
+        let old_harvest = harvest("Soja 2024/25", "soybean", "2024-09-01", "2025-04-30");
+        let corn_harvest = harvest("Milho 2026", "corn", "2026-01-01", "2026-08-31");
         let producer = Uuid::now_v7();
         let buyer = Uuid::now_v7();
         let supplier = Uuid::now_v7();
@@ -289,6 +294,7 @@ impl Kit {
         );
         let tickets = Arc::new(FakeTicketDirectory::default());
         let stock = Arc::new(FakeStockDirectory::default());
+        let members = Arc::new(FakeMemberDirectory::default());
         Self {
             company_id,
             repositories: repositories(&store),
@@ -298,8 +304,10 @@ impl Kit {
                 harvests: harvests.clone(),
                 tickets: tickets.clone(),
                 stock: stock.clone(),
+                members: members.clone(),
             },
             store,
+            members,
             partners,
             tickets,
             stock,

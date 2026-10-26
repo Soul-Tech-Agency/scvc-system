@@ -2855,4 +2855,162 @@ mod tests {
             }]
         );
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn stores_a_harvest_closing_adjustment_and_finds_it_by_its_closing(pool: PgPool) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        let harvest = soybean_harvest(soybean.company_id());
+        stored(&pool, &[&soybean]).await;
+        stored_harvest(&pool, &harvest).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let closing_id = Uuid::now_v7();
+        let surplus = movement(
+            MovementKind::Adjustment,
+            MovementOrigin::HarvestClosing(closing_id),
+            vec![MovementLine::new(
+                soybean.company_id(),
+                soybean.id(),
+                None,
+                Some(harvest.id()),
+                3_000,
+                LineCost::Known(0),
+            )],
+        );
+
+        let saved = settled(&repository, &surplus).await;
+
+        assert_eq!(
+            repository
+                .find_by_origin(
+                    soybean.company_id(),
+                    MovementOrigin::HarvestClosing(closing_id)
+                )
+                .await
+                .unwrap(),
+            vec![saved]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_harvest_closing_origin_migration_keeps_every_movement_and_accepts_only_adjustments(
+        pool: PgPool,
+    ) {
+        type Row = (
+            Uuid,
+            String,
+            String,
+            Option<Uuid>,
+            Option<String>,
+            Option<String>,
+            chrono::DateTime<Utc>,
+        );
+        const SNAPSHOT: &str =
+            "SELECT id, kind, origin, origin_id, transfer_purpose, reason, occurred_at
+             FROM inventory.movements ORDER BY id";
+        let mut before = sqlx::migrate!();
+        before.migrations = std::borrow::Cow::Owned(
+            before
+                .migrations
+                .iter()
+                .filter(|migration| migration.version < 20261026150000)
+                .cloned()
+                .collect(),
+        );
+        before.run(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let insert = |kind: &'static str,
+                      origin: &'static str,
+                      origin_id: Option<Uuid>,
+                      purpose: Option<&'static str>,
+                      reason: Option<&'static str>| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query(
+                    "INSERT INTO inventory.movements
+                       (id, company_id, kind, origin, origin_id, transfer_purpose, reason,
+                        occurred_at, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())",
+                )
+                .bind(Uuid::now_v7())
+                .bind(company_id)
+                .bind(kind)
+                .bind(origin)
+                .bind(origin_id)
+                .bind(purpose)
+                .bind(reason)
+                .execute(&pool)
+                .await
+            }
+        };
+        insert("entry", "manual", None, None, None).await.unwrap();
+        insert("adjustment", "manual", None, None, Some("Contagem"))
+            .await
+            .unwrap();
+        insert("exit", "ticket", Some(Uuid::now_v7()), None, None)
+            .await
+            .unwrap();
+        insert(
+            "transfer",
+            "purchase",
+            Some(Uuid::now_v7()),
+            Some("purchase"),
+            None,
+        )
+        .await
+        .unwrap();
+        insert("entry", "input_purchase", Some(Uuid::now_v7()), None, None)
+            .await
+            .unwrap();
+        insert("reversal", "reversal", Some(Uuid::now_v7()), None, None)
+            .await
+            .unwrap();
+        assert!(
+            insert(
+                "adjustment",
+                "harvest_closing",
+                Some(Uuid::now_v7()),
+                None,
+                Some("Sobra")
+            )
+            .await
+            .is_err()
+        );
+        let rows: Vec<Row> = sqlx::query_as(SNAPSHOT).fetch_all(&pool).await.unwrap();
+
+        crate::migrate(&pool).await.unwrap();
+
+        let migrated: Vec<Row> = sqlx::query_as(SNAPSHOT).fetch_all(&pool).await.unwrap();
+        assert_eq!(migrated, rows);
+        insert(
+            "adjustment",
+            "harvest_closing",
+            Some(Uuid::now_v7()),
+            None,
+            Some("Sobra"),
+        )
+        .await
+        .unwrap();
+        assert!(
+            insert("entry", "harvest_closing", Some(Uuid::now_v7()), None, None)
+                .await
+                .is_err()
+        );
+        assert!(
+            insert("adjustment", "harvest_closing", None, None, Some("Sobra"))
+                .await
+                .is_err()
+        );
+        assert!(
+            insert(
+                "adjustment",
+                "unknown",
+                Some(Uuid::now_v7()),
+                None,
+                Some("Sobra")
+            )
+            .await
+            .is_err()
+        );
+    }
 }

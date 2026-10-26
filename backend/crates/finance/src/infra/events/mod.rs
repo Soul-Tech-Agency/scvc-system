@@ -1,4 +1,6 @@
 mod company_purged;
+mod harvest_surplus_recorded;
+mod harvest_surplus_rejected;
 mod movement_registered;
 mod purchase_rejected;
 
@@ -8,17 +10,21 @@ use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
 use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::usecases::Ports;
 use crate::application::usecases::company::purge::PurgeCompanyFinanceUseCase;
+use crate::application::usecases::harvest_closing::apply_surplus_result::ApplyHarvestSurplusResultUseCase;
 use crate::application::usecases::movement::apply::ApplyMovementUseCase;
 use crate::application::usecases::purchase::reject::RejectPurchaseUseCase;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use crate::infra::database::repositories;
 use company_purged::CompanyPurgedSubscriber;
+use harvest_surplus_recorded::HarvestSurplusRecordedSubscriber;
+use harvest_surplus_rejected::HarvestSurplusRejectedSubscriber;
 use movement_registered::MovementRegisteredSubscriber;
 use purchase_rejected::PurchaseRejectedSubscriber;
 
@@ -29,6 +35,7 @@ pub fn subscribers(
     harvests: Arc<dyn HarvestCatalog>,
     tickets: Arc<dyn TicketDirectory>,
     stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let repositories = repositories(&pool);
     let ports = Ports {
@@ -37,6 +44,7 @@ pub fn subscribers(
         harvests,
         tickets,
         stock,
+        members,
     };
 
     vec![
@@ -46,6 +54,12 @@ pub fn subscribers(
         Arc::new(PurchaseRejectedSubscriber::new(RejectPurchaseUseCase::new(
             repositories.clone(),
         ))),
+        Arc::new(HarvestSurplusRecordedSubscriber::new(
+            ApplyHarvestSurplusResultUseCase::new(repositories.clone()),
+        )),
+        Arc::new(HarvestSurplusRejectedSubscriber::new(
+            ApplyHarvestSurplusResultUseCase::new(repositories.clone()),
+        )),
         Arc::new(CompanyPurgedSubscriber::new(
             PurgeCompanyFinanceUseCase::new(
                 Arc::new(PgCompanyDataRepository::new(pool)),
@@ -59,6 +73,7 @@ pub fn subscribers(
 mod tests {
     use super::*;
     use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+    use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
@@ -73,6 +88,7 @@ mod tests {
             Arc::new(FakeHarvestCatalog::default()),
             Arc::new(FakeTicketDirectory::default()),
             Arc::new(FakeStockDirectory::default()),
+            Arc::new(FakeMemberDirectory::default()),
         )
     }
 
@@ -88,6 +104,8 @@ mod tests {
             [
                 ("finance.MovementRegistered", "MovementRegistered"),
                 ("finance.PurchaseRejected", "PurchaseRejected"),
+                ("finance.HarvestSurplusRecorded", "HarvestSurplusRecorded"),
+                ("finance.HarvestSurplusRejected", "HarvestSurplusRejected"),
                 ("finance.CompanyPurged", "CompanyPurged"),
             ]
         );
