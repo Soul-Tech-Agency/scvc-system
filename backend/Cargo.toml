@@ -45,6 +45,7 @@ hex = "0.4"
 hmac = "0.13"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["http1", "server", "server-graceful", "service", "tokio"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 krilla = { version = "0.8", default-features = false, features = ["simple-text"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls-tls"] }
 pbkdf2 = "0.12"

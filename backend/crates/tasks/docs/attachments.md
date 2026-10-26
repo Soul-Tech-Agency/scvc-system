@@ -32,10 +32,12 @@ The photos and videos of an observation: the evidence the inspection sheet kept 
 `POST /observations/{id}/attachments` (`multipart/form-data`, one part `file`; 201 with the attachment), one file per request:
 
 1. Before reading the body: the caller is the observation's author, the owner, or a member with `observation:update` (otherwise 403); the observation exists in the company (otherwise 404); it hasn't reached the limits for both kinds.
-2. The kind and type come from the first bytes; the size is counted while the body streams to the bucket, and reading stops at the kind's limit. A photo is read whole to make its preview; a video is never held in memory.
+2. The kind and type come from the first bytes; the size is counted while the body streams to the bucket, and reading stops at the kind's limit. A photo is read whole to make its preview; a video is never held in memory. At most 2 photos are decoded at once in the process (the others wait their turn), and a decode refuses a photo wider or taller than 6000 px or that needs more than 96 MiB, so a 24 MP phone photo (6000 × 4000) still gets its preview.
 3. The object (and the preview) is stored, then the attachment is saved, checking the limit again with the observation locked. If the save fails or the limit was reached meanwhile, the stored objects are deleted (a failure there is logged at `warn` with the attachment's id; the company purge clears what is left).
 
 An upload cut midway stores nothing; the device sends it again.
+
+A body that arrives slower than 16 KB/s, measured over windows of 30 s, is stopped like a cut upload and answers 503 `timeout` ("A requisição demorou demais. Tente novamente em instantes."), so a slow client can't hold an upload slot until the route's time limit. Waiting for the next part of the form is limited to 30 s, with the same 503. The route takes a body of up to 61 MB (`DefaultBodyLimit`), a video's 60 MB plus the multipart's own bytes. A body past that limit answers 422 `invalid` on `file` with the video's size message ("O vídeo passa de 60 MB. Grave um vídeo mais curto."): a photo stops at its 10 MB long before, so only a video, or a body whose first bytes never arrived, reaches it (decision, PROVISÓRIA). When both kinds are full, the check before reading answers the photos' message.
 
 ## Viewing
 
@@ -53,7 +55,7 @@ The observation's response lists its attachments, removed ones included: `{ id, 
 |---|---|---|---|
 | `attachment_limit` | 422 | Esta observação já tem 10 fotos. · Esta observação já tem 3 vídeos. | a photo or video beyond the limits per observation |
 
-The file's own errors are `invalid` on `file`, with the kernel's messages (see `crates/shared_kernel/docs/file-storage.md`). An unknown part, or a body that isn't multipart, answers 400 `bad_request`.
+The file's own errors are `invalid` on `file`, with the kernel's messages (see `crates/shared_kernel/docs/file-storage.md`). An unknown part, before or after `file`, or a body that isn't multipart, answers 400 `bad_request`, and nothing is stored.
 
 ## Tables
 

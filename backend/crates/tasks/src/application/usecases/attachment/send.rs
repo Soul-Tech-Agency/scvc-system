@@ -1,0 +1,703 @@
+use std::sync::Arc;
+
+use bytes::{Bytes, BytesMut};
+use futures_util::StreamExt;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::storage::{ByteStream, FileStorage, MediaType};
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::preview::preview;
+use super::{Meter, attachment_state, taken};
+use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
+use crate::application::repositories::traits::observation_repository::ObservationRepository;
+use crate::application::usecases::labels::{Labels, Lookups, Needs};
+use crate::enterprise::entities::attachment::{Attachment, AttachmentUpload};
+use crate::enterprise::entities::observation::Observation;
+use crate::enterprise::value_objects::attachment_kind::AttachmentKind;
+use crate::enterprise::value_objects::brasilia::today;
+
+const SNIFF_BYTES: usize = 64;
+
+pub struct SendPermit {
+    observation: Observation,
+    uploaded_by: Uuid,
+}
+
+pub struct SendAttachmentRequest {
+    pub permit: SendPermit,
+    pub body: ByteStream,
+}
+
+pub struct SendAttachmentResponse {
+    pub data: Attachment,
+    pub labels: Labels,
+}
+
+pub struct SendAttachmentUseCase {
+    lookups: Lookups,
+    observation_repository: Arc<dyn ObservationRepository>,
+    file_storage: Arc<dyn FileStorage>,
+}
+
+fn single(bytes: Bytes) -> ByteStream {
+    futures_util::stream::once(async move { Ok(bytes) }).boxed()
+}
+
+impl SendAttachmentUseCase {
+    pub fn new(
+        lookups: Lookups,
+        observation_repository: Arc<dyn ObservationRepository>,
+        file_storage: Arc<dyn FileStorage>,
+    ) -> Self {
+        Self {
+            lookups,
+            observation_repository,
+            file_storage,
+        }
+    }
+
+    fn attachments(&self) -> &dyn AttachmentRepository {
+        &*self.lookups.attachments
+    }
+
+    pub async fn authorize(
+        &self,
+        actor: &Actor,
+        observation_id: Uuid,
+    ) -> Result<SendPermit, UseCaseError> {
+        let uploaded_by = actor.caller().require_user()?;
+        let may_send = |observation: &Observation| {
+            actor.has("observation:update") || observation.author_id() == uploaded_by
+        };
+        let observation = match self
+            .observation_repository
+            .find(actor.company_id(), observation_id)
+            .await?
+        {
+            Some(observation) if may_send(&observation) => observation,
+            None if actor.has("observation:update") => {
+                return Err(UseCaseError::NotFound("observation"));
+            }
+            _ => return Err(UseCaseError::Forbidden("observation:update")),
+        };
+        let mut full = None;
+        for kind in [AttachmentKind::Video, AttachmentKind::Photo] {
+            if taken(self.attachments(), actor.company_id(), observation_id, kind).await?
+                < kind.limit()
+            {
+                return Ok(SendPermit {
+                    observation,
+                    uploaded_by,
+                });
+            }
+            full = Some(kind);
+        }
+        Err(full.unwrap_or(AttachmentKind::Photo).limit_reached().into())
+    }
+
+    async fn discard(&self, upload: &AttachmentUpload) {
+        for key in std::iter::once(upload.key()).chain(upload.preview_key()) {
+            if self.file_storage.delete(&key).await.is_err() {
+                tracing::warn!(attachment_id = %upload.id(), "could not delete a discarded attachment's object");
+            }
+        }
+    }
+
+    async fn store(
+        &self,
+        upload: &AttachmentUpload,
+        meter: &Meter,
+        body: ByteStream,
+    ) -> Result<(), UseCaseError> {
+        let body = meter.wrap(body);
+        let Some(preview_key) = upload.preview_key() else {
+            return match self.file_storage.put(&upload.key(), body).await {
+                Ok(()) => Ok(()),
+                Err(error) => Err(meter.over_limit().unwrap_or(error)),
+            };
+        };
+        let photo: Vec<Bytes> = body
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .collect::<Result<_, _>>()?;
+        let photo = Bytes::from(photo.concat());
+        let preview = preview(photo.clone()).await?;
+        self.file_storage.put(&upload.key(), single(photo)).await?;
+        self.file_storage
+            .put(&preview_key, single(Bytes::from(preview)))
+            .await
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: SendAttachmentRequest,
+    ) -> Result<SendAttachmentResponse, UseCaseError> {
+        let SendPermit {
+            observation,
+            uploaded_by,
+        } = request.permit;
+        let mut body = request.body;
+        let mut head = BytesMut::new();
+        while head.len() < SNIFF_BYTES {
+            match body.next().await {
+                Some(chunk) => head.extend_from_slice(&chunk?),
+                None => break,
+            }
+        }
+        let media = MediaType::sniff(&head)?;
+        let upload =
+            AttachmentUpload::new(actor.company_id(), observation.id(), media, uploaded_by);
+        if taken(
+            self.attachments(),
+            actor.company_id(),
+            observation.id(),
+            upload.kind(),
+        )
+        .await?
+            >= upload.kind().limit()
+        {
+            return Err(upload.kind().limit_reached().into());
+        }
+
+        let meter = Meter::new(media);
+        let body = single(head.freeze()).chain(body).boxed();
+        if let Err(error) = self.store(&upload, &meter, body).await {
+            self.discard(&upload).await;
+            return Err(error);
+        }
+        let (size_bytes, sha256) = meter.finish();
+        let attachment = match upload.clone().stored(size_bytes, sha256) {
+            Ok(attachment) => attachment,
+            Err(error) => {
+                self.discard(&upload).await;
+                return Err(error.into());
+            }
+        };
+        let action = ActionPerformed::new(
+            actor,
+            "tasks.attachment.send",
+            "attachment",
+            attachment.id(),
+        )
+        .after(attachment_state(&attachment));
+        match self.attachments().add(&attachment, action).await {
+            Ok(true) => {}
+            Ok(false) => {
+                self.discard(&upload).await;
+                return Err(attachment.kind().limit_reached().into());
+            }
+            Err(error) => {
+                self.discard(&upload).await;
+                return Err(error.into());
+            }
+        }
+
+        let labels = self
+            .lookups
+            .labels(
+                actor.company_id(),
+                Needs::default().person(uploaded_by),
+                today(),
+            )
+            .await?;
+        Ok(SendAttachmentResponse {
+            data: attachment,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use image::ImageFormat;
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::attachment::preview::tests::photo;
+    use crate::application::usecases::fixtures::{World, integration};
+    use crate::enterprise::value_objects::observation_situation::ObservationSituation;
+
+    const MP4: &[u8] = b"\0\0\0\x18ftypisom\0\0\0\0isomavc1";
+
+    fn usecase(world: &World) -> SendAttachmentUseCase {
+        SendAttachmentUseCase::new(world.lookups(), world.store.clone(), world.storage.clone())
+    }
+
+    fn chunks(bytes: &[u8], size: usize) -> ByteStream {
+        let chunks: Vec<Result<Bytes, UseCaseError>> = bytes
+            .chunks(size)
+            .map(|chunk| Ok(Bytes::copy_from_slice(chunk)))
+            .collect();
+        futures_util::stream::iter(chunks).boxed()
+    }
+
+    fn video(size: usize) -> Vec<u8> {
+        let mut bytes = MP4.to_vec();
+        bytes.resize(size, 7);
+        bytes
+    }
+
+    async fn send(
+        world: &World,
+        actor: &Actor,
+        observation: &Observation,
+        bytes: &[u8],
+    ) -> Result<SendAttachmentResponse, UseCaseError> {
+        let usecase = usecase(world);
+        let permit = usecase.authorize(actor, observation.id()).await?;
+        usecase
+            .handle(
+                actor,
+                SendAttachmentRequest {
+                    permit,
+                    body: chunks(bytes, 7),
+                },
+            )
+            .await
+    }
+
+    fn inspection(world: &World) -> Observation {
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[]);
+        world.observation(&sector, today(), ObservationSituation::Ok)
+    }
+
+    fn invalid_file(result: Result<SendAttachmentResponse, UseCaseError>) -> String {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "file",
+                message,
+            })) => message,
+            Err(other) => panic!("expected an invalid file, got {other:?}"),
+            Ok(_) => panic!("expected an invalid file, got the attachment"),
+        }
+    }
+
+    fn limit(result: Result<SendAttachmentResponse, UseCaseError>) -> String {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "attachment_limit",
+                message,
+            })) => message,
+            Err(other) => panic!("expected attachment_limit, got {other:?}"),
+            Ok(_) => panic!("expected attachment_limit, got the attachment"),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_author_sends_a_photo_stored_with_its_preview_size_and_digest() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let jpeg = photo(2048, 1536, ImageFormat::Jpeg);
+
+        let response = send(&world, &world.owner(), &observation, &jpeg)
+            .await
+            .unwrap();
+
+        let attachment = response.data;
+        assert_eq!(
+            attachment.key(),
+            format!("tasks/{}/{}", world.company_id, attachment.id())
+        );
+        assert_eq!(world.storage.object(&attachment.key()).unwrap(), jpeg);
+        let preview = world
+            .storage
+            .object(&attachment.preview_key().unwrap())
+            .unwrap();
+        assert_eq!(image::load_from_memory(&preview).unwrap().width(), 320);
+        assert_eq!(attachment.kind(), AttachmentKind::Photo);
+        assert_eq!(attachment.content_type(), "image/jpeg");
+        assert_eq!(attachment.size_bytes(), jpeg.len() as i64);
+        use sha2::Digest;
+        assert_eq!(
+            attachment.sha256(),
+            hex::encode(sha2::Sha256::digest(&jpeg))
+        );
+        assert_eq!(attachment.uploaded_by(), world.ana);
+        assert_eq!(
+            response.labels.person(world.ana).name.as_deref(),
+            Some("Ana")
+        );
+        assert_eq!(world.store.attachments(), std::slice::from_ref(&attachment));
+        let actions = world.store.actions();
+        let action = actions.last().unwrap();
+        assert_eq!(action.action, "tasks.attachment.send");
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["sha256"], attachment.sha256());
+        assert_eq!(after["kind"], "photo");
+        assert!(!after.to_string().contains(&attachment.key()));
+        assert!(action.personal_fields.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_video_streams_to_the_bucket_without_a_preview() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let author = world.member(world.ana, &[]);
+        let bytes = video(5_000);
+
+        let attachment = send(&world, &author, &observation, &bytes)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(attachment.kind(), AttachmentKind::Video);
+        assert_eq!(attachment.content_type(), "video/mp4");
+        assert_eq!(world.storage.object(&attachment.key()).unwrap(), bytes);
+        assert_eq!(world.storage.keys(), [attachment.key()]);
+    }
+
+    #[tokio::test]
+    async fn two_photos_and_a_video_each_go_in_their_own_request() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let owner = world.owner();
+
+        send(
+            &world,
+            &owner,
+            &observation,
+            &photo(64, 48, ImageFormat::Png),
+        )
+        .await
+        .unwrap();
+        world.storage.fail_puts(true);
+        let failed = send(&world, &owner, &observation, &video(500)).await;
+        world.storage.fail_puts(false);
+        send(
+            &world,
+            &owner,
+            &observation,
+            &photo(64, 48, ImageFormat::WebP),
+        )
+        .await
+        .unwrap();
+        send(&world, &owner, &observation, &video(500))
+            .await
+            .unwrap();
+
+        assert!(matches!(failed, Err(UseCaseError::Gateway { .. })));
+        let kinds: Vec<_> = world
+            .store
+            .attachments()
+            .iter()
+            .map(|attachment| attachment.content_type().to_string())
+            .collect();
+        assert_eq!(kinds, ["image/png", "image/webp", "video/mp4"]);
+        assert!(world.store.observation(observation.id()).is_some());
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_not_a_photo_or_a_video_is_refused_and_nothing_is_stored() {
+        let world = World::new();
+        let observation = inspection(&world);
+
+        let pdf = send(
+            &world,
+            &world.owner(),
+            &observation,
+            b"%PDF-1.7\n%\xe2\xe3\xcf\xd3 rest of the file",
+        )
+        .await;
+        let empty = send(&world, &world.owner(), &observation, b"").await;
+
+        assert_eq!(
+            invalid_file(pdf),
+            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+        );
+        assert_eq!(invalid_file(empty), "O arquivo está vazio.");
+        assert!(world.storage.keys().is_empty());
+        assert!(world.store.attachments().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_video_above_60_mb_is_aborted_without_reading_past_the_limit() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let usecase = usecase(&world);
+        let owner = world.owner();
+        let permit = usecase.authorize(&owner, observation.id()).await.unwrap();
+        let read = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = read.clone();
+        let chunk = Bytes::from(video(1024 * 1024));
+        let body = futures_util::stream::iter(0..75)
+            .map(move |_| {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(chunk.clone())
+            })
+            .boxed();
+
+        let result = usecase
+            .handle(&owner, SendAttachmentRequest { permit, body })
+            .await;
+
+        assert_eq!(
+            invalid_file(result),
+            "O vídeo passa de 60 MB. Grave um vídeo mais curto."
+        );
+        assert!(read.load(std::sync::atomic::Ordering::SeqCst) <= 61);
+        assert_eq!(world.storage.aborted().len(), 1);
+        assert!(world.storage.keys().is_empty());
+        assert!(world.store.attachments().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_photo_above_10_mb_is_refused() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let mut big = photo(16, 16, ImageFormat::Jpeg);
+        big.resize(10 * 1024 * 1024 + 1, 0);
+
+        let result = send(&world, &world.owner(), &observation, &big).await;
+
+        assert_eq!(invalid_file(result), "A foto passa de 10 MB.");
+        assert!(world.storage.keys().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_photo_that_cannot_be_read_is_refused() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let mut broken = photo(64, 64, ImageFormat::Png);
+        broken.truncate(80);
+
+        let result = send(&world, &world.owner(), &observation, &broken).await;
+
+        assert_eq!(
+            invalid_file(result),
+            "Não foi possível ler esta foto. Envie em JPG ou PNG."
+        );
+        assert!(world.storage.keys().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_body_cut_midway_stores_nothing() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let usecase = usecase(&world);
+        let owner = world.owner();
+        let permit = usecase.authorize(&owner, observation.id()).await.unwrap();
+        let body = futures_util::stream::iter([
+            Ok(Bytes::from(video(1000))),
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Unexpected("cut".into()),
+            )),
+        ])
+        .boxed();
+
+        let result = usecase
+            .handle(&owner, SendAttachmentRequest { permit, body })
+            .await;
+
+        assert!(result.is_err());
+        assert!(world.storage.keys().is_empty());
+        assert!(world.store.attachments().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_fourth_video_and_an_eleventh_photo_reach_the_limit() {
+        let world = World::new();
+        let observation = inspection(&world);
+        for _ in 0..3 {
+            send(&world, &world.owner(), &observation, &video(100))
+                .await
+                .unwrap();
+        }
+        let fourth = send(&world, &world.owner(), &observation, &video(100)).await;
+        for _ in 0..10 {
+            world.photo(&observation, world.ana);
+        }
+        let eleventh = send(
+            &world,
+            &world.owner(),
+            &observation,
+            &photo(8, 8, ImageFormat::Png),
+        )
+        .await;
+
+        assert_eq!(limit(fourth), "Esta observação já tem 3 vídeos.");
+        assert_eq!(limit(eleventh), "Esta observação já tem 10 fotos.");
+        assert_eq!(world.store.attachments().len(), 13);
+        assert_eq!(world.storage.aborted().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn photos_full_still_take_a_video() {
+        let world = World::new();
+        let observation = inspection(&world);
+        for _ in 0..10 {
+            world.photo(&observation, world.ana);
+        }
+
+        let eleventh = send(
+            &world,
+            &world.owner(),
+            &observation,
+            &photo(8, 8, ImageFormat::Png),
+        )
+        .await;
+        let video = send(&world, &world.owner(), &observation, &video(100)).await;
+
+        for _ in 0..2 {
+            world.attachment(&observation, MediaType::Webm, world.ana);
+        }
+        let both_full = usecase(&world)
+            .authorize(&world.owner(), observation.id())
+            .await;
+
+        assert_eq!(limit(eleventh), "Esta observação já tem 10 fotos.");
+        assert!(video.is_ok());
+        assert!(matches!(
+            both_full,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "attachment_limit",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_removed_photo_frees_its_place() {
+        let world = World::new();
+        let observation = inspection(&world);
+        for _ in 0..9 {
+            world.photo(&observation, world.ana);
+        }
+        let mut removed = world.photo(&observation, world.ana);
+        removed.remove(world.ana);
+        world
+            .store
+            .mark_removed(
+                &removed,
+                ActionPerformed::new(&world.owner(), "x", "attachment", removed.id()),
+            )
+            .await
+            .unwrap();
+
+        let result = send(
+            &world,
+            &world.owner(),
+            &observation,
+            &photo(8, 8, ImageFormat::Png),
+        )
+        .await;
+
+        assert!(result.is_ok());
+    }
+
+    struct FilledMeanwhile(Arc<crate::application::repositories::fakes::store::FakeStore>);
+
+    #[async_trait::async_trait]
+    impl AttachmentRepository for FilledMeanwhile {
+        async fn find(
+            &self,
+            company_id: Uuid,
+            observation_id: Uuid,
+            id: Uuid,
+        ) -> Result<Option<Attachment>, shared_kernel::RepositoryError> {
+            AttachmentRepository::find(&*self.0, company_id, observation_id, id).await
+        }
+
+        async fn of_observations(
+            &self,
+            company_id: Uuid,
+            observation_ids: &[Uuid],
+        ) -> Result<Vec<Attachment>, shared_kernel::RepositoryError> {
+            self.0.of_observations(company_id, observation_ids).await
+        }
+
+        async fn add(
+            &self,
+            _: &Attachment,
+            _: ActionPerformed,
+        ) -> Result<bool, shared_kernel::RepositoryError> {
+            Ok(false)
+        }
+
+        async fn mark_removed(
+            &self,
+            attachment: &Attachment,
+            action: ActionPerformed,
+        ) -> Result<bool, shared_kernel::RepositoryError> {
+            self.0.mark_removed(attachment, action).await
+        }
+    }
+
+    #[tokio::test]
+    async fn the_limit_reached_meanwhile_deletes_the_stored_objects() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let mut lookups = world.lookups();
+        lookups.attachments = Arc::new(FilledMeanwhile(world.store.clone()));
+        let usecase =
+            SendAttachmentUseCase::new(lookups, world.store.clone(), world.storage.clone());
+        let owner = world.owner();
+        let permit = usecase.authorize(&owner, observation.id()).await.unwrap();
+
+        let result = usecase
+            .handle(
+                &owner,
+                SendAttachmentRequest {
+                    permit,
+                    body: chunks(&photo(8, 8, ImageFormat::Png), 7),
+                },
+            )
+            .await;
+
+        assert_eq!(limit(result), "Esta observação já tem 10 fotos.");
+        assert!(world.storage.keys().is_empty());
+        assert_eq!(world.storage.deleted().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn only_the_author_the_owner_or_observation_update_may_send() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let usecase = usecase(&world);
+
+        let stranger_member = usecase
+            .authorize(
+                &world.member(world.joao, &["observation:read"]),
+                observation.id(),
+            )
+            .await;
+        let updater = usecase
+            .authorize(
+                &world.member(world.joao, &["observation:update"]),
+                observation.id(),
+            )
+            .await;
+        let key = usecase
+            .authorize(
+                &integration(world.company_id, &["observation:update"]),
+                observation.id(),
+            )
+            .await;
+        let unknown_reader = usecase
+            .authorize(&world.member(world.joao, &[]), Uuid::now_v7())
+            .await;
+        let unknown_updater = usecase
+            .authorize(
+                &world.member(world.joao, &["observation:update"]),
+                Uuid::now_v7(),
+            )
+            .await;
+        let other_company = usecase.authorize(&world.stranger(), observation.id()).await;
+
+        assert!(matches!(stranger_member, Err(UseCaseError::Forbidden(_))));
+        assert!(updater.is_ok());
+        assert!(matches!(key, Err(UseCaseError::Forbidden(_))));
+        assert!(matches!(unknown_reader, Err(UseCaseError::Forbidden(_))));
+        assert!(matches!(
+            unknown_updater,
+            Err(UseCaseError::NotFound("observation"))
+        ));
+        assert!(matches!(
+            other_company,
+            Err(UseCaseError::NotFound("observation"))
+        ));
+    }
+}

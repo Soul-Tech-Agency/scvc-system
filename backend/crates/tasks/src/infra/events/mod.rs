@@ -3,15 +3,19 @@ mod company_purged;
 use std::sync::Arc;
 
 use shared_kernel::events::EventSubscriber;
+use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 
 use crate::application::usecases::company_data::purge::PurgeCompanyDataUseCase;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use company_purged::CompanyPurgedSubscriber;
 
-pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
+pub fn subscribers(
+    pool: PgPool,
+    file_storage: Arc<dyn FileStorage>,
+) -> Vec<Arc<dyn EventSubscriber>> {
     vec![Arc::new(CompanyPurgedSubscriber::new(
-        PurgeCompanyDataUseCase::new(Arc::new(PgCompanyDataRepository::new(pool))),
+        PurgeCompanyDataUseCase::new(Arc::new(PgCompanyDataRepository::new(pool)), file_storage),
     ))]
 }
 
@@ -124,7 +128,12 @@ mod tests {
         let (purged, kept) = (Uuid::now_v7(), Uuid::now_v7());
         seed(&pool, purged).await;
         seed(&pool, kept).await;
-        let subscriber = &subscribers(pool.clone())[0];
+        let storage = Arc::new(shared_kernel::storage::InMemoryFileStorage::default());
+        let purged_key = format!("tasks/{purged}/{}", Uuid::now_v7());
+        let kept_key = format!("tasks/{kept}/{}", Uuid::now_v7());
+        storage.insert(&purged_key, b"photo");
+        storage.insert(&kept_key, b"photo");
+        let subscriber = &subscribers(pool.clone(), storage.clone())[0];
         let event =
             EventEnvelope::new(&Caller::system(None), &CompanyPurged { company_id: purged });
 
@@ -132,6 +141,7 @@ mod tests {
         subscriber.handle(&event).await.unwrap();
 
         assert_eq!(subscriber.name(), "tasks.CompanyPurged");
+        assert_eq!(storage.keys(), [kept_key]);
         assert_eq!(rows(&pool, purged).await, 0);
         assert_eq!(rows(&pool, kept).await, 5);
         let caretakers: i64 = sqlx::query_scalar(

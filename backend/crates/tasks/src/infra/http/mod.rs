@@ -1,4 +1,5 @@
 mod area;
+mod attachment;
 mod daily_report;
 mod observation;
 mod sector;
@@ -10,6 +11,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -17,6 +19,7 @@ use chrono::NaiveDate;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use shared_kernel::http::error_response;
+use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi, ToSchema};
@@ -32,6 +35,9 @@ use crate::application::usecases::area::list::ListAreasUseCase;
 use crate::application::usecases::area::register::RegisterAreaUseCase;
 use crate::application::usecases::area::remove::RemoveAreaUseCase;
 use crate::application::usecases::area::update::UpdateAreaUseCase;
+use crate::application::usecases::attachment::get_file::GetAttachmentFileUseCase;
+use crate::application::usecases::attachment::remove::RemoveAttachmentUseCase;
+use crate::application::usecases::attachment::send::SendAttachmentUseCase;
 use crate::application::usecases::daily_report::get::GetDailyReportUseCase;
 use crate::application::usecases::labels::Labels;
 use crate::application::usecases::observation::get::GetObservationUseCase;
@@ -51,6 +57,7 @@ use crate::application::usecases::task::register::RegisterTaskUseCase;
 use crate::application::usecases::task::summary::SummarizeTasksUseCase;
 use crate::application::usecases::task::update::UpdateTaskUseCase;
 use crate::enterprise::entities::task::Task;
+use crate::enterprise::value_objects::attachment_kind::AttachmentKind;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::task_situation::TaskSituation;
@@ -91,6 +98,7 @@ data_enum!(TaskStatusData, TaskStatus, { ToDo, InProgress, Done, Canceled });
 data_enum!(TaskSituationData, TaskSituation, { OnSchedule, DueToday, Overdue, OnTime, Late });
 data_enum!(ObservationSituationData, ObservationSituation, { Ok, Done, Minor, Moderate, Severe });
 data_enum!(RecordKindData, RecordKind, { Inspection, Task });
+data_enum!(AttachmentKindData, AttachmentKind, { Photo, Video });
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RefData {
@@ -220,12 +228,19 @@ struct UseCases {
     list_observations: ListObservationsUseCase,
     get_observation: GetObservationUseCase,
     update_observation: UpdateObservationUseCase,
+    send_attachment: SendAttachmentUseCase,
+    get_attachment_file: GetAttachmentFileUseCase,
+    remove_attachment: RemoveAttachmentUseCase,
     get_daily_report: GetDailyReportUseCase,
 }
 
 type TasksState = axum::extract::State<Arc<UseCases>>;
 
-pub fn router(pool: PgPool, members: Arc<dyn MemberDirectory>) -> Router {
+pub fn router(
+    pool: PgPool,
+    file_storage: Arc<dyn FileStorage>,
+    members: Arc<dyn MemberDirectory>,
+) -> Router {
     let lookups = lookups(&pool, members);
     let areas = Arc::new(PgAreaRepository::new(pool.clone()));
     let observations: Arc<dyn ObservationRepository> =
@@ -261,6 +276,17 @@ pub fn router(pool: PgPool, members: Arc<dyn MemberDirectory>) -> Router {
             observations.clone(),
             unit_of_work,
         ),
+        send_attachment: SendAttachmentUseCase::new(
+            lookups.clone(),
+            observations.clone(),
+            file_storage.clone(),
+        ),
+        get_attachment_file: GetAttachmentFileUseCase::new(
+            lookups.clone(),
+            observations.clone(),
+            file_storage.clone(),
+        ),
+        remove_attachment: RemoveAttachmentUseCase::new(lookups.clone(), file_storage),
         get_daily_report: GetDailyReportUseCase::new(lookups, observations),
     };
 
@@ -290,6 +316,18 @@ pub fn router(pool: PgPool, members: Arc<dyn MemberDirectory>) -> Router {
             "/observations/{id}",
             get(observation::get).patch(observation::update),
         )
+        .route(
+            "/observations/{id}/attachments",
+            post(attachment::send).layer(DefaultBodyLimit::max(attachment::BODY_LIMIT)),
+        )
+        .route(
+            "/observations/{id}/attachments/{attachment_id}",
+            get(attachment::file).delete(attachment::remove),
+        )
+        .route(
+            "/observations/{id}/attachments/{attachment_id}/preview",
+            get(attachment::preview),
+        )
         .route("/daily-reports/{date}", get(daily_report::get))
         .with_state(Arc::new(usecases))
 }
@@ -318,6 +356,10 @@ pub fn router(pool: PgPool, members: Arc<dyn MemberDirectory>) -> Router {
         observation::list,
         observation::get,
         observation::update,
+        attachment::send,
+        attachment::file,
+        attachment::preview,
+        attachment::remove,
         daily_report::get,
     ),
     components(schemas(
@@ -326,6 +368,7 @@ pub fn router(pool: PgPool, members: Arc<dyn MemberDirectory>) -> Router {
         TaskSituationData,
         ObservationSituationData,
         RecordKindData,
+        AttachmentKindData,
         RefData,
         PersonData,
         OpenedTaskData,
@@ -359,6 +402,9 @@ pub fn router(pool: PgPool, members: Arc<dyn MemberDirectory>) -> Router {
         observation::ObservationData,
         observation::ObservationBody,
         observation::ObservationListBody,
+        attachment::AttachmentData,
+        attachment::AttachmentBody,
+        attachment::SendAttachmentForm,
         daily_report::ReportRecordData,
         daily_report::ReportObservationData,
         daily_report::ReportPointData,
@@ -369,7 +415,7 @@ pub fn router(pool: PgPool, members: Arc<dyn MemberDirectory>) -> Router {
         daily_report::DailyReportBody,
     )),
     modifiers(&ActiveCompanyHeader),
-    tags((name = "tasks", description = "Areas, sectors, tasks, observations, and the day's inspection report"))
+    tags((name = "tasks", description = "Areas, sectors, tasks, observations with their photos and videos, and the day's inspection report"))
 )]
 pub struct ApiDoc;
 

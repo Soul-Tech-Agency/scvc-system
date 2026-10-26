@@ -7,9 +7,11 @@ use uuid::Uuid;
 
 use crate::application::ports::member_directory::{MemberDirectory, Person};
 use crate::application::repositories::traits::area_repository::AreaRepository;
+use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
 use crate::application::repositories::traits::sector_repository::SectorRepository;
 use crate::application::repositories::traits::task_repository::TaskRepository;
 use crate::enterprise::entities::area::Area;
+use crate::enterprise::entities::attachment::Attachment;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
@@ -22,6 +24,7 @@ pub struct Labels {
     sectors: HashMap<Uuid, Sector>,
     tasks: HashMap<Uuid, Task>,
     opened: HashMap<Uuid, Task>,
+    attachments: HashMap<Uuid, Vec<Attachment>>,
     people: HashMap<Uuid, Person>,
 }
 
@@ -44,6 +47,12 @@ impl Labels {
 
     pub fn opened_by(&self, observation_id: Uuid) -> Option<&Task> {
         self.opened.get(&observation_id)
+    }
+
+    pub fn attachments_of(&self, observation_id: Uuid) -> &[Attachment] {
+        self.attachments
+            .get(&observation_id)
+            .map_or(&[], Vec::as_slice)
     }
 
     pub fn person(&self, user_id: Uuid) -> Person {
@@ -109,6 +118,7 @@ pub struct Lookups {
     pub areas: Arc<dyn AreaRepository>,
     pub sectors: Arc<dyn SectorRepository>,
     pub tasks: Arc<dyn TaskRepository>,
+    pub attachments: Arc<dyn AttachmentRepository>,
     pub members: Arc<dyn MemberDirectory>,
 }
 
@@ -131,6 +141,23 @@ impl Lookups {
                     needs.task(&task);
                     opened.insert(observation_id, task);
                 }
+            }
+        }
+        let mut attachments: HashMap<Uuid, Vec<Attachment>> = HashMap::new();
+        if !needs.opened_by.is_empty() {
+            for attachment in self
+                .attachments
+                .of_observations(company_id, &ids(&needs.opened_by))
+                .await?
+            {
+                needs.people.insert(attachment.uploaded_by());
+                needs
+                    .people
+                    .extend(attachment.removal().map(|removal| removal.removed_by));
+                attachments
+                    .entry(attachment.observation_id())
+                    .or_default()
+                    .push(attachment);
             }
         }
         let mut tasks = HashMap::new();
@@ -172,6 +199,7 @@ impl Lookups {
             sectors,
             tasks,
             opened,
+            attachments,
             people,
         })
     }
