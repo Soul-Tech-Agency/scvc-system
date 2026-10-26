@@ -11,6 +11,8 @@
 - #34/#36 staff (funcionários e ponto, fatia 1): 922d287
 - #45 fatia 2, reenvio da balança: 9571908, OpenAPI 996de2e
 - Tarefas e staff ligados ao app, dependências com alerta atualizadas, #46 contas sem e-mail (backend): e65a86a
+- #37 pagamento de funcionários e #21 fatia 1 posição da safra (backend): 2ad4eb9
+- Telas: pesagem #45 (peso final, 'Corrigido pela balança') e #46 contas sem e-mail; resumo de erros nas edições de contrato e nota: 3e0524c
 
 ## Decisões PROVISÓRIAS
 - Fila única de compilação Rust (`.maestri/cargo-q.sh`): máquina sobrecarregada (swap 6 GB, load 32/10 núcleos) às 23:15.
@@ -19,9 +21,14 @@
 - #46: códigos de cadastro removido ficam guardados até 24 h, inválidos, só para o limite; o dono pode ficar bloqueado até 1 h se alguém gastar as 3 tentativas do CPF (risco baixo aceito).
 - #45 fatia 2: reenvio que não muda nenhum campo não grava nada; reenvio recusado não renomeia alias; sem regra nova para desconto em saída.
 - Finanças #37/#21: escolhas abertas da doc tomadas pelo dev (422 sem tipo/mês; dias como número; ex-funcionário ainda tipo Funcionário pode receber; totais da posição nulos até a fatia 2 e o #32).
+- Secagem #38 fatia 1: lista de custos em {data:{items}}; categoria removida no financeiro continua na lista; no máximo 50 categorias; coluna "Umidade" no fim do CSV de códigos.
 
 ## Perguntas para você
+- APROVAÇÃO DE BANCO (#39 talhões): a migration do estoque troca a regra 'safras da mesma cultura não se sobrepõem' por 'não se sobrepõem na mesma cultura e mesmo tipo (verão/safrinha/inverno)'. Nenhum dado muda, mas apaga uma constraint, e a regra do projeto exige sua aprovação. Recomendo aprovar; o merge do #39 espera.
+- Valor máximo de dinheiro (segurança L-1): hoje nenhum valor do financeiro tem teto; um pagamento gigante quebra os totais da própria empresa. (a) um teto único no projeto, ex. R$ 100 bilhões, em toda entrada de dinheiro; (b) sem teto, somas lidas como numeric com 422 no estouro. Recomendo (a).
 - Push do build/first-round (vários commits novos desde 6d408a0).
+
+- #39 talhões: aceitar que um plantio cuja única despesa foi removida possa ser apagado, deixando o lançamento removido apontando para um plantio que não existe mais (nome do plantio vazio)? Recomendo aceitar.
 
 ## Problemas e incidentes
 - 23:15: swap 6 GB e load 32; Rust passou a compilar um por vez, vitest com 2 workers.
@@ -29,6 +36,8 @@
 - 23:50: frontend-dev rodou prettier --write por engano em 57 arquivos da pesagem; revertidos os 40 que só tinham formatação (backup guardado), os 17 com edição real estão sendo refeitos sem formatação.
 
 - 00:35: QA de frontend reprovou a pesagem (#45) e o StepForm: 2 maiores, 2 menores; em correção. 2 testes do fiscal falham: um já falhava antes, outro instável sob carga.
+
+- 01:05: QA da Integração C (Sonda) caiu com 'Connection lost mid-response'; proxy Headroom estava de pé (porta 6767), retomado no mesmo terminal às 01:23.
 
 ## Saúde da máquina
 - 23:15: load 32,4 / 10 núcleos; swap 6,0 de 7,0 GB; disco 8,5 GB livres; 4 terminais de role vivos.
