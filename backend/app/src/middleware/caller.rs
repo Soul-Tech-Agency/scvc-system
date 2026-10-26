@@ -15,6 +15,20 @@ use crate::middleware::company_kind::ActiveCompanyKind;
 use crate::middleware::request_id::RequestId;
 
 const COMPANY_HEADER: &str = "x-company-id";
+const CLOSED_TO_ASSISTANT: &[&str] = &[
+    "auth",
+    "assistant-connections",
+    "integration-keys",
+    "change-records",
+    "request-records",
+    "company-exports",
+    "members",
+    "employees",
+    "employee-payments",
+    "time-punches",
+    "time-sheets",
+    "fiscal-profile",
+];
 
 #[derive(Clone)]
 pub struct Identify {
@@ -83,7 +97,8 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
     }
 
     if matches!(identity, Identity::Assistant { .. })
-        && !matches!(*request.method(), Method::GET | Method::HEAD)
+        && (!matches!(*request.method(), Method::GET | Method::HEAD)
+            || is_closed_to_assistant(request.uri().path()))
     {
         let mut response = UseCaseError::Forbidden("assistant").into_response();
         response.extensions_mut().insert(caller);
@@ -141,6 +156,19 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
         response.extensions_mut().insert(actor);
     }
     response
+}
+
+pub fn is_closed_to_assistant(path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').skip(1).collect();
+    match segments.as_slice() {
+        ["companies", ..] | ["permissions", ..] | ["purchase-requests", "person-names", ..] => true,
+        ["me", _, ..] => true,
+        ["invoices", _, "pdf" | "xml", ..] => true,
+        ["partners", _, "payment-accounts", ..] => true,
+        ["observations", _, "attachments", ..] => true,
+        [root, ..] => CLOSED_TO_ASSISTANT.contains(root),
+        [] => false,
+    }
 }
 
 fn caller_kind(identity: &Identity) -> CallerKind {
@@ -267,6 +295,50 @@ mod tests {
             headers.insert(COMPANY_HEADER, HeaderValue::from_str(value).unwrap());
         }
         headers
+    }
+
+    #[test]
+    fn the_assistant_reaches_module_reads_but_not_accounts_audit_exports_or_employees() {
+        for path in [
+            "/companies",
+            "/permissions",
+            "/purchase-requests/person-names",
+            "/me/contact-changes",
+            "/auth/sessions",
+            "/auth/assistant/authorizations/x",
+            "/assistant-connections",
+            "/integration-keys/x",
+            "/change-records",
+            "/request-records/x",
+            "/company-exports",
+            "/company-exports/x/download",
+            "/members/x",
+            "/employees/me/time-sheets/2026-10",
+            "/employee-payments/summary",
+            "/time-punches",
+            "/time-sheets/day",
+            "/fiscal-profile",
+            "/invoices/x/pdf",
+            "/invoices/x/xml",
+            "/partners/x/payment-accounts/y",
+            "/observations/x/attachments/y/preview",
+        ] {
+            assert!(is_closed_to_assistant(path), "{path}");
+        }
+        for path in [
+            "/me",
+            "/company",
+            "/partners",
+            "/partners/x",
+            "/invoices/x",
+            "/observations/x",
+            "/purchase-requests",
+            "/assistant/employees",
+            "/titles",
+            "/field-costs",
+        ] {
+            assert!(!is_closed_to_assistant(path), "{path}");
+        }
     }
 
     #[test]

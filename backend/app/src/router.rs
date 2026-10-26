@@ -5392,4 +5392,99 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn every_read_the_mcp_denies_outside_the_modules_is_closed_to_the_assistant_in_the_api() {
+        let spec = serde_json::to_value(openapi::spec()).unwrap();
+        let categories = [
+            "staff_",
+            "finance_employee_payment_",
+            "auth_",
+            "audit_",
+            "data_export_",
+            "party_partner_payment_account_",
+            "party_member_",
+            "tasks_attachment_",
+            "fiscal_invoice_download",
+            "app_",
+            "party_company_list",
+            "fiscal_profile_get",
+            "procurement_purchase_request_person_names",
+        ];
+        let anonymous_or_needed = [
+            "/health",
+            "/.well-known/oauth-authorization-server",
+            "/oauth/authorize",
+            "/me",
+        ];
+        let mut checked = 0;
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            let Some(operation_id) = methods["get"]["operationId"].as_str() else {
+                continue;
+            };
+            if anonymous_or_needed.contains(&path.as_str())
+                || !categories
+                    .iter()
+                    .any(|category| operation_id.starts_with(category))
+            {
+                continue;
+            }
+            let concrete: String = path
+                .split('/')
+                .map(|segment| {
+                    if segment.starts_with('{') {
+                        "x"
+                    } else {
+                        segment
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/");
+            assert!(
+                middleware::is_closed_to_assistant(&concrete),
+                "{operation_id} {path}"
+            );
+            checked += 1;
+        }
+        assert!(checked > 30, "{checked}");
+    }
+
+    #[sqlx::test]
+    async fn the_api_refuses_an_assistant_token_on_routes_outside_the_module_reads(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool).await;
+        for path in [
+            "/companies",
+            "/auth/sessions",
+            "/me/contact-changes",
+            "/company-exports",
+            "/assistant-connections?view=own",
+            "/members",
+            "/change-records",
+            "/request-records",
+            "/integration-keys",
+            "/permissions",
+            "/fiscal-profile",
+            "/employees",
+            "/time-punches",
+            "/employee-payments",
+        ] {
+            let (status, body) = mcp_get(&api.router, path, &access, Some(MCP_SECRET)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {body}");
+        }
+        for path in ["/companies", "/auth/sessions", "/permissions"] {
+            let (status, _, _) = api
+                .call("GET", path, Some(&session), Some(&company), None)
+                .await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+        }
+        for path in ["/me", "/company", "/partners"] {
+            let (status, body) = mcp_get(&api.router, path, &access, Some(MCP_SECRET)).await;
+            assert_eq!(status, StatusCode::OK, "{path} {body}");
+        }
+    }
 }

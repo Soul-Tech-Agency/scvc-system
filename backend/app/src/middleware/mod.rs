@@ -22,6 +22,8 @@ use sqlx::PgPool;
 use crate::config::{Config, Environment};
 
 pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
+#[cfg(test)]
+pub use caller::is_closed_to_assistant;
 pub use timeout::is_upload;
 
 pub fn apply(router: Router, config: &Config, pool: &PgPool) -> Router {
