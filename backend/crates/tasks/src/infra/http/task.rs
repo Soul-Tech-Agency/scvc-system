@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
@@ -9,8 +10,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
-    ListError, PersonData, PriorityData, RefData, TaskSituationData, TaskStatusData, TasksState,
-    area_ref, parsed, parsed_enum, present, sector_ref,
+    PersonData, PriorityData, RefData, TaskSituationData, TaskStatusData, TasksState, area_ref,
+    bad_query, parsed, parsed_enum, present, sector_ref,
 };
 use crate::application::usecases::labels::Labels;
 use crate::application::usecases::task::change_status::ChangeTaskStatusRequest;
@@ -197,7 +198,7 @@ pub struct TaskListQuery {
 }
 
 impl TaskListQuery {
-    fn from_pairs(pairs: Vec<(String, String)>) -> Result<Self, ListError> {
+    fn from_pairs(pairs: Vec<(String, String)>) -> Option<Self> {
         let mut query = Self::default();
         for (key, value) in pairs {
             match key.as_str() {
@@ -220,7 +221,7 @@ impl TaskListQuery {
                 _ => {}
             }
         }
-        Ok(query)
+        Some(query)
     }
 }
 
@@ -394,8 +395,8 @@ pub async fn list(
     State(usecases): TasksState,
     actor: Actor,
     ApiQuery(pairs): ApiQuery<Vec<(String, String)>>,
-) -> Result<Json<TaskListBody>, ListError> {
-    let query = TaskListQuery::from_pairs(pairs)?;
+) -> Result<Json<TaskListBody>, Response> {
+    let query = TaskListQuery::from_pairs(pairs).ok_or_else(bad_query)?;
     let response = usecases
         .list_tasks
         .handle(
@@ -421,7 +422,8 @@ pub async fn list(
                 search: query.search,
             },
         )
-        .await?;
+        .await
+        .map_err(IntoResponse::into_response)?;
     Ok(Json(TaskListBody::new(
         &response.data,
         response.meta,

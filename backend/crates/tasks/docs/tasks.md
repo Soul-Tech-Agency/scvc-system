@@ -14,10 +14,10 @@ What someone must do, for whom, by when: the company's Tarefas sheet. A task is 
 | title | `String` | required ("Informe a tarefa."); a free text of up to 200 characters |
 | description | `Option<String>` | free text |
 | notes | `Option<String>` | free text (the sheet's "Observações") |
-| area_id | `Uuid` | an area of the company not removed when set (`invalid`, "Escolha uma área ativa.") |
+| area_id | `Uuid` | an area of the company not removed when set (`invalid`, "Escolha uma área ativa."); changing it needs a sector of the new area, or `sector_id: null`, in the same update |
 | sector_id | `Option<Uuid>` | a sector of that area, not removed when set (`invalid`, "Escolha um setor ativo desta área.") |
 | requester_id | `Uuid` | who asked: a member; by default the calling user; a caller that isn't a user must send it |
-| responsible_ids | `Vec<Uuid>` | 1 to 10 members, without repeats (`invalid`, "Escolha pelo menos um responsável."; above 10, "Escolha no máximo 10 responsáveis.") |
+| responsible_ids | `Vec<Uuid>` | 1 to 10 members; repeated ids collapse silently, keeping the order sent; a list over 100 entries is refused before any comparison (`invalid`, "Escolha pelo menos um responsável."; above 10, "Escolha no máximo 10 responsáveis.") |
 | priority | `Priority` | `Medium` when not sent |
 | deadline | `Option<NaiveDate>` | optional; any date (a past one makes the task Atrasada at once) |
 | status | `TaskStatus` | `ToDo` on `register`; changes only through `change_status` |
@@ -38,7 +38,7 @@ What someone must do, for whom, by when: the company's Tarefas sheet. A task is 
 
 ## Number
 
-Each company has its own sequence (`tasks.task_sequences`), taken in `register`'s transaction: the first task is 1, and a canceled task keeps its number. A company starts at 1: the sheets' tasks are typed again, not imported.
+Each company has its own sequence (`tasks.task_sequences`), taken in `register`'s transaction: the row is locked and incremented, the task inserted, and its audit enqueued in that one transaction, so simultaneous registers all succeed with consecutive numbers (no retry); the unique `(company_id, number)` stays as the safety net. A task a finding opens takes its number the same way, in the observation's transaction. The first task is 1, and a canceled task keeps its number. A company starts at 1: the sheets' tasks are typed again, not imported.
 
 ## Status changes
 
@@ -51,6 +51,7 @@ Each company has its own sequence (`tasks.task_sequences`), taken in `register`'
 | A fazer, Em andamento | Cancelada | owner or `task:update` | `reason` required (`invalid`, "Informe o motivo do cancelamento.") |
 | Concluída, Cancelada | A fazer, Em andamento (reopen) | owner or `task:update` | clears `concluded_on` and `cancel_reason` |
 | Concluída | Cancelada | — | `task_concluded`: reopen it first |
+| Cancelada | Concluída | — | `invalid` on `status`: reopen it first (the screen never offers Concluir on a Cancelada task) |
 
 - The same status changes nothing and records nothing. A `concluded_on` or `reason` sent for another status is `invalid` on that field.
 - To fix a conclusion's date, reopen the task and conclude it again.
@@ -72,7 +73,7 @@ The current deadline counts: changing it is `task:update`'s, and the audit keeps
 
 ## The month's summary
 
-`GET /tasks/summary?month=2026-10` (the current month by default), for the whole company, per responsible, and per area (removed areas and members who left included, while they have tasks in the figures):
+`GET /tasks/summary?month=2026-10` (the current month by default; `month` is exactly four digits, a hyphen, and two digits, with no sign or spaces, else `invalid` on `month`), for the whole company, per responsible, and per area (removed areas and members who left included, while they have tasks in the figures):
 
 | Figure | Counts |
 |---|---|
@@ -87,7 +88,7 @@ The first three are always as of now, whatever the month. A task with several re
 
 ## Minhas tarefas
 
-`GET /tasks/mine`: the caller's open tasks (he is among the responsibles), Atrasada first (most days late first), then Vence hoje, then Em dia (nearest deadline first), then those without a deadline; within each, Alta before Média before Baixa, then `number`.
+`GET /tasks/mine`: the caller's open tasks (he is among the responsibles), by `deadline` ascending with no deadline last (so Atrasada, then Vence hoje, then Em dia), then Alta before Média before Baixa, then `number`.
 
 ## The responsible's own tasks
 

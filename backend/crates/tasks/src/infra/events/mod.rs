@@ -22,11 +22,15 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+    use crate::application::repositories::traits::unit_of_work::{
+        Changes, Stored, TaskToNumber, UnitOfWork,
+    };
+    use crate::application::usecases::fixtures::integration;
+    use crate::application::usecases::task::task_state;
     use crate::enterprise::entities::area::Area;
     use crate::enterprise::entities::observation::{NewObservation, Observation};
     use crate::enterprise::entities::sector::{NewSector, Sector};
-    use crate::enterprise::entities::task::{NewTask, Task};
+    use crate::enterprise::entities::task::{NewTask, UnnumberedTask};
     use crate::enterprise::value_objects::brasilia::today;
     use crate::enterprise::value_objects::observation_situation::ObservationSituation;
     use crate::enterprise::value_objects::people::RESPONSIBLES;
@@ -36,6 +40,7 @@ mod tests {
     use crate::enterprise::value_objects::text::TASK_TITLE;
     use crate::infra::database::testing::{actions, migrate};
     use crate::infra::database::unit_of_work::PgUnitOfWork;
+    use shared_kernel::events::ActionPerformed;
 
     async fn seed(pool: &PgPool, company_id: Uuid) {
         let area = Area::new(company_id, "Barracão").unwrap();
@@ -62,9 +67,8 @@ mod tests {
             today(),
         )
         .unwrap();
-        let task = Task::new(NewTask {
+        let task = UnnumberedTask::new(NewTask {
             company_id,
-            number: 1,
             title: &TASK_TITLE,
             title_text: "Consertar a goteira",
             description: None,
@@ -84,7 +88,16 @@ mod tests {
                 areas: vec![Stored::New(area)],
                 sectors: vec![Stored::New(sector)],
                 observations: vec![Stored::New(observation)],
-                tasks: vec![Stored::New(task)],
+                new_tasks: vec![TaskToNumber {
+                    action: ActionPerformed::new(
+                        &integration(company_id, &[]),
+                        "tasks.task.register",
+                        "task",
+                        task.id(),
+                    ),
+                    task,
+                    state: task_state,
+                }],
                 ..Changes::default()
             })
             .await

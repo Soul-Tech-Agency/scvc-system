@@ -36,6 +36,7 @@ impl ListSectorsUseCase {
         actor: &Actor,
         request: ListSectorsRequest,
     ) -> Result<ListSectorsResponse, UseCaseError> {
+        actor.caller().require_user()?;
         let page = page_request(request.page, request.per_page)?;
         let filter = SectorFilter {
             area_id: request.area_id,

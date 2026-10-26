@@ -31,6 +31,7 @@ impl ListAreasUseCase {
         actor: &Actor,
         request: ListAreasRequest,
     ) -> Result<ListAreasResponse, UseCaseError> {
+        actor.caller().require_user()?;
         let page = page_request(request.page, request.per_page)?;
 
         let areas = self

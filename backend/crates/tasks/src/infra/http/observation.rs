@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
@@ -9,8 +10,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
-    ListError, ObservationSituationData, OpenedTaskData, PersonData, PriorityData, RecordKindData,
-    RefData, TasksState, area_ref, parsed, parsed_enum, present,
+    ObservationSituationData, OpenedTaskData, PersonData, PriorityData, RecordKindData, RefData,
+    TasksState, area_ref, bad_query, parsed, parsed_enum, present,
 };
 use crate::application::usecases::labels::Labels;
 use crate::application::usecases::observation::ActionRequest;
@@ -196,7 +197,7 @@ pub struct ObservationListQuery {
 }
 
 impl ObservationListQuery {
-    fn from_pairs(pairs: Vec<(String, String)>) -> Result<Self, ListError> {
+    fn from_pairs(pairs: Vec<(String, String)>) -> Option<Self> {
         let mut query = Self::default();
         for (key, value) in pairs {
             match key.as_str() {
@@ -216,7 +217,7 @@ impl ObservationListQuery {
                 _ => {}
             }
         }
-        Ok(query)
+        Some(query)
     }
 }
 
@@ -288,8 +289,8 @@ pub async fn list(
     State(usecases): TasksState,
     actor: Actor,
     ApiQuery(pairs): ApiQuery<Vec<(String, String)>>,
-) -> Result<Json<ObservationListBody>, ListError> {
-    let query = ObservationListQuery::from_pairs(pairs)?;
+) -> Result<Json<ObservationListBody>, Response> {
+    let query = ObservationListQuery::from_pairs(pairs).ok_or_else(bad_query)?;
     let response = usecases
         .list_observations
         .handle(
@@ -312,7 +313,8 @@ pub async fn list(
                 record_of: query.record_of.map(Into::into),
             },
         )
-        .await?;
+        .await
+        .map_err(IntoResponse::into_response)?;
     Ok(Json(ObservationListBody {
         data: response
             .data

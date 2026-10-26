@@ -28,6 +28,7 @@ impl GetSectorUseCase {
         actor: &Actor,
         request: GetSectorRequest,
     ) -> Result<GetSectorResponse, UseCaseError> {
+        actor.caller().require_user()?;
         let sector = self
             .lookups
             .sectors

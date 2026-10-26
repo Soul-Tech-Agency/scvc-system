@@ -6,10 +6,10 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{PERSONAL_FIELDS, labels_of, require_sector_of_area, task_state};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::application::repositories::traits::unit_of_work::{Changes, TaskToNumber, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::{require_active_area, require_members};
-use crate::enterprise::entities::task::{NewTask, Task};
+use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
 use crate::enterprise::value_objects::people::{RESPONSIBLES, not_a_member};
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
@@ -61,10 +61,8 @@ impl RegisterTaskUseCase {
                     field: "requester_id",
                     message: "Informe quem pediu a tarefa.".to_string(),
                 })?;
-        let number = self.lookups.tasks.next_number(company_id).await?;
-        let task = Task::new(NewTask {
+        let task = UnnumberedTask::new(NewTask {
             company_id,
-            number,
             title: &TASK_TITLE,
             title_text: &request.title,
             description: request.description.as_deref(),
@@ -78,12 +76,12 @@ impl RegisterTaskUseCase {
             deadline: request.deadline,
             origin: TaskOrigin::Manual,
         })?;
-        require_active_area(&*self.lookups.areas, company_id, task.area_id()).await?;
+        require_active_area(&*self.lookups.areas, company_id, request.area_id).await?;
         require_sector_of_area(
             &*self.lookups.sectors,
             company_id,
-            task.area_id(),
-            task.sector_id(),
+            request.area_id,
+            request.sector_id,
         )
         .await?;
         if actor.user_id() != Some(requester_id)
@@ -104,17 +102,26 @@ impl RegisterTaskUseCase {
         )
         .await?;
 
-        let action = ActionPerformed::new(actor, "tasks.task.register", "task", task.id())
-            .after(task_state(&task))
+        let id = task.id();
+        let action = ActionPerformed::new(actor, "tasks.task.register", "task", id)
             .personal_fields(PERSONAL_FIELDS);
         self.unit_of_work
             .commit(Changes {
-                tasks: vec![Stored::New(task.clone())],
-                actions: vec![action],
+                new_tasks: vec![TaskToNumber {
+                    task,
+                    action,
+                    state: task_state,
+                }],
                 ..Changes::default()
             })
             .await?;
 
+        let task = self
+            .lookups
+            .tasks
+            .find(company_id, id)
+            .await?
+            .ok_or(UseCaseError::NotFound("task"))?;
         let labels = labels_of(&self.lookups, company_id, std::slice::from_ref(&task)).await?;
         Ok(RegisterTaskResponse { data: task, labels })
     }

@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{PERSONAL_FIELDS, labels_of, require_sector_of_area, task_state};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::{added, require_active_area, require_members};
 use crate::enterprise::entities::task::Task;
@@ -121,7 +121,7 @@ impl UpdateTaskUseCase {
                 .personal_fields(PERSONAL_FIELDS);
             self.unit_of_work
                 .commit(Changes {
-                    tasks: vec![Stored::Changed(task.clone())],
+                    tasks: vec![task.clone()],
                     actions: vec![action],
                     ..Changes::default()
                 })
@@ -137,6 +137,8 @@ impl UpdateTaskUseCase {
 mod tests {
     use serde_json::json;
     use shared_kernel::DomainError;
+
+    use crate::application::repositories::traits::unit_of_work::Stored;
 
     use super::*;
     use crate::application::usecases::fixtures::{World, days_from_today};
@@ -388,7 +390,7 @@ mod tests {
         world
             .store
             .commit(Changes {
-                tasks: vec![Stored::Changed(task.clone())],
+                tasks: vec![task.clone()],
                 ..Changes::default()
             })
             .await
@@ -434,7 +436,7 @@ mod tests {
         world
             .store
             .commit(Changes {
-                tasks: vec![Stored::Changed(task.clone())],
+                tasks: vec![task.clone()],
                 sectors: vec![Stored::Changed(removed)],
                 ..Changes::default()
             })
@@ -605,7 +607,7 @@ mod tests {
         world
             .store
             .commit(Changes {
-                tasks: vec![Stored::Changed(task.clone())],
+                tasks: vec![task.clone()],
                 ..Changes::default()
             })
             .await

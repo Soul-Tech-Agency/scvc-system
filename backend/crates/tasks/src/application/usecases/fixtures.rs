@@ -12,7 +12,7 @@ use crate::application::usecases::labels::Lookups;
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::{NewObservation, Observation};
 use crate::enterprise::entities::sector::{NewSector, Sector};
-use crate::enterprise::entities::task::{NewTask, Task};
+use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
 use crate::enterprise::value_objects::people::RESPONSIBLES;
@@ -161,9 +161,8 @@ impl World {
             .filter(|task| task.company_id() == self.company_id)
             .count() as i64
             + 1;
-        let task = Task::new(NewTask {
+        let task = UnnumberedTask::new(NewTask {
             company_id: self.company_id,
-            number,
             title: &TASK_TITLE,
             title_text: "Trocar lâmpada da moega",
             description: None,
@@ -177,7 +176,8 @@ impl World {
             deadline,
             origin: TaskOrigin::Manual,
         })
-        .unwrap();
+        .unwrap()
+        .numbered(number);
         self.store.add_task(task.clone());
         task
     }

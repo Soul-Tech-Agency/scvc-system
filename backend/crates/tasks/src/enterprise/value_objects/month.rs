@@ -23,8 +23,11 @@ impl Month {
     }
 
     pub fn parse(text: &str) -> Result<Self, DomainError> {
-        let (year, month) = text.trim().split_once('-').ok_or_else(invalid)?;
-        if year.len() != 4 || month.len() != 2 {
+        let (year, month) = text.split_once('-').ok_or_else(invalid)?;
+        let digits = |part: &str, length: usize| {
+            part.len() == length && part.bytes().all(|byte| byte.is_ascii_digit())
+        };
+        if !digits(year, 4) || !digits(month, 2) {
             return Err(invalid());
         }
         let year: i32 = year.parse().map_err(|_| invalid())?;
@@ -94,9 +97,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "defect: a sign is accepted inside the year or the month, so +026-10 reads as 0026-10 and 2026-+1 as 2026-01"]
     fn rejects_a_sign_inside_the_year_or_the_month() {
-        for text in ["+026-10", "2026-+1", "-026-10"] {
+        for text in ["+026-10", "2026-+1", "-026-10", " 2026-10", "2026-10 "] {
             assert!(
                 matches!(
                     Month::parse(text),

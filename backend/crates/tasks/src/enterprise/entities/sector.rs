@@ -17,6 +17,7 @@ pub struct Sector {
     caretaker_ids: Vec<Uuid>,
     what_to_look_at: Option<String>,
     frequency_days: i32,
+    version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -38,6 +39,7 @@ pub struct SectorRecord {
     pub caretaker_ids: Vec<Uuid>,
     pub what_to_look_at: Option<String>,
     pub frequency_days: i32,
+    pub version: i64,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
 }
@@ -60,6 +62,7 @@ impl Sector {
             caretaker_ids: CARETAKERS.check(new.caretaker_ids)?,
             what_to_look_at: WHAT_TO_LOOK_AT.optional(new.what_to_look_at)?,
             frequency_days: frequency(new.frequency_days)?,
+            version: 0,
             created_at: Utc::now(),
             deleted_at: None,
         })
@@ -74,6 +77,7 @@ impl Sector {
             caretaker_ids: record.caretaker_ids,
             what_to_look_at: record.what_to_look_at,
             frequency_days: frequency(Some(record.frequency_days))?,
+            version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
         })
@@ -105,6 +109,15 @@ impl Sector {
 
     pub fn frequency_days(&self) -> i32 {
         self.frequency_days
+    }
+
+    pub fn version(&self) -> i64 {
+        self.version
+    }
+
+    #[cfg(test)]
+    pub fn bump_version(&mut self) {
+        self.version += 1;
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -174,6 +187,7 @@ mod tests {
             caretaker_ids: Vec::new(),
             what_to_look_at: None,
             frequency_days,
+            version: 0,
             created_at: DateTime::parse_from_rfc3339("2026-10-01T12:00:00-03:00")
                 .unwrap()
                 .to_utc(),
@@ -258,6 +272,7 @@ mod tests {
             caretaker_ids: Vec::new(),
             what_to_look_at: None,
             frequency_days,
+            version: 0,
             created_at: DateTime::parse_from_rfc3339(created_at).unwrap().to_utc(),
             deleted_at: None,
         })

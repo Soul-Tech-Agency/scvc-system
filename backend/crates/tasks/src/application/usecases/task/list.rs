@@ -98,7 +98,7 @@ impl ListTasksUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+    use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
     use crate::application::usecases::fixtures::{World, days_from_today, integration};
 
     fn request() -> ListTasksRequest {
@@ -258,7 +258,7 @@ mod tests {
         world
             .store
             .commit(Changes {
-                tasks: vec![Stored::Changed(in_oficina)],
+                tasks: vec![in_oficina],
                 ..Changes::default()
             })
             .await

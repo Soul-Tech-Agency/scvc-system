@@ -1,10 +1,13 @@
 use async_trait::async_trait;
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::{RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, Stored, TaskToNumber, UnitOfWork,
+};
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
@@ -150,8 +153,8 @@ async fn write_sector(
             sqlx::query(
                 "INSERT INTO tasks.sectors
                    (id, company_id, area_id, name, what_to_look_at, frequency_days, created_at,
-                    deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                    deleted_at, version)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
             )
             .bind(sector.id())
             .bind(sector.company_id())
@@ -161,18 +164,20 @@ async fn write_sector(
             .bind(sector.frequency_days())
             .bind(sector.created_at())
             .bind(sector.deleted_at())
+            .bind(sector.version())
             .execute(&mut *conn)
             .await?;
         }
         Stored::Changed(_) => {
             let updated = sqlx::query(
                 "UPDATE tasks.sectors
-                 SET area_id = $3, name = $4, what_to_look_at = $5, frequency_days = $6,
-                     deleted_at = $7
-                 WHERE id = $1 AND company_id = $2",
+                 SET area_id = $4, name = $5, what_to_look_at = $6, frequency_days = $7,
+                     deleted_at = $8, version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(sector.id())
             .bind(sector.company_id())
+            .bind(sector.version())
             .bind(sector.area_id())
             .bind(sector.name())
             .bind(sector.what_to_look_at())
@@ -236,81 +241,82 @@ async fn write_observation(
     Ok(())
 }
 
-async fn take_number(conn: &mut PgConnection, task: &Task) -> Result<(), RepositoryError> {
-    let taken = sqlx::query(
+async fn take_number(conn: &mut PgConnection, company_id: Uuid) -> Result<i64, RepositoryError> {
+    let number = sqlx::query_scalar(
         "INSERT INTO tasks.task_sequences AS sequence (company_id, last_number)
-         VALUES ($1, $2)
-         ON CONFLICT (company_id) DO UPDATE SET last_number = EXCLUDED.last_number
-         WHERE sequence.last_number = EXCLUDED.last_number - 1",
+         VALUES ($1, 1)
+         ON CONFLICT (company_id) DO UPDATE SET last_number = sequence.last_number + 1
+         RETURNING last_number",
     )
-    .bind(task.company_id())
-    .bind(task.number())
-    .execute(&mut *conn)
+    .bind(company_id)
+    .fetch_one(&mut *conn)
     .await?;
-    expect_one(taken.rows_affected(), "task_sequences")
+    Ok(number)
 }
 
-async fn write_task(conn: &mut PgConnection, change: &Stored<Task>) -> Result<(), RepositoryError> {
-    let task = change.entity();
-    match change {
-        Stored::New(_) => {
-            take_number(conn, task).await?;
-            sqlx::query(
-                "INSERT INTO tasks.tasks
-                   (id, company_id, number, title, description, notes, area_id, sector_id,
-                    requester_id, priority, deadline, status, concluded_on, cancel_reason, origin,
-                    origin_id, version, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18)",
-            )
-            .bind(task.id())
-            .bind(task.company_id())
-            .bind(task.number())
-            .bind(task.title())
-            .bind(task.description())
-            .bind(task.notes())
-            .bind(task.area_id())
-            .bind(task.sector_id())
-            .bind(task.requester_id())
-            .bind(task.priority().as_str())
-            .bind(task.deadline())
-            .bind(task.status().as_str())
-            .bind(task.concluded_on())
-            .bind(task.cancel_reason())
-            .bind(task.origin().kind())
-            .bind(task.origin().id())
-            .bind(task.version())
-            .bind(task.created_at())
-            .execute(&mut *conn)
-            .await?;
-        }
-        Stored::Changed(_) => {
-            let updated = sqlx::query(
-                "UPDATE tasks.tasks
-                 SET title = $4, description = $5, notes = $6, area_id = $7, sector_id = $8,
-                     requester_id = $9, priority = $10, deadline = $11, status = $12,
-                     concluded_on = $13, cancel_reason = $14, version = version + 1
-                 WHERE id = $1 AND company_id = $2 AND version = $3",
-            )
-            .bind(task.id())
-            .bind(task.company_id())
-            .bind(task.version())
-            .bind(task.title())
-            .bind(task.description())
-            .bind(task.notes())
-            .bind(task.area_id())
-            .bind(task.sector_id())
-            .bind(task.requester_id())
-            .bind(task.priority().as_str())
-            .bind(task.deadline())
-            .bind(task.status().as_str())
-            .bind(task.concluded_on())
-            .bind(task.cancel_reason())
-            .execute(&mut *conn)
-            .await?;
-            expect_one(updated.rows_affected(), "tasks")?;
-        }
-    }
+async fn insert_task(
+    conn: &mut PgConnection,
+    new: TaskToNumber,
+) -> Result<ActionPerformed, RepositoryError> {
+    let number = take_number(conn, new.task.company_id()).await?;
+    let (task, action) = new.numbered(number);
+    sqlx::query(
+        "INSERT INTO tasks.tasks
+           (id, company_id, number, title, description, notes, area_id, sector_id,
+            requester_id, priority, deadline, status, concluded_on, cancel_reason, origin,
+            origin_id, version, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                 $17, $18)",
+    )
+    .bind(task.id())
+    .bind(task.company_id())
+    .bind(task.number())
+    .bind(task.title())
+    .bind(task.description())
+    .bind(task.notes())
+    .bind(task.area_id())
+    .bind(task.sector_id())
+    .bind(task.requester_id())
+    .bind(task.priority().as_str())
+    .bind(task.deadline())
+    .bind(task.status().as_str())
+    .bind(task.concluded_on())
+    .bind(task.cancel_reason())
+    .bind(task.origin().kind())
+    .bind(task.origin().id())
+    .bind(task.version())
+    .bind(task.created_at())
+    .execute(&mut *conn)
+    .await?;
+    write_people(conn, &RESPONSIBLES, task.id(), task.responsible_ids()).await?;
+    Ok(action)
+}
+
+async fn update_task(conn: &mut PgConnection, task: &Task) -> Result<(), RepositoryError> {
+    let updated = sqlx::query(
+        "UPDATE tasks.tasks
+         SET title = $4, description = $5, notes = $6, area_id = $7, sector_id = $8,
+             requester_id = $9, priority = $10, deadline = $11, status = $12,
+             concluded_on = $13, cancel_reason = $14, version = version + 1
+         WHERE id = $1 AND company_id = $2 AND version = $3",
+    )
+    .bind(task.id())
+    .bind(task.company_id())
+    .bind(task.version())
+    .bind(task.title())
+    .bind(task.description())
+    .bind(task.notes())
+    .bind(task.area_id())
+    .bind(task.sector_id())
+    .bind(task.requester_id())
+    .bind(task.priority().as_str())
+    .bind(task.deadline())
+    .bind(task.status().as_str())
+    .bind(task.concluded_on())
+    .bind(task.cancel_reason())
+    .execute(&mut *conn)
+    .await?;
+    expect_one(updated.rows_affected(), "tasks")?;
     write_people(conn, &RESPONSIBLES, task.id(), task.responsible_ids()).await
 }
 
@@ -327,10 +333,14 @@ impl UnitOfWork for PgUnitOfWork {
         for change in &changes.observations {
             write_observation(&mut tx, change).await?;
         }
-        for change in &changes.tasks {
-            write_task(&mut tx, change).await?;
+        let mut actions = changes.actions;
+        for new in changes.new_tasks {
+            actions.push(insert_task(&mut tx, new).await?);
         }
-        for action in &changes.actions {
+        for task in &changes.tasks {
+            update_task(&mut tx, task).await?;
+        }
+        for action in &actions {
             outbox::enqueue(&mut tx, action, &[]).await?;
         }
         tx.commit().await?;

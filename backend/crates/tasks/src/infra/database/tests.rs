@@ -17,11 +17,14 @@ use crate::application::repositories::traits::observation_repository::{
 };
 use crate::application::repositories::traits::sector_repository::{SectorFilter, SectorRepository};
 use crate::application::repositories::traits::task_repository::{TaskFilter, TaskRepository};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, Stored, TaskToNumber, UnitOfWork,
+};
+use crate::application::usecases::task::task_state;
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::{NewObservation, Observation};
 use crate::enterprise::entities::sector::{NewSector, Sector};
-use crate::enterprise::entities::task::{NewTask, Task};
+use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
 use crate::enterprise::value_objects::people::RESPONSIBLES;
@@ -118,17 +121,16 @@ impl Db {
         sector
     }
 
-    async fn new_task(
+    fn new_task(
         &self,
         area: &Area,
         title: &str,
         responsibles: &[Uuid],
         deadline: Option<NaiveDate>,
         priority: Priority,
-    ) -> Task {
-        Task::new(NewTask {
+    ) -> TaskToNumber {
+        let task = UnnumberedTask::new(NewTask {
             company_id: self.company_id,
-            number: self.tasks.next_number(self.company_id).await.unwrap(),
             title: &TASK_TITLE,
             title_text: title,
             description: Some("Descrição"),
@@ -142,7 +144,12 @@ impl Db {
             deadline,
             origin: TaskOrigin::Manual,
         })
-        .unwrap()
+        .unwrap();
+        TaskToNumber {
+            action: audit(task.id()),
+            task,
+            state: task_state,
+        }
     }
 
     async fn task(
@@ -153,16 +160,15 @@ impl Db {
         deadline: Option<NaiveDate>,
         priority: Priority,
     ) -> Task {
-        let task = self
-            .new_task(area, title, responsibles, deadline, priority)
-            .await;
+        let new = self.new_task(area, title, responsibles, deadline, priority);
+        let id = new.task.id();
         self.commit(Changes {
-            tasks: vec![Stored::New(task.clone())],
+            new_tasks: vec![new],
             ..Changes::default()
         })
         .await
         .unwrap();
-        task
+        self.tasks.find(self.company_id, id).await.unwrap().unwrap()
     }
 
     async fn observe(
@@ -315,6 +321,13 @@ async fn sectors_keep_their_caretakers_in_order_and_list_by_area_then_name(pool:
         .await
         .unwrap();
 
+    let changed = db
+        .sectors
+        .find(db.company_id, oficina.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(changed.version(), 1);
     assert_eq!(all.items, [galinheiro, deposito, changed.clone()]);
     assert_eq!(searched.items, [changed]);
     assert_eq!(
@@ -387,16 +400,17 @@ async fn an_area_with_active_sectors_is_not_removed_and_a_removed_area_takes_no_
 }
 
 #[sqlx::test(migrations = false)]
-async fn tasks_take_the_companys_next_number_and_a_stale_one_or_version_conflicts(pool: PgPool) {
+async fn tasks_take_the_companys_next_number_when_saved_and_a_stale_version_conflicts(
+    pool: PgPool,
+) {
     let db = Db::new(&pool).await;
     let area = db.area("Geral").await;
     let joao = Uuid::now_v7();
     let first = db
         .task(&area, "Primeira", &[joao], None, Priority::High)
         .await;
-    let stale = db
-        .new_task(&area, "Atrasada", &[joao], None, Priority::Low)
-        .await;
+    let built_earlier = db.new_task(&area, "Montada antes", &[joao], None, Priority::Low);
+    let built_earlier_id = built_earlier.task.id();
     let second = db
         .task(
             &area,
@@ -412,24 +426,24 @@ async fn tasks_take_the_companys_next_number_and_a_stale_one_or_version_conflict
         .task(&other_area, "Outra", &[joao], None, Priority::Low)
         .await;
 
-    let repeated = db
-        .commit(Changes {
-            tasks: vec![Stored::New(stale)],
-            ..Changes::default()
-        })
-        .await;
+    db.commit(Changes {
+        new_tasks: vec![built_earlier],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
     let mut done = first.clone();
     done.change_status(TaskStatus::Done, None, None, today())
         .unwrap();
     db.commit(Changes {
-        tasks: vec![Stored::Changed(done.clone())],
+        tasks: vec![done.clone()],
         ..Changes::default()
     })
     .await
     .unwrap();
     let outdated = db
         .commit(Changes {
-            tasks: vec![Stored::Changed(done.clone())],
+            tasks: vec![done.clone()],
             ..Changes::default()
         })
         .await;
@@ -438,7 +452,6 @@ async fn tasks_take_the_companys_next_number_and_a_stale_one_or_version_conflict
         (first.number(), second.number(), others.number()),
         (1, 2, 1)
     );
-    assert!(matches!(repeated, Err(RepositoryError::Conflict(_))));
     assert!(matches!(outdated, Err(RepositoryError::Conflict(_))));
     let stored = db
         .tasks
@@ -458,7 +471,13 @@ async fn tasks_take_the_companys_next_number_and_a_stale_one_or_version_conflict
             .responsible_ids(),
         second.responsible_ids()
     );
-    assert_eq!(db.tasks.next_number(db.company_id).await.unwrap(), 3);
+    let saved_later = db
+        .tasks
+        .find(db.company_id, built_earlier_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved_later.number(), 3);
 }
 
 #[sqlx::test(migrations = false)]
@@ -499,7 +518,7 @@ async fn the_task_list_filters_by_every_criterion(pool: PgPool) {
         .change_status(TaskStatus::Canceled, None, Some("Duplicada"), today())
         .unwrap();
     db.commit(Changes {
-        tasks: vec![Stored::Changed(canceled)],
+        tasks: vec![canceled],
         ..Changes::default()
     })
     .await
@@ -675,7 +694,7 @@ async fn for_month_takes_open_tasks_and_those_created_or_concluded_in_it(pool: P
         .change_status(TaskStatus::Done, None, None, today())
         .unwrap();
     db.commit(Changes {
-        tasks: vec![Stored::Changed(concluded)],
+        tasks: vec![concluded],
         ..Changes::default()
     })
     .await
@@ -840,11 +859,10 @@ async fn an_observation_and_the_task_it_opens_are_saved_together_and_found_by_or
         today(),
     )
     .unwrap();
-    let opened = Task::new(NewTask {
+    let opened = UnnumberedTask::new(NewTask {
         origin: TaskOrigin::Observation(observation.id()),
         ..NewTask {
             company_id: db.company_id,
-            number: 1,
             title: &TASK_TITLE,
             title_text: "Fixar a escada",
             description: None,
@@ -862,8 +880,12 @@ async fn an_observation_and_the_task_it_opens_are_saved_together_and_found_by_or
     .unwrap();
     db.commit(Changes {
         observations: vec![Stored::New(observation.clone())],
-        tasks: vec![Stored::New(opened.clone())],
-        actions: vec![audit(observation.id()), audit(opened.id())],
+        new_tasks: vec![TaskToNumber {
+            action: audit(opened.id()),
+            task: opened.clone(),
+            state: task_state,
+        }],
+        actions: vec![audit(observation.id())],
         ..Changes::default()
     })
     .await
@@ -887,8 +909,11 @@ async fn an_observation_and_the_task_it_opens_are_saved_together_and_found_by_or
         db.tasks
             .opened_by(db.company_id, &[observation.id()])
             .await
-            .unwrap(),
-        [opened]
+            .unwrap()
+            .iter()
+            .map(|task| (task.id(), task.number()))
+            .collect::<Vec<_>>(),
+        [(opened.id(), 1)]
     );
     assert_eq!(actions(&pool).await.len(), 2);
     assert!(matches!(stale, Err(RepositoryError::Conflict(_))));
@@ -985,36 +1010,34 @@ async fn the_export_writes_areas_sectors_responsibles_tasks_and_observations(poo
 
 impl Db {
     async fn canceled_task_created_at(&self, area: &Area, created_at: &str) -> Task {
-        let task = Task::restore(crate::enterprise::entities::task::TaskRecord {
-            id: Uuid::now_v7(),
-            company_id: self.company_id,
-            number: self.tasks.next_number(self.company_id).await.unwrap(),
-            title: "Pintar o muro".to_string(),
-            description: None,
-            notes: None,
-            area_id: area.id(),
-            sector_id: None,
-            requester_id: Uuid::now_v7(),
-            responsible_ids: vec![Uuid::now_v7()],
-            priority: Priority::Low,
-            deadline: None,
-            status: TaskStatus::Canceled,
-            concluded_on: None,
-            cancel_reason: Some("Duplicada".to_string()),
-            origin: TaskOrigin::Manual,
-            version: 0,
-            created_at: chrono::DateTime::parse_from_rfc3339(created_at)
-                .unwrap()
-                .to_utc(),
-        })
-        .unwrap();
+        let mut task = self
+            .task(
+                area,
+                "Pintar o muro",
+                &[Uuid::now_v7()],
+                None,
+                Priority::Low,
+            )
+            .await;
+        task.change_status(TaskStatus::Canceled, None, Some("Duplicada"), today())
+            .unwrap();
         self.commit(Changes {
-            tasks: vec![Stored::New(task.clone())],
+            tasks: vec![task.clone()],
             ..Changes::default()
         })
         .await
         .unwrap();
-        task
+        sqlx::query("UPDATE tasks.tasks SET created_at = $2 WHERE id = $1")
+            .bind(task.id())
+            .bind(chrono::DateTime::parse_from_rfc3339(created_at).unwrap())
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        self.tasks
+            .find(self.company_id, task.id())
+            .await
+            .unwrap()
+            .unwrap()
     }
 }
 
@@ -1195,7 +1218,6 @@ async fn the_export_keeps_removed_records_with_their_dates_and_never_shows_anoth
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "defect: the task number is read before the transaction, so simultaneous registers answer 409 instead of taking consecutive numbers"]
 async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPool) {
     use std::sync::Arc;
 
@@ -1269,7 +1291,6 @@ async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPoo
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "defect: a sector has no version, so a stale update undoes a removal made in between"]
 async fn a_stale_sector_update_does_not_undo_a_removal(pool: PgPool) {
     let db = Db::new(&pool).await;
     let area = db.area("Barracão").await;
@@ -1303,7 +1324,6 @@ async fn a_stale_sector_update_does_not_undo_a_removal(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "defect: a sector has no version, so two editors at once silently overwrite each other's caretakers"]
 async fn two_sector_edits_from_the_same_version_do_not_both_win(pool: PgPool) {
     let db = Db::new(&pool).await;
     let area = db.area("Barracão").await;

@@ -11,7 +11,7 @@ use crate::enterprise::entities::sector::{Sector, SectorRecord};
 macro_rules! sector_select {
     () => {
         "SELECT s.id, s.company_id, s.area_id, s.name, s.what_to_look_at, s.frequency_days,
-                s.created_at, s.deleted_at,
+                s.version, s.created_at, s.deleted_at,
                 ARRAY(SELECT c.user_id FROM tasks.sector_caretakers c
                       WHERE c.sector_id = s.id ORDER BY c.position) AS caretaker_ids
          FROM tasks.sectors s "
@@ -26,6 +26,7 @@ pub(super) struct SectorRow {
     name: String,
     what_to_look_at: Option<String>,
     frequency_days: i32,
+    version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     caretaker_ids: Vec<Uuid>,
@@ -41,6 +42,7 @@ impl SectorRow {
             caretaker_ids: self.caretaker_ids,
             what_to_look_at: self.what_to_look_at,
             frequency_days: self.frequency_days,
+            version: self.version,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
         })

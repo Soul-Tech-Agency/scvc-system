@@ -123,7 +123,7 @@ impl UpdateObservationUseCase {
                 Some(task_id) => self.lookups.tasks.find(company_id, task_id).await?,
                 None => None,
             };
-            let (task, audit) = open_task(
+            let opened = open_task(
                 &self.lookups,
                 actor,
                 Opening {
@@ -134,10 +134,9 @@ impl UpdateObservationUseCase {
                 },
             )
             .await?;
-            changes.tasks.push(Stored::New(task));
-            changes.actions.push(audit);
+            changes.new_tasks.push(opened);
         }
-        if !changes.actions.is_empty() {
+        if !changes.actions.is_empty() || !changes.new_tasks.is_empty() {
             self.unit_of_work.commit(changes).await?;
         }
 

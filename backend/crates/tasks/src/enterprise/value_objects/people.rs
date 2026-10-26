@@ -1,7 +1,10 @@
+use std::collections::HashSet;
+
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
 pub const NOT_A_MEMBER: &str = "Escolha um membro da companhia.";
+const MAX_ENTRIES: usize = 100;
 
 pub struct PeopleRules {
     pub field: &'static str,
@@ -41,17 +44,21 @@ impl PeopleRules {
     }
 
     pub fn check(&self, ids: &[Uuid]) -> Result<Vec<Uuid>, DomainError> {
-        let mut people: Vec<Uuid> = Vec::with_capacity(ids.len());
+        if ids.len() > MAX_ENTRIES {
+            return Err(self.error(self.too_many));
+        }
+        let mut seen = HashSet::with_capacity(ids.len());
+        let mut people: Vec<Uuid> = Vec::with_capacity(self.max);
         for id in ids {
-            if !people.contains(id) {
+            if seen.insert(*id) {
+                if people.len() == self.max {
+                    return Err(self.error(self.too_many));
+                }
                 people.push(*id);
             }
         }
         if people.len() < self.min {
             return Err(self.error(self.too_few));
-        }
-        if people.len() > self.max {
-            return Err(self.error(self.too_many));
         }
         Ok(people)
     }
@@ -85,6 +92,20 @@ mod tests {
         with_repeats.push(Uuid::now_v7());
         assert_eq!(
             message_of(RESPONSIBLES.check(&with_repeats)),
+            (
+                "responsible_ids",
+                "Escolha no máximo 10 responsáveis.".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_list_of_more_than_100_entries_is_refused_before_its_repeats_are_removed() {
+        let joao = Uuid::now_v7();
+
+        assert_eq!(RESPONSIBLES.check(&vec![joao; 100]).unwrap(), [joao]);
+        assert_eq!(
+            message_of(RESPONSIBLES.check(&vec![joao; 101])),
             (
                 "responsible_ids",
                 "Escolha no máximo 10 responsáveis.".to_string()

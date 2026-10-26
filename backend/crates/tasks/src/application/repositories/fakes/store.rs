@@ -181,8 +181,10 @@ impl FakeStore {
                 }
                 Stored::Changed(sector) => {
                     match sectors.iter_mut().find(|stored| stored.id() == sector.id()) {
-                        Some(stored) => *stored = sector.clone(),
-                        None => return Err(conflict("sectors")),
+                        Some(stored) if stored.version() == sector.version() => {
+                            *stored = sector.clone()
+                        }
+                        _ => return Err(conflict("sectors")),
                     }
                     sector
                 }
@@ -213,7 +215,6 @@ impl FakeStore {
 
     fn check(&self, changes: &Changes) -> Result<(), RepositoryError> {
         self.check_areas_and_sectors(changes)?;
-        let mut sequences = self.sequences.lock().unwrap().clone();
         let mut origins: Vec<TaskOrigin> = self
             .tasks
             .lock()
@@ -222,27 +223,19 @@ impl FakeStore {
             .map(Task::origin)
             .filter(|origin| matches!(origin, TaskOrigin::Observation(_)))
             .collect();
-        for change in &changes.tasks {
-            match change {
-                Stored::New(task) => {
-                    let last = sequences.entry(task.company_id()).or_default();
-                    if *last + 1 != task.number() {
-                        return Err(conflict("task_sequences"));
-                    }
-                    *last = task.number();
-                    if matches!(task.origin(), TaskOrigin::Observation(_)) {
-                        if origins.contains(&task.origin()) {
-                            return Err(conflict("tasks_origin_id_key"));
-                        }
-                        origins.push(task.origin());
-                    }
+        for new in &changes.new_tasks {
+            let origin = new.task.origin();
+            if matches!(origin, TaskOrigin::Observation(_)) {
+                if origins.contains(&origin) {
+                    return Err(conflict("tasks_origin_id_key"));
                 }
-                Stored::Changed(task) => {
-                    let stored = self.task(task.id()).ok_or_else(|| conflict("tasks"))?;
-                    if stored.version() != task.version() {
-                        return Err(conflict("tasks"));
-                    }
-                }
+                origins.push(origin);
+            }
+        }
+        for task in &changes.tasks {
+            let stored = self.task(task.id()).ok_or_else(|| conflict("tasks"))?;
+            if stored.version() != task.version() {
+                return Err(conflict("tasks"));
             }
         }
         for change in &changes.observations {
@@ -282,8 +275,15 @@ impl UnitOfWork for FakeStore {
         }
         {
             let mut sectors = self.sectors.lock().unwrap();
-            for change in &changes.sectors {
-                upsert(&mut sectors, change, Sector::id);
+            for change in changes.sectors {
+                let change = match change {
+                    Stored::Changed(mut sector) => {
+                        sector.bump_version();
+                        Stored::Changed(sector)
+                    }
+                    new => new,
+                };
+                upsert(&mut sectors, &change, Sector::id);
             }
         }
         {
@@ -299,20 +299,27 @@ impl UnitOfWork for FakeStore {
                 upsert(&mut observations, &change, Observation::id);
             }
         }
-        for change in changes.tasks {
-            match change {
-                Stored::New(task) => self.add_task(task),
-                Stored::Changed(mut task) => {
-                    task.bump_version();
-                    upsert(
-                        &mut self.tasks.lock().unwrap(),
-                        &Stored::Changed(task),
-                        Task::id,
-                    );
-                }
-            }
+        let mut actions = changes.actions;
+        for new in changes.new_tasks {
+            let number = {
+                let mut sequences = self.sequences.lock().unwrap();
+                let last = sequences.entry(new.task.company_id()).or_default();
+                *last += 1;
+                *last
+            };
+            let (task, action) = new.numbered(number);
+            self.tasks.lock().unwrap().push(task);
+            actions.push(action);
         }
-        self.actions.lock().unwrap().extend(changes.actions);
+        for mut task in changes.tasks {
+            task.bump_version();
+            upsert(
+                &mut self.tasks.lock().unwrap(),
+                &Stored::Changed(task),
+                Task::id,
+            );
+        }
+        self.actions.lock().unwrap().extend(actions);
         Ok(())
     }
 }
@@ -513,17 +520,6 @@ impl TaskRepository for FakeStore {
             .into_iter()
             .filter(|task| task.company_id() == company_id && ids.contains(&task.id()))
             .collect())
-    }
-
-    async fn next_number(&self, company_id: Uuid) -> Result<i64, RepositoryError> {
-        Ok(self
-            .sequences
-            .lock()
-            .unwrap()
-            .get(&company_id)
-            .copied()
-            .unwrap_or_default()
-            + 1)
     }
 
     async fn list(
@@ -788,9 +784,11 @@ impl CompanyDataRepository for FakeStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::repositories::traits::unit_of_work::TaskToNumber;
     use crate::application::usecases::fixtures::World;
+    use crate::application::usecases::task::task_state;
     use crate::enterprise::entities::sector::NewSector;
-    use crate::enterprise::entities::task::NewTask;
+    use crate::enterprise::entities::task::{NewTask, UnnumberedTask};
     use crate::enterprise::value_objects::people::RESPONSIBLES;
     use crate::enterprise::value_objects::priority::Priority;
     use crate::enterprise::value_objects::text::TASK_TITLE;
@@ -799,10 +797,9 @@ mod tests {
         matches!(result, Err(RepositoryError::Conflict(_)))
     }
 
-    fn task_of(world: &World, number: i64, origin: TaskOrigin) -> Task {
-        Task::new(NewTask {
+    fn task_of(world: &World, origin: TaskOrigin) -> TaskToNumber {
+        let task = UnnumberedTask::new(NewTask {
             company_id: world.company_id,
-            number,
             title: &TASK_TITLE,
             title_text: "Fixar a escada",
             description: None,
@@ -816,7 +813,12 @@ mod tests {
             deadline: None,
             origin,
         })
-        .unwrap()
+        .unwrap();
+        TaskToNumber {
+            action: ActionPerformed::new(&world.owner(), "tasks.task.register", "task", task.id()),
+            task,
+            state: task_state,
+        }
     }
 
     #[tokio::test]
@@ -826,11 +828,7 @@ mod tests {
         world
             .store
             .commit(Changes {
-                tasks: vec![Stored::New(task_of(
-                    &world,
-                    1,
-                    TaskOrigin::Observation(observation),
-                ))],
+                new_tasks: vec![task_of(&world, TaskOrigin::Observation(observation))],
                 ..Changes::default()
             })
             .await
@@ -839,21 +837,17 @@ mod tests {
         let second = world
             .store
             .commit(Changes {
-                tasks: vec![Stored::New(task_of(
-                    &world,
-                    2,
-                    TaskOrigin::Observation(observation),
-                ))],
+                new_tasks: vec![task_of(&world, TaskOrigin::Observation(observation))],
                 ..Changes::default()
             })
             .await;
         let in_one_commit = world
             .store
             .commit(Changes {
-                tasks: vec![
-                    Stored::New(task_of(&world, 2, TaskOrigin::Observation(Uuid::now_v7()))),
-                    Stored::New(task_of(&world, 3, TaskOrigin::Manual)),
-                    Stored::New(task_of(&world, 4, TaskOrigin::Manual)),
+                new_tasks: vec![
+                    task_of(&world, TaskOrigin::Observation(Uuid::now_v7())),
+                    task_of(&world, TaskOrigin::Manual),
+                    task_of(&world, TaskOrigin::Manual),
                 ],
                 ..Changes::default()
             })
@@ -861,21 +855,34 @@ mod tests {
 
         assert!(conflicts(second));
         assert!(in_one_commit.is_ok());
-        assert_eq!(world.store.tasks().len(), 4);
+        let mut numbers: Vec<i64> = world.store.tasks().iter().map(Task::number).collect();
+        numbers.sort();
+        assert_eq!(numbers, [1, 2, 3, 4]);
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 4);
+        assert_eq!(actions[3].after.as_ref().unwrap()["number"], 4);
     }
 
     #[tokio::test]
     async fn a_failed_commit_writes_nothing_at_all() {
         let world = World::new();
+        let observation = Uuid::now_v7();
+        world
+            .store
+            .commit(Changes {
+                new_tasks: vec![task_of(&world, TaskOrigin::Observation(observation))],
+                ..Changes::default()
+            })
+            .await
+            .unwrap();
         let nova = Area::new(world.company_id, "Nova").unwrap();
-        let skipped_number = task_of(&world, 5, TaskOrigin::Manual);
         let action = ActionPerformed::new(&world.owner(), "tasks.test", "test", nova.id());
 
         let result = world
             .store
             .commit(Changes {
                 areas: vec![Stored::New(nova.clone())],
-                tasks: vec![Stored::New(skipped_number)],
+                new_tasks: vec![task_of(&world, TaskOrigin::Observation(observation))],
                 actions: vec![action],
                 ..Changes::default()
             })
@@ -883,8 +890,8 @@ mod tests {
 
         assert!(conflicts(result));
         assert!(world.store.area(nova.id()).is_none());
-        assert!(world.store.tasks().is_empty());
-        assert!(world.store.actions().is_empty());
+        assert_eq!(world.store.tasks().len(), 1);
+        assert_eq!(world.store.actions().len(), 1);
     }
 
     #[tokio::test]

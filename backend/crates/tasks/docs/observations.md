@@ -39,10 +39,10 @@ What someone saw or did, where, and how serious it is: the inspection sheet's ro
 `register` and `update` take an optional `action: { title, responsible_ids, deadline, priority }`, which opens a task in the same transaction:
 
 - Only a Leve, Média, or Grave observation takes one (`invalid` on `action`, "Só uma observação leve, média ou grave abre uma tarefa."). A Grave one must have one, unless it already opened a task (`invalid` on `action`, "Uma observação grave precisa de uma ação.").
-- The task: its title is `action.title` (required, `invalid` on `action.title`, "Informe a ação."); its area is the sector's (on a task or run without a sector, that task's or routine's area); its sector is the observation's; its requester is the author; its responsibles are `action.responsible_ids` or, when not sent, the sector's caretakers (none at all is `invalid` on `action.responsible_ids`, "Escolha pelo menos um responsável."); its priority is `action.priority` or Grave → Alta, Média → Média, Leve → Baixa; its deadline is `action.deadline` (optional); its origin is this observation; it gets the company's next number (see `docs/tasks.md`).
+- The task: its title is `action.title` (required, `invalid` on `action.title`, "Informe a ação."); its area is the sector's (on a task or run without a sector, that task's or routine's area); its sector is the observation's; its requester is the author; its responsibles are `action.responsible_ids` or, when not sent, the sector's caretakers still members, skipping those who left (none left is `invalid` on `action.responsible_ids`, "Escolha pelo menos um responsável."); its priority is `action.priority` or Grave → Alta, Média → Média, Leve → Baixa; its deadline is `action.deadline` (optional); its origin is this observation; it gets the company's next number (see `docs/tasks.md`).
 - One task per observation: an action on one that already opened a task is `invalid` on `action` ("Esta observação já abriu a tarefa nº {number}.").
 - The right to record the observation is enough to open its task; `task:create` isn't needed.
-- The link lives on the task's origin only. The observation answers `opened_task` with the task's id, number, title, status, situation, responsibles, and deadline as they are now. Changing the observation's situation later doesn't change the task.
+- The link lives on the task's origin only. The observation answers `opened_task` with the task's id, number, title, status, situation, responsibles, and deadline as they are now, embedded even for a reader without `task:read`. Changing the observation's situation later doesn't change the task.
 
 ## The sector's score
 
@@ -57,7 +57,7 @@ On a day D, a sector not removed, registered on or before D, is falta visitar wh
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | an inspection: owner or `observation:create`; on a task: also a responsible of the task; on a run: also a responsible of the run | see Observation and A finding opens a task; the author is the calling user |
-| get | owner, `observation:read`, its author, whoever can get the task it is recorded on, or a responsible of its run | with its attachments (see `docs/attachments.md`) |
+| get | owner, `observation:read`, its author, whoever can get the task it is recorded on, or a responsible of its run | with its attachments (see `docs/attachments.md`); without `observation:read`, a missing id answers 403 `forbidden`, not 404 |
 | list | owner or `observation:read`; with `task_id`, whoever can get that task; with `routine_run_id`, also a responsible of that run | filters: `from` and `to` on `date`, `area_id`, `sector_id`, `situation` (repeatable), `author_id`, `task_id`, `routine_run_id`, `record_of`; ordered by `date`, `created_at`, and `id`, descending |
 | update | owner or `observation:update` | `date`, `sector_id`, `point`, `text`, `situation`, and `action` (when it hasn't opened a task yet); the author doesn't edit his own without `observation:update` |
 | remove / purge | — | not exposed |

@@ -158,7 +158,16 @@ mod tests {
         assert_eq!(response.data.caretaker_ids(), [world.pedro]);
         assert_eq!(response.data.what_to_look_at(), Some("Água e ração"));
         assert_eq!(response.data.frequency_days(), 1);
-        assert_eq!(world.store.sector(sector.id()).unwrap(), response.data);
+        let stored = world.store.sector(sector.id()).unwrap();
+        assert_eq!(stored.version(), sector.version() + 1);
+        assert_eq!(
+            (
+                stored.area_id(),
+                stored.caretaker_ids(),
+                stored.frequency_days()
+            ),
+            (animais.id(), &[world.pedro][..], 1)
+        );
         assert_eq!(world.store.actions()[0].action, "tasks.sector.update");
     }
 

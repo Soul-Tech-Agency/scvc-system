@@ -25,6 +25,7 @@ The company's map, one list per company: its areas (at the cerealista, Silos e A
 | caretaker_ids | `Vec<Uuid>` | 0 to 3 members, without repeats; a 4th is `invalid` ("Escolha no máximo 3 responsáveis pelo setor."); the default responsibles of a task a finding opens (see `docs/observations.md`) |
 | what_to_look_at | `Option<String>` | free text |
 | frequency_days | `i32` | how often it is inspected, in days, 1 to 365 (`invalid`, "Informe de quantos em quantos dias o setor é vistoriado."); decides falta visitar (see `docs/observations.md`) |
+| version | `i64` | concurrency control: a write from a stale version is a conflict (409 `conflict`) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
@@ -36,11 +37,11 @@ The company's map, one list per company: its areas (at the cerealista, Silos e A
 | Usecase | Who can | Rules |
 |---|---|---|
 | area register | owner or `sector:create` | |
-| area get / list | any member of the company | `list` by name, then `id`; `include_removed=true` adds the removed ones (filters of old records) |
+| area get / list | any logged member of the company; an integration key answers 403 `forbidden` | `list` by name, then `id`; `include_removed=true` adds the removed ones (filters of old records) |
 | area update | owner or `sector:update` | the name |
 | area remove | owner or `sector:delete` | see Area |
 | sector register | owner or `sector:create` | |
-| sector get / list | any member of the company | `list` by the area's name, the sector's name, then `id`; filters `area_id`, `search` (the name), `include_removed` |
+| sector get / list | any logged member of the company; an integration key answers 403 `forbidden` | `list` by the area's name, the sector's name, then `id`; filters `area_id`, `search` (the name), `include_removed` |
 | sector update | owner or `sector:update` | any field |
 | sector remove | owner or `sector:delete` | see Sector |
 | purge | — | not exposed: only the company purge erases them |
@@ -62,5 +63,5 @@ The standard routes `/areas` and `/sectors` (register, list, get, update, remove
 | Table | Description |
 |---|---|
 | `tasks.areas` | areas; unique `(company_id, lower(name))` where not removed |
-| `tasks.sectors` | sectors; unique `(company_id, lower(name))` where not removed; index on `area_id`; `what_to_look_at` and `deleted_at` its only nullable columns; `CHECK` on `frequency_days` from 1 to 365 |
+| `tasks.sectors` | sectors; unique `(company_id, lower(name))` where not removed; index on `area_id`; `version` (migration `20261018120000`, default 0); `what_to_look_at` and `deleted_at` its only nullable columns; `CHECK` on `frequency_days` from 1 to 365 |
 | `tasks.sector_caretakers` | primary key `(sector_id, user_id)` |

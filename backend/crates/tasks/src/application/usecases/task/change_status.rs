@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{PERSONAL_FIELDS, labels_of, task_state};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::brasilia::today;
@@ -69,7 +69,7 @@ impl ChangeTaskStatusUseCase {
                 .personal_fields(PERSONAL_FIELDS);
             self.unit_of_work
                 .commit(Changes {
-                    tasks: vec![Stored::Changed(task.clone())],
+                    tasks: vec![task.clone()],
                     actions: vec![action],
                     ..Changes::default()
                 })
@@ -557,7 +557,7 @@ mod tests {
             world
                 .store
                 .commit(Changes {
-                    tasks: vec![Stored::Changed(stale)],
+                    tasks: vec![stale],
                     ..Changes::default()
                 })
                 .await,

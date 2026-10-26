@@ -122,7 +122,7 @@ impl RegisterObservationUseCase {
             ..Changes::default()
         };
         if let Some(action) = request.action.as_ref() {
-            let (task, audit) = open_task(
+            let opened = open_task(
                 &self.lookups,
                 actor,
                 Opening {
@@ -133,8 +133,7 @@ impl RegisterObservationUseCase {
                 },
             )
             .await?;
-            changes.tasks.push(Stored::New(task));
-            changes.actions.push(audit);
+            changes.new_tasks.push(opened);
         }
         self.unit_of_work.commit(changes).await?;
 
@@ -485,7 +484,7 @@ mod tests {
         world
             .store
             .commit(Changes {
-                tasks: vec![Stored::Changed(task.clone())],
+                tasks: vec![task.clone()],
                 ..Changes::default()
             })
             .await
@@ -620,7 +619,7 @@ mod tests {
             invalid_field(by_default),
             (
                 "action.responsible_ids",
-                "Escolha um membro da companhia.".to_string()
+                "Escolha pelo menos um responsável.".to_string()
             )
         );
         assert_eq!(world.store.observations().len(), 1);
@@ -628,6 +627,34 @@ mod tests {
             chosen
                 .labels
                 .opened_by(chosen.data.id())
+                .unwrap()
+                .responsible_ids(),
+            [world.joao]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_caretakers_still_members_become_the_default_responsibles() {
+        let world = World::new();
+        let area = world.area("Barracão");
+        let sector = world.sector(&area, "Oficina", 7, &[world.pedro, world.joao]);
+        world.members.leave(world.company_id, world.pedro);
+
+        let response = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterObservationRequest {
+                    action: Some(action(None)),
+                    ..inspection(&sector, ObservationSituation::Moderate)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response
+                .labels
+                .opened_by(response.data.id())
                 .unwrap()
                 .responsible_ids(),
             [world.joao]
@@ -766,7 +793,7 @@ mod tests {
         world
             .store
             .commit(Changes {
-                tasks: vec![Stored::Changed(task.clone())],
+                tasks: vec![task.clone()],
                 sectors: vec![Stored::Changed(removed)],
                 ..Changes::default()
             })

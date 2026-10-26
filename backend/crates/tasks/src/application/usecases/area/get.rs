@@ -28,6 +28,7 @@ impl GetAreaUseCase {
         actor: &Actor,
         request: GetAreaRequest,
     ) -> Result<GetAreaResponse, UseCaseError> {
+        actor.caller().require_user()?;
         let area = self
             .area_repository
             .find(actor.company_id(), request.id)

@@ -396,6 +396,7 @@ mod tests {
                 caretaker_ids: Vec::new(),
                 what_to_look_at: None,
                 frequency_days,
+                version: 0,
                 created_at: chrono::Utc::now() - chrono::Duration::days(days_ago),
                 deleted_at: None,
             },

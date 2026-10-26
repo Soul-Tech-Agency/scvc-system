@@ -5,7 +5,7 @@ use shared_kernel::events::ActionPerformed;
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
-use crate::enterprise::entities::task::Task;
+use crate::enterprise::entities::task::{Task, UnnumberedTask};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored<T> {
@@ -21,12 +21,28 @@ impl<T> Stored<T> {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct TaskToNumber {
+    pub task: UnnumberedTask,
+    pub action: ActionPerformed,
+    pub state: fn(&Task) -> serde_json::Value,
+}
+
+impl TaskToNumber {
+    pub fn numbered(self, number: i64) -> (Task, ActionPerformed) {
+        let task = self.task.numbered(number);
+        let action = self.action.after((self.state)(&task));
+        (task, action)
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
     pub areas: Vec<Stored<Area>>,
     pub sectors: Vec<Stored<Sector>>,
     pub observations: Vec<Stored<Observation>>,
-    pub tasks: Vec<Stored<Task>>,
+    pub new_tasks: Vec<TaskToNumber>,
+    pub tasks: Vec<Task>,
     pub actions: Vec<ActionPerformed>,
 }
 

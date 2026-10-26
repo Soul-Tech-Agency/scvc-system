@@ -11,12 +11,11 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::routing::{get, post};
 use chrono::NaiveDate;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
-use shared_kernel::UseCaseError;
 use shared_kernel::http::error_response;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
@@ -183,37 +182,20 @@ where
     T::deserialize(deserializer).map(Some)
 }
 
-enum ListError {
-    BadQuery,
-    UseCase(UseCaseError),
+fn bad_query() -> Response {
+    error_response(
+        StatusCode::BAD_REQUEST,
+        "bad_request",
+        "Requisição inválida.",
+    )
 }
 
-impl From<UseCaseError> for ListError {
-    fn from(error: UseCaseError) -> Self {
-        ListError::UseCase(error)
-    }
+fn parsed<T: FromStr>(value: &str) -> Option<T> {
+    value.parse().ok()
 }
 
-impl IntoResponse for ListError {
-    fn into_response(self) -> Response {
-        match self {
-            ListError::BadQuery => error_response(
-                StatusCode::BAD_REQUEST,
-                "bad_request",
-                "Requisição inválida.",
-            ),
-            ListError::UseCase(error) => error.into_response(),
-        }
-    }
-}
-
-fn parsed<T: FromStr>(value: &str) -> Result<T, ListError> {
-    value.parse().map_err(|_| ListError::BadQuery)
-}
-
-fn parsed_enum<T: DeserializeOwned>(value: &str) -> Result<T, ListError> {
-    serde_json::from_value(serde_json::Value::String(value.to_string()))
-        .map_err(|_| ListError::BadQuery)
+fn parsed_enum<T: DeserializeOwned>(value: &str) -> Option<T> {
+    serde_json::from_value(serde_json::Value::String(value.to_string())).ok()
 }
 
 struct UseCases {

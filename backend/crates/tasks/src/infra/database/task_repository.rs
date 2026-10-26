@@ -193,18 +193,6 @@ impl TaskRepository for PgTaskRepository {
         tasks(rows)
     }
 
-    async fn next_number(&self, company_id: Uuid) -> Result<i64, RepositoryError> {
-        let number = sqlx::query_scalar(
-            "SELECT COALESCE(
-               (SELECT last_number FROM tasks.task_sequences WHERE company_id = $1), 0
-             ) + 1",
-        )
-        .bind(company_id)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(number)
-    }
-
     async fn list(
         &self,
         company_id: Uuid,

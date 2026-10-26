@@ -41,9 +41,34 @@ pub struct Task {
     created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnnumberedTask(Task);
+
+impl UnnumberedTask {
+    pub fn id(&self) -> Uuid {
+        self.0.id
+    }
+
+    pub fn company_id(&self) -> Uuid {
+        self.0.company_id
+    }
+
+    #[cfg(test)]
+    pub fn origin(&self) -> TaskOrigin {
+        self.0.origin
+    }
+
+    pub fn responsible_ids(&self) -> &[Uuid] {
+        &self.0.responsible_ids
+    }
+
+    pub fn numbered(self, number: i64) -> Task {
+        Task { number, ..self.0 }
+    }
+}
+
 pub struct NewTask<'a> {
     pub company_id: Uuid,
-    pub number: i64,
     pub title: &'a TextRules,
     pub title_text: &'a str,
     pub description: Option<&'a str>,
@@ -90,12 +115,12 @@ fn corrupt(message: &str) -> DomainError {
     invalid("status", message)
 }
 
-impl Task {
+impl UnnumberedTask {
     pub fn new(new: NewTask<'_>) -> Result<Self, DomainError> {
-        Ok(Self {
+        Ok(Self(Task {
             id: Uuid::now_v7(),
             company_id: new.company_id,
-            number: new.number,
+            number: 0,
             title: new.title.required(new.title_text)?,
             description: DESCRIPTION.optional(new.description)?,
             notes: NOTES.optional(new.notes)?,
@@ -111,9 +136,11 @@ impl Task {
             origin: new.origin,
             version: 0,
             created_at: Utc::now(),
-        })
+        }))
     }
+}
 
+impl Task {
     pub fn restore(record: TaskRecord) -> Result<Self, DomainError> {
         if (record.status == TaskStatus::Done) != record.concluded_on.is_some() {
             return Err(corrupt("Data de conclusão incoerente com o status."));
@@ -331,9 +358,8 @@ mod tests {
     }
 
     fn task(responsibles: &[Uuid]) -> Task {
-        Task::new(NewTask {
+        UnnumberedTask::new(NewTask {
             company_id: Uuid::now_v7(),
-            number: 1,
             title: &TASK_TITLE,
             title_text: " Trocar lâmpada da moega ",
             description: Some("  "),
@@ -348,6 +374,32 @@ mod tests {
             origin: TaskOrigin::Manual,
         })
         .unwrap()
+        .numbered(1)
+    }
+
+    #[test]
+    fn a_new_task_gets_its_number_only_when_numbered() {
+        let unnumbered = UnnumberedTask::new(NewTask {
+            company_id: Uuid::now_v7(),
+            title: &TASK_TITLE,
+            title_text: "Varrer",
+            description: None,
+            notes: None,
+            area_id: Uuid::now_v7(),
+            sector_id: None,
+            requester_id: Uuid::now_v7(),
+            responsibles: &RESPONSIBLES,
+            responsible_ids: &[Uuid::now_v7()],
+            priority: Priority::Low,
+            deadline: None,
+            origin: TaskOrigin::Manual,
+        })
+        .unwrap();
+        let id = unnumbered.id();
+
+        let task = unnumbered.numbered(7);
+
+        assert_eq!((task.id(), task.number(), task.version()), (id, 7, 0));
     }
 
     fn invalid_field(result: Result<bool, DomainError>) -> (&'static str, String) {
@@ -375,7 +427,6 @@ mod tests {
     fn a_new_task_needs_a_title_and_a_responsible() {
         let mut new = NewTask {
             company_id: Uuid::now_v7(),
-            number: 1,
             title: &TASK_TITLE,
             title_text: "",
             description: None,
@@ -390,7 +441,7 @@ mod tests {
             origin: TaskOrigin::Manual,
         };
         assert!(matches!(
-            Task::new(NewTask { ..new }),
+            UnnumberedTask::new(NewTask { ..new }),
             Err(DomainError::Invalid { field: "title", message }) if message == "Informe a tarefa."
         ));
         new = NewTask {
@@ -398,7 +449,7 @@ mod tests {
             ..new
         };
         assert!(matches!(
-            Task::new(new),
+            UnnumberedTask::new(new),
             Err(DomainError::Invalid {
                 field: "responsible_ids",
                 ..
@@ -412,9 +463,8 @@ mod tests {
         notes: Option<&'a str>,
         responsible_ids: &'a [Uuid],
     ) -> Result<Task, DomainError> {
-        Task::new(NewTask {
+        UnnumberedTask::new(NewTask {
             company_id: Uuid::now_v7(),
-            number: 1,
             title: &TASK_TITLE,
             title_text,
             description,
@@ -428,6 +478,7 @@ mod tests {
             deadline: None,
             origin: TaskOrigin::Manual,
         })
+        .map(|task| task.numbered(1))
     }
 
     #[test]

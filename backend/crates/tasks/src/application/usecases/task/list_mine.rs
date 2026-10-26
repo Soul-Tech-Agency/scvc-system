@@ -53,7 +53,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+    use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
     use crate::application::usecases::fixtures::{World, days_from_today, integration};
     use crate::enterprise::value_objects::brasilia::today;
     use crate::enterprise::value_objects::priority::Priority;
@@ -90,7 +90,7 @@ mod tests {
         world
             .store
             .commit(Changes {
-                tasks: vec![Stored::Changed(done)],
+                tasks: vec![done],
                 ..Changes::default()
             })
             .await
@@ -133,7 +133,7 @@ mod tests {
         world
             .store
             .commit(Changes {
-                tasks: vec![Stored::Changed(in_progress), Stored::Changed(canceled)],
+                tasks: vec![in_progress, canceled],
                 ..Changes::default()
             })
             .await

@@ -50,8 +50,6 @@ pub trait TaskRepository: Send + Sync {
     async fn find_many(&self, company_id: Uuid, ids: &[Uuid])
     -> Result<Vec<Task>, RepositoryError>;
 
-    async fn next_number(&self, company_id: Uuid) -> Result<i64, RepositoryError>;
-
     async fn list(
         &self,
         company_id: Uuid,

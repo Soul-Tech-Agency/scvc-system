@@ -9,12 +9,13 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::unit_of_work::TaskToNumber;
 use crate::application::usecases::labels::{Labels, Lookups, Needs};
 use crate::application::usecases::require_members;
 use crate::application::usecases::task::{PERSONAL_FIELDS as TASK_PERSONAL_FIELDS, task_state};
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
-use crate::enterprise::entities::task::{NewTask, Task};
+use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
 use crate::enterprise::value_objects::people::ACTION_RESPONSIBLES;
@@ -104,24 +105,34 @@ async fn open_task(
     lookups: &Lookups,
     actor: &Actor,
     opening: Opening<'_>,
-) -> Result<(Task, ActionPerformed), UseCaseError> {
+) -> Result<TaskToNumber, UseCaseError> {
     let company_id = actor.company_id();
     let area_id = opening
         .sector
         .map(Sector::area_id)
         .or(opening.record_task.map(Task::area_id))
         .ok_or_else(|| invalid("sector_id", "Escolha o setor."))?;
-    let responsible_ids = match &opening.action.responsible_ids {
-        Some(ids) => ids.clone(),
-        None => opening
-            .sector
-            .map(|sector| sector.caretaker_ids().to_vec())
-            .unwrap_or_default(),
+    let (responsible_ids, chosen) = match &opening.action.responsible_ids {
+        Some(ids) => (ids.clone(), true),
+        None => {
+            let caretakers = opening
+                .sector
+                .map(|sector| sector.caretaker_ids().to_vec())
+                .unwrap_or_default();
+            let members = if caretakers.is_empty() {
+                Default::default()
+            } else {
+                lookups.members.members(company_id, &caretakers).await?
+            };
+            let still_members = caretakers
+                .into_iter()
+                .filter(|id| members.contains(id))
+                .collect();
+            (still_members, false)
+        }
     };
-    let number = lookups.tasks.next_number(company_id).await?;
-    let task = Task::new(NewTask {
+    let task = UnnumberedTask::new(NewTask {
         company_id,
-        number,
         title: &ACTION_TITLE,
         title_text: &opening.action.title,
         description: None,
@@ -139,17 +150,22 @@ async fn open_task(
         deadline: opening.action.deadline,
         origin: TaskOrigin::Observation(opening.observation.id()),
     })?;
-    require_members(
-        &*lookups.members,
-        company_id,
-        task.responsible_ids(),
-        ACTION_RESPONSIBLES.field,
-    )
-    .await?;
+    if chosen {
+        require_members(
+            &*lookups.members,
+            company_id,
+            task.responsible_ids(),
+            ACTION_RESPONSIBLES.field,
+        )
+        .await?;
+    }
     let action = ActionPerformed::new(actor, "tasks.task.register", "task", task.id())
-        .after(task_state(&task))
         .personal_fields(TASK_PERSONAL_FIELDS);
-    Ok((task, action))
+    Ok(TaskToNumber {
+        task,
+        action,
+        state: task_state,
+    })
 }
 
 async fn labels_of(

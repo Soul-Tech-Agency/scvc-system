@@ -767,7 +767,7 @@ async fn ac13_sector_names_caretakers_and_frequency_are_checked_and_an_area_with
 }
 
 #[sqlx::test(migrations = false)]
-async fn areas_and_sectors_are_read_by_any_member_and_changed_only_with_sector_permissions(
+async fn areas_and_sectors_are_read_by_any_member_not_a_key_and_changed_only_with_sector_permissions(
     pool: PgPool,
 ) {
     let api = Api::new(&pool).await;
@@ -779,6 +779,12 @@ async fn areas_and_sectors_are_read_by_any_member_and_changed_only_with_sector_p
 
     let (read_area, _) = api.call(joao, Method::GET, &area_uri, None).await;
     let (read_sectors, _) = api.call(joao, Method::GET, "/sectors", None).await;
+    let key = As::Key(&["sector:create", "sector:update", "sector:delete"]);
+    let mut by_key = Vec::new();
+    for uri in ["/areas", area_uri.as_str(), "/sectors", sector_uri.as_str()] {
+        let (status, body) = api.call(key, Method::GET, uri, None).await;
+        by_key.push((status, body["error"]["code"].clone()));
+    }
     let (create, _) = api
         .call(
             joao,
@@ -815,6 +821,9 @@ async fn areas_and_sectors_are_read_by_any_member_and_changed_only_with_sector_p
         .await;
 
     assert_eq!((read_area, read_sectors), (StatusCode::OK, StatusCode::OK));
+    for answer in by_key {
+        assert_eq!(answer, (StatusCode::FORBIDDEN, json!("forbidden")));
+    }
     assert_eq!(
         (create, rename),
         (StatusCode::FORBIDDEN, StatusCode::FORBIDDEN)

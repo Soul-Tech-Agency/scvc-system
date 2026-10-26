@@ -188,7 +188,7 @@ mod tests {
         world
             .store
             .commit(Changes {
-                tasks: vec![Stored::Changed(canceled)],
+                tasks: vec![canceled],
                 ..Changes::default()
             })
             .await
