@@ -5,6 +5,7 @@ mod commission;
 mod common;
 mod contract;
 mod contract_link;
+mod employee_payment;
 mod fixation;
 mod freight;
 mod input_purchase;
@@ -149,6 +150,16 @@ pub fn router(
             post(input_purchase::register).get(input_purchase::list),
         )
         .route("/input-purchases/{id}", get(input_purchase::get))
+        .route(
+            "/employee-payments",
+            post(employee_payment::register).get(employee_payment::list),
+        )
+        .route("/employee-payments/summary", get(employee_payment::summary))
+        .route("/employee-payments/{id}", get(employee_payment::get))
+        .route(
+            "/employee-payments/{id}/cancel",
+            post(employee_payment::cancel),
+        )
         .route("/freights", post(freight::register).get(freight::list))
         .route(
             "/freights/{id}",
@@ -248,6 +259,11 @@ pub fn router(
         input_purchase::register,
         input_purchase::list,
         input_purchase::get,
+        employee_payment::register,
+        employee_payment::list,
+        employee_payment::summary,
+        employee_payment::get,
+        employee_payment::cancel,
         freight::register,
         freight::list,
         freight::get,
@@ -371,6 +387,14 @@ pub fn router(
         input_purchase::InputPurchaseData,
         input_purchase::InputPurchaseBody,
         input_purchase::InputPurchaseListBody,
+        employee_payment::RegisterEmployeePaymentBody,
+        employee_payment::EmployeePaymentData,
+        employee_payment::EmployeePaymentBody,
+        employee_payment::EmployeePaymentTotals,
+        employee_payment::EmployeePaymentListMeta,
+        employee_payment::EmployeePaymentListBody,
+        employee_payment::EmployeeMonthData,
+        employee_payment::EmployeePaymentSummaryBody,
         freight::FreightPaymentBody,
         freight::RegisterFreightBody,
         freight::UpdateFreightBody,

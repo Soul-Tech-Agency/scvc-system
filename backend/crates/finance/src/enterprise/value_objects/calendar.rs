@@ -1,5 +1,6 @@
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::America::Sao_Paulo;
+use shared_kernel::DomainError;
 
 pub fn today() -> NaiveDate {
     date_of(Utc::now())
@@ -39,12 +40,37 @@ pub fn format_month(date: NaiveDate) -> String {
     date.format("%m/%Y").to_string()
 }
 
+pub fn parse_month(field: &'static str, text: &str) -> Result<NaiveDate, DomainError> {
+    let invalid = || DomainError::Invalid {
+        field,
+        message: "Informe o mês no formato aaaa-mm.".to_string(),
+    };
+    if text.len() != 7 {
+        return Err(invalid());
+    }
+    NaiveDate::parse_from_str(&format!("{text}-01"), "%Y-%m-%d").map_err(|_| invalid())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn a_month_is_read_as_its_first_day() {
+        assert_eq!(parse_month("month", "2026-09").unwrap(), date("2026-09-01"));
+        for text in ["2026-9", "2026-13", "09/2026", "2026-09-01", ""] {
+            assert!(
+                matches!(
+                    parse_month("month", text),
+                    Err(DomainError::Invalid { field: "month", .. })
+                ),
+                "{text}"
+            );
+        }
     }
 
     #[test]

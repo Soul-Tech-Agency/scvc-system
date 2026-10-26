@@ -1678,7 +1678,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 82);
+    assert_eq!(total, 87);
 }
 
 impl Api {
@@ -4519,4 +4519,209 @@ async fn a_contracts_items_follow_the_contract_permissions_not_the_standards(poo
     );
     assert_eq!(standard_read, StatusCode::FORBIDDEN);
     assert_eq!(standards_listing, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn employee_payments_create_their_payables_list_summarize_and_cancel(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = Uuid::now_v7();
+    let antonio = Uuid::now_v7();
+    for (id, name) in [(jose, "José"), (antonio, "Antônio")] {
+        api.partners.set(api.company_id, id, name);
+        api.partners.set_types(
+            api.company_id,
+            id,
+            &[shared_kernel::value_objects::PartnerType::Employee],
+        );
+    }
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let salaries = api.category("Salários").await;
+
+    let salary = api
+        .created(
+            "/employee-payments",
+            json!({
+                "employee_id": jose, "kind": "salary", "reference_month": "2026-09", "amount": 250_000,
+                "category_id": salaries, "notes": "Pago no PIX", "due_on": "2026-10-05"
+            }),
+        )
+        .await;
+    assert_eq!(salary["employee_name"], "José");
+    assert_eq!(salary["category_name"], "Salários");
+    assert_eq!(salary["reference_month"], "2026-09");
+    assert_eq!(salary["days"], Value::Null);
+    assert_eq!(salary["title_description"], "Salário 09/2026");
+    assert_eq!(salary["title_status"], "open");
+    assert_eq!(salary["open_amount"], 250_000);
+    assert_eq!(salary["title_next_due_on"], "2026-10-05");
+
+    let daily = api
+        .created(
+            "/employee-payments",
+            json!({
+                "employee_id": antonio, "kind": "daily_wage", "reference_month": "2026-09", "amount": 45_000,
+                "days": 4.5, "category_id": salaries,
+                "paid_from": { "account_id": cash["id"], "settled_on": "2026-09-12" }
+            }),
+        )
+        .await;
+    assert_eq!(daily["days"], 4.5);
+    assert_eq!(daily["title_description"], "Diárias 09/2026 (4,5 dias)");
+    assert_eq!(daily["title_status"], "settled");
+    assert_eq!(daily["open_amount"], 0);
+    let account = api
+        .ok(Method::GET, &format!("/accounts/{}", id(&cash)), None)
+        .await;
+    assert_eq!(account["data"]["balance"], -45_000);
+
+    for (body, field) in [
+        (json!({ "kind": "daily_wage", "days": 4.3 }), "days"),
+        (json!({ "kind": "salary", "days": 2 }), "days"),
+        (json!({ "kind": "salary", "amount": 0 }), "amount"),
+        (
+            json!({ "kind": "salary", "paid_from": null, "due_on": null }),
+            "due_on",
+        ),
+    ] {
+        let mut request = json!({
+            "employee_id": jose, "reference_month": "2026-09", "amount": 100,
+            "category_id": salaries, "due_on": "2026-10-05"
+        });
+        for (key, value) in body.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        let (status, response) = api
+            .owner(Method::POST, "/employee-payments", Some(request))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+        assert_eq!(response["error"]["field"], field, "{response}");
+    }
+    assert_eq!(
+        api.error(
+            Method::POST,
+            "/employee-payments",
+            Some(json!({
+                "employee_id": api.supplier, "kind": "salary", "reference_month": "2026-09",
+                "amount": 100, "category_id": salaries, "due_on": "2026-10-05"
+            }))
+        )
+        .await,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "partner_not_employee".to_string()
+        )
+    );
+
+    let payable = salary["title_id"].as_str().unwrap().to_string();
+    assert_eq!(
+        api.error(
+            Method::PATCH,
+            &format!("/titles/{payable}"),
+            Some(json!({ "installments": [{ "due_on": "2026-10-05", "amount": 1 }] }))
+        )
+        .await,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "title_total_fixed".to_string()
+        )
+    );
+    let moved = api
+        .ok(
+            Method::PATCH,
+            &format!("/titles/{payable}"),
+            Some(json!({ "installments": [{ "due_on": "2026-10-10", "amount": 250_000 }] })),
+        )
+        .await;
+    assert_eq!(moved["data"]["installments"][0]["due_on"], "2026-10-10");
+    let (status, _) = api
+        .call(
+            Some(&["title:read"]),
+            Method::GET,
+            &format!("/titles/{payable}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = api
+        .call(
+            Some(&["title:read"]),
+            Method::GET,
+            "/employee-payments",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let listed = api
+        .ok(
+            Method::GET,
+            "/employee-payments?from_month=2026-09&to_month=2026-09",
+            None,
+        )
+        .await;
+    assert_eq!(listed["data"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["meta"]["total"], 2);
+    assert_eq!(listed["meta"]["totals"]["amount"], 295_000);
+    let summary = api
+        .ok(
+            Method::GET,
+            "/employee-payments/summary?from_month=2026-09&to_month=2026-10",
+            None,
+        )
+        .await;
+    assert_eq!(
+        summary["data"],
+        json!([
+            {
+                "employee_id": antonio, "employee_name": "Antônio", "month": "2026-09",
+                "total": 45_000, "by_kind": { "daily_wage": 45_000 }, "days": 4.5
+            },
+            {
+                "employee_id": jose, "employee_name": "José", "month": "2026-09",
+                "total": 250_000, "by_kind": { "salary": 250_000 }, "days": 0.0
+            }
+        ])
+    );
+
+    assert_eq!(
+        api.error(
+            Method::POST,
+            &format!("/employee-payments/{}/cancel", id(&daily)),
+            None
+        )
+        .await,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "title_has_settlements".to_string()
+        )
+    );
+    let canceled = api
+        .ok(
+            Method::POST,
+            &format!("/employee-payments/{}/cancel", id(&salary)),
+            None,
+        )
+        .await;
+    assert_eq!(canceled["data"]["status"], "canceled");
+    assert_eq!(canceled["data"]["title_id"], Value::Null);
+    let (status, _) = api
+        .owner(Method::GET, &format!("/titles/{payable}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let fetched = api
+        .ok(
+            Method::GET,
+            &format!("/employee-payments/{}", id(&salary)),
+            None,
+        )
+        .await;
+    assert_eq!(fetched["data"]["status"], "canceled");
+    assert_eq!(fetched["data"]["title_status"], Value::Null);
+    let listed = api.ok(Method::GET, "/employee-payments", None).await;
+    assert_eq!(listed["meta"]["totals"]["amount"], 45_000);
 }

@@ -145,6 +145,11 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
         &changes.input_purchases,
         "input_purchases"
     );
+    check_versions!(
+        state.employee_payments,
+        &changes.employee_payments,
+        "employee_payments"
+    );
     check_versions!(state.freights, &changes.freights, "freights");
     for touched in &changes.touched_contracts {
         let current = state
@@ -351,6 +356,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.sales.is_empty()
             || !changes.withdrawals.is_empty()
             || !changes.input_purchases.is_empty()
+            || !changes.employee_payments.is_empty()
             || !changes.freights.is_empty()
             || !changes.brokerages.is_empty()
             || !changes.deleted_brokerages.is_empty()
@@ -384,6 +390,7 @@ impl UnitOfWork for FakeFinance {
             sales,
             withdrawals,
             input_purchases,
+            employee_payments,
             freights,
             withholding_taxes,
             producer_withholdings,
@@ -516,6 +523,7 @@ impl UnitOfWork for FakeFinance {
         apply_versioned!(state.sales, sales);
         apply_versioned!(state.withdrawals, withdrawals);
         apply_versioned!(state.input_purchases, input_purchases);
+        apply_versioned!(state.employee_payments, employee_payments);
         apply_versioned!(state.freights, freights);
         apply_plain!(state.brokerages, brokerages);
         state.brokerages.retain(|stored| {

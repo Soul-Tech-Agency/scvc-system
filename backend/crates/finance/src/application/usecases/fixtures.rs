@@ -220,6 +220,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         sales: store.clone(),
         withdrawals: store.clone(),
         input_purchases: store.clone(),
+        employee_payments: store.clone(),
         freights: store.clone(),
         withholding_taxes: store.clone(),
         monthly_withholdings: store.clone(),
@@ -362,6 +363,17 @@ impl Kit {
 
     pub fn system(&self) -> Actor {
         system(self.company_id)
+    }
+
+    pub fn employee(&self, name: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        self.partners.set(self.company_id, id, name);
+        self.partners.set_types(
+            self.company_id,
+            id,
+            &[shared_kernel::value_objects::PartnerType::Employee],
+        );
+        id
     }
 
     pub fn categories(&self) -> Vec<Category> {

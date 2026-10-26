@@ -76,6 +76,9 @@ pub const PERMISSIONS: &[&str] = &[
     "commission:read",
     "quality_standard:read",
     "quality_standard:update",
+    "employee_payment:create",
+    "employee_payment:read",
+    "employee_payment:delete",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
@@ -150,6 +153,9 @@ mod tests {
                 "commission:read",
                 "quality_standard:read",
                 "quality_standard:update",
+                "employee_payment:create",
+                "employee_payment:read",
+                "employee_payment:delete",
             ]
         );
     }

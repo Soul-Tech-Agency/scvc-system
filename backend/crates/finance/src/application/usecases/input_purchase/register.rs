@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 use super::{input_purchase_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::commercial::{GeneratedTitle, generated};
+pub use crate::application::usecases::commercial::PaidFromInput;
+use crate::application::usecases::commercial::{GeneratedTitle, generated, settle_paid};
 use crate::application::usecases::title::{InstallmentInput, drafts};
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner, rule,
@@ -16,25 +17,16 @@ use crate::application::usecases::{
 use crate::enterprise::entities::input_purchase::{
     InputPurchase, InputPurchaseDraft, InputPurchaseItem,
 };
-use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::title::InstallmentDraft;
-use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::calendar::{format_date, start_of};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
-use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InputItemInput {
     pub product_id: Uuid,
     pub quantity: i64,
     pub cost: i64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PaidFromInput {
-    pub account_id: Uuid,
-    pub settled_on: NaiveDate,
 }
 
 pub struct RegisterInputPurchaseRequest {
@@ -173,36 +165,7 @@ impl RegisterInputPurchaseUseCase {
         })?;
         let mut changes = Changes::default();
         if let Some(paid_from) = request.paid_from {
-            let account = self
-                .repositories
-                .accounts
-                .find(actor.company_id(), paid_from.account_id)
-                .await?
-                .ok_or(UseCaseError::NotFound("account"))?;
-            account.check_date(paid_from.settled_on, "paid_from.settled_on")?;
-            let settlement = Settlement::new(SettlementDraft {
-                company_id: actor.company_id(),
-                title_id: title.id(),
-                installment_number: 1,
-                account_id: account.id(),
-                amount: purchase.total(),
-                interest: 0,
-                discount: 0,
-                settled_on: paid_from.settled_on,
-            })?;
-            title.settle(1, purchase.total())?;
-            changes
-                .transactions
-                .push(Stored::New(Transaction::new(TransactionDraft {
-                    company_id: actor.company_id(),
-                    account_id: account.id(),
-                    direction: title.kind().direction(),
-                    amount: settlement.net(),
-                    occurred_on: settlement.settled_on(),
-                    description: title.description(),
-                    origin: TransactionOrigin::Settlement(settlement.id()),
-                })?));
-            changes.settlements.push(Stored::New(settlement));
+            settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
         }
 
         changes.actions.push(

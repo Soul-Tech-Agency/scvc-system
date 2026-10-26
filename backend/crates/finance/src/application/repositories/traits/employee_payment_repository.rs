@@ -1,0 +1,62 @@
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::{PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::employee_payment::EmployeePayment;
+use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EmployeePaymentFilter {
+    pub employee_id: Option<Uuid>,
+    pub kind: Option<EmployeePaymentKind>,
+    pub status: Option<EmployeePaymentStatus>,
+    pub from_month: Option<NaiveDate>,
+    pub to_month: Option<NaiveDate>,
+}
+
+impl EmployeePaymentFilter {
+    pub fn matches(&self, payment: &EmployeePayment) -> bool {
+        self.employee_id
+            .is_none_or(|id| payment.employee_id() == id)
+            && self.kind.is_none_or(|kind| payment.kind() == kind)
+            && self.status.is_none_or(|status| payment.status() == status)
+            && self
+                .from_month
+                .is_none_or(|from| payment.reference_month() >= from)
+            && self
+                .to_month
+                .is_none_or(|to| payment.reference_month() <= to)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmployeePaymentPage {
+    pub items: Vec<EmployeePayment>,
+    pub total: i64,
+    pub amount: i64,
+}
+
+#[async_trait]
+pub trait EmployeePaymentRepository: Send + Sync {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<EmployeePayment>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &EmployeePaymentFilter,
+        page: &PageRequest,
+    ) -> Result<EmployeePaymentPage, RepositoryError>;
+
+    async fn registered_between(
+        &self,
+        company_id: Uuid,
+        from_month: NaiveDate,
+        to_month: NaiveDate,
+    ) -> Result<Vec<EmployeePayment>, RepositoryError>;
+}

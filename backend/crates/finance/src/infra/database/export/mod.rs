@@ -21,9 +21,12 @@ use crate::enterprise::value_objects::commission_origin::CommissionOriginKind;
 use crate::enterprise::value_objects::commission_rate::CommissionRateKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::freight_method::FreightMethod;
 use crate::enterprise::value_objects::freight_terms::FreightTerms;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
+use crate::enterprise::value_objects::paid_days::days_of;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::quality_limit::{QualityLimitKind, QualityUnit};
@@ -48,6 +51,7 @@ const SALES: &str = "financeiro/vendas.csv";
 const SALE_ITEMS: &str = "financeiro/itens_das_vendas.csv";
 const WITHDRAWALS: &str = "financeiro/retiradas.csv";
 const INPUT_PURCHASES: &str = "financeiro/compras_de_insumos.csv";
+const EMPLOYEE_PAYMENTS: &str = "financeiro/pagamentos_a_funcionarios.csv";
 const INPUT_PURCHASE_ITEMS: &str = "financeiro/itens_das_compras_de_insumos.csv";
 const BOARD_PRICES: &str = "financeiro/lousas.csv";
 const FREIGHTS: &str = "financeiro/fretes.csv";
@@ -100,6 +104,7 @@ pub async fn export_company(
         commissions(&mut tx, company_id).await?,
         quality_items(&mut tx, company_id, QualityTable::Standards).await?,
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
+        employee_payments(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -1091,6 +1096,74 @@ async fn input_purchases(
     )
     .await?;
     csv.finish(INPUT_PURCHASES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct EmployeePaymentRow {
+    id: Uuid,
+    employee_id: Uuid,
+    kind: String,
+    reference_month: NaiveDate,
+    amount: i64,
+    half_days: Option<i16>,
+    due_on: NaiveDate,
+    category_id: Uuid,
+    notes: Option<String>,
+    status: String,
+    created_at: DateTime<Utc>,
+}
+
+async fn employee_payments(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do funcionário",
+        "Tipo",
+        "Mês de referência",
+        "Valor",
+        "Dias",
+        "Vencimento",
+        "Id da categoria",
+        "Observações",
+        "Situação",
+        "Criado em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, employee_id, kind, reference_month, amount, half_days, due_on, category_id,
+                notes, status, created_at
+         FROM finance.employee_payments
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &EmployeePaymentRow| row.id,
+        |row: EmployeePaymentRow| {
+            let kind: EmployeePaymentKind = row.kind.parse().map_err(corrupt)?;
+            let status: EmployeePaymentStatus = row.status.parse().map_err(corrupt)?;
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.employee_id),
+                CsvField::text(labels::employee_payment_kind(kind)),
+                CsvField::text(format_month(row.reference_month)),
+                CsvField::money(row.amount),
+                row.half_days
+                    .map(|half_days| CsvField::decimal(days_of(i64::from(half_days))))
+                    .unwrap_or_default(),
+                CsvField::date(row.due_on),
+                CsvField::uuid(row.category_id),
+                row.notes.map(CsvField::text).unwrap_or_default(),
+                CsvField::text(labels::employee_payment_status(status)),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(EMPLOYEE_PAYMENTS).map_err(corrupt)
 }
 
 #[derive(FromRow)]

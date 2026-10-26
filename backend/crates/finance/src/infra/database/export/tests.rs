@@ -120,6 +120,9 @@ struct Ids {
     ended_brokerage: Uuid,
     commission: Uuid,
     canceled_commission: Uuid,
+    employee: Uuid,
+    daily_wage: Uuid,
+    canceled_salary: Uuid,
 }
 
 impl Ids {
@@ -192,6 +195,9 @@ impl Ids {
             ended_brokerage: id(),
             commission: id(),
             canceled_commission: id(),
+            employee: id(),
+            daily_wage: id(),
+            canceled_salary: id(),
         }
     }
 
@@ -244,6 +250,9 @@ impl Ids {
             self.ended_brokerage,
             self.commission,
             self.canceled_commission,
+            self.employee,
+            self.daily_wage,
+            self.canceled_salary,
         ]
     }
 }
@@ -1036,6 +1045,43 @@ async fn withdrawals(pool: &PgPool, s: &Ids) {
     .await;
 }
 
+async fn employee_payments(pool: &PgPool, s: &Ids) {
+    for (id, kind, half_days, amount, notes, status) in [
+        (
+            s.daily_wage,
+            "daily_wage",
+            Some(9_i16),
+            45_000_i64,
+            Some("Colheita"),
+            "registered",
+        ),
+        (s.canceled_salary, "salary", None, 250_000, None, "canceled"),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.employee_payments
+                   (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
+                    category_id, notes, status, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(s.employee)
+            .bind(kind)
+            .bind(day("2026-09-01"))
+            .bind(amount)
+            .bind(half_days)
+            .bind(day("2026-10-05"))
+            .bind(s.energy)
+            .bind(notes)
+            .bind(status)
+            .bind(at("2026-10-01T12:00:00Z")),
+        )
+        .await;
+    }
+}
+
 async fn input_purchases(pool: &PgPool, s: &Ids) {
     for (id, invoice_number, purchased_on, status, created_at) in [
         (
@@ -1422,6 +1468,7 @@ async fn seed(pool: &PgPool) -> Ids {
     withholdings(pool, &s).await;
     brokerages(pool, &s).await;
     quality(pool, &s).await;
+    employee_payments(pool, &s).await;
     exec(
         pool,
         sqlx::query(
@@ -1500,8 +1547,10 @@ const QUALITY_STANDARDS_HEADER: &str =
     "Id do produto;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
 const CONTRACT_QUALITY_ITEMS_HEADER: &str =
     "Id do contrato;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
+const EMPLOYEE_PAYMENTS_HEADER: &str = "Id;Id do funcionário;Tipo;Mês de referência;Valor;Dias;\
+                                        Vencimento;Id da categoria;Observações;Situação;Criado em";
 
-fn headers() -> [(&'static str, &'static str); 27] {
+fn headers() -> [(&'static str, &'static str); 28] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1548,6 +1597,10 @@ fn headers() -> [(&'static str, &'static str); 27] {
             "financeiro/classificacao_dos_contratos.csv",
             CONTRACT_QUALITY_ITEMS_HEADER,
         ),
+        (
+            "financeiro/pagamentos_a_funcionarios.csv",
+            EMPLOYEE_PAYMENTS_HEADER,
+        ),
     ]
 }
 
@@ -1558,7 +1611,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 27] = [
+    let rows: [Vec<String>; 28] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -1839,6 +1892,17 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             format!("{};1;Temperatura;Máximo;30,5;°C;;", s.sale_contract),
             format!("{};2;Sementes tóxicas;Máximo;1;unidades;;", s.sale_contract),
         ],
+        vec![
+            format!(
+                "{};{};Diária;09/2026;450,00;4,5;05/10/2026;{};Colheita;Registrado;\
+                 01/10/2026 09:00",
+                s.daily_wage, s.employee, s.energy
+            ),
+            format!(
+                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00",
+                s.canceled_salary, s.employee, s.energy
+            ),
+        ],
     ];
     headers()
         .into_iter()
@@ -2016,6 +2080,18 @@ async fn exports_the_settings(pool: PgPool) {
     let (company, _) = scenario(&pool).await;
 
     assert_files(&pool, &company, &["financeiro/configuracoes.csv"]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_employee_payments_with_the_days_of_a_daily_wage(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(
+        &pool,
+        &company,
+        &["financeiro/pagamentos_a_funcionarios.csv"],
+    )
+    .await;
 }
 
 #[sqlx::test(migrations = false)]
