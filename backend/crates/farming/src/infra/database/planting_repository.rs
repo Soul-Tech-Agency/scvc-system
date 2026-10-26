@@ -186,15 +186,17 @@ impl PlantingRepository for PgPlantingRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let deleted = sqlx::query(
-            "DELETE FROM farming.plantings WHERE id = $1 AND company_id = $2 AND version = $3",
+        let purged = sqlx::query(
+            "UPDATE farming.plantings SET deleted_at = $4, version = version + 1
+             WHERE id = $1 AND company_id = $2 AND version = $3",
         )
         .bind(planting.id())
         .bind(planting.company_id())
         .bind(planting.version())
+        .bind(planting.deleted_at())
         .execute(&mut *tx)
         .await?;
-        expect_one(deleted.rows_affected(), "plantings")?;
+        expect_one(purged.rows_affected(), "plantings")?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())

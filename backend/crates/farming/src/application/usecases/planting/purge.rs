@@ -1,3 +1,4 @@
+use chrono::Utc;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -41,7 +42,9 @@ impl PurgePlantingUseCase {
         let action =
             ActionPerformed::new(actor, "farming.planting.purge", "planting", planting.id())
                 .before(planting_state(&planting));
-        self.deps.plantings.purge(&planting, &action).await?;
+        let mut purged = planting;
+        purged.remove(Utc::now());
+        self.deps.plantings.purge(&purged, &action).await?;
 
         Ok(PurgePlantingResponse { data: details })
     }
@@ -68,7 +71,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(world.store.planting(free.id()).is_none());
+        assert!(world.store.planting(free.id()).unwrap().is_removed());
         assert_eq!(world.store.actions()[0].action, "farming.planting.purge");
         assert!(matches!(
             usecase

@@ -385,17 +385,21 @@ async fn a_planting_with_expenses_is_in_use_and_a_free_one_is_removed_then_purge
         .await;
     let (removed, _) = api.owner(Method::DELETE, &uri, None).await;
     let (purged, _) = api.owner(Method::POST, &format!("{uri}/purge"), None).await;
-    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM farming.plantings WHERE id = $1")
-        .bind(id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let (after, _) = api.owner(Method::GET, &uri, None).await;
+    let left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM farming.plantings WHERE id = $1 AND deleted_at IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
 
     assert_eq!(in_use, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(in_use_body["error"]["code"], "planting_in_use");
     assert_eq!(removed, StatusCode::OK);
     assert_eq!(purged, StatusCode::OK);
-    assert_eq!(left, 0);
+    assert_eq!(after, StatusCode::NOT_FOUND);
+    assert_eq!(left, 1);
 }
 
 #[sqlx::test(migrations = false)]

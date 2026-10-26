@@ -465,12 +465,7 @@ impl PlantingRepository for FakeStore {
         planting: &Planting,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        self.plantings
-            .lock()
-            .unwrap()
-            .retain(|stored| stored.id() != planting.id());
-        self.record(action);
-        Ok(())
+        PlantingRepository::save(self, planting, action).await
     }
 }
 
