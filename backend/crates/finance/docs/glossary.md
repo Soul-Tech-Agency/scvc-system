@@ -68,4 +68,4 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Capacidade de recebimento ("quantas sacas posso receber de terceiros") | the receiving capacity (`docs/receiving-capacity.md`), computed, never stored |
 | Caixa / a receber / a pagar a produtores / grão de terceiros | `cash` / `receivable` / `producer_payables` / `third_party` |
 | Folga (entre o prazo do comprador e o do produtor) | `slack_days` |
-| Dia útil | Monday to Friday; holidays aren't counted |
+| Dia útil | Monday to Friday, except the national holidays (see Terms in `docs/receiving-capacity.md`) |

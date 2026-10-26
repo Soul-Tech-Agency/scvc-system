@@ -1,6 +1,6 @@
 # Accounts without e-mail (only the phone, by WhatsApp)
 
-**Status:** ready · **Modules:** `party` (users, members, company purge, queries), `auth` (sign-up and login), `notification` (recipients without e-mail), `shared_kernel` (the `UserRegistered` payload); frontend: sign-up, the user's profile, members · **Company kinds:** all (above companies)
+**Status:** slice 1 built, slice 2 ready (pending the database approval, see Open questions) · **Modules:** `party` (users, members, company purge, queries), `auth` (sign-up and login), `notification` (recipients without e-mail), `shared_kernel` (the `UserRegistered` payload); frontend: sign-up, the user's profile, members · **Company kinds:** all (above companies)
 
 A shared change before [employees](employees.md) (#34).
 
@@ -20,7 +20,7 @@ An account needs an e-mail and a phone. The farm's and the cerealista's employee
 | Adding an e-mail later | through the contact change, as today | party, Contact change |
 | Removing an e-mail | not offered | out of scope |
 | Messages sent "by e-mail and by WhatsApp" | to a person without e-mail, by WhatsApp only | notification |
-| A wrong contact at sign-up | a new sign-up with the same document replaces the unconfirmed account, so the CPF isn't held for 24 hours | party, Unconfirmed users; auth, Sign-up |
+| A wrong contact at sign-up, or someone else's pending sign-up on my CPF | (reopened 2026-10-26) a pending sign-up holds the document for at most 24 hours; meanwhile a new sign-up with the same document is a claim whose code goes by WhatsApp, and the first to confirm takes the document, purging the other pending ones. It replaces the immediate replacement, its cap of 3 per hour, and the accepted risk S-2 | party, Taking a CPF back from a pending sign-up; auth, Sign-up |
 
 ## User stories
 
@@ -28,6 +28,7 @@ An account needs an e-mail and a phone. The farm's and the cerealista's employee
 - As an owner, I want to add a member by his phone, so that people without e-mail can work in the company.
 - As a user without e-mail, I want to add one later, so that I can also get codes and notices by e-mail.
 - As someone who typed a wrong phone when signing up, I want to sign up again at once with my CPF, so that I don't wait a day for it to be freed.
+- As the real owner of a CPF someone else signed up with and hasn't confirmed, I want to take it back by confirming a code on my WhatsApp, so that a pending sign-up never locks me out.
 
 ## Acceptance criteria
 
@@ -40,14 +41,32 @@ An account needs an e-mail and a phone. The farm's and the cerealista's employee
 - **AC-7** Given an owner without e-mail, when he asks to purge the company with the code by e-mail, then 422 `invalid` on `channel` ("Você não tem e-mail cadastrado. Receba o código pelo WhatsApp."); by WhatsApp it works ([Purging a company](../../../backend/crates/party/docs/company-purge.md#purging-a-company)).
 - **AC-8** Given an owner without e-mail, when any notice goes to the owners (certificate, purge, payment account changed), then he gets it by WhatsApp only, the others by both channels, and the event is done once every recipient has his deliveries ([notification](../../../backend/crates/notification/CLAUDE.md#how-a-message-is-sent)).
 - **AC-9** Given the company's data export, then `membros.csv` has the e-mail column empty for a member without one ([party, Public queries](../../../backend/crates/party/docs/integration.md#public-queries)).
-- **AC-9a** Given José signed up with the wrong phone (14) 99999-9998 and never got the code, when he signs up again with the same CPF and (14) 99999-9999, then the unconfirmed account is replaced (purged, `party.user.purge`) and the new one gets its code by WhatsApp; a code sent to the wrong number no longer works. A CPF of a confirmed account still answers 409 `document_in_use`. The new sign-up's phone or e-mail held by another account still answers `phone_in_use` or `email_in_use`. A document's unconfirmed sign-up is replaced at most 3 times in any hour: the 4th answers 429 `too_many_sign_ups`, "Muitos cadastros com este CPF ou CNPJ. Tente de novo em uma hora.", and the codes sent for replaced accounts still count in the limits per destination, so one phone gets at most 5 codes an hour ([Unconfirmed users](../../../backend/crates/party/docs/users.md#user), [auth, Sign-up](../../../backend/crates/auth/docs/login-and-sessions.md#sign-up)).
+- **AC-9a** (slice 2, reopened 2026-10-26) Given José signed up with the wrong phone (14) 99999-9998 and never got the code, when he signs up again with the same CPF and (14) 99999-9999, then the new sign-up is created unconfirmed beside the first and its code goes by WhatsApp to (14) 99999-9999; when he confirms it, he is logged in and the first sign-up is purged (`party.user.purge`, actor System), so a code sent to (14) 99999-9998 no longer works ([Taking a CPF back](../../../backend/crates/party/docs/users.md#user), [auth, Sign-up](../../../backend/crates/auth/docs/login-and-sessions.md#sign-up)).
+- **AC-9b** (slice 2) Given Pedro signed up with José's CPF and his own phone and hasn't confirmed, when José signs up with his CPF and phone and confirms the WhatsApp code first, then José's account is confirmed with the CPF and Pedro's sign-up is purged; a code Pedro confirms afterwards answers 422 `invalid_code`. If Pedro confirms first, José's pending sign-up is purged instead and his later sign-ups answer 409 `document_in_use` (support resolves it, [party, Pending 1](../../../backend/crates/party/CLAUDE.md#pending-do-not-implement-until-defined)). If both confirm at about the same time, only the first confirmation applied keeps the CPF; the other is purged and its session ends ([Taking a CPF back](../../../backend/crates/party/docs/users.md#user), [auth, Sign-up](../../../backend/crates/auth/docs/login-and-sessions.md#sign-up)).
+- **AC-9c** (slice 2) Given a CPF with a pending sign-up, when a new sign-up with it asks for the code by e-mail, then 422 `invalid` on `confirmation_channel`, "Este CPF ou CNPJ tem um cadastro esperando confirmação. Receba o código pelo WhatsApp para confirmar que é seu.", and nothing is created; a claim's phone or e-mail held by any other user, pending ones included, answers `phone_in_use` or `email_in_use`; a CPF of a confirmed account answers 409 `document_in_use`; no cap per CPF (`too_many_sign_ups` no longer exists): the codes are bounded by the limits per destination (5 an hour per phone, purged users' codes included), the per-user caps, and the per-IP budget on `POST /users` ([Taking a CPF back](../../../backend/crates/party/docs/users.md#user), [auth, Sign-up](../../../backend/crates/auth/docs/login-and-sessions.md#sign-up)).
+- **AC-9d** (slice 2) Given a pending sign-up, claim or not, not confirmed within 24 hours, then the daily job purges it and frees its CPF, phone, and e-mail ([Unconfirmed users](../../../backend/crates/party/docs/users.md#user)).
 - **AC-10** Every account in production has an e-mail and keeps it; `UserRegistered` events already in the outbox still decode ([production data](../../../backend/docs/production-data.md), [shared_kernel, Catalog](../../../backend/crates/shared_kernel/docs/events.md#catalog)).
+
+## Slices
+
+| Slice | Delivers | Status |
+|---|---|---|
+| 1 | sign-up and login without e-mail, AC-1 to AC-10 with the old AC-9a (immediate replacement) | built (#46) |
+| 2 | taking a CPF back from a pending sign-up (AC-9a to AC-9d), replacing the immediate replacement | ready under the PO recommendations (questions in Open questions); needs the user's approval for the database change below |
 
 ## Out of scope
 
 - Removing an e-mail from an account (going back to phone only).
 - An account without a phone.
 - SMS ([notification, Pending 1](../../../backend/crates/notification/CLAUDE.md#pending-do-not-implement-until-defined)).
+
+## Open questions (slice 2)
+
+1. **Proof of ownership.** Recommended (written): confirming a WhatsApp code on the claimant's own phone; the first confirmation wins. It proves the phone, not the CPF: anyone with a CPF and a WhatsApp can still confirm first, as with any sign-up (support resolves disputes). A real CPF check (a government base, a document photo) would be a new integration, out of scope.
+2. **Cap per CPF.** Recommended (written): none, relying on the limits per destination and per IP. A cap of pending sign-ups per CPF would let an outsider fill it with made-up phones and lock the owner out for 24 hours, which is the problem being solved.
+3. **E-mail on a claim.** Recommended (written): refused with a message (AC-9c), so the owner proves the phone on WhatsApp as decided. Alternative: send it by WhatsApp silently; simpler for the form, but surprising.
+4. **Database (needs explicit approval):** several unconfirmed users with the same document need the uniqueness of `party.users.document` to cover only confirmed users not removed (or the claims kept elsewhere; `backend-dev` decides how). Replacing that unique index is a drop under the production-data rule. The `replacements` column stops being written and stays.
+5. **Old pending sign-up's phone.** Recommended: no notice to it when a claim takes the CPF (that phone may be the wrong one); out of scope.
 
 ## Notes for the team
 

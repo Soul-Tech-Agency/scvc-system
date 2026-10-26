@@ -29,7 +29,7 @@ A module's `CLAUDE.md` already says what it needs from other modules (events, pa
 | `docs/architecture.md` | Module structure (folders, `mod.rs`, `lib.rs`), the layers `enterprise`, `application`, and `infra`, and creating a module | creating files or folders in a module, or a new module |
 | `docs/usecases.md` | The shape of a usecase (`Request`, `Response`, `UseCase`), naming, `&Actor` and `&Caller`, and deletion (`remove`, `purge`) | writing or changing a usecase |
 | `docs/authorization.md` | Permissions, owners, integration keys, `System`, company isolation, and company kinds (`COMPANY_KINDS`) | adding a permission or a usecase, or a company kind |
-| `docs/http.md` | Errors and their HTTP status, pagination, routes and bodies, extractors, and the OpenAPI spec | writing a handler, a route, an error, or a `list` |
+| `docs/http.md` | Errors and their HTTP status, pagination, routes and bodies, extractors, money (cents and the R$ 100 bilhões cap), and the OpenAPI spec | writing a handler, a route, an error, a `list`, or any money input |
 | `docs/events-and-queries.md` | Publishing and subscribing to events, idempotency, payloads, and ports between modules | publishing or consuming an event, or reading another module's data |
 | `docs/gateways-and-audit.md` | External services through gateways, and `ActionPerformed` (actions, personal fields, subjects) | calling an external service, or any usecase that changes data |
 | `docs/database.md` | Table design (nullable columns, 1:1 tables, `origin`/`origin_id`), concurrency with `version`, and migrations per module (`sqlx.toml`, `migrate`) | creating or changing tables, repositories, or migrations |
@@ -62,5 +62,6 @@ backend/
 - No `unwrap()` or `expect()` outside tests.
 - Identifiers and docs (`.md`) in English; texts users read (error messages, notifications) in pt-BR.
 - Ids are UUID v7 (`Uuid::now_v7()`); times are `DateTime<Utc>`, stored as `TIMESTAMPTZ`. A date or month the business sees, taken from a time (a `NaiveDate`, the start of a month), is in Brasília time (`America/Sao_Paulo`, with `chrono-tz`), not UTC: 22:00 in Brasília is already the next day in UTC.
+- Money is integer cents, and every money input is capped at R$ 100 bilhões (see Money in `docs/http.md`).
 - SQL always uses bind parameters. In sqlx 0.9, a query string built at runtime must be wrapped in `AssertSqlSafe(...)`.
 - Items under "Pending" in a `CLAUDE.md` are not implemented.

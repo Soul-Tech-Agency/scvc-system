@@ -18,7 +18,7 @@
 3. Confirming the code confirms the account and logs the user in (step 4 above).
 4. Asking for a new code (`POST /auth/codes`) for an unconfirmed user sends a new `SignUp` code.
 5. A user who doesn't confirm within 24 hours is purged by `party`, which frees the e-mail, phone, and document.
-6. Someone who typed a wrong contact signs up again with the same document: `party` replaces the unconfirmed user (see Unconfirmed users in `crates/party/docs/users.md`). `auth` sees a `UserPurged` for the old user, expiring his codes and deleting his tries, and a `UserRegistered` for the new one, which gets a `SignUp` code at the new contact. The limits per destination and per user apply as always, and the old user's expired codes still count in the limits per destination (`docs/codes-and-security.md`).
+6. Someone who typed a wrong contact, or the real owner of a document someone else signed up with, signs up again with the same document while that sign-up is pending: `party` registers a claim beside it (see Taking a CPF back from a pending sign-up in `crates/party/docs/users.md`), and `auth` sends the claim's `SignUp` code by WhatsApp, as for any `UserRegistered`. Confirming any of them publishes `UserConfirmed` as always; `party` then purges the other pending users of that document, and `auth` handles each `UserPurged` (expiring their codes, deleting their sessions and tries). The limits per destination and per user apply as always, and the purged users' expired codes still count in the limits per destination (`docs/codes-and-security.md`).
 
 ## Entities
 

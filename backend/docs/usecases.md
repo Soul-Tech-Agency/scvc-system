@@ -52,6 +52,6 @@ impl GetPersonUseCase {
 
 ## Deletion
 
-- `remove` is a soft delete (sets `deleted_at`); `purge` is a hard `DELETE`, irreversible.
+- `remove` is a soft delete (sets `deleted_at`); `purge` is a hard `DELETE`, irreversible, unless the module's docs make it a soft delete (a `farming` plantio, `crates/farming/docs/fields-and-plantings.md`).
 - `get` and `list` ignore removed records, unless the module's `CLAUDE.md` says otherwise.
 - Uniqueness ignores removed records: use a partial unique index (`CREATE UNIQUE INDEX ... WHERE deleted_at IS NULL`).

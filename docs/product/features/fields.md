@@ -77,6 +77,7 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 - **AC-7** Given Talhão A already in "Soja 2025/26", when another plantio of it in that safra is added, then 409 `planting_exists` ("O talhão já tem plantio nesta safra.").
 - **AC-8** Given a plantio, when the talhão's area changes, then the plantio keeps its planted area, and so do its figures ([Planting](../../../backend/crates/farming/docs/fields-and-plantings.md#planting)).
 - **AC-9** Given a talhão with plantios, when it is removed, then it leaves the lists, its history stays, and its plantios take no new application or colheita (422 `field_removed`); a plantio with applications, colheitas, or `finance` expenses can't be removed (422 `planting_in_use`) ([Usecases](../../../backend/crates/farming/docs/fields-and-plantings.md#usecases)).
+- **AC-9a** (#39, decided 2026-10-26) Given plantio "Talhão A · Soja 2025/26" whose only expense, a payable of R$ 1.500,00, was removed in `finance`, when the owner purges the plantio, then it answers as a purge, the plantio leaves the lists and `GET /plantings/{id}` answers 404, but the plantio is kept as a soft delete, the removed payable still shows "Talhão A · Soja 2025/26" as its plantio, and the audit records `farming.planting.purge` with the plantio before it; a member who isn't the owner gets 403; a plantio with an expense not removed still answers 422 `planting_in_use` ([Usecases](../../../backend/crates/farming/docs/fields-and-plantings.md#usecases)).
 
 ### Slice 2: aplicações and the talhão's cost
 
@@ -127,7 +128,7 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 
 ## Open questions
 
-None.
+1. **#39, scope of the soft purge.** The user decided the case of a plantio whose only expense was removed. The docs make every plantio purge a soft delete (PO recommendation): `farming` can't see removed expenses (`find_planting_expenses` reads only those not removed), so telling the two cases apart needs a new `finance` query for no gain, and a soft delete never loses data. Alternative: soft only when a removed expense points at it, hard otherwise (a new query). Waiting for the user's confirmation; the slice is ready under the recommendation.
 
 ## Notes for the team
 

@@ -48,6 +48,7 @@ One per company. Until the owner first changes it, `get` answers the defaults (b
 ### Routes
 
 - `GET` and `PATCH /finance/settings` answer `withdrawal_markup_per_sack`, `drying_cleaning_fee_per_sack`, `shareholders` (each `partner_id` and `partner_name`, from `PartnerDirectory.names`, `null` when `party` no longer finds him; ordered by name), `buyer_payment_business_days`, and `producer_payment_business_days`. `PATCH` takes the sócios as `shareholder_ids`.
+- **Who sees the sócios' names** (decided by the user, 2026-10-26, security L-2): `partner_name` is filled only for an owner and for a caller (member or integration key) with `partner:read` or `receiving_capacity:read`. Any other caller gets each sócio with `partner_name: null` and only the `partner_id`, ordered by id; `PartnerDirectory.names` isn't called for them. This holds for `GET` and for the answer of `PATCH` (which only an owner sends).
 - The sócios start empty for every company, and so do the terms: the owner registers the sócios before giving anyone `receiving_capacity:read` (see `docs/receiving-capacity.md`).
 
 ## Errors

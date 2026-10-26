@@ -77,6 +77,8 @@ A plantio: one talhão in one safra (an `inventory` `Harvest`, which gives the c
 | planting update | owner or `field:update` | `planted_area_m2`, `planted_on`, `cultivar`; the area at most the talhão's |
 | planting remove / purge | owner or `field:delete` / owner only | only for a plantio without applications (canceled included), colheitas, or `finance` expenses (`FinanceDirectory.planting_expenses`); `planting_in_use` otherwise |
 
+- **A plantio's purge is a soft delete** (decided by the user, 2026-10-26, for #39): it sets `deleted_at`, as `remove` does, instead of deleting the row, so a `finance` expense that was removed keeps pointing at a plantio that still exists (its `planting_name` still reads). It records `farming.planting.purge` with the plantio as it was before, as every purge does (see Audit in `docs/integration.md`); a plantio already removed can be purged, keeping its `deleted_at`. The plantio leaves every list and can't be read by its id afterwards, as a removed one. This is an exception to "`purge` is a hard `DELETE`" (`backend/docs/usecases.md`). The company purge still deletes it.
+
 ## Routes
 
 - A field carries `area_m2`, `property_id`, and `property_name`; a planting carries `field_name`, `property_name`, `harvest_name`, `crop`, `season`, `starts_on`, and `ends_on` of its safra, and `planted_area_m2`.
