@@ -472,3 +472,67 @@ fn every_operation_has_its_own_id_and_the_farming_tag() {
     assert_eq!(ids.len(), count);
     assert_eq!(count, 18);
 }
+
+#[sqlx::test(migrations = false)]
+async fn purging_a_planting_twice_answers_200_audits_each_time_and_keeps_the_field_in_use(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let field = api
+        .created("/fields", json!({ "name": "Talhão A", "area_m2": 10_000 }))
+        .await;
+    let soybean = api.harvests.add(
+        api.company_id,
+        "Soja 2025/26",
+        "soybean",
+        None,
+        ("2025-09-01", "2026-04-30"),
+    );
+    let planting = api
+        .created(
+            "/plantings",
+            json!({ "field_id": field["id"], "harvest_id": soybean.id }),
+        )
+        .await;
+    let id: Uuid = planting["id"].as_str().unwrap().parse().unwrap();
+    let uri = format!("/plantings/{id}");
+    let field_uri = format!("/fields/{}", field["id"].as_str().unwrap());
+
+    let (first, _) = api.owner(Method::POST, &format!("{uri}/purge"), None).await;
+    let (stamp, version): (Option<chrono::DateTime<chrono::Utc>>, i64) =
+        sqlx::query_as("SELECT deleted_at, version FROM farming.plantings WHERE id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let (second, _) = api.owner(Method::POST, &format!("{uri}/purge"), None).await;
+    let (again, version_again): (Option<chrono::DateTime<chrono::Utc>>, i64) =
+        sqlx::query_as("SELECT deleted_at, version FROM farming.plantings WHERE id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let audits: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload->'payload' FROM outbox.events
+         WHERE event_type = 'ActionPerformed' AND payload->'payload'->>'action' = 'farming.planting.purge'
+         ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let (field_purge, field_body) = api
+        .owner(Method::POST, &format!("{field_uri}/purge"), None)
+        .await;
+
+    assert_eq!(first, StatusCode::OK);
+    assert_eq!(second, StatusCode::OK);
+    assert!(stamp.is_some());
+    assert_eq!(again, stamp);
+    assert_eq!(version_again, version + 1);
+    assert_eq!(audits.len(), 2);
+    assert_eq!(audits[0]["before"]["deleted_at"], Value::Null);
+    assert_eq!(audits[0]["entity_id"], id.to_string());
+    assert!(!audits[1]["before"]["deleted_at"].is_null());
+    assert_eq!(field_purge, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(field_body["error"]["code"], "field_in_use");
+}
