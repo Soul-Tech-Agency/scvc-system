@@ -192,6 +192,7 @@ From `docs/product/features/ticket-correction.md`:
 | AC | Where |
 |---|---|
 | AC-3 (the list returns `corrected` and filters by it; the screen shows "Corrigido") | the "Corrigido" mark in "Situação" and the "Correção" filter |
+| AC-21 of `docs/product/features/stock-final-weight.md` (a scale resend that changes a ticket gives it the "Corrigido" mark) | the same "Corrigido" mark and the same "Correção" filter: a scale correction is not told apart in the list; the ticket page says "Corrigido pela balança" |
 
 From `docs/product/features/third-party-weighing.md`:
 

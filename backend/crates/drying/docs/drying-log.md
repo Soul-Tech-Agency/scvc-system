@@ -6,7 +6,7 @@ The paper sheet the dryer's operator fills each shift, now on his phone: every 3
 
 - Two shifts a day, fixed: **Dia**, 07:00 to 19:00, and **Noite**, 19:00 to 07:00 of the next day, in Brasília time. A shift is dated the day it starts: the night shift of 15/03 runs from 19:00 of 15/03 to 07:00 of 16/03.
 - One shift per dryer, date, and period (`shift_exists`).
-- **The half-hour grid**, as on the paper sheet: a reading's time is on a slot of its shift, on the hour or the half hour, from the shift's start to its end, both included (the day shift has the 25 slots 07:00, 07:30 ... 19:00; the night shift 19:00, 19:30 ... 07:00 of the next day), and not in the future. A time off the grid (07:40) is `invalid`.
+- **The half-hour grid**, as on the paper sheet: a reading's time is on a slot of its shift, on the hour or the half hour, from the shift's start to its end, both included (the day shift has the 25 slots 07:00, 07:30 ... 19:00; the night shift 19:00, 19:30 ... 07:00 of the next day), and not later than the next slot after now: a reading may take the next slot early, even though that slot is still in the future (a check at 07:48 goes on the 08:00 line, as on paper), but not a slot beyond it. Only the grid exists: a time off it (07:40) is `invalid`, with no "Outro horário" (decided by the user, 2026-10-25).
 - **One reading per slot** (`reading_exists`); a reading can be changed, moved to a free slot, or removed. The form offers the next free slot after the last reading (07:30 → 08:00); a slot left empty stays empty.
 
 ## Entities
@@ -61,7 +61,7 @@ One line of the log. Exists only inside a `Shift`.
 | Field | Type | Rules |
 |---|---|---|
 | id | `Uuid` | generated in `new` |
-| read_at | `DateTime<Utc>` | a slot of the shift's half-hour grid (see Shifts), not in the future; unique within the shift (`reading_exists`) |
+| read_at | `DateTime<Utc>` | a slot of the shift's half-hour grid (see Shifts), at most the next slot after now; unique within the shift (`reading_exists`) |
 | moisture_in | `Option<Decimal>` | %, from 0 to 100, at most one decimal |
 | moisture_out | `Option<Decimal>` | %, from 0 to 100, at most one decimal |
 | temperatures | `[Option<Decimal>; 3]` | °C, from −50 to 300 (a technical guard), at most one decimal; in the order of the dryer's `temperature_names` |
@@ -108,7 +108,7 @@ An integration key can't open a shift or add a reading (403 `forbidden`): the op
 | `dryer_in_use` | 422 | O secador já tem turnos e não pode ser apagado. | dryer `purge` |
 | `silo_in_use` | 422 | O silo já está em leituras e não pode ser apagado. | silo `purge` |
 
-`invalid` messages: a reading outside its shift "O horário está fora do turno: {início} às {fim}."; a time off the grid "Escolha um horário da grade: na hora cheia ou na meia hora."; a time or date in the future "O horário não pode ser no futuro."; a moisture outside 0 to 100 or with more than one decimal "Informe a umidade entre 0 e 100, com até uma casa decimal."; a temperature out of range or with more than one decimal "Informe a temperatura em °C, com até uma casa decimal."; a reading with no value "Informe ao menos um valor da leitura."; a product that isn't grain "Escolha um grão."; a removed dryer or silo "Este secador foi removido." / "Este silo foi removido.".
+`invalid` messages: a reading outside its shift "O horário está fora do turno: {início} às {fim}."; a time off the grid "Escolha um horário da grade: na hora cheia ou na meia hora."; a slot beyond the next one after now "O horário ainda não chegou: registre até as {próximo horário}."; a shift date in the future "A data não pode ser no futuro."; a moisture outside 0 to 100 or with more than one decimal "Informe a umidade entre 0 e 100, com até uma casa decimal."; a temperature out of range or with more than one decimal "Informe a temperatura em °C, com até uma casa decimal."; a reading with no value "Informe ao menos um valor da leitura."; a product that isn't grain "Escolha um grão."; a removed dryer or silo "Este secador foi removido." / "Este silo foi removido.".
 
 ## Tables
 

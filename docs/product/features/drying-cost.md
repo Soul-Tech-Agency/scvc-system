@@ -35,7 +35,7 @@ Evidence:
 | Name (D8) | "Custo de secagem e limpeza", the scope of the fee it is compared with | [drying](../../../backend/crates/drying/CLAUDE.md) |
 | The log (D10) | the operator fills it on his phone during the shift, as a member; the helper is a typed name; paper typed later with the same form | [drying log](../../../backend/crates/drying/docs/drying-log.md) |
 | The log's details (D11, the recommendation) | dryers and silos as short lists of names; the temperature names per dryer, "Temperatura 1/2/3" by default; product and notes per shift, optional | [Dryer](../../../backend/crates/drying/docs/drying-log.md#dryer), [Shift](../../../backend/crates/drying/docs/drying-log.md#shift) |
-| The readings' times (the designer's recommendation, from the paper sheet) | on the shift's half-hour grid, one reading per slot, editable | [Shifts](../../../backend/crates/drying/docs/drying-log.md#shifts) |
+| The readings' times (the designer's recommendation, from the paper sheet) | on the shift's half-hour grid only, one reading per slot, editable; the next slot may be taken early; no off-grid time (the user, 2026-10-25) | [Shifts](../../../backend/crates/drying/docs/drying-log.md#shifts) |
 | Data in production | additive only | Notes for the team |
 
 ## Slices
@@ -78,7 +78,7 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 
 - **AC-12** Given the dryer "Secador 1" with its default temperature names, when operator Carlos opens the day shift of 15/03/2026, then it runs 07:00 to 19:00, with Carlos as operator, by default the member who opens it, and the helper's name if typed ([Shifts](../../../backend/crates/drying/docs/drying-log.md#shifts), [Shift](../../../backend/crates/drying/docs/drying-log.md#shift)).
 - **AC-13** Given that shift, when Carlos records at 07:30 umidade de entrada 18,5 %, de saída 13,5 %, temperaturas 85,0, 42,0, and 38,0 °C, and Silo 3, then the reading is kept on the 07:30 slot, and the form offers 08:00, the next free slot ([Shifts](../../../backend/crates/drying/docs/drying-log.md#shifts), [Reading](../../../backend/crates/drying/docs/drying-log.md#reading)).
-- **AC-14** Given the night shift of 15/03/2026, then its grid runs from 19:00 of 15/03 to 07:00 of 16/03, every half hour, both ends included (25 slots); a reading outside it answers 422 `invalid` ("O horário está fora do turno: 19:00 às 07:00."), one off the grid (19:40) "Escolha um horário da grade: na hora cheia ou na meia hora.", one in the future "O horário não pode ser no futuro.".
+- **AC-14** Given the night shift of 15/03/2026, then its grid runs from 19:00 of 15/03 to 07:00 of 16/03, every half hour, both ends included (25 slots); a reading outside it answers 422 `invalid` ("O horário está fora do turno: 19:00 às 07:00."), one off the grid (19:40) "Escolha um horário da grade: na hora cheia ou na meia hora.", one beyond the next slot after now "O horário ainda não chegou: registre até as {próximo horário}."; a reading may take the next slot early (at 07:48, the 08:00 slot), though it is still in the future; there is no off-grid reading ("Outro horário"): a check at 07:48 goes on the 08:00 line, as on paper.
 - **AC-15** Given Secador 1's day shift of 15/03/2026 open, when another one is opened, then 409 `shift_exists` ("Este turno já foi aberto."); a second reading on a slot that has one, 409 `reading_exists` ("Já há uma leitura neste horário."); a reading can be moved to a free slot; a slot left empty stays empty ([Errors](../../../backend/crates/drying/docs/drying-log.md#errors)).
 - **AC-16** Given a moisture outside 0 to 100 % or with two decimals, a temperature out of range, or a reading with no value, then 422 `invalid`; the silo comes from the company's silos.
 - **AC-17** Given a shift, then its view follows the paper sheet: its 25 slots in time order, each with its reading, or "Sem leitura" and "Adicionar" when empty (the screen derives the slots from the shift's `starts_at` and `ends_at`), with the temperature names of its dryer, the averages of umidade de entrada and de saída, and the points removed; the list filters by date, dryer, period, operator, and product.
@@ -103,7 +103,7 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 
 ## Open questions
 
-1. **A reading off the grid ("Outro horário")**, e.g. a check at 07:40: allowed, or only the half-hour slots? Waiting for the user; until then, on the grid only ([drying, Pending](../../../backend/crates/drying/CLAUDE.md#pending-do-not-implement-until-defined)).
+None.
 
 ## Notes for the team
 

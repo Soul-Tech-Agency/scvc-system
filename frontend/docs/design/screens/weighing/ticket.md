@@ -11,7 +11,7 @@ Show one ticket completely and say, in one block at the top, where it stands in 
 - **Aguardando vínculo:** say what is missing and link it without leaving the page.
 - **No estoque:** show the movement and offer to undo the launch.
 - **Recusado pelo estoque or Lançamento desfeito:** say why, and relaunch.
-- **Corrigido:** show every correction, who made it, and why.
+- **Corrigido:** show every correction, who made it (a person, or the scale: "Corrigido pela balança"), and why.
 
 The page never leaves the person guessing: when the stock is answering, it says so and updates itself (6.13).
 
@@ -131,7 +131,7 @@ Phone (360 px): the title is two lines (code, then the badges); "Corrigir" and t
 | Breadcrumb | "Tickets / Ticket {código}"; below 640 px a single link "Tickets" |
 | Title | "Ticket {código}" |
 | Badges | direction (Entrada or Saída), the situation, and the marks "Corrigido" and "Avulsa" that apply (6.9) |
-| Description | on a corrected ticket: "Corrigido em {data hora} por {nome}. Ver correções" (the link scrolls to "Correções"); the data are the last of `corrections[]` (`corrected_at`, `user_name`); "Ex-membro" when `user_name` is `null`, which is a user who is no longer a member |
+| Description | on a corrected ticket: "Corrigido em {data hora} por {nome}. Ver correções" (the link scrolls to "Correções"); the data are the last of `corrections[]` (`corrected_at`, `user_name`); "Ex-membro" when `user_id` is set and `user_name` is `null`, which is a user who is no longer a member; when `user_id` is `null` the last correction is the scale's resend and the line is "Corrigido pela balança em {data hora}. Ver correções" |
 | Button "Corrigir" | `outline`; owner or `ticket:update`; goes to `/balanca/tickets/{id}/corrigir` |
 | Menu "Mais ações" (`MoreHorizontal`) | "Marcar como avulsa" / "Desmarcar pesagem avulsa" (owner or `ticket:update`; disabled with the second line "Desfaça o lançamento antes." while the ticket is in the stock); "Registrar frete" (owner or `freight:create`; goes to `/financeiro/fretes/novo?ticket={id}`, `screens/finance/freight-form.md`); "Ver fretes do ticket" (owner or `freight:read`; goes to `/financeiro/fretes?ticket={id}`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `ticket:delete`, `text-destructive`; disabled with "Desfaça o lançamento antes." while the ticket is in the stock) |
 
@@ -277,11 +277,11 @@ Shown only when the ticket has corrections (otherwise the section is absent). Ol
 | Column | Content | API field |
 |---|---|---|
 | Quando | `DateTime` | `corrected_at` |
-| Quem | the person's name; "Ex-membro" when `user_name` is `null` (a user who is no longer a member) | `user_name` |
+| Quem | the person's name; "Ex-membro" when `user_id` is set and `user_name` is `null` (a user who is no longer a member); "Balança" with the `Scale` icon when `user_id` is `null` (the scale's resend changed the ticket) | `user_id`, `user_name` |
 | O que mudou | the fields in words, separated by commas (registry below) | `fields` |
-| Motivo | the reason as typed | `reason` |
+| Motivo | the reason as typed; for the scale's resend, the API's fixed reason "Corrigido pela balança" | `reason` |
 
-Under it: "Os valores de antes e depois ficam no registro de alterações." and the link "Ver o histórico deste ticket" (owner or `change_record:read`; to `/auditoria/alteracoes?entidade=ticket&registro={id}`).
+A correction by hand that the scale later overwrote stays in the list, in time order, followed by the scale's entry; nothing is merged or hidden. Under it: "Os valores de antes e depois ficam no registro de alterações." and the link "Ver o histórico deste ticket" (owner or `change_record:read`; to `/auditoria/alteracoes?entidade=ticket&registro={id}`).
 
 **Field names in words** (`features/weighing/lib/ticket-fields.ts`; a code not in the registry is shown as it came, in `text-muted-foreground`; the audit registry uses the same words, see `change-record.md`):
 
@@ -436,6 +436,7 @@ From `docs/product/features/ticket-correction.md`:
 | AC | Where |
 |---|---|
 | AC-3 (`get` returns the corrections, the screen shows "Corrigido") | the badge, the line under the title, and "Correções" |
+| AC-21 of `docs/product/features/stock-final-weight.md` (a scale resend adds "Corrigido pela balança", with the fields and no user; the ticket shows "Corrigido") | the badge "Corrigido" (the same as a manual one), the line under the title "Corrigido pela balança em…", and the row of "Correções" with "Balança" |
 | AC-5 (a `Reverted` ticket can be reposted after a correction, with the new weight) | the block "Lançamento desfeito" with "Relançar no estoque" |
 | AC-13 (a removed ticket is 404) | the not-found state |
 | AC-14 (the audit holds the whole ticket before and after) | "Ver o histórico deste ticket" |
@@ -469,3 +470,4 @@ No feature spec for the rest (#6). Derived from `weighing`: a ticket's links are
 - The paragraph about `finance` in the undo confirmation is settled with the finance screens (#9): see the confirmation above. The sale and withdrawal pages link to the ticket, and the ticket does not link back; the lists of sales and withdrawals take `ticket_id` now (Q36), so the link is possible and is proposed in Q95.
 - The menu items "Registrar frete" and "Ver fretes do ticket" were added with the finance screens (`screens/finance/freights.md`, `freight-form.md`); a farm has no tickets and no such items.
 - A ticket posted with a wrong producer or product is fixed by linking the right code, undoing the launch, and relaunching: the page offers each step where it applies, but there is no single button for the chain (the feature puts that out of scope).
+- **The scale's 409 `ticket_in_stock` on a resend** ("Desfaça o lançamento do ticket no estoque antes de reenviá-lo.", AC-17) is the answer of the import API to the scale, not of a screen: no screen of the system shows import errors, so nothing is designed for it. The ticket page already offers "Desfazer lançamento" for a ticket in stock; no new button.

@@ -138,9 +138,9 @@ On a desktop the slots after now are drawn too, as blank rows in `text-muted-for
 
 The section's heading is "Leituras ({n})", the number of readings, and under it, when at least one arrived slot has none, the plain line "{n} horário sem leitura." / "{n} horários sem leitura." (the facts; the page does not alert or call anything late). Averages and points removed stay the API's: an empty slot counts for nothing.
 
-A reading **saved off the half-hour grid** (the option "Outro horário" of the reading form, **pending the user's answer**: see Open points) is an extra row with its exact time ("07:48"), placed in time order between the slots, with no button; it counts in the averages like any other and does not fill a slot. A value is shown with a comma and exactly one decimal ("85,0 °C"), though the API sends it without trailing zeros ("85"). Row actions: **Editar leitura** (owner or `drying_shift:update`), **Remover leitura** (owner or `drying_shift:update`; after a `Separator`, `text-destructive`).
 
 On a phone each reading is an item (as in the layout): the time as the link and the actions button at the top; the silo; "Umidade 18,5% → 13,5%" (entrada → saída; a missing one is "—"); and the three temperatures as three labelled values side by side (the dryer's names above the values, wrapping, never truncated). A slot without a reading is a compact item: the time and "Sem leitura" on the first line and the button "Adicionar" full width at 44 px below it.
+A value is shown with a comma and exactly one decimal ("85,0 °C"), though the API sends it without trailing zeros ("85"). Row actions: **Editar leitura** (owner or `drying_shift:update`), **Remover leitura** (owner or `drying_shift:update`; after a `Separator`, `text-destructive`).
 
 **Returning from the reading form.** After a reading is saved, the page opens with the new row in view, its time takes focus (`tabindex="-1"`), and a polite status says "Leitura das 08:00 salva." There is no animation and no highlight by color.
 
@@ -207,6 +207,5 @@ Save sends only the fields that changed: `PATCH /drying-shifts/{id}` (`drying_sh
 
 - The sheet shows a reading's silo by name; a silo removed later keeps its name on old readings (the module keeps it), so "Silo removido" appears only if the name is gone.
 - **Decided by the user:** the sheet draws the 25 rows, the empty ones "Sem leitura" with "Adicionar". Two refinements of this spec, not of the decision: on a phone the slots not yet arrived are one closing line, not rows; and the count line states facts only.
-- **Pending the user's answer:** the option "Outro horário" of the reading form (a reading off the half-hour grid). If it is refused, the extra rows of off-grid readings never exist and the sheet is always the 25 slots; nothing else on this page changes.
 - The module records a reading when the operator types it and has no schedule to compare with: the page never says a reading is late or calls anyone.
 - The slots are computed on the screen from the shift's window (`starts_at`, 25 steps of 30 minutes); a reading is placed in a slot when its time equals that instant to the minute.

@@ -22,7 +22,7 @@ Aggregate: loaded and saved together with its product, participants, discounts, 
 | participants | `Vec<Participant>` | at most one per partner type |
 | discounts | `Vec<Discount>` | at most one per discount alias; their total `weight_kg` cannot exceed `net_weight_kg` |
 | third_party | `bool` | a pesagem avulsa, which never moves the stock (see `docs/stock.md`); sent by the automation, `false` when absent; a user can change it (see `docs/corrections.md`) |
-| sent_fingerprint | `String` | SHA-256 (hex) of the ticket's data as the scale sent it the first time, after normalization: every field `register` receives, in a fixed order; set in `new`, never changed; compared with a resend's (see `docs/scales-and-import.md`). A discount's weight is normalized without trailing zeros, and a whole one without a decimal point (`857`, `857.5`), so a ticket sent before discounts had decimals keeps its fingerprint |
+| sent_fingerprint | `String` | SHA-256 (hex) of the ticket's data as the scale sent it the first time, after normalization: every field `register` receives, in a fixed order; set in `new`, never changed; `last_sent_fingerprint`, the same for the version the scale sent last, changes with the scale's updating resend; compared with a resend's (see `docs/scales-and-import.md`). A discount's weight is normalized without trailing zeros, and a whole one without a decimal point (`857`, `857.5`), so a ticket sent before discounts had decimals keeps its fingerprint |
 | corrections | `Vec<TicketCorrection>` | every correction, oldest first (see `docs/corrections.md`); a ticket with at least one is "Corrigido" |
 | stock_status | `StockStatus` | see `docs/stock.md` |
 | stock_movement_id | `Option<Uuid>` | the `inventory` movement, once `Posted` |

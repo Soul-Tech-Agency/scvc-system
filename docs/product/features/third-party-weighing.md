@@ -31,7 +31,7 @@ A cerealista also weighs trucks that have nothing to do with its warehouse: a ne
 - **AC-5** Given an avulsa ticket with a linked product and producer, when a user unmarks it, then it becomes `Requested` in the same request; without the links, `AwaitingLinks`.
 - **AC-6** Given an avulsa ticket waiting more than 24 hours, then no alert goes out ([Alerts](../../../backend/crates/weighing/docs/stock.md#alerts)).
 - **AC-7** The ticket list filters by `third_party`.
-- **AC-8** A resend of an avulsa ticket with `third_party` changed is `ticket_conflict`: the scale doesn't unmark a ticket; a user does.
+- **AC-8** (changed by [stock-final-weight, slice 2](stock-final-weight.md#slice-2-the-scales-resend-updates-the-ticket)) A resend with `third_party` changed updates the ticket like any other change ("Corrigido pela balança"), and the ticket goes to the stock check or becomes `Skipped` as AC-4 and AC-5 say; in the stock, 409 `ticket_in_stock`.
 - **AC-9** Marking and unmarking are audited as `weighing.ticket.update`, before and after.
 
 ## Out of scope

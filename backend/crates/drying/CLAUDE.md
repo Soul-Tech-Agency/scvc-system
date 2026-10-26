@@ -83,6 +83,6 @@ All tables live in the `drying` schema (see Migrations in `backend/docs/database
 
 ## Pending (do not implement until defined)
 
-1. **A reading off the grid ("Outro horário"):** waiting for the user. Until decided, a reading is only on a slot of the half-hour grid (see Shifts in `docs/drying-log.md`).
+None.
 
 Later items are in the backlog (`docs/product/backlog.md`, at the repository root): each employee's share of pay (after #37), firewood kept in the stock by the metro estéreo with what each shift burned, a cost weighted by the moisture points removed, and temperature alerts.

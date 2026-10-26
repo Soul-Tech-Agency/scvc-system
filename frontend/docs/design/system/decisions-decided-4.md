@@ -1,8 +1,8 @@
-# Decisions: decided, part 4 (14.1, Q124 to Q151 except Q135)
+# Decisions: decided, part 4 (14.1, Q124 to Q151)
 
 ### 14.1 Decided (continued)
 
-Q124 to Q134 are the questions of the tasks module, first numbered T1 to T11 and decided with the recommendation they were designed with (A, unless a row says otherwise). Q135 ("Outro horário") is still open (14.2, `decisions-open-3.md`).
+Q124 to Q134 are the questions of the tasks module, first numbered T1 to T11 and decided with the recommendation they were designed with (A, unless a row says otherwise). Q135 ("Outro horário") was decided by the user: option A, only the half-hour grid.
 
 | # | Decision | What was decided |
 |---|---|---|
@@ -33,3 +33,4 @@ Q124 to Q134 are the questions of the tasks module, first numbered T1 to T11 and
 | Q149 | The two alarm texts in capitals (decided by the owners) | "SEM CAIXA — NÃO RECEBA" and "RISCO — você paga antes de receber", exactly as the owners asked, are the **only** strings of the system in capitals; every other label, title, and button keeps sentence case. They are typed in capitals in the source, not made capital by CSS (2.2, voice and tone 11, 6.25) |
 | Q150 | Area inputs open in alqueire paulista (decided by the user) | The farm talks in alqueires, so **every area input opens in alq. paulista**; the system keeps hectares (as square meters) and every area is shown with the three units. Changing the unit keeps the number as typed (7.13) |
 | Q151 | The drying log and the farm's reports (decided by the user) | The sheet of a shift draws the 25 half-hour rows, the empty ones "Sem leitura" with "Adicionar" (AC-17 of `docs/product/features/drying-cost.md` follows, by the `product-owner`). The reading form is one page, with its short numeric fields side by side on a phone and Enter as "next" (the approved exceptions of 6.3); its time is a choice among the shift's half-hour slots, the next empty slot suggested ("Outro horário" is still open, Q135). The API adds `cost_per_alqueire_paulista` and `cost_per_alqueire_mineiro` to each row and to the totals of the farming harvest report (`product-owner`, then `backend-dev`). Bulk creation of plantios for many talhões ("Plantei a safra nestes 18 talhões") is a later step, in the backlog |
+| Q135 | "Outro horário" in the reading of the drying log (decided by the user, 2026-10-25) | A) the list is only the 25 half-hour slots, with no time field and no off-grid reading: a reading at 07:48 goes on the 08:00 line, as on paper. A reading may take the next slot early (only the first slot after now: at 07:48, 08:00 yes, 08:30 no); a later slot answers "O horário ainda não chegou: registre até as {próximo horário}.". Canonical rule: `backend/crates/drying/docs/drying-log.md`, AC-14 of `docs/product/features/drying-cost.md` |

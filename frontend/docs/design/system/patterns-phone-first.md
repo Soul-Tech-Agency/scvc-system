@@ -30,6 +30,6 @@ The product is desktop first (`frontend/CLAUDE.md`). A few screens are used outd
 
 #### Screens that are also tables
 
-Two screens of the drying log are read on a phone by the operator at the dryer and on a desktop by the office: the **list of shifts** and the **sheet of a shift**. They are phone-first in their phone layout and, from 768 px, turn into the tables the paper sheet is. This is the one exception to rule 1. The **reading form** (`screens/drying/reading-form.md`) is the dense numeric form approved in 6.3: rule 2 holds with its two buttons in the bar, and so does rule 7 (online only). Pending the user's answer, the reading may also be saved off the half-hour grid ("Outro horário", Q135); nothing of it is built until it is answered.
+Two screens of the drying log are read on a phone by the operator at the dryer and on a desktop by the office: the **list of shifts** and the **sheet of a shift**. They are phone-first in their phone layout and, from 768 px, turn into the tables the paper sheet is. This is the one exception to rule 1. The **reading form** (`screens/drying/reading-form.md`) is the dense numeric form approved in 6.3: rule 2 holds with its two buttons in the bar, and so does rule 7 (online only). The reading is always on a slot of the half-hour grid (no "Outro horário", Q135).
 
 The screens: the table above, and the components of `screens/tasks/attachments.md` (the choice, the list, the gallery, and the viewer of photos and videos).
