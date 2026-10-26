@@ -6,6 +6,7 @@ pub mod commission_repository;
 pub mod company_data_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
+pub mod employee_payment_repository;
 pub mod fixation_repository;
 pub mod freight_repository;
 pub mod input_purchase_repository;
@@ -36,6 +37,7 @@ use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
@@ -67,6 +69,7 @@ pub struct State {
     pub sales: Vec<Sale>,
     pub withdrawals: Vec<Withdrawal>,
     pub input_purchases: Vec<InputPurchase>,
+    pub employee_payments: Vec<EmployeePayment>,
     pub freights: Vec<Freight>,
     pub withholding_taxes: Vec<WithholdingTax>,
     pub producer_withholdings: Vec<ProducerWithholding>,

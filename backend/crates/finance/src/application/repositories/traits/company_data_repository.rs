@@ -27,6 +27,7 @@ pub struct CompanyFinanceCounts {
     pub commissions: i64,
     pub quality_standard_items: i64,
     pub contract_quality_items: i64,
+    pub employee_payments: i64,
 }
 
 impl CompanyFinanceCounts {

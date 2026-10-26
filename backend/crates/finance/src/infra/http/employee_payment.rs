@@ -1,0 +1,401 @@
+use std::collections::BTreeMap;
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::common::{FinanceState, TitleSummaryData};
+use super::input_purchase::PaidFromBody;
+use crate::application::usecases::Labels;
+use crate::application::usecases::commercial::PaidFromInput;
+use crate::application::usecases::employee_payment::cancel::{
+    CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase,
+};
+use crate::application::usecases::employee_payment::get::{
+    GetEmployeePaymentRequest, GetEmployeePaymentUseCase,
+};
+use crate::application::usecases::employee_payment::list::{
+    ListEmployeePaymentsRequest, ListEmployeePaymentsUseCase,
+};
+use crate::application::usecases::employee_payment::register::{
+    RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase,
+};
+use crate::application::usecases::employee_payment::summary::{
+    EmployeeMonth, EmployeePaymentSummaryRequest, EmployeePaymentSummaryUseCase,
+};
+use crate::enterprise::entities::employee_payment::EmployeePayment;
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterEmployeePaymentBody {
+    employee_id: Uuid,
+    #[schema(value_type = String, example = "salary")]
+    kind: Option<String>,
+    #[schema(value_type = String, example = "2026-09")]
+    reference_month: Option<String>,
+    #[schema(example = 250_000)]
+    amount: i64,
+    #[schema(value_type = Option<f64>, example = 4.5)]
+    days: Option<Decimal>,
+    category_id: Uuid,
+    notes: Option<String>,
+    #[schema(example = "2026-10-05")]
+    due_on: Option<NaiveDate>,
+    paid_from: Option<PaidFromBody>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmployeePaymentData {
+    id: Uuid,
+    employee_id: Uuid,
+    #[schema(required = true, example = "José Pereira")]
+    employee_name: Option<String>,
+    #[schema(example = "salary")]
+    kind: String,
+    #[schema(example = "2026-09")]
+    reference_month: String,
+    amount: i64,
+    #[schema(required = true, example = 4.5)]
+    days: Option<f64>,
+    due_on: NaiveDate,
+    category_id: Uuid,
+    #[schema(required = true, example = "Salários")]
+    category_name: Option<String>,
+    #[schema(required = true)]
+    notes: Option<String>,
+    #[schema(example = "registered")]
+    status: String,
+    #[schema(required = true)]
+    open_amount: Option<i64>,
+    #[serde(flatten)]
+    title: TitleSummaryData,
+    created_at: DateTime<Utc>,
+}
+
+fn days_number(days: Decimal) -> Option<f64> {
+    days.to_f64()
+}
+
+impl EmployeePaymentData {
+    fn new(payment: &EmployeePayment, labels: &Labels) -> Self {
+        let title = labels.title_of(payment.id());
+        Self {
+            id: payment.id(),
+            employee_id: payment.employee_id(),
+            employee_name: labels.partner(payment.employee_id()).map(str::to_string),
+            kind: payment.kind().as_str().to_string(),
+            reference_month: payment.reference_month().format("%Y-%m").to_string(),
+            amount: payment.amount(),
+            days: payment.days().and_then(|days| days_number(days.days())),
+            due_on: payment.due_on(),
+            category_id: payment.category_id(),
+            category_name: labels
+                .category(payment.category_id())
+                .map(|category| category.name().to_string()),
+            notes: payment.notes().map(str::to_string),
+            status: payment.status().as_str().to_string(),
+            open_amount: title.map(|title| title.open_amount()),
+            title: TitleSummaryData::of(title),
+            created_at: payment.created_at(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmployeePaymentBody {
+    data: EmployeePaymentData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmployeePaymentTotals {
+    amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmployeePaymentListMeta {
+    page: u32,
+    per_page: u32,
+    total: i64,
+    totals: EmployeePaymentTotals,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmployeePaymentListBody {
+    data: Vec<EmployeePaymentData>,
+    meta: EmployeePaymentListMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct EmployeePaymentListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    employee_id: Option<Uuid>,
+    #[param(example = "salary")]
+    kind: Option<String>,
+    #[param(example = "registered")]
+    status: Option<String>,
+    #[param(example = "2026-09")]
+    from_month: Option<String>,
+    #[param(example = "2026-10")]
+    to_month: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct EmployeePaymentSummaryQuery {
+    #[param(value_type = String, example = "2026-09")]
+    from_month: Option<String>,
+    #[param(value_type = String, example = "2026-10")]
+    to_month: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmployeeMonthData {
+    employee_id: Uuid,
+    #[schema(required = true, example = "José Pereira")]
+    employee_name: Option<String>,
+    #[schema(example = "2026-09")]
+    month: String,
+    total: i64,
+    #[schema(example = json!({"salary": 250_000, "advance": 50_000}))]
+    by_kind: BTreeMap<String, i64>,
+    #[schema(example = 4.5)]
+    days: f64,
+}
+
+impl From<EmployeeMonth> for EmployeeMonthData {
+    fn from(line: EmployeeMonth) -> Self {
+        Self {
+            employee_id: line.employee_id,
+            employee_name: line.employee_name,
+            month: line.month.format("%Y-%m").to_string(),
+            total: line.total,
+            by_kind: line
+                .by_kind
+                .into_iter()
+                .map(|(kind, amount)| (kind.as_str().to_string(), amount))
+                .collect(),
+            days: days_number(line.days).unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EmployeePaymentSummaryBody {
+    data: Vec<EmployeeMonthData>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/employee-payments",
+    operation_id = "finance_employee_payment_register",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    request_body(
+        content = RegisterEmployeePaymentBody,
+        description = "A payment to an employee (a partner of type `employee`): its `kind` (`salary`, `daily_wage`, `advance`, `overtime`, `vacation`, `thirteenth_salary`, `termination`, `bonus`, or `other`), the `reference_month` it pays (`yyyy-mm`), the `amount` paid, the `days` it pays (only and always for `daily_wage`, in halves: `4.5`), an expense `category_id`, and either the payable's `due_on` or `paid_from`, for one already paid (the payable is then settled on that date from that account)"
+    ),
+    responses(
+        (status = 201, description = "The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`)", body = EmployeePaymentBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The category or the account was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterEmployeePaymentBody>,
+) -> Result<(StatusCode, Json<EmployeePaymentBody>), UseCaseError> {
+    let response =
+        RegisterEmployeePaymentUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                RegisterEmployeePaymentRequest {
+                    employee_id: body.employee_id,
+                    kind: body.kind,
+                    reference_month: body.reference_month,
+                    amount: body.amount,
+                    days: body.days,
+                    category_id: body.category_id,
+                    notes: body.notes,
+                    due_on: body.due_on,
+                    paid_from: body.paid_from.map(|paid| PaidFromInput {
+                        account_id: paid.account_id,
+                        settled_on: paid.settled_on,
+                    }),
+                },
+            )
+            .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(EmployeePaymentBody {
+            data: EmployeePaymentData::new(&response.data, &response.labels),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/employee-payments",
+    operation_id = "finance_employee_payment_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(EmployeePaymentListQuery),
+    responses(
+        (status = 200, description = "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled", body = EmployeePaymentListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, kind, status, or months (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<EmployeePaymentListQuery>,
+) -> Result<Json<EmployeePaymentListBody>, UseCaseError> {
+    let response =
+        ListEmployeePaymentsUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                ListEmployeePaymentsRequest {
+                    page: query.page,
+                    per_page: query.per_page,
+                    employee_id: query.employee_id,
+                    kind: query.kind,
+                    status: query.status,
+                    from_month: query.from_month,
+                    to_month: query.to_month,
+                },
+            )
+            .await?;
+    let meta: PageMeta = response.meta;
+    Ok(Json(EmployeePaymentListBody {
+        data: response
+            .data
+            .iter()
+            .map(|payment| EmployeePaymentData::new(payment, &response.labels))
+            .collect(),
+        meta: EmployeePaymentListMeta {
+            page: meta.page,
+            per_page: meta.per_page,
+            total: meta.total,
+            totals: EmployeePaymentTotals {
+                amount: response.amount,
+            },
+        },
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/employee-payments/summary",
+    operation_id = "finance_employee_payment_summary",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(EmployeePaymentSummaryQuery),
+    responses(
+        (status = 200, description = "For the months from `from_month` to `to_month` (`yyyy-mm`, both required), each employee and month with payments not canceled: the `total`, the total per kind (`by_kind`), and the `days` of the month's daily wages (`0` when none), ordered by month, then name", body = EmployeePaymentSummaryBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "A missing or invalid month (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn summary(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<EmployeePaymentSummaryQuery>,
+) -> Result<Json<EmployeePaymentSummaryBody>, UseCaseError> {
+    let response =
+        EmployeePaymentSummaryUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                EmployeePaymentSummaryRequest {
+                    from_month: query.from_month,
+                    to_month: query.to_month,
+                },
+            )
+            .await?;
+    Ok(Json(EmployeePaymentSummaryBody {
+        data: response.data.into_iter().map(Into::into).collect(),
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/employee-payments/{id}",
+    operation_id = "finance_employee_payment_get",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The payment's id")),
+    responses(
+        (status = 200, description = "The payment, with its payable", body = EmployeePaymentBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such payment in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<EmployeePaymentBody>, UseCaseError> {
+    let response =
+        GetEmployeePaymentUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(&actor, GetEmployeePaymentRequest { id })
+            .await?;
+    Ok(Json(EmployeePaymentBody {
+        data: EmployeePaymentData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/employee-payments/{id}/cancel",
+    operation_id = "finance_employee_payment_cancel",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The payment's id")),
+    responses(
+        (status = 200, description = "The payment, canceled, and its payable removed; names and the payable's fields null", body = EmployeePaymentBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such payment in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Its payable has a settlement (`title_has_settlements`), or it was already canceled (`invalid`, with `field` `status`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn cancel(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<EmployeePaymentBody>, UseCaseError> {
+    let response = CancelEmployeePaymentUseCase::new(finance.repositories.clone())
+        .handle(&actor, CancelEmployeePaymentRequest { id })
+        .await?;
+    Ok(Json(EmployeePaymentBody {
+        data: EmployeePaymentData::new(&response.data, &response.labels),
+    }))
+}

@@ -5,6 +5,7 @@ pub mod category;
 pub mod commission;
 pub mod contract;
 pub mod contract_link;
+pub mod employee_payment;
 pub mod fixation;
 pub mod freight;
 pub mod input_purchase;

@@ -1,0 +1,452 @@
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::PartnerType;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{employee_payment_json, label_ids};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::commercial::{
+    GeneratedTitle, PaidFromInput, generated, settle_paid,
+};
+use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels, rule};
+use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentDraft};
+use crate::enterprise::entities::title::InstallmentDraft;
+use crate::enterprise::value_objects::calendar::parse_month;
+use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::paid_days::PaidDays;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+pub struct RegisterEmployeePaymentRequest {
+    pub employee_id: Uuid,
+    pub kind: Option<String>,
+    pub reference_month: Option<String>,
+    pub amount: i64,
+    pub days: Option<Decimal>,
+    pub category_id: Uuid,
+    pub notes: Option<String>,
+    pub due_on: Option<NaiveDate>,
+    pub paid_from: Option<PaidFromInput>,
+}
+
+pub struct RegisterEmployeePaymentResponse {
+    pub data: EmployeePayment,
+    pub labels: Labels,
+}
+
+pub struct RegisterEmployeePaymentUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+impl RegisterEmployeePaymentUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RegisterEmployeePaymentRequest,
+    ) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
+        actor.require("employee_payment:create")?;
+
+        let kind: EmployeePaymentKind = request
+            .kind
+            .as_deref()
+            .filter(|kind| !kind.is_empty())
+            .ok_or_else(|| invalid("kind", "Informe o tipo do pagamento."))?
+            .parse()?;
+        let reference_month = request
+            .reference_month
+            .as_deref()
+            .filter(|month| !month.is_empty())
+            .ok_or_else(|| invalid("reference_month", "Informe o mês de referência."))
+            .and_then(|month| Ok(parse_month("reference_month", month)?))?;
+        let due_on = match (request.due_on, request.paid_from) {
+            (Some(due_on), None) => due_on,
+            (None, Some(paid_from)) => paid_from.settled_on,
+            _ => {
+                return Err(invalid(
+                    "due_on",
+                    "Informe o vencimento ou a conta de onde já foi pago, um dos dois.",
+                ));
+            }
+        };
+        let payment = EmployeePayment::new(EmployeePaymentDraft {
+            company_id: actor.company_id(),
+            employee_id: request.employee_id,
+            kind,
+            reference_month,
+            amount: request.amount,
+            days: request.days.map(PaidDays::from_days).transpose()?,
+            due_on,
+            category_id: request.category_id,
+            notes: request.notes.as_deref(),
+        })?;
+
+        let types = self
+            .ports
+            .partners
+            .types(actor.company_id(), &[payment.employee_id()])
+            .await?;
+        let types = types
+            .get(&payment.employee_id())
+            .ok_or(UseCaseError::NotFound("partner"))?;
+        if !types.contains(&PartnerType::Employee) {
+            return Err(rule(
+                "partner_not_employee",
+                "Esta pessoa não está cadastrada como funcionário.",
+            ));
+        }
+        let category = self
+            .repositories
+            .categories
+            .find(actor.company_id(), payment.category_id())
+            .await?
+            .ok_or(UseCaseError::NotFound("category"))?;
+        TitleKind::Payable.check_category(category.kind())?;
+
+        let mut title = generated(GeneratedTitle {
+            company_id: actor.company_id(),
+            kind: TitleKind::Payable,
+            partner_id: payment.employee_id(),
+            description: &payment.describe(),
+            category_id: category.id(),
+            origin: TitleOrigin::EmployeePayment(payment.id()),
+            installments: vec![InstallmentDraft {
+                due_on: payment.due_on(),
+                amount: payment.amount(),
+            }],
+        })?;
+        let mut changes = Changes::default();
+        if let Some(paid_from) = request.paid_from {
+            settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
+        }
+        let mut after = employee_payment_json(&payment);
+        after["title_id"] = json!(title.id());
+        after["paid"] = json!(request.paid_from.is_some());
+        changes.actions.push(
+            ActionPerformed::new(
+                actor,
+                "finance.employee_payment.register",
+                "employee_payment",
+                payment.id(),
+            )
+            .after(after)
+            .personal_fields(["/notes"])
+            .subject_ids([payment.employee_id()]),
+        );
+        changes.employee_payments.push(Stored::New(payment.clone()));
+        changes.titles.push(Stored::New(title));
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        let labels = load_labels(
+            &self.repositories,
+            &self.ports,
+            actor.company_id(),
+            label_ids(std::iter::once(&payment)),
+        )
+        .await?;
+        Ok(RegisterEmployeePaymentResponse {
+            data: payment,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date};
+    use crate::enterprise::value_objects::cash_direction::CashDirection;
+    use crate::enterprise::value_objects::installment_status::InstallmentStatus;
+
+    fn request(kit: &Kit, employee_id: Uuid) -> RegisterEmployeePaymentRequest {
+        RegisterEmployeePaymentRequest {
+            employee_id,
+            kind: Some("salary".to_string()),
+            reference_month: Some("2026-09".to_string()),
+            amount: 250_000,
+            days: None,
+            category_id: kit.category("Salários").id(),
+            notes: Some("Pago no balcão".to_string()),
+            due_on: Some(date("2026-10-05")),
+            paid_from: None,
+        }
+    }
+
+    async fn register(
+        kit: &Kit,
+        request: RegisterEmployeePaymentRequest,
+    ) -> Result<EmployeePayment, UseCaseError> {
+        RegisterEmployeePaymentUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request)
+            .await
+            .map(|response| response.data)
+    }
+
+    fn invalid_on(result: Result<EmployeePayment, UseCaseError>) -> &'static str {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => field,
+            other => panic!("{:?}", other.map(|payment| payment.id())),
+        }
+    }
+
+    #[tokio::test]
+    async fn records_the_payment_and_its_payable_to_the_employee() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+
+        let payment = register(&kit, request(&kit, jose)).await.unwrap();
+
+        let title = &kit.store.titles()[0];
+        assert_eq!(title.origin(), TitleOrigin::EmployeePayment(payment.id()));
+        assert_eq!(title.kind(), TitleKind::Payable);
+        assert_eq!(title.partner_id(), jose);
+        assert_eq!(title.amount(), 250_000);
+        assert_eq!(title.description(), "Salário 09/2026");
+        assert_eq!(title.category_id(), kit.category("Salários").id());
+        assert_eq!(title.installments()[0].due_on(), date("2026-10-05"));
+        assert_eq!(title.status(), InstallmentStatus::Open);
+        assert_eq!(kit.store.state().employee_payments.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_payment_already_made_is_settled_from_the_account() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+        let account = kit.bank_account("Banco do Brasil", 0);
+
+        register(
+            &kit,
+            RegisterEmployeePaymentRequest {
+                due_on: None,
+                paid_from: Some(PaidFromInput {
+                    account_id: account.id(),
+                    settled_on: date("2026-10-05"),
+                }),
+                ..request(&kit, jose)
+            },
+        )
+        .await
+        .unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(state.titles[0].status(), InstallmentStatus::Settled);
+        assert_eq!(
+            state.titles[0].installments()[0].due_on(),
+            date("2026-10-05")
+        );
+        assert_eq!(state.settlements.len(), 1);
+        assert_eq!(state.transactions.len(), 1);
+        assert_eq!(state.transactions[0].direction(), CashDirection::Out);
+        assert_eq!(state.transactions[0].amount(), 250_000);
+        assert_eq!(state.transactions[0].account_id(), account.id());
+    }
+
+    #[tokio::test]
+    async fn a_daily_wage_carries_its_days_in_the_payable() {
+        let kit = Kit::new();
+        let antonio = kit.employee("Antônio");
+        let cash = kit.account("Caixa", 0);
+
+        let payment = register(
+            &kit,
+            RegisterEmployeePaymentRequest {
+                kind: Some("daily_wage".to_string()),
+                amount: 45_000,
+                days: Some(Decimal::new(45, 1)),
+                due_on: None,
+                paid_from: Some(PaidFromInput {
+                    account_id: cash.id(),
+                    settled_on: date("2026-09-12"),
+                }),
+                ..request(&kit, antonio)
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(payment.days().unwrap().days(), Decimal::new(45, 1));
+        let title = &kit.store.titles()[0];
+        assert_eq!(title.description(), "Diárias 09/2026 (4,5 dias)");
+        assert_eq!(title.status(), InstallmentStatus::Settled);
+    }
+
+    #[tokio::test]
+    async fn days_are_only_for_a_daily_wage_in_halves() {
+        let kit = Kit::new();
+        let antonio = kit.employee("Antônio");
+        let daily = |days: Option<Decimal>| RegisterEmployeePaymentRequest {
+            kind: Some("daily_wage".to_string()),
+            days,
+            ..request(&kit, antonio)
+        };
+
+        assert_eq!(invalid_on(register(&kit, daily(None)).await), "days");
+        assert_eq!(
+            invalid_on(register(&kit, daily(Some(Decimal::new(43, 1)))).await),
+            "days"
+        );
+        assert_eq!(
+            invalid_on(
+                register(
+                    &kit,
+                    RegisterEmployeePaymentRequest {
+                        days: Some(Decimal::TWO),
+                        ..request(&kit, antonio)
+                    }
+                )
+                .await
+            ),
+            "days"
+        );
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_amount_kind_month_and_one_way_to_pay_are_required() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+        let account = kit.account("Caixa", 0);
+
+        for (expected, request) in [
+            (
+                "amount",
+                RegisterEmployeePaymentRequest {
+                    amount: 0,
+                    ..request(&kit, jose)
+                },
+            ),
+            (
+                "kind",
+                RegisterEmployeePaymentRequest {
+                    kind: None,
+                    ..request(&kit, jose)
+                },
+            ),
+            (
+                "kind",
+                RegisterEmployeePaymentRequest {
+                    kind: Some("payroll".to_string()),
+                    ..request(&kit, jose)
+                },
+            ),
+            (
+                "reference_month",
+                RegisterEmployeePaymentRequest {
+                    reference_month: None,
+                    ..request(&kit, jose)
+                },
+            ),
+            (
+                "reference_month",
+                RegisterEmployeePaymentRequest {
+                    reference_month: Some("09/2026".to_string()),
+                    ..request(&kit, jose)
+                },
+            ),
+            (
+                "due_on",
+                RegisterEmployeePaymentRequest {
+                    due_on: None,
+                    ..request(&kit, jose)
+                },
+            ),
+            (
+                "due_on",
+                RegisterEmployeePaymentRequest {
+                    paid_from: Some(PaidFromInput {
+                        account_id: account.id(),
+                        settled_on: date("2026-10-05"),
+                    }),
+                    ..request(&kit, jose)
+                },
+            ),
+        ] {
+            assert_eq!(invalid_on(register(&kit, request).await), expected);
+        }
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_income_category_is_refused() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+
+        assert!(matches!(
+            register(
+                &kit,
+                RegisterEmployeePaymentRequest {
+                    category_id: kit.income().id(),
+                    ..request(&kit, jose)
+                }
+            )
+            .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "category_kind_mismatch",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn only_a_partner_of_type_employee_of_the_company_is_paid() {
+        let kit = Kit::new();
+
+        assert!(matches!(
+            register(&kit, request(&kit, kit.supplier)).await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "partner_not_employee",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            register(&kit, request(&kit, Uuid::now_v7())).await,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn requires_employee_payment_create() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+
+        assert!(matches!(
+            RegisterEmployeePaymentUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.member(&["employee_payment:read", "title:create"]),
+                    request(&kit, jose)
+                )
+                .await,
+            Err(UseCaseError::Forbidden("employee_payment:create"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_marks_the_notes_and_names_the_employee() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+
+        register(&kit, request(&kit, jose)).await.unwrap();
+
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.employee_payment.register")
+            .unwrap();
+        assert_typed_text_is_personal(&action, &["Pago no balcão"]);
+        assert_eq!(action.subject_ids, [jose]);
+    }
+}

@@ -1,0 +1,212 @@
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::employee_payment_json;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::{Labels, Repositories};
+use crate::enterprise::entities::employee_payment::EmployeePayment;
+use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+pub struct CancelEmployeePaymentRequest {
+    pub id: Uuid,
+}
+
+pub struct CancelEmployeePaymentResponse {
+    pub data: EmployeePayment,
+    pub labels: Labels,
+}
+
+pub struct CancelEmployeePaymentUseCase {
+    repositories: Repositories,
+}
+
+impl CancelEmployeePaymentUseCase {
+    pub fn new(repositories: Repositories) -> Self {
+        Self { repositories }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: CancelEmployeePaymentRequest,
+    ) -> Result<CancelEmployeePaymentResponse, UseCaseError> {
+        actor.require("employee_payment:delete")?;
+
+        let stored = self
+            .repositories
+            .employee_payments
+            .find(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("employee_payment"))?;
+        let mut payment = stored.clone();
+        payment.cancel()?;
+        let mut changes = Changes::audited(
+            ActionPerformed::new(
+                actor,
+                "finance.employee_payment.cancel",
+                "employee_payment",
+                payment.id(),
+            )
+            .before(employee_payment_json(&stored))
+            .after(employee_payment_json(&payment))
+            .personal_fields(["/notes"])
+            .subject_ids([payment.employee_id()]),
+        );
+        for mut title in self
+            .repositories
+            .titles
+            .by_origins(
+                actor.company_id(),
+                &[TitleOrigin::EmployeePayment(payment.id())],
+            )
+            .await?
+        {
+            if title.has_settlements() {
+                return Err(title_has_settlements().into());
+            }
+            title.remove();
+            changes.titles.push(Stored::Changed(title));
+        }
+        changes
+            .employee_payments
+            .push(Stored::Changed(payment.clone()));
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        Ok(CancelEmployeePaymentResponse {
+            data: payment,
+            labels: Labels::default(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::employee_payment::tests::recorded;
+    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::settlement::register::{
+        RegisterSettlementRequest, RegisterSettlementUseCase,
+    };
+    use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
+
+    fn usecase(kit: &Kit) -> CancelEmployeePaymentUseCase {
+        CancelEmployeePaymentUseCase::new(kit.repositories.clone())
+    }
+
+    #[tokio::test]
+    async fn an_unpaid_payment_is_canceled_and_its_payable_is_gone() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+        let payment = recorded(&kit, jose, "salary", "2026-09", 250_000).await;
+
+        let canceled = usecase(&kit)
+            .handle(
+                &kit.member(&["employee_payment:delete"]),
+                CancelEmployeePaymentRequest { id: payment.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(canceled.status(), EmployeePaymentStatus::Canceled);
+        assert!(kit.store.live_titles().is_empty());
+        assert_eq!(
+            kit.store.state().employee_payments[0].status(),
+            EmployeePaymentStatus::Canceled
+        );
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "finance.employee_payment.cancel")
+            .unwrap();
+        assert_eq!(action.subject_ids, [jose]);
+        assert_eq!(action.personal_fields, ["/notes"]);
+    }
+
+    #[tokio::test]
+    async fn a_paid_payment_is_not_canceled_before_its_settlement_is_reverted() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+        let payment = recorded(&kit, jose, "salary", "2026-09", 250_000).await;
+        let account = kit.account("Caixa", 0);
+        let title = kit.store.titles()[0].clone();
+        RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterSettlementRequest {
+                    title_id: title.id(),
+                    version: None,
+                    installment_number: 1,
+                    account_id: account.id(),
+                    amount: 250_000,
+                    interest: 0,
+                    discount: 0,
+                    settled_on: date("2026-10-05"),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    CancelEmployeePaymentRequest { id: payment.id() }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_canceled_payment_is_not_canceled_again() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+        let payment = recorded(&kit, jose, "bonus", "2026-09", 10_000).await;
+        let request = || CancelEmployeePaymentRequest { id: payment.id() };
+        usecase(&kit).handle(&kit.owner(), request()).await.unwrap();
+
+        assert!(matches!(
+            usecase(&kit).handle(&kit.owner(), request()).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "status",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn requires_employee_payment_delete() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+        let payment = recorded(&kit, jose, "salary", "2026-09", 250_000).await;
+
+        assert!(matches!(
+            usecase(&kit)
+                .handle(
+                    &kit.member(&["employee_payment:read", "title:delete"]),
+                    CancelEmployeePaymentRequest { id: payment.id() }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("employee_payment:delete"))
+        ));
+        assert!(matches!(
+            usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    CancelEmployeePaymentRequest { id: Uuid::now_v7() }
+                )
+                .await,
+            Err(UseCaseError::NotFound("employee_payment"))
+        ));
+    }
+}
