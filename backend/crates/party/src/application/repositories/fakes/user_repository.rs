@@ -373,6 +373,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac9b_confirm_refuses_when_the_pending_users_changed() {
+        let pedro = unconfirmed_user_without_email("Pedro", "+5514988888888", "52998224725");
+        let late = unconfirmed_user_without_email("Pedro", "+5514977777777", "52998224725");
+        let mut jose = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+        let repository = FakeUserRepository::with(vec![pedro.clone(), jose.clone(), late]);
+        jose.confirm(Utc::now());
+        let purge = Purge {
+            user_id: pedro.id(),
+            action: action(&pedro),
+            events: vec![],
+        };
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "party.UserConfirmed",
+        };
+
+        let result = repository
+            .confirm(&jose, &action(&jose), &entry, &[purge])
+            .await;
+
+        assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+        assert_eq!(repository.stored(pedro.id()), Some(pedro));
+        assert!(!repository.stored(jose.id()).unwrap().is_confirmed());
+        assert!(repository.inbox().is_empty());
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
     async fn confirm_with_a_repeated_entry_is_a_no_op() {
         let mut user = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
         let repository = FakeUserRepository::with(vec![user.clone()]);

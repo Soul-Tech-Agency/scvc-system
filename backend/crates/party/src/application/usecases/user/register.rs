@@ -483,6 +483,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac9c_a_claim_with_the_pending_user_phone_is_phone_in_use() {
+        let wrong = wrong_phone();
+        let repository = Arc::new(FakeUserRepository::with(vec![wrong.clone()]));
+
+        assert_conflict(
+            usecase(&repository)
+                .handle(&anonymous(), without_email("(14) 99999-9998"))
+                .await,
+            "phone_in_use",
+        );
+        assert_eq!(
+            repository.list_by_document(wrong.document()).await.unwrap(),
+            [wrong]
+        );
+    }
+
+    #[tokio::test]
     async fn ac9c_a_claim_asking_for_the_code_by_email_is_invalid_and_creates_nothing() {
         let wrong = wrong_phone();
         let repository = Arc::new(FakeUserRepository::with(vec![wrong.clone()]));
