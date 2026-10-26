@@ -32,7 +32,7 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #45 scale resend by event id | — | waiting for the user | — | can the scale automation send an event_id? | PO spec |
 | Review W4 moisture switch (second click lost; filtered list stale) | — | ready | — | — | frontend weighing |
 | Review finance follow-ups: harvest position gram sums checked (value_objects/harvest_position.rs:13-19,93; usecase :246,:254,:279 and bought/sold sums); sócios save under a per-company lock (DELETE+INSERT race -> 500 or union) | — | ready | — | — | backend finance |
-| Review F4: move duplicated actions-menu, text-link, month helpers into components/shared and lib; with W4 (moisture switch), L2 (drying categories paging), the tasks media message 'JPG, PNG ou WEBP', and the conventions test failure (inline 'shortcut:' comment at procurement purchase-requests-page.tsx:199) | — | ready | — | terminal slot | frontend Integration |
+| Review F4/W4/L2 + media message + conventions (frontend Integration) | QA [Frontend] Lente | committed (restores the build), QA running | build/first-round | — | QA |
 | Review #35 attachments M1 (MEDIUM): 16 KB/s floor vs 10 min timeout lets slow 60 MB videos be cut; a dropped upload leaves an open S3 multipart / .partial / object without row (abort-on-drop guard in both puts, consistent floor or timeout, S3 lifecycle rule doc); M2: removal deletes objects before marking removed, a half-done removal fails every company export (mark first, or export skips missing files); L1 purge note; L2 preview message mentions WebP | — | ready | — | terminal slot | backend tasks + Integration (S3/local put) |
 | Review #32 L3: products field names beyond 10 and duplicate product_id silently ignored -> 422 | — | ready | — | — | backend finance |
 | Review #32 Q1/Q2 for PO: a refused ticket corrected after the closing changes the repost; the sobra enters the stock at cost 0 while finance values it at the price | — | waiting | — | — | Product Owner |
@@ -53,3 +53,4 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #57 MCP S6+S9 mcp binary, read tools, employee data deny-list | Backend Developer Forja | in progress | `build/mcp-s6` | — | QA, security |
 | #57 MCP S5 frontend: consent, connections, owner enablement (screens designed) | — | waiting for S2 (API) | — | S2 | frontend-dev auth/party |
 | #57 MCP S10: deploy guide for the user (the user publishes manually) | — | after slice 1 | — | — | DevOps doc |
+| procurement PersonFilter offers only the first 20 names (fetchPersonNames("")); switch to server search once OptionCombobox accepts onSearch | — | idea | — | — | frontend procurement + shared |
