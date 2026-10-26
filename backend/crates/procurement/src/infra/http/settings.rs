@@ -14,16 +14,16 @@ use crate::enterprise::entities::settings::Settings;
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct UpdateSettingsBody {
+pub struct UpdateProcurementSettingsBody {
     approval_required: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct SettingsData {
+pub struct ProcurementSettingsData {
     approval_required: bool,
 }
 
-impl From<&Settings> for SettingsData {
+impl From<&Settings> for ProcurementSettingsData {
     fn from(settings: &Settings) -> Self {
         Self {
             approval_required: settings.approval_required(),
@@ -32,8 +32,8 @@ impl From<&Settings> for SettingsData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct SettingsBody {
-    data: SettingsData,
+pub struct ProcurementSettingsBody {
+    data: ProcurementSettingsData,
 }
 
 #[utoipa::path(
@@ -43,7 +43,7 @@ pub struct SettingsBody {
     tag = "procurement",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The company's purchase settings, or the default (`approval_required` false) while the owner never changed them", body = SettingsBody),
+        (status = 200, description = "The company's purchase settings, or the default (`approval_required` false) while the owner never changed them", body = ProcurementSettingsBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member of the company (`forbidden`)", body = ErrorBody),
@@ -53,12 +53,12 @@ pub struct SettingsBody {
 pub async fn get(
     State(procurement): ProcurementState,
     actor: Actor,
-) -> Result<Json<SettingsBody>, UseCaseError> {
+) -> Result<Json<ProcurementSettingsBody>, UseCaseError> {
     let response = GetSettingsUseCase::new(procurement.repositories.clone())
         .handle(&actor, GetSettingsRequest)
         .await?;
-    Ok(Json(SettingsBody {
-        data: SettingsData::from(&response.data),
+    Ok(Json(ProcurementSettingsBody {
+        data: ProcurementSettingsData::from(&response.data),
     }))
 }
 
@@ -69,11 +69,11 @@ pub async fn get(
     tag = "procurement",
     security(("session" = [])),
     request_body(
-        content = UpdateSettingsBody,
+        content = UpdateProcurementSettingsBody,
         description = "`approval_required`: while true, every request is approved before it is bought. Requests already awaiting approval or approved keep their status when it changes"
     ),
     responses(
-        (status = 200, description = "The settings with the change", body = SettingsBody),
+        (status = 200, description = "The settings with the change", body = ProcurementSettingsBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only the owner (`forbidden`)", body = ErrorBody),
@@ -83,8 +83,8 @@ pub async fn get(
 pub async fn update(
     State(procurement): ProcurementState,
     actor: Actor,
-    ApiJson(body): ApiJson<UpdateSettingsBody>,
-) -> Result<Json<SettingsBody>, UseCaseError> {
+    ApiJson(body): ApiJson<UpdateProcurementSettingsBody>,
+) -> Result<Json<ProcurementSettingsBody>, UseCaseError> {
     let response = UpdateSettingsUseCase::new(procurement.repositories.clone())
         .handle(
             &actor,
@@ -93,7 +93,7 @@ pub async fn update(
             },
         )
         .await?;
-    Ok(Json(SettingsBody {
-        data: SettingsData::from(&response.data),
+    Ok(Json(ProcurementSettingsBody {
+        data: ProcurementSettingsData::from(&response.data),
     }))
 }
