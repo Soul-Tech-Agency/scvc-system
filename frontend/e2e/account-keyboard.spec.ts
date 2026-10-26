@@ -45,11 +45,11 @@ test.describe("Keyboard only", () => {
     await expect(page.getByRole("textbox", { name: "CPF ou CNPJ" })).toBeFocused();
     await page.keyboard.type("52998224725");
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("textbox", { name: "E-mail" })).toBeFocused();
-    await page.keyboard.type("ana@fazenda.com.br");
-    await page.keyboard.press("Tab");
     await expect(page.getByRole("textbox", { name: "Celular" })).toBeFocused();
     await page.keyboard.type("14999991111");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("textbox", { name: "E-mail (opcional)" })).toBeFocused();
+    await page.keyboard.type("ana@fazenda.com.br");
     await page.keyboard.press("Tab");
     await expect(page.getByRole("radio", { name: "WhatsApp" })).toBeFocused();
     await page.keyboard.press("ArrowDown", { delay: 60 });
@@ -84,7 +84,7 @@ test.describe("Keyboard only", () => {
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Companhia criada.")).toBeVisible();
-    await expect(page).toHaveURL(/\/companhia$/);
+    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
   });
 
   test("submits the sign-in form with Enter and shows the field error to a keyboard user", async ({ page }) => {

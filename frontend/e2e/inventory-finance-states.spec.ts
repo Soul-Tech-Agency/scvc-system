@@ -494,6 +494,9 @@ test.describe("Venda no registro de movimento, o acréscimo que mudou", () => {
     const settings = () => ({
       drying_cleaning_fee_per_sack: 350,
       withdrawal_markup_per_sack: markup,
+      shareholders: [],
+      buyer_payment_business_days: null,
+      producer_payment_business_days: null,
     });
     const handlers: Handlers = {
       ...dieselForm,
@@ -515,7 +518,11 @@ test.describe("Venda no registro de movimento, o acréscimo que mudou", () => {
     await settingsTab.waitForURL(/\/financeiro\/configuracoes$/);
     await openFinance(settingsTab, "/financeiro/configuracoes", handlers);
     await settingsTab.getByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ }).fill("15,00");
-    await settingsTab.getByRole("button", { name: "Salvar" }).click();
+    await settingsTab
+      .locator("form")
+      .filter({ has: settingsTab.getByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ }) })
+      .getByRole("button", { name: "Salvar" })
+      .click();
     await expect(settingsTab.getByText("Alterações salvas.")).toBeVisible();
     await settingsTab.close();
 
@@ -547,6 +554,7 @@ test.describe("Venda no registro de movimento, só com o teclado", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("combobox", { name: "Buscar produto" })).toBeFocused();
     await page.keyboard.type("Diesel");
+    await expect(page.getByRole("option", { name: /Diesel/ }).first()).toBeVisible();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await tabTo(page, page.getByRole("textbox", { name: "Quantidade" }));

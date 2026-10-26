@@ -356,7 +356,7 @@ test.describe("form: keyboard only", () => {
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
 
-    await expect(page.getByLabel("Data de nascimento")).toHaveValue("15/10/1990");
+    await expect(page.getByRole("textbox", { name: "Data de nascimento" })).toHaveValue("15/10/1990");
     await expect(page.getByRole("button", { name: "Abrir calendário" })).toBeFocused();
   });
 

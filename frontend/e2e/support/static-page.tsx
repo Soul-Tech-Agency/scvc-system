@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -29,7 +30,9 @@ export async function openStaticPage(
     .replace(/<link[^>]*as="script"[^>]*>/g, "");
   const body = renderToStaticMarkup(
     <PathnameContext.Provider value={pathname}>
-      <TooltipProvider>{content}</TooltipProvider>
+      <QueryClientProvider client={new QueryClient()}>
+        <TooltipProvider>{content}</TooltipProvider>
+      </QueryClientProvider>
     </PathnameContext.Provider>,
   );
   const document = `<!DOCTYPE html>${htmlOpen}<head>${head}<title>Fixture</title></head><body class="min-h-svh">${body}</body></html>`;

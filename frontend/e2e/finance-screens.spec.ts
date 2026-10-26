@@ -259,7 +259,7 @@ test.describe("Configurações do financeiro", () => {
     await expectAccessible(page);
 
     await page.getByRole("textbox", { name: /^Taxa de secagem e limpeza por saca/ }).fill("3,00");
-    await page.getByRole("button", { name: "Salvar" }).click();
+    await page.locator("form").filter({ has: page.getByRole("textbox", { name: /^Taxa de secagem e limpeza por saca/ }) }).getByRole("button", { name: "Salvar" }).click();
     const dialog = page.getByRole("alertdialog", { name: /Definir a taxa de R\$\s3,00 por saca\?/ });
     await expect(dialog).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);

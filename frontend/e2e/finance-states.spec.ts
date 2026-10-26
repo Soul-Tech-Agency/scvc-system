@@ -695,7 +695,7 @@ test.describe("Configurações do financeiro: read-only and conflict", () => {
     );
 
     await page.getByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ }).fill("15,00");
-    await page.getByRole("button", { name: "Salvar" }).click();
+    await page.locator("form").filter({ has: page.getByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ }) }).getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByText("Alterações salvas.")).toBeVisible();
     expect(body).toEqual({ withdrawal_markup_per_sack: 1_500 });
     await expectAccessible(page);
@@ -706,7 +706,7 @@ test.describe("Configurações do financeiro: read-only and conflict", () => {
 
     const markup = page.getByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ });
     await markup.fill("");
-    await page.getByRole("button", { name: "Salvar" }).click();
+    await page.locator("form").filter({ has: markup }).getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByText("Informe o acréscimo. Use R$ 0,00 se não houver.")).toBeVisible();
     await markup.fill("99999999999999999");
     await expect(page.getByText("Valor grande demais. Confira o número.")).toBeVisible();

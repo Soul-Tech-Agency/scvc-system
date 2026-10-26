@@ -116,7 +116,7 @@ test.describe("Tickets at every width", () => {
       for (const name of ["Ticket", "Produto", "Líquido", "Situação"]) {
         await expect(table.getByRole("columnheader", { name, exact: true })).toBeVisible();
       }
-      for (const name of ["Quando", "Produtor", "Placa", "Final"]) {
+      for (const name of ["Quando", "Produtor", "Placa", /^Final\b/]) {
         const header = table.getByRole("columnheader", { name, exact: true });
         if (isDesktop(page)) await expect(header).toBeVisible();
         else await expect(header).toBeHidden();

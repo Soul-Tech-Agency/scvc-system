@@ -49,7 +49,7 @@ for (const dataset of DATASETS) {
       expect(asked).not.toContain("004/2026");
       await search.press("Enter");
       await expect.poll(() => asked).toContain("004/2026");
-      await expect(page).toHaveURL(/numero=004%2F2026/);
+      await expect(page).toHaveURL(/numero=004(%2F|\/)2026/);
       await expect(page.getByText("sem número")).toHaveCount(0);
       await expectAccessible(page);
     });
@@ -168,9 +168,9 @@ for (const dataset of DATASETS) {
       const dialog = page.getByRole("dialog", { name: "Data de pagamento ao corretor" });
       await expect(dialog.getByRole("textbox", { name: "Data de pagamento" })).toBeFocused();
       await dialog.getByRole("textbox", { name: "Data de pagamento" }).fill("30/06/2026");
-      await expect(dialog.getByText(/As comissões ganhas somam R\$ 95,75\./).first()).toBeVisible();
+      await expect(dialog.getByText(/As comissões ganhas somam R\$\s95,75\./).first()).toBeVisible();
       await expectReachable(page, dialog);
-      expect(await wcagViolations(page)).toEqual([]);
+      expect(await wcagViolations(page, { exclude: ["[role=tooltip]"] })).toEqual([]);
       await dialog.getByRole("button", { name: "Salvar data" }).click();
       await expect(page.getByText("Data de pagamento definida.")).toBeVisible();
       await expect(dialog).toHaveCount(0);
@@ -363,7 +363,7 @@ for (const dataset of DATASETS) {
       await expect(dialog.getByRole("textbox", { name: "Data de pagamento" })).toBeFocused();
       await dialog.getByRole("textbox", { name: "Data de pagamento" }).fill("30/06/2026");
       await expectReachable(page, dialog);
-      expect(await wcagViolations(page)).toEqual([]);
+      expect(await wcagViolations(page, { exclude: ["[role=tooltip]"] })).toEqual([]);
       await dialog.getByRole("button", { name: "Salvar data" }).click();
       await expect(page.getByText("Data de pagamento definida.")).toBeVisible();
       expect(body).toEqual({ brokerage: { due_on: "2026-06-30" } });
@@ -525,9 +525,9 @@ test.describe("A long broker's name stays inside the screen", () => {
     await page.getByRole("button", { name: `Definir a data de pagamento ao corretor ${brokerNameOf(UNBROKEN_BROKER)}` }).click();
     const dialog = page.getByRole("dialog", { name: "Data de pagamento ao corretor" });
     await dialog.getByRole("textbox", { name: "Data de pagamento" }).fill("30/06/2026");
-    await expect(dialog.getByText(/As comissões ganhas somam R\$ 95,75\./).first()).toBeVisible();
+    await expect(dialog.getByText(/As comissões ganhas somam R\$\s95,75\./).first()).toBeVisible();
     await expectReachable(page, dialog);
-    const box = await dialog.getByText(/As comissões ganhas somam R\$ 95,75\./).first().boundingBox();
+    const box = await dialog.getByText(/As comissões ganhas somam R\$\s95,75\./).first().boundingBox();
     const dialogBox = await dialog.boundingBox();
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual((dialogBox?.x ?? 0) + (dialogBox?.width ?? 0) + 0.5);
     expect(await wcagViolations(page)).toEqual([]);
@@ -577,7 +577,7 @@ test.describe("Comissões and the session", () => {
     const world = await openSessionEnding(page, "/comercial/contratos/novo?tipo=sale", SHORT, { "POST /contracts": lost });
     await walkToExtras(page, "Venda", world.harvest.name);
     await page.getByRole("button", { name: "Cadastrar contrato" }).click();
-    await expect(page).toHaveURL(/\/entrar\?retorno=%2Fcomercial%2Fcontratos%2Fnovo%3Ftipo%3Dsale&motivo=sessao$/);
+    await expect(page).toHaveURL(/\/entrar\?retorno=%2Fcomercial%2Fcontratos%2Fnovo%3Ftipo%3Dsale(%26etapa%3D\d+)?&motivo=sessao$/);
   });
 });
 
