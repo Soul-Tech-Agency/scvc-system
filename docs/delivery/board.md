@@ -50,4 +50,4 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Docs: audit/CLAUDE.md is ~16 KB, over the 8 KB index limit (split into topic files) | — | idea | — | — | PO |
 | #57 MCP S3 add-on: internal endpoint for the MCP with employee partners' ids/names/documents (removed included; MCP secret; not counted in limits); party query with removed partners | — | ready with S3 | — | S2 | backend Integration + party |
 | #39 slice 3 finance: planting_id on titles/transactions, PlantingDirectory (removed -> 404, name kept), find_planting_expenses; align finance integration.md; replace the empty FinancePlantingExpenses adapter | — | ready (spec exists) | — | — | backend finance + Integration |
-| #57 MCP S3 integration (merge S2, S4, S6; app wiring and middleware) | Backend Developer Forja | in progress | `build/mcp-s3` | — | QA, security |
+| #57 MCP S3 integration (merge S2, S4, S6; app wiring and middleware; deploy guide) | QA [Backend] Sonda + QA [Security] Guarita | implemented (7188 tests, e2e) | `build/mcp-s3` @ 959b9d69 | — | QA, security |
