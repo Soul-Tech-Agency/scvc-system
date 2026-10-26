@@ -1,9 +1,11 @@
 "use client";
 
+import { Scale, Warehouse } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { DateTime, EmptyValue, SACA_TITLE } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -14,7 +16,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
-import { formatQuantity } from "@/lib/units";
+import { TOO_LARGE_VALUE_TEXT } from "@/lib/formatters";
+import { GRAMS_PER_KG, formatQuantity, kgDecimalToGrams } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +33,7 @@ import {
   auditHref,
 } from "../lib/labels";
 import { ticketFieldWord } from "../lib/ticket-fields";
-import { decimalWithComma, discountsTotal, isGrainTicket, participantOf } from "../lib/ticket-view";
+import { SENT_BEFORE_RULE, decimalWithComma, discountsTotal, isGrainTicket, participantOf, sentBeforeRule } from "../lib/ticket-view";
 import { CodeName } from "./code-text";
 import type { LinkCode } from "./link-alias-dialog";
 import { NotLinkedBadge } from "./ticket-badges";
@@ -40,6 +43,7 @@ import { TextLink } from "./text-link";
 const DESKTOP = "(min-width: 768px)";
 const HEAD = "bg-muted px-3";
 const CELL = "px-3 py-2 whitespace-normal";
+export const ROUNDED_SACAS = "Sacas arredondadas na tela.";
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -70,22 +74,52 @@ export function TicketFacts({ ticket }: { ticket: Ticket }) {
   );
 }
 
-type WeightRow = { label: string; kg: number; negative?: boolean; strong?: boolean };
+type WeightRow = { label: string; grams: number | null; negative?: boolean; strong?: boolean; stock?: boolean };
 
-function weightText(kg: number, unit: "kg" | "sc", negative: boolean): string {
-  return formatQuantity(negative ? -kg : kg, unit, { base: "kg" });
+function StockWeightBadge() {
+  return (
+    <Badge variant="outline" className="ml-2">
+      <Warehouse aria-hidden className="size-3" />
+      Peso do estoque
+    </Badge>
+  );
+}
+
+function weightText(grams: number | null, unit: "kg" | "sc", negative: boolean): string {
+  if (grams === null) return TOO_LARGE_VALUE_TEXT;
+  return formatQuantity(negative ? -grams : grams, unit);
+}
+
+function discountWeightText(kg: number | string): string {
+  const grams = kgDecimalToGrams(kg);
+  return weightText(grams, "kg", (grams ?? 0) > 0);
 }
 
 export function WeightsSection({ ticket }: { ticket: Ticket }) {
   const isDesktop = useMediaQuery(DESKTOP, true);
   const grain = isGrainTicket(ticket);
   const discounts = discountsTotal(ticket);
+  const before = sentBeforeRule(ticket);
+  const goesToStock =
+    ticket.product !== null &&
+    !ticket.third_party &&
+    (kgDecimalToGrams(ticket.final_weight_kg) ?? 0) > 0;
   const rows: WeightRow[] = [
-    { label: "Peso bruto", kg: ticket.gross_weight_kg },
-    { label: "Tara", kg: ticket.tare_weight_kg },
-    { label: "Peso líquido", kg: ticket.net_weight_kg, strong: true },
-    { label: "Descontos", kg: discounts, negative: discounts > 0 },
-    { label: "Peso final", kg: ticket.final_weight_kg, strong: true },
+    { label: "Peso bruto", grams: kgDecimalToGrams(ticket.gross_weight_kg) },
+    { label: "Tara", grams: kgDecimalToGrams(ticket.tare_weight_kg) },
+    {
+      label: "Peso líquido",
+      grams: kgDecimalToGrams(ticket.net_weight_kg),
+      strong: true,
+      stock: goesToStock && before,
+    },
+    { label: "Descontos", grams: discounts, negative: discounts > 0 },
+    {
+      label: "Peso final",
+      grams: kgDecimalToGrams(ticket.final_weight_kg),
+      strong: true,
+      stock: goesToStock && !before,
+    },
   ];
   const sacasHeader = <abbr title={SACA_TITLE}>Sacas</abbr>;
   return (
@@ -114,13 +148,14 @@ export function WeightsSection({ ticket }: { ticket: Ticket }) {
                 <TableRow key={row.label} className={cn(row.strong && "font-semibold")}>
                   <TableHead scope="row" className={cn(CELL, "h-auto font-normal", row.strong && "font-semibold")}>
                     {row.label}
+                    {row.stock ? <StockWeightBadge /> : null}
                   </TableHead>
                   <TableCell className={cn(CELL, "text-right tabular-nums")}>
-                    {weightText(row.kg, "kg", Boolean(row.negative))}
+                    {weightText(row.grams, "kg", Boolean(row.negative))}
                   </TableCell>
                   {grain ? (
                     <TableCell className={cn(CELL, "text-right tabular-nums")}>
-                      {weightText(row.kg, "sc", Boolean(row.negative))}
+                      {weightText(row.grams, "sc", Boolean(row.negative))}
                     </TableCell>
                   ) : null}
                 </TableRow>
@@ -132,18 +167,29 @@ export function WeightsSection({ ticket }: { ticket: Ticket }) {
         <ul aria-label="Pesos do ticket" className="flex flex-col gap-2">
           {rows.map((row) => (
             <li key={row.label} className={cn("rounded-lg border p-3 text-base", row.strong && "font-semibold")}>
-              <span className="block">{row.label}</span>
-              <span className="block tabular-nums">{weightText(row.kg, "kg", Boolean(row.negative))}</span>
+              <span className="block">
+                {row.label}
+                {row.stock ? <StockWeightBadge /> : null}
+              </span>
+              <span className="block tabular-nums">{weightText(row.grams, "kg", Boolean(row.negative))}</span>
               {grain ? (
                 <span className="block tabular-nums text-muted-foreground">
-                  {weightText(row.kg, "sc", Boolean(row.negative))}
+                  {weightText(row.grams, "sc", Boolean(row.negative))}
                 </span>
               ) : null}
             </li>
           ))}
         </ul>
       )}
-      <p className="text-sm text-muted-foreground">O estoque usa o peso líquido. Os descontos não mudam o estoque.</p>
+      <p className="text-sm text-muted-foreground">
+        O estoque usa o peso final: o líquido menos os descontos.
+      </p>
+      {grain && rows.some((row) => row.grams !== null && row.grams % GRAMS_PER_KG !== 0) ? (
+        <p className="text-sm text-muted-foreground">{ROUNDED_SACAS}</p>
+      ) : null}
+      {sentBeforeRule(ticket) ? (
+        <p className="text-sm text-muted-foreground">{SENT_BEFORE_RULE}</p>
+      ) : null}
     </Section>
   );
 }
@@ -191,7 +237,7 @@ export function DiscountsSection({ ticket }: { ticket: Ticket }) {
                     <DecimalText value={discount.discount_percentage} suffix="%" />
                   </TableCell>
                   <TableCell className={cn(CELL, "text-right tabular-nums")}>
-                    {weightText(discount.weight_kg, "kg", discount.weight_kg > 0)}
+                    {discountWeightText(discount.weight_kg)}
                   </TableCell>
                 </TableRow>
               ))}
@@ -213,7 +259,7 @@ export function DiscountsSection({ ticket }: { ticket: Ticket }) {
                 />
                 <LabeledValue
                   label="Peso descontado"
-                  value={weightText(discount.weight_kg, "kg", discount.weight_kg > 0)}
+                  value={discountWeightText(discount.weight_kg)}
                 />
               </LabeledValueList>
             </li>
@@ -412,6 +458,21 @@ function FieldsText({ fields }: { fields: readonly string[] }) {
   );
 }
 
+function CorrectionAuthor({
+  correction,
+}: {
+  correction: Ticket["corrections"][number];
+}) {
+  if (correction.user_id !== null)
+    return <>{correction.user_name ?? EX_MEMBER}</>;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Scale aria-hidden className="size-4" />
+      Balança
+    </span>
+  );
+}
+
 export function CorrectionsSection({ ticket }: { ticket: Ticket }) {
   const isDesktop = useMediaQuery(DESKTOP, true);
   const canSeeHistory = useCan("change_record:read");
@@ -444,7 +505,9 @@ export function CorrectionsSection({ ticket }: { ticket: Ticket }) {
                   <TableCell className={cn(CELL, "whitespace-nowrap")}>
                     <DateTime value={correction.corrected_at} />
                   </TableCell>
-                  <TableCell className={CELL}>{correction.user_name ?? EX_MEMBER}</TableCell>
+                  <TableCell className={CELL}>
+                    <CorrectionAuthor correction={correction} />
+                  </TableCell>
                   <TableCell className={CELL}>
                     <FieldsText fields={correction.fields} />
                   </TableCell>
@@ -460,7 +523,7 @@ export function CorrectionsSection({ ticket }: { ticket: Ticket }) {
             <li key={`${correction.corrected_at}-${index}`} className="rounded-lg border p-3">
               <LabeledValueList>
                 <LabeledValue label="Quando" value={<DateTime value={correction.corrected_at} />} />
-                <LabeledValue label="Quem" value={correction.user_name ?? EX_MEMBER} />
+                <LabeledValue label="Quem" value={<CorrectionAuthor correction={correction} />} />
                 <LabeledValue label="O que mudou" value={<FieldsText fields={correction.fields} />} />
                 <LabeledValue label="Motivo" value={correction.reason} />
               </LabeledValueList>

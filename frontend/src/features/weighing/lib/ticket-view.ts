@@ -1,7 +1,8 @@
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
+import { kgDecimalToGrams } from "@/lib/units";
 
 import type { Ticket, TicketParticipant } from "../api/tickets";
-import type { PartnerType } from "./labels";
+import { IN_STOCK_STATUSES, type PartnerType } from "./labels";
 
 export type RejectionFix = "sale" | "product" | "producer" | "correct" | null;
 
@@ -111,5 +112,26 @@ export function decimalWithComma(value: string | null): string | null {
 }
 
 export function discountsTotal(ticket: Pick<Ticket, "discounts">): number {
-  return ticket.discounts.reduce((sum, discount) => sum + discount.weight_kg, 0);
+  return ticket.discounts.reduce((sum, discount) => sum + (kgDecimalToGrams(discount.weight_kg) ?? 0), 0);
+}
+
+export const SENT_BEFORE_RULE = "Lançado pelo peso líquido (regra anterior).";
+
+export function sentBeforeRule(
+  ticket: Pick<Ticket, "stock_status" | "stock_weight_kg">,
+): boolean {
+  return (
+    ticket.stock_weight_kg === null &&
+    IN_STOCK_STATUSES.includes(ticket.stock_status)
+  );
+}
+
+export function stockWeightOf(
+  ticket: Pick<
+    Ticket,
+    "stock_status" | "stock_weight_kg" | "net_weight_kg" | "final_weight_kg"
+  >,
+): number | string {
+  if (ticket.stock_weight_kg !== null) return ticket.stock_weight_kg;
+  return sentBeforeRule(ticket) ? ticket.net_weight_kg : ticket.final_weight_kg;
 }

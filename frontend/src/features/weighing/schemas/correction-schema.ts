@@ -2,8 +2,9 @@ import { TZDate } from "@date-fns/tz";
 import { format } from "date-fns";
 import { z } from "zod";
 
-import { isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
-import { TIME_ZONE, formatCount } from "@/lib/formatters";
+import { type DecimalFieldValue, isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
+import { TIME_ZONE } from "@/lib/formatters";
+import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
 import type { Direction } from "../api/tickets";
@@ -29,8 +30,8 @@ export const CORRECTION_MESSAGES = {
   discountWeight: "Informe o peso descontado.",
 };
 
-export function discountsAboveNet(total: number, net: number): string {
-  return `Os descontos somam ${formatCount(total)} kg e passam do peso líquido (${formatCount(net)} kg). Confira os pesos.`;
+export function discountsAboveNet(totalGrams: number, netGrams: number): string {
+  return `Os descontos somam ${formatQuantity(totalGrams, "kg")} e passam do peso líquido (${formatQuantity(netGrams, "kg")}). Confira os pesos.`;
 }
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -79,7 +80,7 @@ export type DiscountRowInput = {
   alias: CodeChoice | null;
   measured_value: string;
   discount_percentage: string;
-  weight_kg: NumberFieldValue;
+  weight_kg: DecimalFieldValue;
 };
 
 export type CorrectionInput = {
@@ -129,6 +130,11 @@ function numberIssue(value: NumberFieldValue, path: string, required: string): I
   return null;
 }
 
+function decimalIssue(value: DecimalFieldValue, required: string): string | null {
+  if (value === null) return required;
+  return isInvalidNumber(value) ? value.invalid : null;
+}
+
 export function correctionIssues(values: CorrectionInput): Issue[] {
   const issues: Issue[] = [];
   if (values.scale_code.trim() === "") issues.push({ path: ["scale_code"], message: CORRECTION_MESSAGES.scaleCode });
@@ -166,12 +172,12 @@ export function correctionIssues(values: CorrectionInput): Issue[] {
     if (!percentage.ok) {
       issues.push({ path: ["discounts", index, "discount_percentage"], message: percentage.message });
     }
-    const weight = numberIssue(row.weight_kg, "weight_kg", CORRECTION_MESSAGES.discountWeight);
-    if (weight) issues.push({ path: ["discounts", index, "weight_kg"], message: weight.message });
-    total += wholeNumber(row.weight_kg) ?? 0;
+    const weight = decimalIssue(row.weight_kg, CORRECTION_MESSAGES.discountWeight);
+    if (weight) issues.push({ path: ["discounts", index, "weight_kg"], message: weight });
+    total += (typeof row.weight_kg === "string" ? kgDecimalToGrams(row.weight_kg) : null) ?? 0;
   });
-  if (grossKg !== null && tareKg !== null && total > grossKg - tareKg) {
-    issues.push({ path: ["discounts"], message: discountsAboveNet(total, grossKg - tareKg) });
+  if (grossKg !== null && tareKg !== null && total > (grossKg - tareKg) * 1000) {
+    issues.push({ path: ["discounts"], message: discountsAboveNet(total, (grossKg - tareKg) * 1000) });
   }
   return issues;
 }
@@ -201,7 +207,7 @@ export const correctionSchema = z
         alias: choice,
         measured_value: z.string(),
         discount_percentage: z.string(),
-        weight_kg: z.custom<NumberFieldValue>(),
+        weight_kg: z.custom<DecimalFieldValue>(),
       }),
     ),
     third_party: z.boolean(),

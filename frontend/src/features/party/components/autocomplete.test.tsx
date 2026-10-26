@@ -36,9 +36,9 @@ describe("what a browser or a password manager is told about the fields", () => 
     );
 
     expect(box("Nome completo")).toHaveAttribute("autocomplete", "name");
-    expect(box("E-mail")).toHaveAttribute("autocomplete", "email");
-    expect(box("E-mail")).toHaveAttribute("type", "email");
-    expect(box("E-mail")).toHaveAttribute("inputmode", "email");
+    expect(box("E-mail (opcional)")).toHaveAttribute("autocomplete", "email");
+    expect(box("E-mail (opcional)")).toHaveAttribute("type", "email");
+    expect(box("E-mail (opcional)")).toHaveAttribute("inputmode", "email");
     expect(box("Celular")).toHaveAttribute("autocomplete", "tel-national");
     expect(box("Celular")).toHaveAttribute("inputmode", "tel");
     expect(box("CPF ou CNPJ")).toHaveAttribute("autocomplete", "off");

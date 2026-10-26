@@ -45,6 +45,8 @@ describe("record keys", () => {
       grain_merchant: "Cerealista",
       driver: "Motorista",
       broker: "Corretor",
+      employee: "Funcionário",
+      supplier: "Fornecedor",
     });
   });
 });

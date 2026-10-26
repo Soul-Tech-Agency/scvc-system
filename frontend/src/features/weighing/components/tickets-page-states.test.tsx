@@ -519,7 +519,7 @@ describe("TicketsPage states", () => {
 
       const table = await screen.findByRole("table", { name: "Lista de tickets da balança" });
       const headers = within(table).getAllByRole("columnheader").map((header) => header.textContent);
-      expect(headers).toEqual(["Ticket", "Quando", "Produto", "Produtor", "Placa", "Líquido", "Final", "Situação", "Ações"]);
+      expect(headers).toEqual(["Ticket", "Quando", "Produto", "Produtor", "Placa", "Líquido", "Final, peso que vai para o estoque", "Situação", "Ações"]);
     });
 
     it("shows '—' for a missing plate and product, a missing producer in words, and the customer of an exit", async () => {

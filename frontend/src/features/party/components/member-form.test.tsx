@@ -79,7 +79,7 @@ describe("MemberAddPage", { timeout: 20_000 }, () => {
     ).toHaveAttribute("href", "/membros");
     expect(contact()).toHaveFocus();
     expect(contact()).toHaveAccessibleDescription(
-      "A pessoa precisa ter uma conta confirmada. Se ainda não tem, peça para ela se cadastrar primeiro.",
+      "A pessoa precisa ter uma conta confirmada. Se ainda não tem, peça para ela se cadastrar primeiro. Quem não tem e-mail usa só o celular.",
     );
     expect(screen.getByRole("radio", { name: "Restringido" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Dono" })).toBeEnabled();
@@ -354,6 +354,13 @@ describe("MemberEditPage", { timeout: 20_000 }, () => {
     expect(screen.getByText("Restringido")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  });
+
+  it("shows 'Sem e-mail' for a member without e-mail on the edit page", async () => {
+    serveMember({ ...ana, email: null });
+    renderEdit();
+
+    expect(await screen.findByText("Sem e-mail")).toBeInTheDocument();
   });
 
   it("shows an owner read-only to a restricted editor", async () => {

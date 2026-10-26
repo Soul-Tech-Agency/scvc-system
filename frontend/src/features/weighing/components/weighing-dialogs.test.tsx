@@ -31,8 +31,13 @@ describe("thirdPartyPreview", () => {
   });
 
   it("says what unmarking does by the links", () => {
-    expect(thirdPartyPreview(aTicket({ stock_status: "skipped", direction: "outbound" }), false)).toBe(
-      "O produto e o produtor estão vinculados: ao salvar, o ticket vai para o estoque (saída de 18.000\u00a0kg).",
+    expect(
+      thirdPartyPreview(
+        aTicket({ stock_status: "skipped", direction: "outbound" }),
+        false,
+      ),
+    ).toBe(
+      "O produto e o produtor estão vinculados: ao salvar, o ticket vai para o estoque (saída de 17.460\u00a0kg).",
     );
     expect(
       thirdPartyPreview(

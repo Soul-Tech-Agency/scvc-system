@@ -102,6 +102,15 @@ describe("MembersPage", { timeout: 20_000 }, () => {
     expect(screen.queryByRole("navigation", { name: "Paginação" })).not.toBeInTheDocument();
   });
 
+  it("shows 'Sem e-mail' for a member who signed up with the celular alone", async () => {
+    serveMembers([luan, { ...ana, email: null }]);
+    renderMembers();
+
+    const table = await screen.findByRole("table", { name: "Lista de membros" });
+    const [, , row] = within(table).getAllByRole("row");
+    expect(within(row).getByText("Sem e-mail")).toBeInTheDocument();
+  });
+
   it("gives an owner Editar and Remover on others, and Deixar a companhia on the own row", async () => {
     serveMembers();
     renderMembers();

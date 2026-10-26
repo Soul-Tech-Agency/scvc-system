@@ -60,7 +60,7 @@ export function aTicketDiscount(overrides: Partial<TicketDiscountData> = {}): Ti
     external_id: "1",
     measured_value: "18.5",
     discount_percentage: "3",
-    weight_kg: 540,
+    weight_kg: "540",
     ...overrides,
   };
 }
@@ -78,8 +78,8 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     tare_weight_kg: 14_500,
     gross_weight_kg: 32_500,
     net_weight_kg: 18_000,
-    discount_weight_kg: 540,
-    final_weight_kg: 17_460,
+    discount_weight_kg: "540",
+    final_weight_kg: "17460",
     first_weighing_at: "2026-10-14T11:41:00Z",
     second_weighing_at: "2026-10-14T12:12:00Z",
     tractor_plate: "ABC1D23",
@@ -88,6 +88,7 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     corrected: false,
     corrections: [],
     stock_status: "posted",
+    stock_weight_kg: "17460",
     stock_movement_id: "01960000-0000-7000-8000-000000000f01",
     stock_rejection: null,
     harvest_id: null,

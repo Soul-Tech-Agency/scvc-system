@@ -32,6 +32,7 @@ import { RadioGroup } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useActiveCompany } from "@/lib/account/active-company-context";
+import { accountKeys } from "@/lib/account/keys";
 import {
   companyQueryOptions,
   useMe,
@@ -183,7 +184,7 @@ const purgeParams = {
   canal: parseAsStringLiteral(PURGE_CHANNELS),
 };
 
-const REQUEST_ERRORS: ApiErrorOptions<PurgeChannelValues> = { codes: { ...CODE_STEP_ALERTS } };
+const REQUEST_ERRORS: ApiErrorOptions<PurgeChannelValues> = { codes: { invalid: "alert", ...CODE_STEP_ALERTS } };
 const CONFIRM_ERRORS: ApiErrorOptions<PurgeCodeValues> = {
   codes: { [INVALID_CODE]: "code", ...CODE_STEP_ALERTS },
 };
@@ -199,7 +200,7 @@ function wait(milliseconds: number): Promise<void> {
 export function sentToText(channel: PurgeChannel, me: Me): string {
   const tail =
     "O código vale por 10 minutos. Depois de confirmado, você e os outros donos têm 24 horas para cancelar.";
-  return channel === "whatsapp"
+  return channel === "whatsapp" || me.email === null
     ? `Enviamos um código de 6 dígitos por WhatsApp para ${hidePhone(me.phone)}. ${tail}`
     : `Enviamos um código de 6 dígitos para ${hideEmail(me.email)}. ${tail}`;
 }
@@ -392,6 +393,8 @@ function ChooseStep({
   onRequested: (request: CompanyPurgeRequest, channel: PurgeChannel) => void;
   onRequestRefused: (error: unknown) => boolean;
 }) {
+  const queryClient = useQueryClient();
+  const email = me.email;
   const request = useRequestCompanyPurge(target);
   const choices = useRef<HTMLDivElement>(null);
   const form = useForm<PurgeChannelValues>({
@@ -408,14 +411,16 @@ function ChooseStep({
   }, [focus]);
 
   const onSubmit = async (values: PurgeChannelValues) => {
+    const chosen: PurgeChannel = email === null ? "whatsapp" : values.channel;
     let created: CompanyPurgeRequest;
     try {
-      created = await request.mutateAsync(values.channel);
+      created = await request.mutateAsync(chosen);
     } catch (error) {
       if (onRequestRefused(error)) return;
+      if (isApiError(error) && error.field === "channel") void queryClient.invalidateQueries({ queryKey: accountKeys.me() });
       throw error;
     }
-    onRequested(created, values.channel);
+    onRequested(created, chosen);
   };
 
   return (
@@ -428,6 +433,9 @@ function ChooseStep({
         warnOnLeave={false}
         className="gap-6"
       >
+        {email === null ? (
+          <p>{`O código vai por WhatsApp para ${hidePhone(me.phone)}. Você não tem e-mail cadastrado.`}</p>
+        ) : (
         <Controller
           control={form.control}
           name="channel"
@@ -444,11 +452,12 @@ function ChooseStep({
                 {hasPhone(me) ? (
                   <RadioChoice value="whatsapp" label="WhatsApp" description={hidePhone(me.phone)} />
                 ) : null}
-                <RadioChoice value="email" label="E-mail" description={hideEmail(me.email)} />
+                <RadioChoice value="email" label="E-mail" description={hideEmail(email)} />
               </RadioGroup>
             </FieldSet>
           )}
         />
+        )}
         <StepActions
           backHref={texts.backHref}
           backLabel={PURGE_TEXTS.cancel}
@@ -561,9 +570,11 @@ function CodeStep({
             onResend={() => void resend()}
             pending={request.isPending}
           />
-          <Button type="button" variant="link" className={LINK_CLASSES} onClick={onElsewhere}>
-            {PURGE_TEXTS.elsewhere}
-          </Button>
+          {me.email === null ? null : (
+            <Button type="button" variant="link" className={LINK_CLASSES} onClick={onElsewhere}>
+              {PURGE_TEXTS.elsewhere}
+            </Button>
+          )}
         </div>
         <StepActions
           backHref={texts.backHref}
@@ -716,7 +727,7 @@ function PurgeFlow({
     setFocusScheduled(true);
   });
 
-  const channel: PurgeChannel = !hasPhone(me) || canal === "email" ? "email" : "whatsapp";
+  const channel: PurgeChannel = me.email !== null && (!hasPhone(me) || canal === "email") ? "email" : "whatsapp";
   const purge = company.purge;
 
   const onRequestRefused = (error: unknown): boolean => {

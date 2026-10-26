@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 
 import { AuthCard } from "@/components/shared/auth-card";
@@ -53,17 +53,26 @@ const STEP_ERRORS: ApiErrorOptions<ConfirmInput> = { fallback: "alert" };
 
 const LINK_CLASSES = "h-auto min-h-11 px-0 md:min-h-6";
 
-function texts(flow: PublicFlow | null): { title: string; description: string } {
+function texts(flow: PublicFlow | null): { title: string; description: ReactNode } {
   if (flow?.purpose === "sign_up") {
+    const channel = flow.alternate === null ? " por WhatsApp" : "";
     return {
       title: "Confirme seu cadastro",
-      description: `Enviamos um código de 6 dígitos para ${formatContact(flow.contact)}. O código vale por 10 minutos.`,
+      description: `Enviamos um código de 6 dígitos${channel} para ${formatContact(flow.contact)}. O código vale por 10 minutos.`,
     };
   }
   if (flow?.purpose === "login") {
+    const sent = `Se ${formatContact(flow.contact)} tiver uma conta, enviamos um código de 6 dígitos. O código vale por 10 minutos.`;
     return {
       title: "Digite o código",
-      description: `Se ${formatContact(flow.contact)} tiver uma conta, enviamos um código de 6 dígitos. O código vale por 10 minutos.`,
+      description: isPhoneContact(flow.contact) ? (
+        sent
+      ) : (
+        <>
+          <span className="block">{sent}</span>
+          <span className="mt-2 block">Cadastrou só com o celular? Use outro contato e digite o celular.</span>
+        </>
+      ),
     };
   }
   return {

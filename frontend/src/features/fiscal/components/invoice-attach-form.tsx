@@ -620,6 +620,7 @@ function EditForm({ invoice }: { invoice: Invoice }) {
         onSubmit={(values) => onSubmit(values)}
         onCancel={back}
         apiErrors={EDIT_API_ERRORS}
+        errorSummary={typedAllowed}
       />
     </div>
   );

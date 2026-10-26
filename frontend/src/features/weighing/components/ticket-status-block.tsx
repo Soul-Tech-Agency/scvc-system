@@ -13,11 +13,15 @@ import { cn } from "@/lib/utils";
 import type { StockStatus, Ticket } from "../api/tickets";
 import { STOCK_STATUS_LABELS, correctionHref } from "../lib/labels";
 import {
+  SENT_BEFORE_RULE,
+  discountsTotal,
   linksComplete,
   missingLinks,
   participantOf,
   rejectionCause,
   reversalRejection,
+  sentBeforeRule,
+  stockWeightOf,
 } from "../lib/ticket-view";
 import type { LinkCode } from "./link-alias-dialog";
 import { kilos, movementWord } from "./stock-dialogs";
@@ -237,8 +241,19 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
   return (
     <>
       <p>
-        {`O estoque registrou ${movementWord(ticket)} de ${kilos(ticket.net_weight_kg)} de ${productText} ${preposition} ${ownerText}.`}
+        {`O estoque registrou ${movementWord(ticket)} de ${kilos(stockWeightOf(ticket))} de ${productText} ${preposition} ${ownerText}.`}
       </p>
+      {sentBeforeRule(ticket) ? (
+        <>
+          <p>{`Peso lançado: ${kilos(ticket.net_weight_kg)}`}</p>
+          <p>{SENT_BEFORE_RULE}</p>
+          {discountsTotal(ticket) > 0 ? (
+            <p>{`Para o estoque usar o peso final (${kilos(ticket.final_weight_kg)}), desfaça o lançamento e relance o ticket.`}</p>
+          ) : null}
+        </>
+      ) : (
+        <p>{`Peso lançado: ${kilos(stockWeightOf(ticket))} (peso final)`}</p>
+      )}
       <p>{harvest}</p>
       {canSeeMovements ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -385,7 +400,7 @@ export function TicketStatusBlock({
       break;
     case "requested":
       content = (
-        <p>{`O estoque está registrando ${movementWord(ticket)} de ${kilos(ticket.net_weight_kg)}. Costuma levar poucos segundos.`}</p>
+        <p>{`O estoque está registrando ${movementWord(ticket)} de ${kilos(stockWeightOf(ticket))}. Costuma levar poucos segundos.`}</p>
       );
       break;
     case "posted":

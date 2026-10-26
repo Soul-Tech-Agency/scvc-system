@@ -56,7 +56,7 @@ import {
   type PartnerType,
 } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
-import { participantOf } from "../lib/ticket-view";
+import { SENT_BEFORE_RULE, discountsTotal, participantOf, sentBeforeRule } from "../lib/ticket-view";
 import { ActionsMenu } from "./actions-menu";
 import { CodeName } from "./code-text";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
@@ -145,7 +145,7 @@ function ProducerText({ ticket }: { ticket: Ticket }) {
   );
 }
 
-function Kilos({ value }: { value: number }) {
+function Kilos({ value }: { value: number | string }) {
   return <Quantity value={value} unit="kg" base="kg" />;
 }
 
@@ -357,9 +357,31 @@ function TicketsList() {
     }),
     helper.display({
       id: "final",
-      header: "Final",
+      header: () => (
+        <>
+          Final<span className="sr-only">, peso que vai para o estoque</span>
+        </>
+      ),
       meta: { align: "right", className: "max-lg:hidden" },
-      cell: (info) => <Kilos value={info.row.original.final_weight_kg} />,
+      cell: (info) => {
+        const ticket = info.row.original;
+        const before = sentBeforeRule(ticket) && discountsTotal(ticket) > 0;
+        return (
+          <span className="flex flex-col items-end">
+            <span className="font-medium">
+              <Kilos value={ticket.final_weight_kg} />
+            </span>
+            {before ? (
+              <span
+                className="text-xs text-muted-foreground"
+                title={SENT_BEFORE_RULE}
+              >
+                lançado pelo líquido
+              </span>
+            ) : null}
+          </span>
+        );
+      },
     }),
     helper.display({
       id: "situation",
@@ -591,6 +613,11 @@ function TicketsList() {
           }}
         />
       )}
+      {countsSettled ? (
+        <p className="text-sm text-muted-foreground">
+          Final: o peso que vai para o estoque (o líquido menos os descontos).
+        </p>
+      ) : null}
       {target ? (
         <TicketDialogs
           ticket={target.ticket}

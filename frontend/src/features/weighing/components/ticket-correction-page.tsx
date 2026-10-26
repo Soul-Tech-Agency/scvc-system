@@ -43,7 +43,7 @@ import { errorMessage, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
-import { formatQuantity } from "@/lib/units";
+import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 
 import { discountAliasKeys, participantAliasKeys, productAliasKeys } from "../api/keys";
 import {
@@ -238,21 +238,25 @@ function useCorrectionValues(form: CorrectionForm): CorrectionInput {
   return form.getValues();
 }
 
+function discountGrams(values: CorrectionInput): number {
+  return values.discounts.reduce(
+    (sum, row) => sum + (typeof row.weight_kg === "string" ? (kgDecimalToGrams(row.weight_kg) ?? 0) : 0),
+    0,
+  );
+}
+
 function WeightsLine({ ticket, form }: { ticket: Ticket; form: CorrectionForm }) {
   const values = useCorrectionValues(form);
   const gross = typeof values.gross_weight_kg === "number" ? values.gross_weight_kg : null;
   const tare = typeof values.tare_weight_kg === "number" ? values.tare_weight_kg : null;
-  const discounts = values.discounts.reduce(
-    (sum, row) => sum + (typeof row.weight_kg === "number" ? row.weight_kg : 0),
-    0,
-  );
+  const discounts = discountGrams(values);
   const grain = isGrainChoice(ticket, values.product);
-  const text = (kg: number | null) => {
-    if (kg === null) return "—";
-    const kilos = formatQuantity(kg, "kg", { base: "kg" });
-    return grain ? `${kilos} (${formatQuantity(kg, "sc", { base: "kg" })})` : kilos;
+  const text = (grams: number | null) => {
+    if (grams === null) return "—";
+    const kilos = formatQuantity(grams, "kg");
+    return grain ? `${kilos} (${formatQuantity(grams, "sc")})` : kilos;
   };
-  const net = gross !== null && tare !== null ? gross - tare : null;
+  const net = gross !== null && tare !== null ? (gross - tare) * 1000 : null;
   const final = net !== null ? net - discounts : null;
   return (
     <p className="text-sm tabular-nums text-muted-foreground">
@@ -263,12 +267,9 @@ function WeightsLine({ ticket, form }: { ticket: Ticket; form: CorrectionForm })
 
 function DiscountsTotal({ form }: { form: CorrectionForm }) {
   const values = useCorrectionValues(form);
-  const total = values.discounts.reduce(
-    (sum, row) => sum + (typeof row.weight_kg === "number" ? row.weight_kg : 0),
-    0,
-  );
+  const total = discountGrams(values);
   return (
-    <p className="text-sm tabular-nums">{`Total dos descontos: ${formatQuantity(total, "kg", { base: "kg" })}`}</p>
+    <p className="text-sm tabular-nums">{`Total dos descontos: ${formatQuantity(total, "kg")}`}</p>
   );
 }
 
@@ -485,6 +486,7 @@ function DiscountRows({
                     onBlur={field.onBlur}
                     unit="kg"
                     base="kg"
+                    decimals={3}
                     className="max-md:h-11 max-md:text-base"
                   />
                 )}

@@ -349,6 +349,17 @@ describe("InvoiceEditPage", () => {
     await waitFor(() => expect(bodies).toEqual([{ number: "4822" }]));
   });
 
+  it("shows the summary of a form with more than 8 fields when a note without XML fails to save", async () => {
+    const bodies = serveNote({ ...withXml, files: [{ kind: "received_pdf", content_type: "application/pdf", size: 9 }] });
+    renderPage(<InvoiceEditPage id="r1" />);
+
+    await userEvent.clear(await screen.findByRole("textbox", { name: "Número" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    expect(await screen.findByText("Corrija os campos marcados para continuar.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+  });
+
   it("is read-only without invoice:update", async () => {
     serveNote(withXml);
     renderPage(<InvoiceEditPage id="r1" />, { membership: restrictedTo("invoice:read") });

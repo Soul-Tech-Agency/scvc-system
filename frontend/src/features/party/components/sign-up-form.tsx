@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { AuthCard } from "@/components/shared/auth-card";
@@ -34,9 +35,13 @@ const API_ERRORS: ApiErrorOptions<SignUpInput> = {
     phone_in_use: "phone",
     document_in_use: "document",
     too_many_requests: "alert",
+    too_many_sign_ups: "alert",
     network: "alert",
   },
 };
+
+const CHANNEL_SHOWN = "Campos do canal do código mostrados";
+const CHANNEL_HIDDEN = "Campos do canal do código ocultos";
 
 const validEmail = emailSchema();
 const validPhone = phoneSchema();
@@ -62,6 +67,8 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
     },
   });
   const [email, phone] = useWatch({ control: form.control, name: ["email", "phone"] });
+  const [announcement, setAnnouncement] = useState("");
+  const hasEmail = email.trim() !== "";
   const signInHref = withReturnPath(SIGN_IN_PATH, returnPath);
 
   const duplicateHint = (type: string) =>
@@ -76,12 +83,15 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
     ) : null;
 
   const onSubmit = async (values: SignUpValues) => {
-    await register.mutateAsync(values);
-    const byWhatsApp = values.confirmation_channel === "whatsapp";
+    const { email: typedEmail, ...rest } = values;
+    const byWhatsApp = typedEmail === null || values.confirmation_channel === "whatsapp";
+    await register.mutateAsync(
+      typedEmail === null ? { ...rest, confirmation_channel: "whatsapp" } : { ...rest, email: typedEmail },
+    );
     setFlow({
-      contact: byWhatsApp ? values.phone : values.email,
+      contact: byWhatsApp || typedEmail === null ? values.phone : typedEmail,
       purpose: "sign_up",
-      alternate: byWhatsApp ? values.email : values.phone,
+      alternate: typedEmail === null ? null : byWhatsApp ? typedEmail : values.phone,
       codeRequestedAt: Date.now(),
     });
     router.push(withReturnPath(CONFIRM_PATH, returnPath));
@@ -121,13 +131,33 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
         />
         <FormField
           control={form.control}
+          name="phone"
+          label="Celular"
+          description="É por ele que você entra e recebe o código. Confira os números."
+          errorHint={duplicateHint}
+          render={({ field, controlProps }) => (
+            <PhoneInput {...controlProps} {...field} className="h-11" />
+          )}
+        />
+        <FormField
+          control={form.control}
           name="email"
           label="E-mail"
+          optional
+          description={hasEmail ? undefined : "Sem e-mail? Deixe em branco. Enviaremos o código pelo WhatsApp."}
           errorHint={duplicateHint}
           render={({ field, controlProps }) => (
             <Input
               {...controlProps}
               {...field}
+              onChange={(event) => {
+                const next = event.target.value.trim() !== "";
+                if (next !== hasEmail) {
+                  setAnnouncement(next ? CHANNEL_SHOWN : CHANNEL_HIDDEN);
+                  if (!next) form.setValue("confirmation_channel", "whatsapp");
+                }
+                field.onChange(event);
+              }}
               type="email"
               inputMode="email"
               autoComplete="email"
@@ -136,20 +166,13 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
             />
           )}
         />
-        <FormField
-          control={form.control}
-          name="phone"
-          label="Celular"
-          description="Também é onde o código chega, se você escolher WhatsApp."
-          errorHint={duplicateHint}
-          render={({ field, controlProps }) => (
-            <PhoneInput {...controlProps} {...field} className="h-11" />
-          )}
-        />
+        <p aria-live="polite" className="sr-only">
+          {announcement}
+        </p>
         <Controller
           control={form.control}
           name="confirmation_channel"
-          render={({ field }) => (
+          render={({ field }) => hasEmail ? (
             <FieldSet className="gap-0">
               <FieldLegend variant="label">Receber o código por</FieldLegend>
               <RadioGroup
@@ -162,7 +185,7 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
                 <RadioChoice value="email" label="E-mail" description={sendTo(validEmail, email)} />
               </RadioGroup>
             </FieldSet>
-          )}
+          ) : <></>}
         />
         <SubmitButton size="lg" className="w-full" pendingLabel="Criando conta…">
           Criar conta

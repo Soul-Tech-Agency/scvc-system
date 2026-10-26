@@ -2,18 +2,19 @@
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
-import { formatQuantity } from "@/lib/units";
+import { formatWeightKg } from "@/lib/units";
 import { notify } from "@/lib/notify";
 
 import { useRemoveTicket, useRevertTicket, type Ticket } from "../api/tickets";
 import { REFRESH_LABEL } from "../lib/labels";
+import { discountsTotal, sentBeforeRule, stockWeightOf } from "../lib/ticket-view";
 
 export const OUTBOUND_FINANCE =
   "O financeiro cancela a venda ou a retirada que essa saída gerou e remove a conta dela. Se a conta já tem baixa, ela é mantida e a venda ou a retirada fica como «Desfeita»: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a venda ou a retirada de novo. Uma venda nova começa sem o preço que você tinha digitado.";
 export const INBOUND_FINANCE = "A entrada não gera cobrança, então o financeiro não muda.";
 
-export function kilos(weight: number): string {
-  return formatQuantity(weight, "kg", { base: "kg" });
+export function kilos(weight: number | string): string {
+  return formatWeightKg(weight);
 }
 
 export function movementWord(ticket: Pick<Ticket, "direction">): string {
@@ -57,8 +58,11 @@ export function RevertTicketDialog({
       description={
         <>
           <span className="block">
-            {`O estoque desfaz ${movementWord(ticket)} de ${kilos(ticket.net_weight_kg)} e o movimento continua no histórico. O ticket fica aqui, pronto para ser corrigido e relançado.`}
+            {`O estoque desfaz ${movementWord(ticket)} de ${kilos(stockWeightOf(ticket))} e o movimento continua no histórico. O ticket fica aqui, pronto para ser corrigido e relançado.`}
           </span>
+          {sentBeforeRule(ticket) && discountsTotal(ticket) > 0 ? (
+            <span className="mt-3 block">{`Ao relançar, o ticket entra pelo peso final (${kilos(ticket.final_weight_kg)}), não pelo líquido de antes.`}</span>
+          ) : null}
           <span className="mt-3 block">
             {ticket.direction === "outbound" ? OUTBOUND_FINANCE : INBOUND_FINANCE}
           </span>

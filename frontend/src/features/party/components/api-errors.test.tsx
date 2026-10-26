@@ -41,7 +41,7 @@ describe("a failure of the API on the screens of the first half", () => {
     async function fillAndSubmit() {
       await userEvent.type(screen.getByRole("textbox", { name: "Nome completo" }), "Ana Souza");
       await userEvent.type(screen.getByRole("textbox", { name: "CPF ou CNPJ" }), "52998224725");
-      await userEvent.type(screen.getByRole("textbox", { name: "E-mail" }), "ana@fazenda.com.br");
+      await userEvent.type(screen.getByRole("textbox", { name: "E-mail (opcional)" }), "ana@fazenda.com.br");
       await userEvent.type(screen.getByRole("textbox", { name: "Celular" }), "14999991111");
       await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
     }
@@ -62,7 +62,7 @@ describe("a failure of the API on the screens of the first half", () => {
       await waitFor(() => expect(toast).toHaveBeenCalledWith(INTERNAL));
       expect(screen.getByRole("textbox", { name: "Nome completo" })).toHaveValue("Ana Souza");
       expect(screen.getByRole("textbox", { name: "CPF ou CNPJ" })).toHaveValue("529.982.247-25");
-      expect(screen.getByRole("textbox", { name: "E-mail" })).toHaveValue("ana@fazenda.com.br");
+      expect(screen.getByRole("textbox", { name: "E-mail (opcional)" })).toHaveValue("ana@fazenda.com.br");
       expect(screen.getByRole("textbox", { name: "Celular" })).toHaveValue("(14) 99999-1111");
       expect(screen.getByRole("button", { name: "Criar conta" })).toBeEnabled();
       expect(router.push).not.toHaveBeenCalled();

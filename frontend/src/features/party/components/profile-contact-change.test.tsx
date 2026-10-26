@@ -14,7 +14,7 @@ import { ProfilePage } from "./profile-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-type Profile = { email: string; phone: string };
+type Profile = { email: string | null; phone: string };
 
 function serveAccount(profile: Profile) {
   server.use(
@@ -131,6 +131,58 @@ describe("ProfilePage, changing the e-mail or the celular", { timeout: 20_000 },
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("E-mail alterado."));
     expect(screen.queryByText("Seu e-mail ainda não mudou")).not.toBeInTheDocument();
+  });
+
+  it("shows an account without e-mail as 'Sem e-mail' and adds one through the add mode of the dialog", async () => {
+    const user = setupUser();
+    const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
+    const profile = { email: null, phone: "+5514999991111" };
+    serveAccount(profile);
+    renderWithProviders(<ProfilePage />);
+
+    expect(await screen.findByText("Sem e-mail")).toBeInTheDocument();
+    expect(screen.getByText("Com um e-mail você também recebe códigos e avisos por ele.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Alterar e-mail" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Adicionar e-mail" }));
+    const dialog = screen.getByRole("dialog", { name: "Adicionar e-mail" });
+    expect(dialog).toHaveTextContent("Enviaremos um código de 6 dígitos para o e-mail. Ele só vale depois que você digitar o código.");
+    expect(dialog).not.toHaveTextContent("E-mail atual");
+    await user.type(within(dialog).getByRole("textbox", { name: "E-mail" }), "jose@fazenda.com.br");
+    await user.click(screen.getByRole("button", { name: "Receber código" }));
+    await screen.findByRole("dialog", { name: "Confirme o e-mail" });
+    await user.type(screen.getByRole("textbox", { name: "Código de 6 dígitos" }), "012345");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(screen.getByText("Código confirmado. Estamos adicionando seu e-mail.")).toBeInTheDocument();
+    serveAccount({ ...profile, email: "jose@fazenda.com.br" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    });
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("E-mail adicionado."));
+    expect(screen.getByText("E-mail adicionado: jose@fazenda.com.br")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Alterar e-mail" })).toBeInTheDocument();
+    expect(screen.queryByText("Sem e-mail")).not.toBeInTheDocument();
+  });
+
+  it("warns when an added e-mail does not show after the tries", async () => {
+    const user = setupUser();
+    serveAccount({ email: null, phone: "+5514999991111" });
+    renderWithProviders(<ProfilePage />);
+
+    await user.click(await screen.findByRole("button", { name: "Adicionar e-mail" }));
+    await user.type(screen.getByRole("textbox", { name: "E-mail" }), "jose@fazenda.com.br");
+    await user.click(screen.getByRole("button", { name: "Receber código" }));
+    await screen.findByRole("dialog", { name: "Confirme o e-mail" });
+    await user.type(screen.getByRole("textbox", { name: "Código de 6 dígitos" }), "012345");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * POLL_TRIES);
+    });
+
+    const warning = (await screen.findByText("Seu e-mail ainda não foi adicionado")).closest("[role='status']");
+    expect(warning).toHaveTextContent("Confirmamos o código, mas a conta continua sem e-mail.");
+    expect(within(warning as HTMLElement).getByRole("button", { name: "Adicionar e-mail" })).toBeInTheDocument();
   });
 
   it("applies a new celular the same way", async () => {

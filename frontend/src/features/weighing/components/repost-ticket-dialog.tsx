@@ -34,6 +34,7 @@ import { ticketKeys } from "../api/keys";
 import { useRepostTicket, type RepostTicketBody, type Ticket } from "../api/tickets";
 import { REFRESH_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
+import { kilos, movementWord } from "./stock-dialogs";
 import { isGrainTicket, participantOf, refusedBeforeText } from "../lib/ticket-view";
 
 export const LET_STOCK_CHOOSE = "estoque-escolhe";
@@ -208,6 +209,7 @@ export function RepostTicketDialog({
               <AlertDescription>{refusedBeforeText(refusal)}</AlertDescription>
             </Alert>
           ) : null}
+          <p className="text-sm">{`Vai para o estoque: ${movementWord(ticket)} de ${kilos(ticket.final_weight_kg)} (peso final).`}</p>
           {problem ? (
             <Alert variant="destructive" role="alert">
               <CircleAlert aria-hidden="true" />

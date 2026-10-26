@@ -14,7 +14,7 @@ import { SignInForm } from "./sign-in-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-const NEUTRAL = "Enviamos um código de acesso. Não precisa de senha.";
+const NEUTRAL = "Enviamos um código de acesso, sem senha. Se você não tem e-mail, digite só o celular.";
 const BY_EMAIL = "O código será enviado por e-mail.";
 const BY_WHATSAPP = "O código será enviado por WhatsApp.";
 const EMPTY = "Informe seu e-mail ou celular.";

@@ -91,6 +91,15 @@ export const CONTACT_CHANGE_TEXTS: Readonly<Record<ContactChannel, ChannelTexts>
   },
 };
 
+export const ADD_EMAIL_TEXTS: ChannelTexts = {
+  ...CONTACT_CHANGE_TEXTS.email,
+  title: "Adicionar e-mail",
+  description: "Enviaremos um código de 6 dígitos para o e-mail. Ele só vale depois que você digitar o código.",
+  fieldLabel: "E-mail",
+  confirmTitle: "Confirme o e-mail",
+  sentToNewContact: "Enviamos um código de 6 dígitos para o e-mail. O código vale por 10 minutos.",
+};
+
 export const SESSIONS_NOTICE =
   "Ao confirmar, você sai dos outros aparelhos em que está conectado. Neste você continua.";
 export const HAVE_CODE_LABEL = "Já tenho um código";
@@ -154,7 +163,7 @@ function contactInputRender(channel: ContactChannel) {
 
 export type ContactChangeDialogProps = {
   channel: ContactChannel;
-  current: string;
+  current: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirmed: (destination: string) => void;
@@ -167,7 +176,7 @@ function ContactChangeFlow({
   onOpenChange,
   onConfirmed,
 }: ContactChangeDialogProps) {
-  const texts = CONTACT_CHANGE_TEXTS[channel];
+  const texts = current === null ? ADD_EMAIL_TEXTS : CONTACT_CHANGE_TEXTS[channel];
   const requestFormId = useId();
   const confirmFormId = useId();
   const request = useRequestContactChange();
@@ -283,12 +292,14 @@ function ContactChangeFlow({
       warnOnLeave={false}
       className="gap-4"
     >
-      <LabeledValueList>
-        <LabeledValue
-          label={texts.currentLabel}
-          value={channel === "email" ? current : <Phone value={current} />}
-        />
-      </LabeledValueList>
+      {current === null ? null : (
+        <LabeledValueList>
+          <LabeledValue
+            label={texts.currentLabel}
+            value={channel === "email" ? current : <Phone value={current} />}
+          />
+        </LabeledValueList>
+      )}
       <FormField
         control={requestForm.control}
         name="contact"

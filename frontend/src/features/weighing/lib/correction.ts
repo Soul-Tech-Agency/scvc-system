@@ -1,5 +1,5 @@
 import { formatCalendarDate, formatCount, formatDateTime } from "@/lib/formatters";
-import { formatQuantity } from "@/lib/units";
+import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
 import type { Ticket, TicketParticipant, TicketProduct, UpdateTicketBody } from "../api/tickets";
@@ -107,6 +107,10 @@ function kilos(value: number): string {
   return formatQuantity(value, "kg", { base: "kg" });
 }
 
+function sameWeight(a: string, b: string): boolean {
+  return kgDecimalToGrams(a) === kgDecimalToGrams(b);
+}
+
 export function choiceSummary(choice: CodeChoice | null): string {
   if (!choice) return EMPTY_TEXT;
   if (choice.name === null) return `Código ${choice.code ?? ""}`.trim();
@@ -128,7 +132,7 @@ function draftDiscounts(input: CorrectionInput): DiscountBody[] | null {
   for (const row of input.discounts) {
     const measured = canonicalDecimal(row.measured_value);
     const percentage = canonicalDecimal(row.discount_percentage, { percentage: true });
-    if (!row.alias || typeof row.weight_kg !== "number" || !measured.ok || !percentage.ok) return null;
+    if (!row.alias || typeof row.weight_kg !== "string" || !measured.ok || !percentage.ok) return null;
     rows.push({
       alias_id: row.alias.id,
       measured_value: measured.value,
@@ -147,7 +151,7 @@ function sameDiscounts(ticket: Ticket, rows: DiscountBody[]): boolean {
       row.alias_id === original.alias_id &&
       (row.measured_value ?? null) === original.measured_value &&
       (row.discount_percentage ?? null) === original.discount_percentage &&
-      row.weight_kg === original.weight_kg
+      sameWeight(row.weight_kg, original.weight_kg)
     );
   });
 }

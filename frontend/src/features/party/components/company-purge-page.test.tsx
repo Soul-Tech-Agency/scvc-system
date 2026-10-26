@@ -175,6 +175,71 @@ describe("ActiveCompanyPurgePage, step 1", { timeout: 30_000 }, () => {
     expect(screen.queryByRole("radio", { name: "WhatsApp" })).not.toBeInTheDocument();
   });
 
+  it("sends the code by WhatsApp to an owner without e-mail, with no choice and no other place", async () => {
+    const state = serveActive({ me: aUser({ email: null }) });
+    renderActive();
+
+    expect(
+      await screen.findByText("O código vai por WhatsApp para (14) •••••-1111. Você não tem e-mail cadastrado."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Receber código" }));
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Confirme o pedido" })).toBeInTheDocument();
+    expect(state.requests).toEqual([{ channel: "whatsapp" }]);
+    expect(screen.getByText(/^Enviamos um código de 6 dígitos por WhatsApp para \(14\) •••••-1111\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Receber em outro lugar" })).not.toBeInTheDocument();
+  });
+
+  it("shows the refusal of the e-mail channel in the step's alert and reads the profile again", async () => {
+    const message = "Você não tem e-mail cadastrado. Receba o código pelo WhatsApp.";
+    serveActive();
+    let reads = 0;
+    server.use(
+      http.get("/me", ({ response }) => {
+        reads += 1;
+        return response(200).json({ data: reads > 1 ? aUser({ email: null }) : aUser() });
+      }),
+      http.post("/company/purge", ({ response }) =>
+        response(422).json(errorBody("invalid", message, "channel")),
+      ),
+    );
+    renderActive();
+
+    await userEvent.click(await screen.findByRole("radio", { name: "E-mail" }));
+    await userEvent.click(screen.getByRole("button", { name: "Receber código" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(await screen.findByText(/Você não tem e-mail cadastrado\.$/)).toBeInTheDocument();
+  });
+
+  it("asks by WhatsApp on the next try, once the refused profile shows no e-mail", async () => {
+    const message = "Você não tem e-mail cadastrado. Receba o código pelo WhatsApp.";
+    serveActive();
+    let reads = 0;
+    const channels: string[] = [];
+    server.use(
+      http.get("/me", ({ response }) => {
+        reads += 1;
+        return response(200).json({ data: reads > 1 ? aUser({ email: null }) : aUser() });
+      }),
+      http.post("/company/purge", async ({ request, response }) => {
+        const body = await request.json();
+        channels.push(body.channel);
+        if (body.channel === "email") return response(422).json(errorBody("invalid", message, "channel"));
+        return response(202).json({ data: aRequest({ channel: body.channel }) });
+      }),
+    );
+    renderActive();
+
+    await userEvent.click(await screen.findByRole("radio", { name: "E-mail" }));
+    await userEvent.click(screen.getByRole("button", { name: "Receber código" }));
+    await screen.findByText(/Você não tem e-mail cadastrado\.$/);
+    await userEvent.click(screen.getByRole("button", { name: "Receber código" }));
+
+    await waitFor(() => expect(channels).toEqual(["email", "whatsapp"]));
+  });
+
   it("shows no permission to a member who is not an owner", async () => {
     serveActive();
     renderActive({ membership: restrictedTo("company:update") });

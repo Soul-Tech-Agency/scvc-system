@@ -106,7 +106,9 @@ function CorrectedLine({ ticket }: { ticket: Ticket }) {
   if (!ticket.corrected || !last) return null;
   return (
     <>
-      {`Corrigido em ${formatDateTime(last.corrected_at)} por ${last.user_name ?? EX_MEMBER}. `}
+      {last.user_id === null
+        ? `Corrigido pela balança em ${formatDateTime(last.corrected_at)}. `
+        : `Corrigido em ${formatDateTime(last.corrected_at)} por ${last.user_name ?? EX_MEMBER}. `}
       <TextLink href="#correcoes">Ver correções</TextLink>
     </>
   );

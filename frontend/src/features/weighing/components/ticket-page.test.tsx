@@ -73,7 +73,7 @@ describe("TicketPage", () => {
     expect(screen.getByRole("link", { name: "Ver correções" })).toHaveAttribute("href", "#correcoes");
     const block = await findStatus("No estoque");
     expect(block).toHaveTextContent(
-      "O estoque registrou a entrada de 18.000 kg de Milho para João da Silva.",
+      "O estoque registrou a entrada de 17.460 kg de Milho para João da Silva.",
     );
     expect(block).toHaveTextContent("Safra: Soja 2025/26 (escolhida)");
     expect(within(block).getByRole("link", { name: "Ver o movimento" })).toHaveAttribute(
@@ -90,7 +90,11 @@ describe("TicketPage", () => {
     expect(within(weights).getByTitle("saca de 60 kg")).toHaveTextContent("Sacas");
     expect(weights).toHaveTextContent("Peso líquido18.000 kg300,00 sc");
     expect(weights).toHaveTextContent("Descontos−540 kg−9,00 sc");
-    expect(screen.getByText("O estoque usa o peso líquido. Os descontos não mudam o estoque.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "O estoque usa o peso final: o líquido menos os descontos.",
+      ),
+    ).toBeInTheDocument();
 
     const discounts = screen.getByRole("table", { name: "Descontos do ticket" });
     expect(discounts).toHaveTextContent("Umidade18,53%−540 kg");
@@ -113,6 +117,92 @@ describe("TicketPage", () => {
       "href",
       `/auditoria/alteracoes?entidade=ticket&registro=${TICKET_ID}`,
     );
+  });
+
+  it("shows a correction without a user as the scale's, with no 'undefined' and no 'Ex-membro'", async () => {
+    serveTicket(
+      aTicket({
+        corrected: true,
+        corrections: [
+          {
+            corrected_at: "2026-10-14T17:40:00Z",
+            user_id: null,
+            user_name: null,
+            reason: "Corrigido pela balança",
+            fields: ["tractor_plate"],
+          },
+        ],
+      }),
+    );
+    renderPage(<TicketPage id={TICKET_ID} />);
+
+    const corrections = await screen.findByRole("table", { name: "Correções do ticket" });
+    expect(corrections).toHaveTextContent("Balança");
+    expect(corrections).toHaveTextContent("Corrigido pela balança");
+    expect(corrections).not.toHaveTextContent("Ex-membro");
+    expect(document.body).not.toHaveTextContent("undefined");
+    expect(await screen.findByText(/Corrigido pela balança em/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver correções" })).toHaveAttribute("href", "#correcoes");
+  });
+
+  it("marks the final weight as the weight of the stock, and the net weight for a ticket sent before the rule", async () => {
+    serveTicket(aTicket());
+    const first = renderPage(<TicketPage id={TICKET_ID} />);
+    let weights = await screen.findByRole("table", { name: "Pesos do ticket" });
+    expect(within(weights).getByRole("rowheader", { name: /Peso final/ })).toHaveTextContent("Peso do estoque");
+    expect(within(weights).getByRole("rowheader", { name: /Peso líquido/ })).not.toHaveTextContent("Peso do estoque");
+    expect(screen.queryByText("Lançado pelo peso líquido (regra anterior).")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sacas arredondadas na tela.")).not.toBeInTheDocument();
+    first.unmount();
+
+    serveTicket(aTicket({ stock_weight_kg: null }));
+    renderPage(<TicketPage id={TICKET_ID} />);
+    weights = await screen.findByRole("table", { name: "Pesos do ticket" });
+    expect(within(weights).getByRole("rowheader", { name: /Peso líquido/ })).toHaveTextContent("Peso do estoque");
+    expect(within(weights).getByRole("rowheader", { name: /Peso final/ })).not.toHaveTextContent("Peso do estoque");
+    expect(screen.getAllByText("Lançado pelo peso líquido (regra anterior).").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Para o estoque usar o peso final \(17\.460/)).toBeInTheDocument();
+  });
+
+  it("writes the weights with their fraction, never rounded to the kilogram", async () => {
+    serveTicket(
+      aTicket({
+        gross_weight_kg: 48_800,
+        tare_weight_kg: 14_500,
+        net_weight_kg: 34_300,
+        discounts: [aTicketDiscount({ weight_kg: "857.5" })],
+        discount_weight_kg: "857.5",
+        final_weight_kg: "33442.5",
+        stock_weight_kg: "33442.5",
+      }),
+    );
+    renderPage(<TicketPage id={TICKET_ID} />);
+
+    const weights = await screen.findByRole("table", { name: "Pesos do ticket" });
+    expect(within(weights).getByRole("rowheader", { name: /Peso final/ }).closest("tr")).toHaveTextContent(/33\.442,5\skg/);
+    expect(within(weights).getByRole("rowheader", { name: /Descontos/ }).closest("tr")).toHaveTextContent(/857,5\skg/);
+    expect(statusBlock()).toHaveTextContent(/registrou a entrada de 33\.442,5\skg/);
+    expect(statusBlock()).toHaveTextContent(/Peso lançado: 33\.442,5\skg \(peso final\)/);
+    expect(screen.getByText("Sacas arredondadas na tela.")).toBeInTheDocument();
+  });
+
+  it("says a weight is too large instead of showing 0 kg", async () => {
+    serveTicket(aTicket({ final_weight_kg: "99999999999999999", stock_weight_kg: "99999999999999999" }));
+    renderPage(<TicketPage id={TICKET_ID} />);
+
+    const weights = await screen.findByRole("table", { name: "Pesos do ticket" });
+    const final = within(weights).getByRole("rowheader", { name: /Peso final/ }).closest("tr");
+    expect(final).toHaveTextContent("Valor muito grande");
+    expect(final).not.toHaveTextContent(/\b0\skg/);
+  });
+
+  it("marks no weight as the stock's on a ticket that never goes to the stock", async () => {
+    serveTicket(aTicket({ third_party: true, stock_status: "skipped", stock_weight_kg: null, stock_movement_id: null }));
+    renderPage(<TicketPage id={TICKET_ID} />);
+
+    const weights = await screen.findByRole("table", { name: "Pesos do ticket" });
+    expect(within(weights).queryByText("Peso do estoque")).not.toBeInTheDocument();
+    expect(screen.queryByText("Lançado pelo peso líquido (regra anterior).")).not.toBeInTheDocument();
   });
 
   it("has no sacas when the product is not grain", async () => {
@@ -224,11 +314,19 @@ describe("TicketPage", () => {
     renderPage(<TicketPage id={TICKET_ID} />);
 
     const block = await findStatus("No estoque");
-    await userEvent.click(within(block).getByRole("button", { name: "Desfazer lançamento" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
-    expect(dialog).toHaveTextContent("O estoque desfaz a saída de 18.000 kg");
-    expect(dialog).toHaveTextContent("O financeiro cancela a venda ou a retirada que essa saída gerou");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
+    await userEvent.click(
+      within(block).getByRole("button", { name: "Desfazer lançamento" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Desfazer o lançamento do ticket 48213?",
+    });
+    expect(dialog).toHaveTextContent("O estoque desfaz a saída de 17.460 kg");
+    expect(dialog).toHaveTextContent(
+      "O financeiro cancela a venda ou a retirada que essa saída gerou",
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Desfazer lançamento" }),
+    );
 
     expect(await findStatus("Desfazendo no estoque")).toHaveTextContent("O estoque está desfazendo o lançamento.");
     expect(await findStatus("Lançamento desfeito", )).toBeInTheDocument();
@@ -249,11 +347,22 @@ describe("TicketPage", () => {
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("A entrada não gera cobrança, então o financeiro não muda.");
+    expect(dialog).not.toHaveTextContent("Ao relançar");
     await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
     expect(
       await within(dialog).findByText("Só um ticket lançado no estoque pode ter o lançamento desfeito."),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
+  });
+
+  it("tells a ticket sent before the rule with discounts that the relaunch takes the final weight", async () => {
+    serveTicket(aTicket({ stock_weight_kg: null }));
+    renderPage(<TicketPage id={TICKET_ID} />);
+
+    await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("O estoque desfaz a entrada de 18.000 kg");
+    expect(dialog).toHaveTextContent("Ao relançar, o ticket entra pelo peso final (17.460 kg), não pelo líquido de antes.");
   });
 
   it("relaunches with the harvest left to the stock by default", async () => {
@@ -278,6 +387,7 @@ describe("TicketPage", () => {
       "Deixar o estoque escolher",
     );
     expect(dialog).not.toHaveTextContent("O estoque recusou este ticket antes");
+    expect(dialog).toHaveTextContent("Vai para o estoque: a entrada de 17.460 kg (peso final).");
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar no estoque" }));
 
     await waitFor(() => expect(bodies).toEqual([{ harvest_id: null }]));

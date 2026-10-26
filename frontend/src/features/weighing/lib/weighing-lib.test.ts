@@ -19,6 +19,8 @@ import {
   refusedBeforeText,
   rejectionCause,
   reversalRejection,
+  sentBeforeRule,
+  stockWeightOf,
 } from "./ticket-view";
 
 describe("labels", () => {
@@ -86,7 +88,7 @@ describe("correction diff", () => {
     input.second_time = "09:20";
     input.trailer_plates = [{ value: "DEF2G34" }, { value: "" }];
     input.discounts[0].measured_value = "18,50";
-    input.discounts[0].weight_kg = 600;
+    input.discounts[0].weight_kg = "600";
     input.customer = { id: "c7", name: null, code: "7", link: null, grain: false };
     input.third_party = true;
 
@@ -95,7 +97,7 @@ describe("correction diff", () => {
       second_weighing_at: "2026-10-14T09:20:00-03:00",
       trailer_plates: ["DEF2G34"],
       participants: { customer: "c7" },
-      discounts: [{ alias_id: ticket.discounts[0].alias_id, measured_value: "18.5", discount_percentage: "3", weight_kg: 600 }],
+      discounts: [{ alias_id: ticket.discounts[0].alias_id, measured_value: "18.5", discount_percentage: "3", weight_kg: "600" }],
       third_party: true,
     });
     expect(diff.lines).toEqual([
@@ -117,5 +119,16 @@ describe("correction diff", () => {
     const diff = correctionDiff(ticket, input, true);
     expect(diff.body).toEqual({ tractor_plate: null });
     expect(diff.lines).toEqual(["Placa do cavalo: de ABC1D23 para —."]);
+  });
+});
+
+describe("stock weight", () => {
+  it("is the weight the stock took: the sent one, the net before the rule, the final one when not sent", () => {
+    expect(stockWeightOf(aTicket({ stock_status: "posted", stock_weight_kg: "17459.5" }))).toBe("17459.5");
+    expect(sentBeforeRule(aTicket({ stock_status: "posted", stock_weight_kg: null }))).toBe(true);
+    expect(stockWeightOf(aTicket({ stock_status: "posted", stock_weight_kg: null }))).toBe(18_000);
+    expect(sentBeforeRule(aTicket({ stock_status: "awaiting_links", stock_weight_kg: null }))).toBe(false);
+    expect(stockWeightOf(aTicket({ stock_status: "awaiting_links", stock_weight_kg: null }))).toBe("17460");
+    expect(sentBeforeRule(aTicket({ stock_status: "posted", stock_weight_kg: "17460" }))).toBe(false);
   });
 });
