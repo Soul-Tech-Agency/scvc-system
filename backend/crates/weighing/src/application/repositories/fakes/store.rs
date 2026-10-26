@@ -17,6 +17,7 @@ pub struct FakeStore {
     pub(super) participant_aliases: Mutex<Vec<ParticipantAlias>>,
     pub(super) product_aliases: Mutex<Vec<ProductAlias>>,
     pub(super) discount_aliases: Mutex<Vec<DiscountAlias>>,
+    pub(super) product_alias_on_resend: Mutex<Option<ProductAlias>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
@@ -36,6 +37,10 @@ impl FakeStore {
     pub fn with_product_alias(self, alias: ProductAlias) -> Self {
         self.product_aliases.lock().unwrap().push(alias);
         self
+    }
+
+    pub fn replace_product_alias_on_resend(&self, alias: ProductAlias) {
+        *self.product_alias_on_resend.lock().unwrap() = Some(alias);
     }
 
     pub fn scale(&self, id: Uuid) -> Option<Scale> {

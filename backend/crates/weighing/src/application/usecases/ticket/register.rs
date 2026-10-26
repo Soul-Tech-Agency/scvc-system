@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -277,6 +277,16 @@ fn resent_changes(
     })
 }
 
+fn resend_error(error: DomainError) -> UseCaseError {
+    match error {
+        DomainError::Rule {
+            code: "ticket_in_stock",
+            message,
+        } => conflict("ticket_in_stock", &message),
+        error => error.into(),
+    }
+}
+
 fn provisional(
     candidates: &TicketAliases,
     ticket: &Ticket,
@@ -513,16 +523,31 @@ impl RegisterTicketUseCase {
         match ticket.clone().resend(&fingerprint, changes) {
             Ok(Some(_)) => {}
             Ok(None) => return Ok(ticket),
-            Err(DomainError::Rule {
-                code: "ticket_in_stock",
-                message,
-            }) => return Err(conflict("ticket_in_stock", &message)),
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(resend_error(error)),
         }
+        let failure = Mutex::new(None);
         let apply = |aliases: &TicketAliases| {
-            amend(actor, &ticket, import, &fingerprint, aliases, &previous)
+            amend(actor, &ticket, import, &fingerprint, aliases, &previous).inspect_err(|error| {
+                if let Ok(mut failure) = failure.lock() {
+                    *failure = Some(match error {
+                        DomainError::Invalid { field, message } => DomainError::Invalid {
+                            field,
+                            message: message.clone(),
+                        },
+                        DomainError::Rule { code, message } => DomainError::Rule {
+                            code,
+                            message: message.clone(),
+                        },
+                    });
+                }
+            })
         };
-        Ok(self.ticket_repository.resend(&candidates, &apply).await?)
+        let result = self.ticket_repository.resend(&candidates, &apply).await;
+        match (result, failure.into_inner().ok().flatten()) {
+            (Ok(ticket), _) => Ok(ticket),
+            (Err(_), Some(error)) => Err(resend_error(error)),
+            (Err(error), None) => Err(error.into()),
+        }
     }
 
     async fn respond(
@@ -1164,6 +1189,57 @@ mod tests {
             );
             assert!(world.store.events().is_empty(), "{status:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_resend_that_only_renames_or_changes_a_percentage_updates_a_posted_ticket() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let mut request = world.request();
+        request.participants[0].name = "Marco Renomeado".into();
+        request.product.as_mut().unwrap().name = "SOJA GRAO".into();
+        request.discounts[0].discount_percentage = Some(decimal("4"));
+        request.discounts[0].measured_value = Some(decimal("19"));
+
+        let response = usecase(&world)
+            .handle(&scale_key(&world), request)
+            .await
+            .unwrap();
+
+        let updated = response.data;
+        assert!(!response.created);
+        assert_eq!(
+            updated.participant(PartnerType::Producer).unwrap().name(),
+            Some("Marco Renomeado")
+        );
+        assert_eq!(
+            updated.discounts()[0].discount_percentage(),
+            Some(decimal("4"))
+        );
+        assert_eq!(updated.stock(), ticket.stock());
+        assert_eq!(
+            updated.corrections()[0].fields(),
+            ["product", "participants.producer", "discounts"]
+        );
+        assert!(world.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_resend_whose_codes_resolve_to_other_aliases_in_the_write_is_a_conflict() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        world.store.replace_product_alias_on_resend(
+            ProductAlias::new(world.company_id, world.scale.id(), "3", Some("SOJA")).unwrap(),
+        );
+        let mut request = world.request();
+        request.scale_code = "48299".into();
+
+        match usecase(&world).handle(&scale_key(&world), request).await {
+            Err(UseCaseError::Conflict { code, .. }) => assert_eq!(code, "ticket_in_stock"),
+            other => panic!("expected ticket_in_stock, got {:?}", other.err()),
+        }
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(world.store.actions().is_empty());
     }
 
     #[tokio::test]

@@ -309,6 +309,11 @@ impl TicketRepository for FakeStore {
         candidates: &TicketAliases,
         apply: &Admit<'_>,
     ) -> Result<Ticket, RepositoryError> {
+        if let Some(rival) = self.product_alias_on_resend.lock().unwrap().take() {
+            let mut aliases = self.product_aliases.lock().unwrap();
+            aliases.retain(|alias| alias.external_id() != rival.external_id());
+            aliases.push(rival);
+        }
         let snapshot = (
             self.product_aliases.lock().unwrap().clone(),
             self.participant_aliases.lock().unwrap().clone(),
