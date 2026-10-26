@@ -14,6 +14,13 @@ pub struct TakenFields {
     pub email: bool,
     pub phone: bool,
     pub document: bool,
+    pub pending_document: bool,
+}
+
+pub struct Purge {
+    pub user_id: Uuid,
+    pub action: ActionPerformed,
+    pub events: Vec<EventEnvelope>,
 }
 
 #[async_trait]
@@ -22,14 +29,13 @@ pub trait UserRepository: Send + Sync {
 
     async fn find_by_contact(&self, contact: &Contact) -> Result<Option<User>, RepositoryError>;
 
-    async fn find_by_document(&self, document: &Document) -> Result<Option<User>, RepositoryError>;
+    async fn list_by_document(&self, document: &Document) -> Result<Vec<User>, RepositoryError>;
 
     async fn find_taken(
         &self,
         email: Option<&Email>,
         phone: &Phone,
         document: &Document,
-        except: Option<Uuid>,
     ) -> Result<TakenFields, RepositoryError>;
 
     async fn list_unconfirmed(
@@ -44,16 +50,6 @@ pub trait UserRepository: Send + Sync {
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError>;
 
-    async fn replace_unconfirmed(
-        &self,
-        replaced: &User,
-        purge: &ActionPerformed,
-        purged: &[EventEnvelope],
-        user: &User,
-        action: &ActionPerformed,
-        events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError>;
-
     async fn save(&self, user: &User, action: &ActionPerformed) -> Result<(), RepositoryError>;
 
     async fn confirm(
@@ -61,6 +57,7 @@ pub trait UserRepository: Send + Sync {
         user: &User,
         action: &ActionPerformed,
         inbox: &InboxEntry,
+        purges: &[Purge],
     ) -> Result<bool, RepositoryError>;
 
     async fn record_inbox(&self, inbox: &InboxEntry) -> Result<(), RepositoryError>;

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shared_kernel::events::{ActionPerformed, EventEnvelope, UserPurged, UserRegistered};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, UserRegistered};
 use shared_kernel::value_objects::{Channel, Document, Email, Phone};
 use shared_kernel::{Caller, DomainError, UseCaseError};
 
@@ -8,8 +8,6 @@ use super::{PERSONAL_FIELDS, user_json};
 use crate::application::repositories::traits::user_repository::UserRepository;
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::user::User;
-
-const MAX_REPLACEMENTS_PER_HOUR: usize = 3;
 
 pub struct RegisterUserRequest {
     pub name: String,
@@ -47,31 +45,11 @@ impl RegisterUserUseCase {
         }
         let phone = Phone::new(&request.phone)?;
         let document = Document::new(&request.document)?;
-        let mut user = User::new(&request.name, email, phone, document)?;
+        let user = User::new(&request.name, email, phone, document)?;
 
-        let replaced = self
-            .user_repository
-            .find_by_document(user.document())
-            .await?
-            .filter(|stored| !stored.is_confirmed());
-        if let Some(replaced) = &replaced {
-            user.replace(replaced);
-            if user.replacements().len() > MAX_REPLACEMENTS_PER_HOUR {
-                return Err(UseCaseError::RateLimited {
-                    code: "too_many_sign_ups",
-                    message: "Muitos cadastros com este CPF ou CNPJ. Tente de novo em uma hora."
-                        .to_string(),
-                });
-            }
-        }
         let taken = self
             .user_repository
-            .find_taken(
-                user.email(),
-                user.phone(),
-                user.document(),
-                replaced.as_ref().map(User::id),
-            )
+            .find_taken(user.email(), user.phone(), user.document())
             .await?;
         if taken.email {
             return Err(conflict(
@@ -91,6 +69,13 @@ impl RegisterUserUseCase {
                 "Este CPF ou CNPJ já está em uso por outra conta.",
             ));
         }
+        if taken.pending_document && request.confirmation_channel == Channel::Email {
+            return Err(DomainError::Invalid {
+                field: "confirmation_channel",
+                message: "Este CPF ou CNPJ tem um cadastro esperando confirmação. Receba o código pelo WhatsApp para confirmar que é seu.".to_string(),
+            }
+            .into());
+        }
 
         let action = ActionPerformed::new(caller, "party.user.register", "user", user.id())
             .after(user_json(&user))
@@ -105,29 +90,9 @@ impl RegisterUserUseCase {
                 confirmation_channel: request.confirmation_channel,
             },
         );
-
-        match replaced {
-            None => {
-                self.user_repository
-                    .register(&user, &action, &[event])
-                    .await?;
-            }
-            Some(replaced) => {
-                let purge = ActionPerformed::new(caller, "party.user.purge", "user", replaced.id())
-                    .before(user_json(&replaced))
-                    .personal_fields(PERSONAL_FIELDS)
-                    .subject_ids([replaced.id()]);
-                let purged = EventEnvelope::new(
-                    caller,
-                    &UserPurged {
-                        user_id: replaced.id(),
-                    },
-                );
-                self.user_repository
-                    .replace_unconfirmed(&replaced, &purge, &[purged], &user, &action, &[event])
-                    .await?;
-            }
-        }
+        self.user_repository
+            .register(&user, &action, &[event])
+            .await?;
 
         Ok(RegisterUserResponse { data: user })
     }
@@ -435,10 +400,10 @@ mod tests {
         assert!(repository.events().is_empty());
         assert!(
             repository
-                .find_by_document(&Document::new("52998224725").unwrap())
+                .list_by_document(&Document::new("52998224725").unwrap())
                 .await
                 .unwrap()
-                .is_none()
+                .is_empty()
         );
     }
 
@@ -481,7 +446,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac9a_a_new_sign_up_replaces_the_unconfirmed_user_with_the_same_document() {
+    async fn ac9a_a_claim_is_registered_beside_the_pending_user() {
         let wrong = wrong_phone();
         let repository = Arc::new(FakeUserRepository::with(vec![wrong.clone()]));
 
@@ -492,66 +457,100 @@ mod tests {
             .data;
 
         assert_ne!(user.id(), wrong.id());
-        assert!(repository.stored(wrong.id()).is_none());
+        assert_eq!(repository.stored(wrong.id()), Some(wrong));
         assert_eq!(repository.stored(user.id()), Some(user.clone()));
-        assert_eq!(user.phone().as_str(), "+5514999999999");
         let events = repository.events();
-        assert_eq!(events.len(), 2);
-        assert_eq!(
-            decode::<UserPurged>(&events[0]),
-            UserPurged {
-                user_id: wrong.id()
-            }
-        );
-        let registered = decode::<UserRegistered>(&events[1]);
+        assert_eq!(events.len(), 1);
+        let registered = decode::<UserRegistered>(&events[0]);
         assert_eq!(registered.user_id, user.id());
         assert_eq!(registered.phone, "+5514999999999");
         assert_eq!(registered.confirmation_channel, Channel::WhatsApp);
-    }
-
-    #[tokio::test]
-    async fn ac9a_the_replacement_audits_the_purge_then_the_registration() {
-        let wrong = wrong_phone();
-        let repository = Arc::new(FakeUserRepository::with(vec![wrong.clone()]));
-
-        let user = usecase(&repository)
-            .handle(&anonymous(), without_email("(14) 99999-9999"))
-            .await
-            .unwrap()
-            .data;
-
         let actions = repository.actions();
-        assert_eq!(actions.len(), 2);
-        assert_eq!(actions[0].action, "party.user.purge");
-        assert_eq!(actions[0].entity_id, wrong.id());
-        assert_eq!(actions[0].actor, shared_kernel::CallerKind::Anonymous);
-        assert_eq!(actions[0].subject_ids, [wrong.id()]);
-        assert_eq!(actions[0].after, None);
-        assert_eq!(
-            actions[0].before.as_ref().unwrap()["phone"],
-            "+5514999999998"
-        );
-        assert_eq!(
-            actions[0].personal_fields,
-            ["/name", "/email", "/phone", "/document"]
-        );
-        assert_eq!(actions[1].action, "party.user.register");
-        assert_eq!(actions[1].entity_id, user.id());
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].action, "party.user.register");
     }
 
     #[tokio::test]
-    async fn ac9a_the_replaced_user_contacts_do_not_count_against_the_new_sign_up() {
+    async fn ac9c_the_pending_user_contacts_still_count_against_a_claim() {
         let pending = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
         let repository = Arc::new(FakeUserRepository::with(vec![pending.clone()]));
 
+        assert_conflict(
+            usecase(&repository).handle(&anonymous(), request()).await,
+            "email_in_use",
+        );
+        assert_eq!(repository.stored(pending.id()), Some(pending));
+    }
+
+    #[tokio::test]
+    async fn ac9c_a_claim_asking_for_the_code_by_email_is_invalid_and_creates_nothing() {
+        let wrong = wrong_phone();
+        let repository = Arc::new(FakeUserRepository::with(vec![wrong.clone()]));
+        let mut request = without_email("(14) 99999-9999");
+        request.email = Some("jose@example.com".to_string());
+        request.confirmation_channel = Channel::Email;
+
+        match usecase(&repository).handle(&anonymous(), request).await {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "confirmation_channel");
+                assert_eq!(
+                    message,
+                    "Este CPF ou CNPJ tem um cadastro esperando confirmação. Receba o código pelo WhatsApp para confirmar que é seu."
+                );
+            }
+            other => panic!(
+                "expected invalid confirmation_channel, got {:?}",
+                other.err()
+            ),
+        }
+        assert_eq!(
+            repository.list_by_document(wrong.document()).await.unwrap(),
+            [wrong]
+        );
+        assert!(repository.events().is_empty());
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ac9c_a_claim_with_an_email_gets_its_code_by_whatsapp() {
+        let repository = Arc::new(FakeUserRepository::with(vec![wrong_phone()]));
+        let mut request = without_email("(14) 99999-9999");
+        request.email = Some("jose@example.com".to_string());
+
         let user = usecase(&repository)
-            .handle(&anonymous(), request())
+            .handle(&anonymous(), request)
             .await
             .unwrap()
             .data;
 
-        assert!(repository.stored(pending.id()).is_none());
-        assert_eq!(user.email().unwrap().as_str(), "ana@example.com");
+        assert_eq!(user.email().unwrap().as_str(), "jose@example.com");
+        assert_eq!(
+            decode::<UserRegistered>(&repository.events()[0]).confirmation_channel,
+            Channel::WhatsApp
+        );
+    }
+
+    #[tokio::test]
+    async fn ac9c_there_is_no_cap_of_claims_per_document() {
+        let repository = Arc::new(FakeUserRepository::with(vec![wrong_phone()]));
+        for phone in 0..5 {
+            usecase(&repository)
+                .handle(
+                    &anonymous(),
+                    without_email(&format!("+551499999990{phone}")),
+                )
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(
+            repository
+                .list_by_document(&Document::new("52998224725").unwrap())
+                .await
+                .unwrap()
+                .len(),
+            6
+        );
     }
 
     #[tokio::test]
@@ -646,26 +645,5 @@ mod tests {
             .data;
 
         assert_eq!(user.document().as_str(), "11222333000181");
-    }
-
-    #[tokio::test]
-    async fn ac9a_refuses_the_fourth_replacement_of_a_document_within_an_hour() {
-        let repository = Arc::new(FakeUserRepository::with(vec![wrong_phone()]));
-        for _ in 0..3 {
-            usecase(&repository)
-                .handle(&anonymous(), without_email("(14) 99999-9999"))
-                .await
-                .unwrap();
-        }
-        let events = repository.events().len();
-
-        match usecase(&repository)
-            .handle(&anonymous(), without_email("(14) 99999-9999"))
-            .await
-        {
-            Err(UseCaseError::RateLimited { code, .. }) => assert_eq!(code, "too_many_sign_ups"),
-            other => panic!("expected too_many_sign_ups, got {:?}", other.err()),
-        }
-        assert_eq!(repository.events().len(), events);
     }
 }

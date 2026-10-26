@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry, UserPurged};
 use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
 use super::{PERSONAL_FIELDS, require_system, user_json};
-use crate::application::repositories::traits::user_repository::UserRepository;
+use crate::application::repositories::traits::user_repository::{Purge, UserRepository};
 use crate::enterprise::entities::user::User;
 
 pub struct ConfirmUserRequest {
@@ -41,6 +41,22 @@ impl ConfirmUserUseCase {
             return Ok(ConfirmUserResponse { data: None });
         };
 
+        let others: Vec<User> = self
+            .user_repository
+            .list_by_document(user.document())
+            .await?
+            .into_iter()
+            .filter(|other| other.id() != user.id())
+            .collect();
+        if others.iter().any(User::is_confirmed) {
+            let purge = purge(caller, &user);
+            self.user_repository
+                .purge_unconfirmed(&user, &purge.action, &purge.events)
+                .await?;
+            self.user_repository.record_inbox(&request.inbox).await?;
+            return Ok(ConfirmUserResponse { data: None });
+        }
+
         let before = user_json(&user);
         user.confirm(request.confirmed_at);
         let action = ActionPerformed::new(caller, "party.user.confirm", "user", user.id())
@@ -48,10 +64,11 @@ impl ConfirmUserUseCase {
             .after(user_json(&user))
             .personal_fields(PERSONAL_FIELDS)
             .subject_ids([user.id()]);
+        let purges: Vec<Purge> = others.iter().map(|other| purge(caller, other)).collect();
 
         let confirmed = self
             .user_repository
-            .confirm(&user, &action, &request.inbox)
+            .confirm(&user, &action, &request.inbox, &purges)
             .await?;
 
         Ok(ConfirmUserResponse {
@@ -60,11 +77,27 @@ impl ConfirmUserUseCase {
     }
 }
 
+fn purge(caller: &Caller, user: &User) -> Purge {
+    Purge {
+        user_id: user.id(),
+        action: ActionPerformed::new(caller, "party.user.purge", "user", user.id())
+            .before(user_json(user))
+            .personal_fields(PERSONAL_FIELDS)
+            .subject_ids([user.id()]),
+        events: vec![EventEnvelope::new(
+            caller,
+            &UserPurged { user_id: user.id() },
+        )],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::application::repositories::fakes::user_repository::FakeUserRepository;
-    use crate::application::usecases::fixtures::{ana, unconfirmed_user, user_caller};
+    use crate::application::usecases::fixtures::{
+        ana, confirmed_user, decode, unconfirmed_user, unconfirmed_user_without_email, user_caller,
+    };
 
     fn request(user_id: Uuid) -> ConfirmUserRequest {
         ConfirmUserRequest {
@@ -247,5 +280,105 @@ mod tests {
             Err(UseCaseError::Forbidden(_))
         ));
         assert!(repository.inbox().is_empty());
+    }
+
+    fn jose(phone: &str) -> User {
+        unconfirmed_user_without_email("José", phone, "52998224725")
+    }
+
+    #[tokio::test]
+    async fn ac9a_confirming_purges_the_other_pending_users_of_the_document() {
+        let (wrong, user) = (jose("+5514999999998"), jose("+5514999999999"));
+        let repository = Arc::new(FakeUserRepository::with(vec![wrong.clone(), user.clone()]));
+
+        let confirmed = ConfirmUserUseCase::new(repository.clone())
+            .handle(&Caller::system(None), request(user.id()))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(confirmed.id(), user.id());
+        assert!(repository.stored(user.id()).unwrap().is_confirmed());
+        assert!(repository.stored(wrong.id()).is_none());
+        let actions = repository.actions();
+        assert_eq!(actions.len(), 2);
+        assert_eq!(actions[0].action, "party.user.confirm");
+        assert_eq!(actions[1].action, "party.user.purge");
+        assert_eq!(actions[1].entity_id, wrong.id());
+        assert_eq!(actions[1].actor, shared_kernel::CallerKind::System);
+        assert_eq!(actions[1].subject_ids, [wrong.id()]);
+        assert_eq!(
+            actions[1].before.as_ref().unwrap()["phone"],
+            "+5514999999998"
+        );
+        assert_eq!(actions[1].after, None);
+        assert_eq!(
+            actions[1].personal_fields,
+            ["/name", "/email", "/phone", "/document"]
+        );
+        assert_eq!(
+            repository
+                .events()
+                .iter()
+                .map(decode::<UserPurged>)
+                .collect::<Vec<_>>(),
+            [UserPurged {
+                user_id: wrong.id()
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn ac9b_a_late_confirmation_of_a_purged_claim_only_records_the_inbox_entry() {
+        let (pedro, jose) = (jose("+5514988888888"), jose("+5514999999999"));
+        let repository = Arc::new(FakeUserRepository::with(vec![pedro.clone(), jose.clone()]));
+        let usecase = ConfirmUserUseCase::new(repository.clone());
+        usecase
+            .handle(&Caller::system(None), request(jose.id()))
+            .await
+            .unwrap();
+
+        let response = usecase
+            .handle(&Caller::system(None), request(pedro.id()))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(repository.stored(pedro.id()).is_none());
+        assert!(repository.stored(jose.id()).unwrap().is_confirmed());
+        assert_eq!(repository.inbox().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn ac9b_a_user_whose_document_another_confirmed_first_is_purged() {
+        let pedro = confirmed_user(
+            "Pedro",
+            "pedro@example.com",
+            "+5514988888888",
+            "52998224725",
+        );
+        let late = jose("+5514999999999");
+        let repository = Arc::new(FakeUserRepository::with(vec![pedro.clone(), late.clone()]));
+        let request = request(late.id());
+        let inbox = request.inbox;
+
+        let response = ConfirmUserUseCase::new(repository.clone())
+            .handle(&Caller::system(None), request)
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(repository.stored(late.id()).is_none());
+        assert_eq!(repository.stored(pedro.id()), Some(pedro));
+        assert_eq!(repository.inbox(), [inbox]);
+        let actions = repository.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].action, "party.user.purge");
+        assert_eq!(actions[0].subject_ids, [late.id()]);
+        assert_eq!(
+            decode::<UserPurged>(&repository.events()[0]),
+            UserPurged { user_id: late.id() }
+        );
     }
 }

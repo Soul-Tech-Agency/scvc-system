@@ -12,7 +12,7 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 | name | `String` | required, cannot be empty; at most 200 characters, without control characters (see Text fields) |
 | email | `Option<Email>` | optional (decided: "not everyone has e-mail, but everyone has WhatsApp"); unique among users when present |
 | phone | `Phone` | required; unique among users; the only way in for a user without e-mail |
-| document | `Document` | required; CPF or CNPJ; unique among users |
+| document | `Document` | required; CPF or CNPJ; unique among confirmed users (several unconfirmed users can hold it, see Taking a CPF back from a pending sign-up) |
 | confirmed_at | `Option<DateTime<Utc>>` | set when the user confirms the sign-up code (event `UserConfirmed`); `None` while unconfirmed |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
@@ -115,5 +115,5 @@ All tables live in the `party` schema (see Migrations in `backend/docs/database.
 
 | Table | Description |
 |---|---|
-| `party.users` | users; `email` is nullable (it was `NOT NULL` until accounts without e-mail; dropping the constraint only widens it), and its unique index lets several users have none; `replacements` is a `TIMESTAMPTZ[]`, empty by default |
+| `party.users` | users; `email` is nullable (it was `NOT NULL` until accounts without e-mail; dropping the constraint only widens it), and its unique index lets several users have none; the unique index on `document` covers only confirmed users not removed (`users_confirmed_document_key`, which replaced `users_document_key` with the claims); `replacements` is a `TIMESTAMPTZ[]`, empty by default |
 | `party.contact_changes` | pending contact changes; unique `(user_id, channel)`, so a new request replaces the pending one (an upsert); `user_id` references `party.users` with `ON DELETE CASCADE`, so purging a user deletes their pending changes |
