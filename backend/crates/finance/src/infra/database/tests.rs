@@ -1556,7 +1556,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 33] = [
+    const TABLES: [&str; 34] = [
         "brokerages",
         "commissions",
         "withholding_taxes",
@@ -1572,6 +1572,7 @@ mod purge_and_defaults {
         "settlements",
         "board_prices",
         "settings",
+        "settings_shareholders",
         "contracts",
         "fixations",
         "contract_links",
@@ -1709,6 +1710,7 @@ mod purge_and_defaults {
         changes.board_prices.push(lousa.clone());
         let mut settings = Settings::defaults(company_id);
         settings.set_drying_cleaning_fee(350).unwrap();
+        settings.set_shareholders(vec![producer, buyer]);
         changes.settings = Some(SettingsChange {
             before: Settings::defaults(company_id),
             after: settings,
