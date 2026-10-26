@@ -10,11 +10,13 @@ mod party_auth_actor_directory;
 mod party_company_data;
 mod party_company_directory;
 mod party_company_document;
+mod party_member_directory;
 mod party_membership_directory;
 mod party_partner_details;
 mod party_partner_directory;
 mod party_recipient_directory;
 mod party_user_directory;
+mod tasks_company_data;
 #[cfg(test)]
 mod testing;
 mod weighing_company_data;
@@ -36,11 +38,13 @@ pub use party_auth_actor_directory::PartyAuthActorDirectory;
 pub use party_company_data::PartyCompanyData;
 pub use party_company_directory::PartyCompanyDirectory;
 pub use party_company_document::PartyCompanyDocument;
+pub use party_member_directory::PartyMemberDirectory;
 pub use party_membership_directory::PartyMembershipDirectory;
 pub use party_partner_details::PartyPartnerDetails;
 pub use party_partner_directory::PartyPartnerDirectory;
 pub use party_recipient_directory::PartyRecipientDirectory;
 pub use party_user_directory::PartyUserDirectory;
+pub use tasks_company_data::TasksCompanyData;
 pub use weighing_company_data::WeighingCompanyData;
 pub use weighing_ticket_directory::WeighingTicketDirectory;
 
@@ -61,6 +65,7 @@ pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDa
         Arc::new(WeighingCompanyData::new(pool.clone())),
         Arc::new(FinanceCompanyData::new(pool.clone())),
         Arc::new(FiscalCompanyData::new(pool.clone())),
+        Arc::new(TasksCompanyData::new(pool.clone())),
         Arc::new(AuditCompanyData::new(pool.clone())),
     ]
 }
@@ -84,6 +89,7 @@ mod tests {
                 "balanca",
                 "financeiro",
                 "fiscal",
+                "tarefas",
                 "auditoria"
             ]
         );

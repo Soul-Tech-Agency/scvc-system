@@ -14,7 +14,7 @@ use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
     InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
-    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMembershipDirectory,
+    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
     PartyPartnerDirectory, PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
@@ -110,6 +110,7 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .chain(weighing::PERMISSIONS)
         .chain(finance::PERMISSIONS)
         .chain(fiscal::PERMISSIONS)
+        .chain(tasks::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
         .copied()
         .collect()
@@ -168,6 +169,13 @@ fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            tasks::router(
+                pool.clone(),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+            ),
+            tasks::COMPANY_KINDS,
         ))
         .merge(data_export::router(
             pool.clone(),
@@ -736,6 +744,7 @@ mod tests {
                 + weighing::PERMISSIONS.len()
                 + finance::PERMISSIONS.len()
                 + fiscal::PERMISSIONS.len()
+                + tasks::PERMISSIONS.len()
                 + data_export::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
@@ -796,6 +805,7 @@ mod tests {
             weighing::migrate(&pool).await.unwrap();
             finance::migrate(&pool).await.unwrap();
             fiscal::migrate(&pool).await.unwrap();
+            tasks::migrate(&pool).await.unwrap();
             data_export::migrate(&pool).await.unwrap();
             let config = config(Environment::Production);
             let gateways = gateways();
@@ -2616,7 +2626,7 @@ mod tests {
         let tables: Vec<String> = sqlx::query_scalar(
             "SELECT table_schema || '.' || table_name FROM information_schema.columns
              WHERE column_name = 'company_id'
-               AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal')
+               AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks')
              ORDER BY 1",
         )
         .fetch_all(pool)
@@ -2700,6 +2710,7 @@ mod tests {
                 "/accounts",
                 json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-09-01" }),
             ),
+            ("/areas", json!({ "name": "Barracão" })),
         ];
         for (path, body) in created {
             let (status, _, answer) = api
@@ -2736,6 +2747,7 @@ mod tests {
                 .any(|(table, _)| table == "finance.accounts")
         );
         assert!(own_rows.iter().any(|(table, _)| table == "fiscal.profiles"));
+        assert!(own_rows.iter().any(|(table, _)| table == "tasks.areas"));
 
         let (status, _, requested) = api
             .call(
@@ -2906,6 +2918,7 @@ mod tests {
                 "balanca",
                 "financeiro",
                 "fiscal",
+                "tarefas",
                 "auditoria",
                 "LEIA-ME.txt"
             ]
@@ -2917,6 +2930,7 @@ mod tests {
             "balanca/balancas.csv",
             "financeiro/contas.csv",
             "fiscal/perfil_fiscal.csv",
+            "tarefas/areas.csv",
         ] {
             assert!(entries.contains(&file.to_string()), "{file}");
         }
@@ -3770,7 +3784,9 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_scale_exists_only_for_grain_merchants_and_finance_for_both_kinds(pool: PgPool) {
+    async fn the_scale_exists_only_for_grain_merchants_and_finance_and_tasks_for_both_kinds(
+        pool: PgPool,
+    ) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
         let grain_merchant = api.company_of(&token).await;
@@ -3799,11 +3815,21 @@ mod tests {
         let (accounts_of_farm, _, _) = api
             .call("GET", "/accounts", Some(&token), Some(&farm), None)
             .await;
+        let (areas_of_merchant, _, _) = api
+            .call("GET", "/areas", Some(&token), Some(&grain_merchant), None)
+            .await;
+        let (areas_of_farm, _, _) = api
+            .call("GET", "/areas", Some(&token), Some(&farm), None)
+            .await;
+        let (areas_of_anonymous, _, _) = api.call("GET", "/areas", None, Some(&farm), None).await;
 
         assert_eq!(scales_of_merchant, StatusCode::OK);
         assert_eq!(scales_of_farm, StatusCode::NOT_FOUND);
         assert_eq!(scales_body["error"]["code"], "not_found");
         assert_eq!(accounts_of_farm, StatusCode::OK);
+        assert_eq!(areas_of_merchant, StatusCode::OK);
+        assert_eq!(areas_of_farm, StatusCode::OK);
+        assert_eq!(areas_of_anonymous, StatusCode::UNAUTHORIZED);
     }
 
     #[sqlx::test]

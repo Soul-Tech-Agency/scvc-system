@@ -13,7 +13,7 @@ Each adapter implements a module's port by calling another module's public query
 | `weighing::HarvestCatalog` and `finance::HarvestCatalog` | `InventoryHarvestCatalog` | `inventory::find_harvests` |
 | `finance::StockDirectory` | `InventoryStockDirectory` | `inventory::find_balances` |
 | `inventory::CompanyDirectory`, `fiscal::CompanyDirectory`, and `tasks::CompanyDirectory` | `PartyCompanyDirectory` | `party::find_companies` (companies not removed; for `tasks`, the name) |
-| `tasks::MemberDirectory` | `PartyMemberDirectory` | `party::find_membership` (`allowed`), `party::find_member_contacts` (`members`, and who is a member in `people`), and `party::find_user_contacts` (the names in `people`, members who left included) |
+| `tasks::MemberDirectory` | `PartyMemberDirectory` | `party::find_member_contacts` of the `company_id` it receives, names only (`members`, and `people`: a current member gets his name and `member: true`; anyone else, a member who left included, gets `name: None` and `member: false`, so no name crosses companies). `allowed` (`party::find_membership`) and the names of members who left come with the slices that need them; the latter needs a `party` query scoped to the company that includes removed members |
 | `finance::TicketDirectory` and `fiscal::TicketDirectory` | `WeighingTicketDirectory` | `weighing::find_tickets`; for `finance`, the direction becomes its own `TicketDirection`; for `fiscal`, the plates are the tractor's, then the trailers' |
 | `fiscal::FinanceDirectory` | `FinanceOperationDirectory` | `finance::find_sales` (the freight terms `cif`/`fob` become `fiscal`'s `FreightTerms`) and `finance::find_operation_ids` |
 | `fiscal::PartnerDirectory` | `PartyPartnerDetails` | `party::find_partner_details` |

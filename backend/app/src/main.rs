@@ -145,6 +145,7 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     weighing::migrate(pool).await?;
     finance::migrate(pool).await?;
     fiscal::migrate(pool).await?;
+    tasks::migrate(pool).await?;
     data_export::migrate(pool).await?;
     Ok(())
 }
@@ -178,6 +179,7 @@ fn subscribers(
         Arc::new(InventoryStockDirectory::new(pool.clone())),
     ));
     subscribers.extend(fiscal::subscribers(pool.clone()));
+    subscribers.extend(tasks::subscribers(pool.clone()));
     subscribers.extend(data_export::subscribers(
         pool.clone(),
         gateways.file_storage.clone(),

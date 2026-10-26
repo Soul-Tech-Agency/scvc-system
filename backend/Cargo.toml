@@ -17,6 +17,7 @@ inventory = { path = "crates/inventory" }
 notification = { path = "crates/notification" }
 party = { path = "crates/party" }
 shared_kernel = { path = "crates/shared_kernel" }
+tasks = { path = "crates/tasks" }
 weighing = { path = "crates/weighing" }
 
 aes = "0.9"

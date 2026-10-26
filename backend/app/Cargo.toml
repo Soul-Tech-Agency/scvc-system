@@ -15,6 +15,7 @@ inventory.workspace = true
 notification.workspace = true
 party.workspace = true
 shared_kernel = { workspace = true, features = ["export", "http", "postgres"] }
+tasks.workspace = true
 weighing.workspace = true
 
 async-trait.workspace = true
