@@ -11,6 +11,12 @@
 -- stock_lines_affected ......................... inventory.movement_lines of the two counts above (these feed inventory.stock_balances)
 -- titles_from_* (live / settled) ............... finance.titles with origin 'purchase' / 'withdrawal' not removed; "with_settlement" = has a non-removed settlement
 -- transactions_from_settlements ................ finance.transactions (origin 'settlement') of settlements of those titles, not removed: these move account balances
+-- purchase_contracts (live) ..................... finance.contracts of kind 'purchase' not removed; contract_links_of_purchase_contracts = finance.contract_links to them
+-- withholding_taxes .............................. finance.withholding_taxes not removed; producer_withholdings = per-producer rows; monthly_withholdings = finance.monthly_withholdings
+-- purchase_withholdings .......................... finance.purchase_withholdings of the farm's purchases
+-- titles_from_monthly_withholdings (+ _with_settlement) ... finance.titles with origin 'monthly_withholding', like the title counts above
+-- harvest_closings (open / reopened) ............. finance.harvest_closings; open = not reopened
+-- commissions_from_purchases ..................... finance.commissions with origin 'purchase' and origin_id = a purchase id, not canceled
 -- Every count at 0 for a farm means nothing in it depends on those records.
 
 WITH farms AS (
@@ -45,14 +51,16 @@ titles AS (
   SELECT t.company_id, t.origin, t.id,
          EXISTS (SELECT 1 FROM finance.settlements s WHERE s.title_id = t.id AND s.deleted_at IS NULL) AS has_settlement
   FROM finance.titles t
-  WHERE t.origin IN ('purchase', 'withdrawal') AND t.deleted_at IS NULL
+  WHERE t.origin IN ('purchase', 'withdrawal', 'monthly_withholding') AND t.deleted_at IS NULL
 ),
 title_counts AS (
   SELECT company_id,
          count(*) FILTER (WHERE origin = 'purchase')                          AS purchase_titles,
          count(*) FILTER (WHERE origin = 'purchase' AND has_settlement)       AS purchase_titles_with_settlement,
          count(*) FILTER (WHERE origin = 'withdrawal')                        AS withdrawal_titles,
-         count(*) FILTER (WHERE origin = 'withdrawal' AND has_settlement)     AS withdrawal_titles_with_settlement
+         count(*) FILTER (WHERE origin = 'withdrawal' AND has_settlement)     AS withdrawal_titles_with_settlement,
+         count(*) FILTER (WHERE origin = 'monthly_withholding')               AS withholding_titles,
+         count(*) FILTER (WHERE origin = 'monthly_withholding' AND has_settlement) AS withholding_titles_with_settlement
   FROM titles GROUP BY company_id
 ),
 tx AS (
@@ -84,6 +92,20 @@ SELECT
   COALESCE(tc.purchase_titles_with_settlement, 0)   AS titles_from_purchases_with_settlement,
   COALESCE(tc.withdrawal_titles, 0)             AS titles_from_withdrawals,
   COALESCE(tc.withdrawal_titles_with_settlement, 0) AS titles_from_withdrawals_with_settlement,
+  COALESCE(tc.withholding_titles, 0)            AS titles_from_monthly_withholdings,
+  COALESCE(tc.withholding_titles_with_settlement, 0) AS titles_from_monthly_withholdings_with_settlement,
+  (SELECT count(*) FROM finance.contracts c WHERE c.company_id = f.id AND c.kind = 'purchase' AND c.deleted_at IS NULL) AS purchase_contracts,
+  (SELECT count(*) FROM finance.contract_links k JOIN finance.contracts c ON c.id = k.purchase_contract_id
+     WHERE k.company_id = f.id AND c.deleted_at IS NULL)                                        AS contract_links_of_purchase_contracts,
+  (SELECT count(*) FROM finance.withholding_taxes x WHERE x.company_id = f.id AND x.deleted_at IS NULL) AS withholding_taxes,
+  (SELECT count(*) FROM finance.producer_withholdings x WHERE x.company_id = f.id)              AS producer_withholdings,
+  (SELECT count(*) FROM finance.monthly_withholdings x WHERE x.company_id = f.id)               AS monthly_withholdings,
+  (SELECT count(*) FROM finance.purchase_withholdings x JOIN finance.purchases p ON p.id = x.purchase_id
+     WHERE p.company_id = f.id)                                                                 AS purchase_withholdings,
+  (SELECT count(*) FROM finance.harvest_closings h WHERE h.company_id = f.id)                   AS harvest_closings,
+  (SELECT count(*) FROM finance.harvest_closings h WHERE h.company_id = f.id AND h.reopened_at IS NULL) AS harvest_closings_open,
+  (SELECT count(*) FROM finance.commissions m JOIN finance.purchases p ON p.id = m.origin_id
+     WHERE m.company_id = f.id AND m.origin = 'purchase' AND m.status <> 'canceled')            AS commissions_from_purchases,
   COALESCE(tx.transactions_from_settlements, 0) AS transactions_from_settlements
 FROM farms f
 LEFT JOIN stock st ON st.company_id = f.id
