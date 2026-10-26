@@ -6,7 +6,7 @@ Rules: `backend/crates/party/docs/companies-and-members.md` (Company: get, updat
 
 ## Purpose
 
-Show the company's identity, let whoever may change its name do it, let any member leave it, and let an owner remove it. Three separate jobs on one settings page, each in its own section with its own button.
+Show the company's identity, let whoever may change its name do it, let any member leave it, and let an owner remove it. Three separate jobs on one settings page, each in its own section with its own button. A fourth section, "Assistente de IA" (owner turns the AI assistant on or off), sits between "Sua participação" and the removal: `screens/party/company-assistant.md`.
 
 ## Layout
 

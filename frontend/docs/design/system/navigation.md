@@ -21,7 +21,7 @@ Group order in the sidebar, top to bottom (Q142). A group is added by the spec o
 | Tarefas | `tasks` | yes | yes | defined by the tasks specs |
 | Equipe | `staff` | yes | yes | Funcionários, Ponto |
 | Cadastros | `party` | yes | yes | Parceiros |
-| Companhia | `party`, `auth` | yes | yes | Dados da companhia, Membros, Chaves de integração |
+| Companhia | `party`, `auth` | yes | yes | Dados da companhia, Membros, Chaves de integração, Assistentes conectados |
 | Auditoria | `audit` | yes | yes | defined by the audit specs |
 
 Why this order. **Meu trabalho** is first: it is the employee's own work, and only a linked employee sees it. **Lavoura** is the farm's own work and goes before Estoque (a farm has no Balança); **Secagem** goes right after Balança because the dryer works on what the scale receives. **Tarefas** goes after Fiscal and before Cadastros, and **Equipe** after Tarefas, so the entries every member sees (Hoje, Minhas tarefas) come before the registries and the company's settings.
@@ -34,6 +34,7 @@ Entries defined by the foundation:
 | Companhia | Dados da companhia | `/companhia` | `Building2` | every member |
 | Companhia | Membros | `/membros` | `Users` | `member:read` |
 | Companhia | Chaves de integração | `/chaves-de-integracao` | `KeyRound` | `integration_key:read` |
+| Companhia | Assistentes conectados | `/assistentes` | `Bot` | every member |
 
 Entries defined by the stock and audit specs (backlog #4 and #5); both groups serve both company kinds:
 
