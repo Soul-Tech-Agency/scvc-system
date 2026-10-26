@@ -43,7 +43,7 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Real-backend e2e specs: no documented way to start the backend for them | — | idea | — | — | SRE/DevOps doc |
 | #57 MCP S2 OAuth authorization server (auth + party enablement) | QA [Backend] Prumo + QA [Security] Guarita | implemented (auth 552, party 980) | `build/mcp-s2` @ dd02ecd7 | — | QA, security |
 | #57 MCP S4 audit 'via assistente' | — | QA verified (255 tests) | `build/mcp-s4` @ b0d1ac1f | — | merge in the MCP integration with S2/S3/S6 (openapi + schema.ts) |
-| #57 MCP S6+S9 mcp binary, read tools, employee data deny-list | QA [Security] Atalaia (+ QA recheck) | fixes in 11da2574, b165a293 | `build/mcp-s6` @ b165a293 | — | QA, security |
+| #57 MCP S6+S9 mcp binary, read tools, employee data deny-list | — | reviewed (QA + security approved after 3 rounds) | `build/mcp-s6` @ feca37f8 | — | merge in S3 integration |
 | #57 MCP S5 frontend: consent, connections, owner enablement (screens designed) | — | waiting for S2 (API) | — | S2 | frontend-dev auth/party |
 | #57 MCP S10: deploy guide for the user (the user publishes manually) | — | after slice 1 | — | — | DevOps doc |
 | procurement PersonFilter offers only the first 20 names (fetchPersonNames("")); switch to server search once OptionCombobox accepts onSearch | — | idea | — | — | frontend procurement + shared |
