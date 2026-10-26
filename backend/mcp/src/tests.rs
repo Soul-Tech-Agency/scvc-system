@@ -784,7 +784,7 @@ async fn an_address_over_its_failure_budget_is_refused_without_a_token_but_serve
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
     let response = server.rpc(None, "tools/list", json!({})).await;
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let response = server
         .rpc(Some("not-a-token"), "tools/list", json!({}))
         .await;
@@ -866,4 +866,79 @@ async fn a_search_by_an_employee_name_or_document_in_any_spelling_is_refused() {
         )
         .await;
     assert!(!is_error, "{text}");
+}
+
+#[tokio::test]
+async fn requests_without_authorization_never_use_the_address_budget() {
+    let server = server().await;
+    for _ in 0..crate::limits::CALLS_PER_MINUTE + 5 {
+        let response = server.rpc(None, "tools/list", json!({})).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(
+            !response
+                .headers()
+                .get("www-authenticate")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("invalid_token")
+        );
+    }
+    let response = server
+        .rpc(Some("not-a-token"), "tools/list", json!({}))
+        .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_rejected_token_is_introspected_once_within_the_minute() {
+    static INTROSPECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let server = server_with(|resource| {
+        fake_api(resource).layer(axum::middleware::from_fn(
+            |request: axum::extract::Request, next: axum::middleware::Next| async move {
+                if request.uri().path() == "/oauth/introspect" {
+                    INTROSPECTIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+                next.run(request).await
+            },
+        ))
+    })
+    .await;
+    for _ in 0..3 {
+        let response = server
+            .rpc(Some("sca_garbage"), "tools/list", json!({}))
+            .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(INTROSPECTIONS.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let response = server.rpc(Some(TOKEN), "tools/list", json!({})).await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[test]
+fn an_employee_name_without_letters_does_not_break_the_argument_check() {
+    let mut employees = crate::privacy::Employees::default();
+    employees.add(&[json!({ "id": "e1", "name": "-", "types": ["employee"] })]);
+    let args = json!({ "q": "soja" });
+    assert!(!employees.mentioned_in(args.as_object().unwrap()));
+}
+
+#[tokio::test]
+async fn a_read_answers_when_an_employee_name_has_no_letters() {
+    let server = server_with(|resource| {
+        fake_api_with(
+            resource,
+            get(|| async {
+                Json(json!({ "data": [{ "id": EMPLOYEE, "name": "...", "types": ["employee"] }], "meta": { "total": 1 } }))
+            }),
+        )
+    })
+    .await;
+    let (_, text) = server
+        .call(
+            "read",
+            json!({ "operation_id": "party_partner_list", "query": { "search": "soja" } }),
+        )
+        .await;
+    assert!(!text.is_empty());
 }

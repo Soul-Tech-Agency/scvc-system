@@ -103,12 +103,19 @@ async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next
     let limiter = &auth.tools.limiter;
     let presented = request.headers().contains_key(header::AUTHORIZATION);
     let Some(token) = bearer(&request).map(str::to_owned) else {
+        if !presented {
+            return unauthorized(&auth.config, false);
+        }
         if limiter.address_blocked(address) {
             return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")]).into_response();
         }
         limiter.address_failed(address);
-        return unauthorized(&auth.config, presented);
+        return unauthorized(&auth.config, true);
     };
+    if auth.tools.rejected.contains(&token) {
+        limiter.address_failed(address);
+        return unauthorized(&auth.config, true);
+    }
     match auth
         .tools
         .api
@@ -120,6 +127,7 @@ async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next
             next.run(request).await
         }
         Ok(None) => {
+            auth.tools.rejected.insert(&token);
             limiter.address_failed(address);
             unauthorized(&auth.config, true)
         }

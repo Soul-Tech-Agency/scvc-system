@@ -3,10 +3,13 @@ use std::net::IpAddr;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub const CALLS_PER_MINUTE: u32 = 60;
 const MAX_KEYS: usize = 10_000;
+
+const REJECTED_TTL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
@@ -82,6 +85,47 @@ impl Limiter {
     }
 }
 
+#[derive(Default)]
+pub struct Rejected {
+    tokens: Mutex<HashMap<Vec<u8>, Instant>>,
+}
+
+impl Rejected {
+    fn digest(token: &str) -> Vec<u8> {
+        Sha256::digest(token.as_bytes()).to_vec()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<Vec<u8>, Instant>> {
+        self.tokens
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn contains(&self, token: &str) -> bool {
+        self.contains_at(token, Instant::now())
+    }
+
+    fn contains_at(&self, token: &str, now: Instant) -> bool {
+        self.lock()
+            .get(&Self::digest(token))
+            .is_some_and(|since| now.duration_since(*since) < REJECTED_TTL)
+    }
+
+    pub fn insert(&self, token: &str) {
+        self.insert_at(token, Instant::now());
+    }
+
+    fn insert_at(&self, token: &str, now: Instant) {
+        let mut tokens = self.lock();
+        if tokens.len() >= MAX_KEYS {
+            tokens.retain(|_, since| now.duration_since(*since) < REJECTED_TTL);
+        }
+        if tokens.len() < MAX_KEYS {
+            tokens.insert(Self::digest(token), now);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +168,19 @@ mod tests {
         let (user, now) = (Uuid::now_v7(), Instant::now());
         assert!(limiter.allow_at(user, Uuid::now_v7(), now));
         assert!(limiter.allow_at(user, Uuid::now_v7(), now));
+    }
+
+    #[test]
+    fn a_rejected_token_is_remembered_for_a_minute_and_the_cache_is_capped() {
+        let rejected = Rejected::default();
+        let now = Instant::now();
+        rejected.insert_at("sca_bad", now);
+        assert!(rejected.contains_at("sca_bad", now + Duration::from_secs(59)));
+        assert!(!rejected.contains_at("sca_bad", now + Duration::from_secs(60)));
+        assert!(!rejected.contains_at("sca_other", now));
+        for n in 0..MAX_KEYS + 5 {
+            rejected.insert_at(&format!("sca_{n}"), now);
+        }
+        assert_eq!(rejected.lock().len(), MAX_KEYS);
     }
 }

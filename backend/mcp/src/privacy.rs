@@ -57,7 +57,7 @@ impl Employees {
                 partner["name"]
                     .as_str()
                     .map(normalized)
-                    .filter(|name| !name.is_empty()),
+                    .filter(|name| !words(name).is_empty()),
             );
             self.documents.extend(
                 partner["document"]

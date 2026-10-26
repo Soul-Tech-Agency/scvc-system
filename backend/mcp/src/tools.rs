@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::api::{Api, Identity, MAX_RESPONSE_BYTES, TOO_LARGE, TOO_MANY, ToolFailure};
 use crate::catalog::Catalog;
-use crate::limits::Limiter;
+use crate::limits::{Limiter, Rejected};
 use crate::privacy::{self, Employees};
 
 const EMPLOYEE_PAGES: u64 = 20;
@@ -27,6 +27,7 @@ pub struct State {
     pub api: Api,
     pub catalog: Catalog,
     pub limiter: Limiter,
+    pub rejected: Rejected,
 }
 
 #[derive(Clone)]
@@ -236,11 +237,26 @@ impl rmcp::ServerHandler for Assistant {
                 message: TOO_MANY.to_owned(),
             })
         } else {
-            match request.name.as_ref() {
-                "whoami" => self.whoami(identity).await,
-                "list_read_operations" => self.list_read_operations(identity).await,
-                "read" => self.read(identity, &arguments).await,
-                _ => return Err(ErrorData::invalid_params("unknown tool", None)),
+            let this = self.clone();
+            let identity = identity.clone();
+            let name = request.name.to_string();
+            let run = tokio::spawn(async move {
+                match name.as_str() {
+                    "whoami" => Some(this.whoami(&identity).await),
+                    "list_read_operations" => Some(this.list_read_operations(&identity).await),
+                    "read" => Some(this.read(&identity, &arguments).await),
+                    _ => None,
+                }
+            });
+            match run.await {
+                Ok(Some(result)) => result,
+                Ok(None) => return Err(ErrorData::invalid_params("unknown tool", None)),
+                Err(_) => {
+                    tracing::error!(tool = %request.name, "tool panicked");
+                    Err(ToolFailure::new(
+                        "O assistente falhou ao atender o pedido. Tente novamente.",
+                    ))
+                }
             }
         };
         let (status, result) = match result {
