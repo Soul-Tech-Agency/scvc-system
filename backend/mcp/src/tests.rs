@@ -775,7 +775,7 @@ async fn read_is_refused_when_the_employee_lookup_has_no_total() {
 }
 
 #[tokio::test]
-async fn an_address_with_too_many_failed_attempts_gets_429_before_introspection() {
+async fn an_address_over_its_failure_budget_is_refused_without_a_token_but_serves_a_valid_one() {
     let server = server().await;
     for _ in 0..crate::limits::CALLS_PER_MINUTE {
         let response = server
@@ -785,8 +785,12 @@ async fn an_address_with_too_many_failed_attempts_gets_429_before_introspection(
     }
     let response = server.rpc(None, "tools/list", json!({})).await;
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    let response = server.rpc(Some(TOKEN), "tools/list", json!({})).await;
+    let response = server
+        .rpc(Some("not-a-token"), "tools/list", json!({}))
+        .await;
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    let response = server.rpc(Some(TOKEN), "tools/list", json!({})).await;
+    assert_eq!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]

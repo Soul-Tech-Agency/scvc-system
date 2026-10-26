@@ -31,6 +31,14 @@ fn normalized(name: &str) -> String {
         .collect()
 }
 
+fn words(text: &str) -> Vec<String> {
+    normalized(text)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 fn digits(text: &str) -> String {
     text.chars().filter(char::is_ascii_digit).collect()
 }
@@ -73,12 +81,12 @@ impl Employees {
             Value::Number(number) => number.to_string(),
             _ => return false,
         };
-        let name = normalized(&text);
+        let text_words = words(&text);
         self.is_id(&text)
-            || self
-                .names
-                .iter()
-                .any(|employee| name.contains(employee.as_str()))
+            || self.names.iter().any(|employee| {
+                let name = words(employee);
+                text_words.windows(name.len()).any(|window| window == name)
+            })
             || self.documents.contains(&digits(&text))
     }
 
@@ -370,7 +378,26 @@ mod tests {
                 "{value}"
             );
         }
-        assert!(!employees.mentioned_in(json!({ "q": "Maria" }).as_object().unwrap()));
+        for value in ["Maria", "Josédasilva", "José da Silvana"] {
+            assert!(
+                !employees.mentioned_in(json!({ "q": value }).as_object().unwrap()),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_in_the_arguments_matches_whole_words_only() {
+        let mut employees = Employees::default();
+        employees.add(&[json!({ "id": "e1", "name": "Ana", "types": ["employee"] })]);
+        for (value, refused) in [("Ana Souza", true), ("ana", true), ("Santana", false)] {
+            let args = json!({ "q": value });
+            assert_eq!(
+                employees.mentioned_in(args.as_object().unwrap()),
+                refused,
+                "{value}"
+            );
+        }
     }
 
     #[test]

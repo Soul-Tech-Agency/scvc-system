@@ -101,11 +101,11 @@ async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next
         .get::<ConnectInfo<SocketAddr>>()
         .map_or(IpAddr::from([0, 0, 0, 0]), |ConnectInfo(peer)| peer.ip());
     let limiter = &auth.tools.limiter;
-    if limiter.address_blocked(address) {
-        return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")]).into_response();
-    }
     let presented = request.headers().contains_key(header::AUTHORIZATION);
     let Some(token) = bearer(&request).map(str::to_owned) else {
+        if limiter.address_blocked(address) {
+            return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")]).into_response();
+        }
         limiter.address_failed(address);
         return unauthorized(&auth.config, presented);
     };
