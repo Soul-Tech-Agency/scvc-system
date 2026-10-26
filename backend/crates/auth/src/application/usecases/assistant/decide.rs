@@ -138,7 +138,8 @@ mod tests {
     use crate::application::ports::fakes::assistant_companies::FakeAssistantCompanyDirectory;
     use crate::application::repositories::fakes::assistant_repository::FakeAssistantRepository;
     use crate::application::usecases::fixtures::{
-        REDIRECT_URI, assistant_company, pending_authorization, policy, user_caller,
+        REDIRECT_URI, assistant_company, authorization_params, pending_authorization, policy,
+        user_caller,
     };
     use crate::enterprise::entities::assistant_authorization::AssistantAuthorization;
     use crate::enterprise::value_objects::secret::SecretHash;
@@ -335,5 +336,45 @@ mod tests {
             decide(allow(company_id)).await,
             Err(UseCaseError::NotFound("assistant_authorization"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_request_older_than_ten_minutes_cannot_be_decided() {
+        let company_id = Uuid::now_v7();
+        let user_id = Uuid::now_v7();
+        let expired = AssistantAuthorization::new(
+            authorization_params(),
+            Utc::now() - chrono::TimeDelta::minutes(10) - chrono::TimeDelta::seconds(1),
+        )
+        .unwrap();
+        let repository = Arc::new(FakeAssistantRepository::with(
+            vec![expired.clone()],
+            vec![],
+            vec![],
+        ));
+        let usecase = DecideAuthorizationUseCase::new(
+            repository.clone(),
+            Arc::new(FakeAssistantCompanyDirectory::with(
+                user_id,
+                vec![assistant_company(company_id, false, true)],
+            )),
+            policy(),
+        );
+
+        for decision in [allow(company_id), Decision::Deny] {
+            assert!(matches!(
+                usecase
+                    .handle(
+                        &user_caller(user_id),
+                        DecideAuthorizationRequest {
+                            id: expired.id(),
+                            decision,
+                        },
+                    )
+                    .await,
+                Err(UseCaseError::NotFound("assistant_authorization"))
+            ));
+        }
+        assert!(repository.actions().is_empty());
     }
 }

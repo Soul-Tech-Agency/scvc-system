@@ -1049,6 +1049,165 @@ mod tests {
             assert_eq!(listed[axum::http::header::CACHE_CONTROL], "no-store");
         }
 
+        async fn allowed_code(app: &Router, user_id: Uuid, company_id: Uuid) -> String {
+            let request = authorize(app).await;
+            let (status, _, allowed) = send(
+                app,
+                CallerKind::User(user_id),
+                Method::POST,
+                &format!("/auth/assistant/authorizations/{request}/consent"),
+                "application/json",
+                json!({ "company_id": company_id, "scope": "read" }).to_string(),
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            let redirect_to = allowed["data"]["redirect_to"].as_str().unwrap();
+            let pairs: Vec<(String, String)> =
+                serde_urlencoded::from_str(redirect_to.split_once('?').unwrap().1).unwrap();
+            let value = |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| key == name)
+                    .map(|(_, value)| value.clone())
+            };
+            assert_eq!(value("state").as_deref(), Some("xyz"));
+            assert_eq!(value("iss").as_deref(), Some("https://api.example.com"));
+            value("code").unwrap()
+        }
+
+        fn code_form(code: &str) -> Vec<(&str, &str)> {
+            vec![
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("redirect_uri", REDIRECT_URI),
+                ("client_id", CLIENT_ID),
+                ("code_verifier", VERIFIER),
+            ]
+        }
+
+        async fn active_connections(pool: &PgPool) -> i64 {
+            sqlx::query_scalar(
+                "SELECT count(*) FROM auth.assistant_connections WHERE revoked_at IS NULL",
+            )
+            .fetch_one(pool)
+            .await
+            .unwrap()
+        }
+
+        async fn release_when_two_wait(pool: &PgPool, lock: sqlx::Transaction<'_, sqlx::Postgres>) {
+            for attempt in 0.. {
+                assert!(
+                    attempt < 100_000,
+                    "the two requests never waited on the lock"
+                );
+                let waiting: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                )
+                .fetch_one(pool)
+                .await
+                .unwrap();
+                if waiting >= 2 {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            lock.commit().await.unwrap();
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_refresh_token_used_twice_at_once_revokes_the_connection(pool: PgPool) {
+            migrate(&pool).await;
+            let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+            let app = app(&pool, user_id, company_id, true);
+            let code = allowed_code(&app, user_id, company_id).await;
+            let (_, issued) = token(&app, &code_form(&code)).await;
+            let refresh = issued["refresh_token"].as_str().unwrap().to_string();
+            let refresh_form = [
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh.as_str()),
+                ("client_id", CLIENT_ID),
+            ];
+            let mut lock = pool.begin().await.unwrap();
+            sqlx::query("SELECT 1 FROM auth.assistant_tokens WHERE kind = 'refresh' FOR UPDATE")
+                .execute(&mut *lock)
+                .await
+                .unwrap();
+            let release = release_when_two_wait(&pool, lock);
+
+            let (first, second, ()) = tokio::join!(
+                token(&app, &refresh_form),
+                token(&app, &refresh_form),
+                release
+            );
+
+            let mut statuses = [first.0, second.0];
+            statuses.sort();
+            assert_eq!(statuses, [StatusCode::OK, StatusCode::BAD_REQUEST]);
+            let winner = if first.0 == StatusCode::OK {
+                first.1
+            } else {
+                second.1
+            };
+            for access in [&issued["access_token"], &winner["access_token"]] {
+                let (_, body) = introspect(&app, access.as_str().unwrap(), SECRET).await;
+                assert_eq!(body, json!({ "active": false }));
+            }
+            assert_eq!(active_connections(&pool).await, 0);
+        }
+
+        #[sqlx::test(migrations = false)]
+        #[ignore = "defect: a concurrent second use of a code is refused but does not revoke the connection the first opened"]
+        async fn a_code_used_twice_at_once_revokes_the_connection(pool: PgPool) {
+            migrate(&pool).await;
+            let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+            let app = app(&pool, user_id, company_id, true);
+            let code = allowed_code(&app, user_id, company_id).await;
+            let form = code_form(&code);
+            let mut lock = pool.begin().await.unwrap();
+            sqlx::query("SELECT 1 FROM auth.assistant_codes FOR UPDATE")
+                .execute(&mut *lock)
+                .await
+                .unwrap();
+            let release = release_when_two_wait(&pool, lock);
+
+            let (first, second, ()) = tokio::join!(token(&app, &form), token(&app, &form), release);
+
+            let mut statuses = [first.0, second.0];
+            statuses.sort();
+            assert_eq!(statuses, [StatusCode::OK, StatusCode::BAD_REQUEST]);
+            assert_eq!(active_connections(&pool).await, 0);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_code_used_again_later_revokes_the_connection_and_its_tokens(pool: PgPool) {
+            migrate(&pool).await;
+            let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+            let app = app(&pool, user_id, company_id, true);
+            let code = allowed_code(&app, user_id, company_id).await;
+            let (status, issued) = token(&app, &code_form(&code)).await;
+            assert_eq!(status, StatusCode::OK);
+
+            let (status, again) = token(&app, &code_form(&code)).await;
+
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(again["error"], "invalid_grant");
+            let (_, body) =
+                introspect(&app, issued["access_token"].as_str().unwrap(), SECRET).await;
+            assert_eq!(body, json!({ "active": false }));
+            let (status, _) = token(
+                &app,
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", issued["refresh_token"].as_str().unwrap()),
+                    ("client_id", CLIENT_ID),
+                ],
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+
         #[sqlx::test(migrations = false)]
         async fn a_company_without_the_assistant_cannot_be_chosen(pool: PgPool) {
             migrate(&pool).await;

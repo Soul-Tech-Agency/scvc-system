@@ -278,7 +278,7 @@ mod tests {
     use crate::application::repositories::fakes::assistant_repository::FakeAssistantRepository;
     use crate::application::usecases::fixtures::{
         CLIENT_ID, REDIRECT_URI, RESOURCE, VERIFIER, allowed_authorization, anonymous,
-        assistant_company, connection, token,
+        assistant_company, authorization_params, connection, token,
     };
     use crate::enterprise::entities::assistant_authorization::AssistantAuthorization;
 
@@ -461,6 +461,59 @@ mod tests {
         let late = Utc::now() + TimeDelta::minutes(2);
 
         assert!(expired.redeem(Uuid::now_v7(), late).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_code_older_than_sixty_seconds_opens_nothing() {
+        let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let now = Utc::now();
+        let mut authorization =
+            AssistantAuthorization::new(authorization_params(), now - TimeDelta::minutes(3))
+                .unwrap();
+        authorization
+            .allow(
+                user_id,
+                company_id,
+                AssistantScope::Read,
+                SecretHash::of(CODE),
+                now - TimeDelta::seconds(61),
+            )
+            .unwrap();
+        let repository = Arc::new(FakeAssistantRepository::with(
+            vec![authorization],
+            vec![],
+            vec![],
+        ));
+        let usecase = TokenUseCase::new(
+            repository.clone(),
+            Arc::new(FakeAssistantCompanyDirectory::with(
+                user_id,
+                vec![assistant_company(company_id, false, true)],
+            )),
+        );
+
+        let result = usecase.handle(&anonymous(), code_request()).await;
+
+        assert!(is_invalid_grant(&result));
+        assert!(repository.connections().is_empty());
+        assert!(repository.tokens().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_member_who_left_the_company_before_the_exchange_gets_no_connection() {
+        let setup = setup(true);
+        let usecase = TokenUseCase::new(
+            setup.repository.clone(),
+            Arc::new(FakeAssistantCompanyDirectory::with(
+                setup.authorization.decision().unwrap().user_id,
+                vec![assistant_company(Uuid::now_v7(), false, true)],
+            )),
+        );
+
+        let result = usecase.handle(&anonymous(), code_request()).await;
+
+        assert!(is_invalid_grant(&result));
+        assert!(setup.repository.connections().is_empty());
     }
 
     fn connected() -> (
