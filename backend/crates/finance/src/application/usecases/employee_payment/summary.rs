@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::month_range;
@@ -11,6 +11,10 @@ use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind
 use crate::enterprise::value_objects::paid_days::days_of;
 
 type MonthTotals = (i64, BTreeMap<EmployeePaymentKind, i64>, i64);
+
+fn overflow() -> UseCaseError {
+    RepositoryError::Unexpected("the employee payment totals overflow".into()).into()
+}
 
 pub struct EmployeePaymentSummaryRequest {
     pub from_month: Option<String>,
@@ -66,8 +70,11 @@ impl EmployeePaymentSummaryUseCase {
             let (total, by_kind, half_days) = months
                 .entry((payment.reference_month(), payment.employee_id()))
                 .or_default();
-            *total += payment.amount();
-            *by_kind.entry(payment.kind()).or_default() += payment.amount();
+            let kind_total = by_kind.entry(payment.kind()).or_default();
+            *total = total.checked_add(payment.amount()).ok_or_else(overflow)?;
+            *kind_total = kind_total
+                .checked_add(payment.amount())
+                .ok_or_else(overflow)?;
             *half_days += payment.days().map_or(0, |days| i64::from(days.half_days()));
         }
         let mut employee_ids: Vec<Uuid> = months.keys().map(|(_, id)| *id).collect();
@@ -182,6 +189,28 @@ mod tests {
                 (EmployeePaymentKind::Advance, 50_000),
             ])
         );
+    }
+
+    #[tokio::test]
+    async fn totals_that_overflow_are_an_internal_error_instead_of_a_panic() {
+        let kit = Kit::new();
+        let maria = kit.employee("Maria");
+        recorded(&kit, maria, "salary", "2026-09", i64::MAX - 1).await;
+        recorded(&kit, maria, "bonus", "2026-09", i64::MAX - 1).await;
+        recorded(&kit, maria, "salary", "2026-09", i64::MAX - 1).await;
+
+        let result =
+            EmployeePaymentSummaryUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.member(&["employee_payment:read"]),
+                    request("2026-09", "2026-09"),
+                )
+                .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Unexpected(_)))
+        ));
     }
 
     #[tokio::test]
