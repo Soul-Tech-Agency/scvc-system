@@ -1172,6 +1172,70 @@ export interface paths {
         patch: operations["finance_freight_update"];
         trace?: never;
     };
+    "/harvest-closings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_harvest_closing_list"];
+        put?: never;
+        post: operations["finance_harvest_closing_close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/harvest-closings/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_harvest_closing_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/harvest-closings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_harvest_closing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/harvest-closings/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_harvest_closing_reopen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/harvests": {
         parameters: {
             query?: never;
@@ -3337,6 +3401,11 @@ export interface components {
              */
             version?: number | null;
         };
+        CloseHarvestBody: {
+            /** Format: uuid */
+            harvest_id: string;
+            products?: components["schemas"]["ClosingProductBody"][];
+        };
         CloseTimeSheetBody: {
             /**
              * Format: date
@@ -3368,6 +3437,146 @@ export interface components {
             reopened_by_name: string | null;
             /** Format: date */
             signed_on: string;
+        };
+        ClosingOwnerData: {
+            /** @example house */
+            group: string;
+            /** Format: uuid */
+            owner_id: string | null;
+            /** @example Marco Antonio Martins Ramos */
+            owner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example 1212600000
+             */
+            quantity: number;
+        };
+        ClosingProductBody: {
+            excluded_ticket_ids?: string[];
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example 12000
+             */
+            surplus_price_per_sack?: number | null;
+        };
+        ClosingProductData: {
+            /**
+             * Format: int64
+             * @example 11550
+             */
+            average_purchase_price: number | null;
+            /**
+             * Format: int64
+             * @example 12025
+             */
+            average_sale_price: number | null;
+            /**
+             * Format: int64
+             * @example 240000000
+             */
+            bought: number;
+            /** Format: int64 */
+            bought_unpriced: number;
+            /** Format: int64 */
+            carried_surplus_quantity: number;
+            /** Format: int64 */
+            carried_surplus_value: number;
+            /** Format: int64 */
+            company_stock: number;
+            /**
+             * Format: int64
+             * @example 475
+             */
+            gain_per_sack: number | null;
+            /**
+             * Format: int64
+             * @example 1900000
+             */
+            gross_result: number | null;
+            /** Format: int64 */
+            house_total: number | null;
+            owners: components["schemas"]["ClosingOwnerData"][] | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+            /** Format: int64 */
+            silo_total: number | null;
+            /**
+             * Format: int64
+             * @example 240000000
+             */
+            sold: number;
+            /** Format: int64 */
+            sold_unpriced: number;
+            /** Format: uuid */
+            surplus_movement_id: string | null;
+            /**
+             * Format: int64
+             * @example 12000
+             */
+            surplus_price_per_sack: number | null;
+            /**
+             * Format: int64
+             * @example 21399000
+             */
+            surplus_quantity: number;
+            surplus_rejection_code: string | null;
+            /** @example requested */
+            surplus_status: string | null;
+            /**
+             * Format: int64
+             * @example 4279800
+             */
+            surplus_value: number;
+            /** Format: int64 */
+            third_party_total: number | null;
+            tickets: components["schemas"]["ClosingTicketData"][];
+            /** Format: int64 */
+            to_deliver: number;
+            /** Format: int64 */
+            to_receive: number;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            uncovered: number;
+        };
+        ClosingTicketData: {
+            /** Format: uuid */
+            customer_id: string | null;
+            /** @example Agro Comércio */
+            customer_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example 15000000
+             */
+            quantity: number;
+            /** Format: date-time */
+            second_weighing_at: string;
+            /** Format: uuid */
+            ticket_id: string;
+            /** @example 1201 */
+            ticket_scale_code: string | null;
+        };
+        ClosingTotals: {
+            /** Format: int64 */
+            bought: number;
+            /** Format: int64 */
+            silo_total: number | null;
+            /** Format: int64 */
+            sold: number;
+            /**
+             * Format: int64
+             * @example 6179800
+             */
+            total_result: number | null;
         };
         CodeRequestedBody: {
             data: components["schemas"]["CodeRequestedData"];
@@ -4210,6 +4419,68 @@ export interface components {
         HarvestBody: {
             data: components["schemas"]["HarvestData"];
         };
+        HarvestClosingBody: {
+            data: components["schemas"]["HarvestClosingData"];
+        };
+        HarvestClosingData: {
+            /** Format: date-time */
+            closed_at: string;
+            /** Format: uuid */
+            closed_by: string;
+            /** @example Marco Antonio Martins Ramos */
+            closed_by_name: string | null;
+            /** Format: date */
+            harvest_ends_on: string | null;
+            /** Format: uuid */
+            harvest_id: string;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+            /** Format: date */
+            harvest_starts_on: string | null;
+            /** Format: uuid */
+            id: string;
+            partial: boolean;
+            products: components["schemas"]["ClosingProductData"][];
+            reopen_reason: string | null;
+            /** Format: date-time */
+            reopened_at: string | null;
+            /** Format: uuid */
+            reopened_by: string | null;
+            reopened_by_name: string | null;
+            /** @example closed */
+            status: string;
+            /**
+             * Format: int64
+             * @example 6179800
+             */
+            total_result: number | null;
+            totals: components["schemas"]["ClosingTotals"];
+        };
+        HarvestClosingListBody: {
+            data: components["schemas"]["HarvestClosingData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        HarvestClosingPreviewBody: {
+            data: components["schemas"]["HarvestClosingPreviewData"];
+        };
+        HarvestClosingPreviewData: {
+            /** Format: date */
+            harvest_ends_on: string | null;
+            /** Format: uuid */
+            harvest_id: string;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+            /** Format: date */
+            harvest_starts_on: string | null;
+            partial: boolean;
+            products: components["schemas"]["PreviewProductData"][];
+            /**
+             * Format: int64
+             * @example 6179800
+             */
+            total_result: number | null;
+            totals: components["schemas"]["ClosingTotals"];
+        };
         HarvestCostItemData: {
             /** @example fuel */
             category: string | null;
@@ -4267,8 +4538,15 @@ export interface components {
         HarvestPositionBody: {
             data: components["schemas"]["HarvestPositionData"];
         };
+        HarvestPositionClosingData: {
+            /** Format: date-time */
+            closed_at: string;
+            /** Format: uuid */
+            id: string;
+            partial: boolean;
+        };
         HarvestPositionData: {
-            closing: Record<string, never> | null;
+            closing: components["schemas"]["HarvestPositionClosingData"] | null;
             /** Format: uuid */
             harvest_id: string;
             /** @example Soja 2025/26 */
@@ -4665,7 +4943,7 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         /** @enum {string} */
-        MovementOriginData: "manual" | "ticket" | "purchase" | "input_purchase" | "reversal";
+        MovementOriginData: "manual" | "ticket" | "purchase" | "input_purchase" | "harvest_closing" | "reversal";
         NamesBody: {
             data: string[];
         };
@@ -4994,6 +5272,15 @@ export interface components {
             name: string | null;
             /** Format: uuid */
             user_id: string;
+        };
+        PreviewProductData: components["schemas"]["ClosingProductData"] & {
+            /** Format: uuid */
+            board_price_id: string | null;
+            /**
+             * Format: int64
+             * @example 12000
+             */
+            price_per_sack: number | null;
         };
         /** @enum {string} */
         PriorityData: "high" | "medium" | "low";
@@ -6192,6 +6479,10 @@ export interface components {
         };
         RemovedTitleBody: {
             data: components["schemas"]["TitleData"];
+        };
+        ReopenHarvestClosingBody: {
+            /** @example Compra de 200 sc registrada depois do fechamento */
+            reason: string;
         };
         ReopenTimeSheetBody: {
             /** @example Faltou a saída do dia 16 */
@@ -15966,7 +16257,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is always `null` for now (the closing) */
+            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17362,6 +17653,418 @@ export interface operations {
                 };
             };
             /** @description Who pays would change (`freight_payer_fixed`), its payable has settlements (`title_has_settlements`), or invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_harvest_closing_list: {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+                harvest_id?: string;
+                /** @example closed */
+                status?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's closings, the one in force and the reopened ones, newest first (`closed_at`, then `id`); `status` is `closed` or `reopened` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestClosingListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `finance_report:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or status (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_harvest_closing_close: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseHarvestBody"];
+            };
+        };
+        responses: {
+            /** @description The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestClosingBody"];
+                };
+            };
+            /** @description Malformed body (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `harvest_closing:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such harvest in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another closing of the harvest was saved at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The harvest has a closing in force (`harvest_already_closed`); a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); no `harvest_id` (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_harvest_closing_preview: {
+        parameters: {
+            query: {
+                harvest_id: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestClosingPreviewBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `harvest_closing:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such harvest in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The harvest has a closing in force (`harvest_already_closed`), or no `harvest_id` (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_harvest_closing_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The closing's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The closing, as it was kept */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestClosingBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `finance_report:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such closing in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_harvest_closing_reopen: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The closing's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReopenHarvestClosingBody"];
+            };
+        };
+        responses: {
+            /** @description The closing, reopened and kept as history; the sobra and its sales stay; the harvest can be closed again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestClosingBody"];
+                };
+            };
+            /** @description Malformed body (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the owner reopens (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such closing in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already reopened (`harvest_closing_reopened`), its sobra is still waiting for the stock (`harvest_closing_surplus_pending`), or a reason outside 3 to 500 characters (`invalid`, field `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;

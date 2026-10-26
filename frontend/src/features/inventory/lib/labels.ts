@@ -38,6 +38,7 @@ export const ORIGIN_LABELS: Readonly<Record<MovementOrigin, string>> = {
   ticket: "Ticket",
   purchase: "Compra",
   input_purchase: "Compra de insumo",
+  harvest_closing: "Fechamento de safra",
   reversal: "Estorno",
 };
 
@@ -46,6 +47,7 @@ export const MOVEMENT_ORIGINS: readonly MovementOrigin[] = [
   "ticket",
   "purchase",
   "input_purchase",
+  "harvest_closing",
   "reversal",
 ];
 

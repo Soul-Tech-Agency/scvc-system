@@ -93,6 +93,21 @@ export const COMMERCIAL_PATHS = {
   newQualityStandard: "/comercial/padroes-de-classificacao/novo",
 } as const;
 
+export const HARVEST_POSITION_PATH = "/comercial/posicao-da-safra";
+export const HARVEST_CLOSINGS_PATH = "/comercial/fechamentos-de-safra";
+
+export function harvestPositionPath(harvestId: string): string {
+  return `${HARVEST_POSITION_PATH}?safra=${harvestId}`;
+}
+
+export function harvestClosingPath(id: string): string {
+  return `${HARVEST_CLOSINGS_PATH}/${id}`;
+}
+
+export function newHarvestClosingPath(harvestId: string): string {
+  return `${HARVEST_CLOSINGS_PATH}/novo?safra=${harvestId}`;
+}
+
 export const COMMISSIONS_PATH = "/financeiro/comissoes";
 
 export function contractCommissionsPath(contractId: string): string {

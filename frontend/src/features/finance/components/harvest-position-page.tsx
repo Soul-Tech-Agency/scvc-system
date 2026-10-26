@@ -22,20 +22,22 @@ import { HARVEST_PAGE_SIZE, HarvestSelect } from "@/components/shared/harvest-se
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
-import { TOO_LARGE_VALUE_TEXT, formatTime } from "@/lib/formatters";
+import { TOO_LARGE_VALUE_TEXT, formatDate, formatTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
+import { useHarvestClosings, type ClosingProduct } from "../api/harvest-closings";
 import { useHarvestPosition, type OwnerBalance, type ProductPosition } from "../api/harvest-position";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { COMMERCIAL_PATHS } from "../lib/paths";
+import { COMMERCIAL_PATHS, harvestClosingPath, newHarvestClosingPath } from "../lib/paths";
 import { TextLink } from "./text-link";
 
 export const HARVEST_POSITION_TEXTS = {
@@ -58,7 +60,18 @@ export const HARVEST_POSITION_TEXTS = {
   notFoundTitle: "Safra não encontrada",
   notFoundText: "Ela pode ter sido removida. Escolha outra safra.",
   harvestTotal: "Total da safra",
+  close: "Fechar safra",
+  viewClosing: "Ver o fechamento",
+  partial: "Parcial",
+  partialTitle: "Havia compras ou vendas sem preço quando a safra foi fechada.",
+  reopenedBefore: "Esta safra já foi fechada e reaberta antes.",
+  closingHistory: "Ver o histórico de fechamentos",
+  keptOwners: "Saldos de antes da sobra. A sobra fica à parte.",
 };
+
+export type FiguresMode = "live" | "preview" | "kept";
+
+type FiguresProduct = ProductPosition | ClosingProduct;
 
 const MINUS = "−";
 
@@ -88,7 +101,7 @@ export function missingPriceText(product: Pick<ProductPosition, "average_purchas
   return HARVEST_POSITION_TEXTS.noPurchasePrice;
 }
 
-function listPath(base: string, harvestId: string, productId: string): string {
+export function unpricedListPath(base: string, harvestId: string, productId: string): string {
   return `${base}?safra=${harvestId}&produto=${productId}&situacao=pending&periodo=todos`;
 }
 
@@ -112,7 +125,7 @@ function OwnerGroup({
   ownerHref,
 }: {
   title: string;
-  owners: OwnerBalance[];
+  owners: readonly Pick<OwnerBalance, "owner_id" | "owner_name" | "quantity">[];
   total: number | null;
   totalLabel: string;
   ownerHref: (ownerId: string | null) => string | null;
@@ -158,11 +171,13 @@ function OwnersBalances({
   owners,
   name,
   ownerHref,
+  kept,
 }: {
-  product: ProductPosition;
-  owners: OwnerBalance[];
+  product: FiguresProduct;
+  owners: readonly Pick<OwnerBalance, "owner_id" | "owner_name" | "quantity" | "group">[];
   name: string;
   ownerHref: (ownerId: string | null) => string | null;
+  kept: boolean;
 }) {
   const isOwner = useIsOwner();
   const house = owners.filter((owner) => owner.group === "house");
@@ -199,9 +214,10 @@ function OwnersBalances({
           </TableBody>
         </Table>
       </div>
+      {kept ? <p className="text-sm text-muted-foreground">{HARVEST_POSITION_TEXTS.keptOwners}</p> : null}
       <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
-        {isOwner && noShareholder ? "Da casa: a companhia e os sócios. Nenhum sócio informado." : "Da casa: a companhia e os sócios."}
-        {isOwner ? (
+        {!kept && isOwner && noShareholder ? "Da casa: a companhia e os sócios. Nenhum sócio informado." : "Da casa: a companhia e os sócios."}
+        {isOwner && !kept ? (
           <TextLink href={SHAREHOLDERS_HREF} className="max-md:min-h-11 max-md:content-center">
             Mudar os sócios
           </TextLink>
@@ -232,7 +248,7 @@ function MaybeLink({ href, children }: { href: string | null; children: ReactNod
   return href ? <TextLink href={href}>{children}</TextLink> : <>{children}</>;
 }
 
-function CoverageStatus({ product }: { product: ProductPosition }) {
+function CoverageStatus({ product }: { product: FiguresProduct }) {
   const { uncovered } = product;
   const badge =
     uncovered > 0 ? (
@@ -250,11 +266,22 @@ function CoverageStatus({ product }: { product: ProductPosition }) {
   );
 }
 
-function ProductFigures({ product, harvestId, harvestName }: { product: ProductPosition; harvestId: string; harvestName: string }) {
-  const canReadPurchases = useCan("purchase:read");
-  const canReadSales = useCan("sale:read");
-  const canReadContracts = useCan("contract:read");
-  const canReadBalances = useCan("stock_balance:read");
+export function HarvestProductFigures({
+  product,
+  harvestId,
+  harvestName,
+  mode = "live",
+}: {
+  product: FiguresProduct;
+  harvestId: string;
+  harvestName: string;
+  mode?: FiguresMode;
+}) {
+  const links = mode !== "kept";
+  const canReadPurchases = useCan("purchase:read") && links;
+  const canReadSales = useCan("sale:read") && links;
+  const canReadContracts = useCan("contract:read") && links;
+  const canReadBalances = useCan("stock_balance:read") && links;
   const name = product.product_name ?? "Produto";
   const id = product.product_id;
   const missing = missingPriceText(product);
@@ -308,7 +335,7 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
                     <UnpricedNote
                       grams={product.bought_unpriced}
                       label="Ver compras sem preço"
-                      href={canReadPurchases ? listPath(COMMERCIAL_PATHS.purchases, harvestId, id) : null}
+                      href={canReadPurchases ? unpricedListPath(COMMERCIAL_PATHS.purchases, harvestId, id) : null}
                     />
                   </TableCell>
                 </TableRow>
@@ -334,7 +361,7 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
                     <UnpricedNote
                       grams={product.sold_unpriced}
                       label="Ver vendas sem preço"
-                      href={canReadSales ? listPath(COMMERCIAL_PATHS.sales, harvestId, id) : null}
+                      href={canReadSales ? unpricedListPath(COMMERCIAL_PATHS.sales, harvestId, id) : null}
                     />
                   </TableCell>
                 </TableRow>
@@ -425,6 +452,7 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
             owners={product.owners}
             name={name}
             ownerHref={(ownerId) => (canReadBalances ? ownerBalancePath(harvestId, id, ownerId) : null)}
+            kept={mode === "kept"}
           />
         )}
       </div>
@@ -455,6 +483,8 @@ function HarvestPosition() {
     enabled: canReadHarvests,
   });
   const position = useHarvestPosition(harvestId);
+  const canClose = useCan("harvest_closing:create");
+  const closings = useHarvestClosings(harvestId, 1, { enabled: position.data?.closing === null });
 
   if (isForbidden(position.error)) return <ForbiddenState />;
 
@@ -552,7 +582,7 @@ function HarvestPosition() {
           </section>
         ) : null}
         {data.products.map((product) => (
-          <ProductFigures
+          <HarvestProductFigures
             key={product.product_id}
             product={product}
             harvestId={data.harvest_id}
@@ -564,9 +594,22 @@ function HarvestPosition() {
     );
   }
 
+  const closing = data?.closing ?? null;
+  const latestClosing = closings.data && closings.data.meta.total > 0 ? closings.data.data[0] : undefined;
+
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col">
-      <PageHeader title={HARVEST_POSITION_TEXTS.title} description={HARVEST_POSITION_TEXTS.description} />
+      <PageHeader
+        title={HARVEST_POSITION_TEXTS.title}
+        description={HARVEST_POSITION_TEXTS.description}
+        primaryAction={
+          data && closing === null && data.products.length > 0 && canClose ? (
+            <Button asChild className="max-sm:h-11 max-sm:w-full">
+              <Link href={newHarvestClosingPath(data.harvest_id)}>{HARVEST_POSITION_TEXTS.close}</Link>
+            </Button>
+          ) : undefined
+        }
+      />
       <p role="status" className="sr-only">
         {status}
       </p>
@@ -597,6 +640,35 @@ function HarvestPosition() {
           </div>
         ) : null}
       </div>
+      {closing ? (
+        <Alert variant="info" className="mb-6">
+          <Info aria-hidden="true" />
+          <AlertTitle className="flex flex-wrap items-center gap-2">
+            {`Safra fechada em ${formatDate(closing.closed_at)}`}
+            {closing.partial ? (
+              <StatusBadge
+                variant="warning"
+                icon={TriangleAlert}
+                label={HARVEST_POSITION_TEXTS.partial}
+                title={HARVEST_POSITION_TEXTS.partialTitle}
+              />
+            ) : null}
+          </AlertTitle>
+          <AlertDescription className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p>{`Os números desta página são de agora. O fechamento guarda os de ${formatDate(closing.closed_at)}.`}</p>
+            <Button asChild variant="outline" className="max-sm:h-11">
+              <Link href={harvestClosingPath(closing.id)}>{HARVEST_POSITION_TEXTS.viewClosing}</Link>
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : latestClosing && data ? (
+        <p className="mb-6 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+          {HARVEST_POSITION_TEXTS.reopenedBefore}
+          <TextLink href={harvestClosingPath(latestClosing.id)} className="max-md:min-h-11 max-md:content-center">
+            {HARVEST_POSITION_TEXTS.closingHistory}
+          </TextLink>
+        </p>
+      ) : null}
       {content}
     </div>
   );
