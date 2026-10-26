@@ -12,6 +12,7 @@ use crate::enterprise::entities::assistant_authorization::{
     AssistantAuthorization, AuthorizationParams,
 };
 use crate::enterprise::value_objects::assistant_scope::AssistantScope;
+use crate::enterprise::value_objects::redirect_allow_list;
 
 const MAX_CLIENT_NAME: usize = 100;
 
@@ -105,7 +106,10 @@ impl StartAuthorizationUseCase {
             return Ok(self.not_valid());
         };
         if metadata.client_id != client_id
-            || !metadata.redirect_uris.iter().any(|uri| uri == redirect_uri)
+            || !metadata
+                .redirect_uris
+                .iter()
+                .any(|uri| redirect_allow_list::matches(uri, redirect_uri))
             || metadata
                 .token_endpoint_auth_method
                 .as_deref()
@@ -245,6 +249,21 @@ mod tests {
         let stored = repository.authorization(id).unwrap();
         assert_eq!(stored.params().scopes, [AssistantScope::Read]);
         assert_eq!(stored.params().resource, RESOURCE);
+    }
+
+    #[tokio::test]
+    async fn a_loopback_redirect_on_any_port_matches_the_portless_one_of_the_document() {
+        let (to, _) = start(
+            client_metadata(),
+            StartAuthorizationRequest {
+                redirect_uri: Some("http://localhost:53682/callback".to_string()),
+                ..request()
+            },
+        )
+        .await;
+
+        assert!(to.starts_with("https://app.example.com/conectar-assistente?request="));
+        assert!(!to.ends_with("=invalid"));
     }
 
     #[tokio::test]

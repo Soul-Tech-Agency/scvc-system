@@ -46,7 +46,7 @@ impl RedirectAllowList {
     }
 }
 
-fn matches(entry: &str, uri: &str) -> bool {
+pub fn matches(entry: &str, uri: &str) -> bool {
     if entry == uri {
         return true;
     }

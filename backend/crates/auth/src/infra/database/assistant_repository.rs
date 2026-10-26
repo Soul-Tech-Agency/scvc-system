@@ -502,23 +502,32 @@ impl AssistantRepository for PgAssistantRepository {
 
     async fn revoke_connections(
         &self,
-        ids: &[Uuid],
+        owner: ConnectionOwner,
         revoked_at: DateTime<Utc>,
         action: &ActionPerformed,
         entry: &InboxEntry,
     ) -> Result<bool, RepositoryError> {
+        let (sql, id) = match owner {
+            ConnectionOwner::Company(id) => (
+                "UPDATE auth.assistant_connections SET revoked_at = $2
+                 WHERE company_id = $1 AND revoked_at IS NULL",
+                id,
+            ),
+            ConnectionOwner::User(id) => (
+                "UPDATE auth.assistant_connections SET revoked_at = $2
+                 WHERE user_id = $1 AND revoked_at IS NULL",
+                id,
+            ),
+        };
         let mut tx = self.pool.begin().await?;
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(false);
         }
-        let revoked = sqlx::query(
-            "UPDATE auth.assistant_connections SET revoked_at = $2
-             WHERE id = ANY($1) AND revoked_at IS NULL",
-        )
-        .bind(ids)
-        .bind(revoked_at)
-        .execute(&mut *tx)
-        .await?;
+        let revoked = sqlx::query(sql)
+            .bind(id)
+            .bind(revoked_at)
+            .execute(&mut *tx)
+            .await?;
         if revoked.rows_affected() > 0 {
             outbox::enqueue(&mut tx, action, &[]).await?;
         }
@@ -834,7 +843,7 @@ mod tests {
         migrate(&pool).await;
         let repository = PgAssistantRepository::new(pool.clone());
         let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
-        let (stored, _) = opened(&repository, user_id, company_id).await;
+        opened(&repository, user_id, company_id).await;
         let entry = InboxEntry {
             event_id: Uuid::now_v7(),
             subscriber: "auth.assistant.CompanyRemoved",
@@ -842,13 +851,23 @@ mod tests {
 
         assert!(
             repository
-                .revoke_connections(&[stored.id], Utc::now(), &action(), &entry)
+                .revoke_connections(
+                    ConnectionOwner::User(user_id),
+                    Utc::now(),
+                    &action(),
+                    &entry
+                )
                 .await
                 .unwrap()
         );
         assert!(
             !repository
-                .revoke_connections(&[stored.id], Utc::now(), &action(), &entry)
+                .revoke_connections(
+                    ConnectionOwner::User(user_id),
+                    Utc::now(),
+                    &action(),
+                    &entry
+                )
                 .await
                 .unwrap()
         );

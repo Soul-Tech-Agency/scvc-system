@@ -85,7 +85,7 @@ pub trait AssistantRepository: Send + Sync {
 
     async fn revoke_connections(
         &self,
-        ids: &[Uuid],
+        owner: ConnectionOwner,
         revoked_at: DateTime<Utc>,
         action: &ActionPerformed,
         inbox: &InboxEntry,

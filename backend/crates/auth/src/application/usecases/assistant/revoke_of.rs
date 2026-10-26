@@ -65,7 +65,7 @@ impl RevokeConnectionsUseCase {
         };
         let revoked = self
             .assistant_repository
-            .revoke_connections(&ids, Utc::now(), &action, &request.inbox)
+            .revoke_connections(request.owner, Utc::now(), &action, &request.inbox)
             .await?;
         Ok(RevokeConnectionsResponse {
             data: if revoked { ids } else { Vec::new() },

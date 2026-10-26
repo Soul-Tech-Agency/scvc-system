@@ -1158,7 +1158,6 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
-        #[ignore = "defect: a concurrent second use of a code is refused but does not revoke the connection the first opened"]
         async fn a_code_used_twice_at_once_revokes_the_connection(pool: PgPool) {
             migrate(&pool).await;
             let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());

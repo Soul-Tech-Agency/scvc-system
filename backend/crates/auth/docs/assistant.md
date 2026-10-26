@@ -12,7 +12,7 @@
 
 ## Clients and redirects
 
-- Clients are identified by client ID metadata documents (CIMD): `client_id` is an `https` URL on a host of the allow-list, and `authorize` fetches it (gateway `ClientMetadataGateway`: no redirects, 5 s, at most 5 KiB). The document's `client_id` must equal the URL, its `redirect_uris` must hold the requested redirect, and its `token_endpoint_auth_method`, when present, must be `none`. Its `client_name` is shown on the consent (control characters dropped, at most 100 characters; the host when missing). Dynamic client registration is not served (the ADR says to build only what Claude uses).
+- Clients are identified by client ID metadata documents (CIMD): `client_id` is an `https` URL on a host of the allow-list, and `authorize` fetches it (gateway `ClientMetadataGateway`: no redirects, 5 s, at most 5 KiB). The document's `client_id` must equal the URL, its `redirect_uris` must hold the requested redirect (the allow-list's loopback any-port rule applies to them too), and its `token_endpoint_auth_method`, when present, must be `none`. Its `client_name` is shown on the consent (control characters dropped, at most 100 characters; the host when missing). The gateway keeps each document in memory per `client_id` for 10 minutes (at most 100 documents) and logs a failed fetch with the host only. Dynamic client registration is not served (the ADR says to build only what Claude uses).
 - The redirect allow-list (`AssistantSettings.redirect_uris`, at first `https://claude.ai/api/mcp/auth_callback`, `http://localhost/callback`, `http://127.0.0.1/callback`) is matched exactly; a `http://localhost` or `http://127.0.0.1` entry also matches any port (Claude Code). A client's host must be the host of an `https` entry.
 - `resource` (RFC 8707), when sent, must equal the MCP server's URL (`AssistantSettings.resource`); every token is bound to it and introspection answers it as `aud`.
 
@@ -40,7 +40,7 @@
 | created_at, expires_at | 10 minutes |
 | decision | `None` while pending; the member and the time; a `Grant` when allowed: company, scope, the code's SHA-256, its expiry (60 s), and, once used, when and the connection it opened |
 
-A request is decided once. A code is redeemed once, with the same `client_id` and `redirect_uri` and the PKCE verifier; a second use revokes the connection the first opened.
+A request is decided once. A code is redeemed once, with the same `client_id` and `redirect_uri` and the PKCE verifier; a second use, later or at the same time, revokes the connection the first opened.
 
 ### AssistantConnection
 
@@ -57,11 +57,11 @@ Opaque, `sca_` (access, 1 hour) or `scr_` (refresh, 30 days) plus 32 random byte
 | start_authorization | anyone | see Flow and Clients; parameter errors go back to the client as `unsupported_response_type`, `invalid_request`, `invalid_scope`, or `invalid_target` |
 | get_authorization | a user | the pending request and the user's companies with `owner` and `assistant_enabled` (port `AssistantCompanyDirectory`) |
 | decide (consent, deny) | a user | consent: a member of the company (403 otherwise), the assistant enabled there (409 `assistant_disabled`), a scope the request asked |
-| token | anyone | `authorization_code` checks the company is still enabled for the member; `refresh_token` as above; errors are OAuth's `invalid_request` and `invalid_grant` |
+| token | anyone | `authorization_code` checks the company is still enabled for the member; `refresh_token` checks the same and otherwise revokes the connection (reason `member_or_company`); errors are OAuth's `invalid_request` and `invalid_grant` |
 | revoke_token | anyone | RFC 7009: revokes the token's connection; an unknown token or another client changes nothing; always 200 |
 | list_connections | `own`: the user; `company`: the owner | active connections of the active company, last used first, never used last |
 | remove_connection | the connection's member, or the owner | revokes it |
-| revoke_of (CompanyAssistantDisabled, CompanyRemoved, UserRemoved) | `System` | revokes the company's or the user's connections; one `ActionPerformed` with the count |
+| revoke_of (CompanyAssistantDisabled, CompanyRemoved, UserRemoved) | `System` | revokes the company's or the user's connections, by `company_id` or `user_id` in one statement; one `ActionPerformed` with the count |
 | purge_of (CompanyPurged, UserPurged) | `System` | deletes the connections, their tokens, and the requests; one `ActionPerformed` with the count |
 | revoke one (`auth::revoke_assistant_connection`) | `System` | for `app` when the member lost the membership |
 | clean up | `System`, in the existing `clean_up` job | deletes requests older than 24 hours and tokens expired over 24 hours ago |
@@ -83,7 +83,7 @@ Actions: `auth.assistant_authorization.register|allow|deny`, `auth.assistant_con
 | `GET /assistant-connections?view=own\|company` | the `Actor` | `{ data: [{ id, client_name, user_id, scope, created_at, last_used_at, revoked_at }], meta }` |
 | `DELETE /assistant-connections/{id}` | the `Actor` | the connection, revoked |
 
-- The `/oauth/*` routes are outside `/auth/*` on purpose: Claude's servers call them from shared IPs, so the per-IP limit of `/auth/*` must not count them, and they carry no cookie (no CSRF).
+- The `/oauth/*` routes are outside `/auth/*` on purpose: Claude's servers call them from shared IPs, so the per-IP limit of `/auth/*` must not count them, and they carry no cookie (no CSRF). A per-IP limit of its own on `GET /oauth/authorize` belongs to `app` (S3).
 - The connections list gives `user_id`, not the name; the owner's screen names members from `GET /members`.
 
 ## Errors

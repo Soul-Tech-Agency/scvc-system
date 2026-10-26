@@ -42,8 +42,8 @@ pub use inventory::{
     TicketStockReversalRejected, TicketStockReversed,
 };
 pub use party::{
-    CompanyAssistantDisabled, CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested, CompanyPurgeScheduled,
-    CompanyPurged, CompanyRemoved, ContactChangeRequested, MemberAdded,
+    CompanyAssistantDisabled, CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested,
+    CompanyPurgeScheduled, CompanyPurged, CompanyRemoved, ContactChangeRequested, MemberAdded,
     PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered, UserRemoved,
 };
 pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};

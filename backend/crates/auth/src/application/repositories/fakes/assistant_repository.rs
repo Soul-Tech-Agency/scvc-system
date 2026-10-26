@@ -283,7 +283,7 @@ impl AssistantRepository for FakeAssistantRepository {
 
     async fn revoke_connections(
         &self,
-        ids: &[Uuid],
+        owner: ConnectionOwner,
         revoked_at: DateTime<Utc>,
         action: &ActionPerformed,
         inbox: &InboxEntry,
@@ -291,7 +291,8 @@ impl AssistantRepository for FakeAssistantRepository {
         if !self.inbox.record(inbox) {
             return Ok(false);
         }
-        if self.revoke_ids(ids, revoked_at) > 0 {
+        let ids = self.active_connection_ids(owner).await?;
+        if self.revoke_ids(&ids, revoked_at) > 0 {
             self.act(action);
         }
         Ok(true)

@@ -139,22 +139,8 @@ impl TokenUseCase {
             .map(|decision| decision.user_id)
             .ok_or_else(invalid_grant)?;
 
-        if let Some(connection_id) = grant.connection_id {
-            if let Some(connection) = self
-                .assistant_repository
-                .find_connection(grant.company_id, connection_id)
-                .await?
-            {
-                revoke(
-                    self.assistant_repository.as_ref(),
-                    caller,
-                    &connection,
-                    "code_reused",
-                    now,
-                )
-                .await?;
-            }
-            return Err(invalid_grant());
+        if grant.connection_id.is_some() {
+            return self.revoke_redeemed(caller, &code, now).await;
         }
         let params = authorization.params();
         if params.client_id != client_id
@@ -205,9 +191,39 @@ impl TokenUseCase {
             .redeem_code(&authorization, &connection, &tokens, &action)
             .await
         {
-            Err(RepositoryError::Conflict(_)) => Err(invalid_grant()),
+            Err(RepositoryError::Conflict(_)) => self.revoke_redeemed(caller, &code, now).await,
             other => other.map(|()| issued).map_err(Into::into),
         }
+    }
+
+    async fn revoke_redeemed(
+        &self,
+        caller: &Caller,
+        code: &str,
+        now: DateTime<Utc>,
+    ) -> Result<IssuedTokens, UseCaseError> {
+        let grant = self
+            .assistant_repository
+            .find_authorization_by_code(&SecretHash::of(code))
+            .await?
+            .and_then(|authorization| authorization.grant().cloned());
+        if let Some((company_id, connection_id)) =
+            grant.and_then(|grant| Some((grant.company_id, grant.connection_id?)))
+            && let Some(connection) = self
+                .assistant_repository
+                .find_connection(company_id, connection_id)
+                .await?
+        {
+            revoke(
+                self.assistant_repository.as_ref(),
+                caller,
+                &connection,
+                "code_reused",
+                now,
+            )
+            .await?;
+        }
+        Err(invalid_grant())
     }
 
     async fn refresh(
@@ -241,6 +257,25 @@ impl TokenUseCase {
             return Err(invalid_grant());
         }
         if !stored.is_live(now) {
+            return Err(invalid_grant());
+        }
+        let enabled = self
+            .companies
+            .companies_of(connection.user_id)
+            .await?
+            .iter()
+            .any(|company| {
+                company.company_id == connection.company_id && company.assistant_enabled
+            });
+        if !enabled {
+            revoke(
+                self.assistant_repository.as_ref(),
+                caller,
+                &connection,
+                "member_or_company",
+                now,
+            )
+            .await?;
             return Err(invalid_grant());
         }
 
@@ -531,9 +566,46 @@ mod tests {
         ));
         let usecase = TokenUseCase::new(
             repository.clone(),
-            Arc::new(FakeAssistantCompanyDirectory::default()),
+            Arc::new(FakeAssistantCompanyDirectory::with(
+                connection.user_id,
+                vec![assistant_company(connection.company_id, false, true)],
+            )),
         );
         (repository, usecase, refresh_token, connection)
+    }
+
+    #[tokio::test]
+    async fn a_refresh_after_leaving_the_company_or_the_assistant_turned_off_revokes_it() {
+        for companies in [vec![], vec![false]] {
+            let (repository, _, refresh_token, connection) = connected();
+            let usecase = TokenUseCase::new(
+                repository.clone(),
+                Arc::new(FakeAssistantCompanyDirectory::with(
+                    connection.user_id,
+                    companies
+                        .into_iter()
+                        .map(|enabled| assistant_company(connection.company_id, false, enabled))
+                        .collect(),
+                )),
+            );
+
+            let result = usecase
+                .handle(&anonymous(), refresh_request(&refresh_token))
+                .await;
+
+            assert!(is_invalid_grant(&result));
+            assert!(
+                repository
+                    .connection(connection.id)
+                    .unwrap()
+                    .revoked_at
+                    .is_some()
+            );
+            assert_eq!(
+                repository.actions().pop().unwrap().after,
+                Some(json!({ "reason": "member_or_company" }))
+            );
+        }
     }
 
     #[tokio::test]
