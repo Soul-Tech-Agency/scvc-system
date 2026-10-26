@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use shared_kernel::{Actor, PageRequest, UseCaseError};
 use uuid::Uuid;
@@ -13,6 +13,7 @@ use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::harvest_position::HarvestPosition;
+use crate::enterprise::value_objects::owner_group::OwnerGroup;
 
 const PER_PAGE: u32 = 100;
 
@@ -21,10 +22,27 @@ pub struct HarvestPositionRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnerBalance {
+    pub owner_id: Option<Uuid>,
+    pub owner_name: Option<String>,
+    pub quantity: i64,
+    pub group: OwnerGroup,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnerBalances {
+    pub owners: Vec<OwnerBalance>,
+    pub house_total: i64,
+    pub third_party_total: i64,
+    pub silo_total: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProductPosition {
     pub product_id: Uuid,
     pub product_name: Option<String>,
     pub position: HarvestPosition,
+    pub balances: Option<OwnerBalances>,
 }
 
 pub struct HarvestPositionResponse {
@@ -33,6 +51,7 @@ pub struct HarvestPositionResponse {
     pub products: Vec<ProductPosition>,
     pub bought: i64,
     pub sold: i64,
+    pub silo_total: Option<i64>,
 }
 
 pub struct HarvestPositionUseCase {
@@ -112,6 +131,43 @@ impl HarvestPositionUseCase {
             }
         }
 
+        let balances = self
+            .ports
+            .stock
+            .grain_balances(company_id, Some(harvest_id))
+            .await?;
+        let mut per_product: HashMap<Uuid, Vec<(Option<Uuid>, i64)>> = HashMap::new();
+        for balance in balances
+            .iter()
+            .filter(|balance| balance.harvest_id == Some(harvest_id) && balance.quantity > 0)
+        {
+            positions.entry(balance.product_id).or_default();
+            per_product
+                .entry(balance.product_id)
+                .or_default()
+                .push((balance.owner_id, balance.quantity));
+        }
+        let shows_owners = actor.has("stock_balance:read");
+        let (settings, names) = if shows_owners {
+            let mut owner_ids: Vec<Uuid> = balances
+                .iter()
+                .filter_map(|balance| balance.owner_id)
+                .collect();
+            owner_ids.sort();
+            owner_ids.dedup();
+            let names = if owner_ids.is_empty() {
+                HashMap::new()
+            } else {
+                self.ports.partners.names(company_id, &owner_ids).await?
+            };
+            (
+                Some(self.repositories.settings.get(company_id).await?),
+                names,
+            )
+        } else {
+            (None, HashMap::new())
+        };
+
         let product_ids: Vec<Uuid> = positions.keys().copied().collect();
         let products = if product_ids.is_empty() {
             Vec::new()
@@ -129,10 +185,59 @@ impl HarvestPositionUseCase {
                 .stock
                 .quantity(company_id, product_id, None, Some(harvest_id))
                 .await?;
+            let balances = settings.as_ref().map(|settings| {
+                let mut owners: Vec<OwnerBalance> = per_product
+                    .remove(&product_id)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(owner_id, quantity)| OwnerBalance {
+                        owner_id,
+                        owner_name: owner_id.and_then(|id| names.get(&id).cloned()),
+                        quantity,
+                        group: if settings.is_house(owner_id) {
+                            OwnerGroup::House
+                        } else {
+                            OwnerGroup::ThirdParty
+                        },
+                    })
+                    .collect();
+                owners.sort_by(|a, b| {
+                    (
+                        a.group,
+                        a.owner_id.is_some(),
+                        a.owner_name.is_none(),
+                        &a.owner_name,
+                        a.owner_id,
+                    )
+                        .cmp(&(
+                            b.group,
+                            b.owner_id.is_some(),
+                            b.owner_name.is_none(),
+                            &b.owner_name,
+                            b.owner_id,
+                        ))
+                });
+                let total = |group| {
+                    owners
+                        .iter()
+                        .filter(|owner| owner.group == group)
+                        .map(|owner| owner.quantity)
+                        .sum::<i64>()
+                };
+                let (house_total, third_party_total) =
+                    (total(OwnerGroup::House), total(OwnerGroup::ThirdParty));
+                OwnerBalances {
+                    owners,
+                    house_total,
+                    third_party_total,
+                    silo_total: house_total + third_party_total,
+                }
+            });
             lines.push(ProductPosition {
                 product_id,
                 product_name: product.map(|product| product.name.clone()),
                 position,
+                balances,
             });
         }
         lines.sort_by(|a, b| {
@@ -151,6 +256,13 @@ impl HarvestPositionUseCase {
                 .map(|line| line.position.bought.quantity())
                 .sum(),
             sold: lines.iter().map(|line| line.position.sold.quantity()).sum(),
+            silo_total: settings.as_ref().map(|_| {
+                lines
+                    .iter()
+                    .filter_map(|line| line.balances.as_ref())
+                    .map(|balances| balances.silo_total)
+                    .sum()
+            }),
             products: lines,
         })
     }
@@ -625,6 +737,115 @@ mod tests {
         assert_eq!(figures.sold.quantity(), sacks(250));
         assert_eq!(figures.to_deliver, sacks(1_500));
         assert_eq!(figures.gross_result(), Some(100_000));
+    }
+
+    fn owners_example(kit: &Kit) -> (Uuid, Uuid, Uuid) {
+        example(kit);
+        let (marco, carlito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        kit.partners.set(kit.company_id, marco, "Marco");
+        kit.partners.set(kit.company_id, carlito, "Carlito");
+        kit.partners.set(kit.company_id, pedro, "Pedro");
+        for (owner, count) in [(marco, 20_210), (carlito, 15_351), (pedro, 1_200)] {
+            kit.stock.set(
+                kit.company_id,
+                kit.soybean.id,
+                Some(owner),
+                Some(kit.harvest.id),
+                sacks(count),
+            );
+        }
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            Some(pedro),
+            Some(kit.old_harvest.id),
+            sacks(999),
+        );
+        let mut settings =
+            crate::enterprise::entities::settings::Settings::defaults(kit.company_id);
+        settings.set_shareholders(vec![marco, carlito]);
+        kit.store.seed(|state| state.settings.push(settings));
+        (marco, carlito, pedro)
+    }
+
+    async fn position_as(kit: &Kit, granted: &[&str]) -> HarvestPositionResponse {
+        HarvestPositionUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(granted),
+                HarvestPositionRequest {
+                    harvest_id: Some(kit.harvest.id),
+                },
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn lists_each_owner_of_the_house_then_the_third_parties_with_the_totals() {
+        let kit = Kit::new();
+        let (marco, carlito, pedro) = owners_example(&kit);
+
+        let response = position_as(&kit, &["finance_report:read", "stock_balance:read"]).await;
+
+        let balances = response.products[0].balances.clone().unwrap();
+        let owners: Vec<_> = balances
+            .owners
+            .iter()
+            .map(|owner| (owner.owner_id, owner.group, owner.quantity))
+            .collect();
+        assert_eq!(
+            owners,
+            [
+                (None, OwnerGroup::House, sacks(1_000)),
+                (Some(carlito), OwnerGroup::House, sacks(15_351)),
+                (Some(marco), OwnerGroup::House, sacks(20_210)),
+                (Some(kit.producer), OwnerGroup::ThirdParty, sacks(800)),
+                (Some(pedro), OwnerGroup::ThirdParty, sacks(1_200)),
+            ]
+        );
+        assert_eq!(balances.owners[1].owner_name.as_deref(), Some("Carlito"));
+        assert_eq!(balances.owners[0].owner_name, None);
+        assert_eq!(balances.house_total, sacks(36_561));
+        assert_eq!(balances.third_party_total, sacks(2_000));
+        assert_eq!(balances.silo_total, sacks(38_561));
+        assert_eq!(response.silo_total, Some(sacks(38_561)));
+    }
+
+    #[tokio::test]
+    async fn without_stock_balance_read_the_position_comes_without_the_owners() {
+        let kit = Kit::new();
+        owners_example(&kit);
+
+        let response = position_as(&kit, &["finance_report:read"]).await;
+
+        assert_eq!(response.products[0].balances, None);
+        assert_eq!(response.silo_total, None);
+        assert_eq!(response.products[0].position.company_stock, sacks(1_000));
+    }
+
+    #[tokio::test]
+    async fn a_product_with_only_a_balance_in_the_harvest_has_its_block() {
+        let kit = Kit::new();
+        kit.stock.set(
+            kit.company_id,
+            kit.corn.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            sacks(50),
+        );
+
+        let response = position_as(&kit, &["finance_report:read", "stock_balance:read"]).await;
+
+        assert_eq!(response.products.len(), 1);
+        assert_eq!(response.products[0].product_id, kit.corn.id);
+        assert_eq!(
+            response.products[0]
+                .balances
+                .as_ref()
+                .unwrap()
+                .third_party_total,
+            sacks(50)
+        );
     }
 
     #[tokio::test]

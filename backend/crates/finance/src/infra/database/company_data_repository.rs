@@ -9,7 +9,7 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyFinanceCounts,
 };
 
-const PURGE_ORDER: [&str; 23] = [
+const PURGE_ORDER: [&str; 24] = [
     "DELETE FROM finance.settlements WHERE company_id = $1",
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.titles WHERE company_id = $1",
@@ -32,6 +32,7 @@ const PURGE_ORDER: [&str; 23] = [
     "DELETE FROM finance.quality_standard_items WHERE company_id = $1",
     "DELETE FROM finance.accounts WHERE company_id = $1",
     "DELETE FROM finance.categories WHERE company_id = $1",
+    "DELETE FROM finance.settings_shareholders WHERE company_id = $1",
     "DELETE FROM finance.settings WHERE company_id = $1",
 ];
 

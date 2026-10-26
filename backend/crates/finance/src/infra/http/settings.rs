@@ -4,8 +4,10 @@ use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ErrorBody};
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::ToSchema;
+use uuid::Uuid;
 
-use super::common::FinanceState;
+use super::common::{FinanceState, present};
+use crate::application::usecases::settings::Shareholder;
 use crate::application::usecases::settings::get::{GetSettingsRequest, GetSettingsUseCase};
 use crate::application::usecases::settings::update::{
     UpdateSettingsRequest, UpdateSettingsUseCase,
@@ -19,6 +21,29 @@ pub struct UpdateSettingsBody {
     withdrawal_markup_per_sack: Option<i64>,
     #[schema(example = 350)]
     drying_cleaning_fee_per_sack: Option<i64>,
+    shareholder_ids: Option<Vec<Uuid>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i32>, example = 2)]
+    buyer_payment_business_days: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i32>, example = 3)]
+    producer_payment_business_days: Option<Option<i32>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ShareholderData {
+    partner_id: Uuid,
+    #[schema(required = true, example = "Marco Antonio Martins Ramos")]
+    partner_name: Option<String>,
+}
+
+impl From<&Shareholder> for ShareholderData {
+    fn from(shareholder: &Shareholder) -> Self {
+        Self {
+            partner_id: shareholder.partner_id,
+            partner_name: shareholder.partner_name.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -27,13 +52,21 @@ pub struct SettingsData {
     withdrawal_markup_per_sack: i64,
     #[schema(required = true, example = 350)]
     drying_cleaning_fee_per_sack: Option<i64>,
+    shareholders: Vec<ShareholderData>,
+    #[schema(required = true, example = 2)]
+    buyer_payment_business_days: Option<i32>,
+    #[schema(required = true, example = 3)]
+    producer_payment_business_days: Option<i32>,
 }
 
-impl From<&Settings> for SettingsData {
-    fn from(settings: &Settings) -> Self {
+impl SettingsData {
+    fn new(settings: &Settings, shareholders: &[Shareholder]) -> Self {
         Self {
             withdrawal_markup_per_sack: settings.withdrawal_markup_per_sack(),
             drying_cleaning_fee_per_sack: settings.drying_cleaning_fee_per_sack(),
+            shareholders: shareholders.iter().map(ShareholderData::from).collect(),
+            buyer_payment_business_days: settings.buyer_payment_business_days(),
+            producer_payment_business_days: settings.producer_payment_business_days(),
         }
     }
 }
@@ -50,7 +83,7 @@ pub struct SettingsBody {
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00 and no drying and cleaning fee)", body = SettingsBody),
+        (status = 200, description = "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, and no payment terms); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him", body = SettingsBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member of the company (`forbidden`)", body = ErrorBody),
@@ -61,11 +94,11 @@ pub async fn get(
     State(finance): FinanceState,
     actor: Actor,
 ) -> Result<Json<SettingsBody>, UseCaseError> {
-    let response = GetSettingsUseCase::new(finance.repositories.clone())
+    let response = GetSettingsUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, GetSettingsRequest)
         .await?;
     Ok(Json(SettingsBody {
-        data: SettingsData::from(&response.data),
+        data: SettingsData::new(&response.data, &response.shareholders),
     }))
 }
 
@@ -77,15 +110,16 @@ pub async fn get(
     security(("session" = [])),
     request_body(
         content = UpdateSettingsBody,
-        description = "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables"
+        description = "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term"
     ),
     responses(
         (status = 200, description = "The settings with the changes", body = SettingsBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only the owner (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "A sócio that isn't a partner of the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A waiting withdrawal changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A negative value (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "A negative value, or a payment term below 0 or above 365 (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -100,10 +134,13 @@ pub async fn update(
             UpdateSettingsRequest {
                 withdrawal_markup_per_sack: body.withdrawal_markup_per_sack,
                 drying_cleaning_fee_per_sack: body.drying_cleaning_fee_per_sack,
+                shareholder_ids: body.shareholder_ids,
+                buyer_payment_business_days: body.buyer_payment_business_days,
+                producer_payment_business_days: body.producer_payment_business_days,
             },
         )
         .await?;
     Ok(Json(SettingsBody {
-        data: SettingsData::from(&response.data),
+        data: SettingsData::new(&response.data, &response.shareholders),
     }))
 }

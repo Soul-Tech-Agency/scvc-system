@@ -130,7 +130,7 @@ mod tests {
     use shared_kernel::value_objects::MovementKind;
 
     use super::*;
-    use crate::application::queries::balance::BalanceKey;
+    use crate::application::queries::balance::{BalanceKey, GrainBalanceSummary};
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
     use crate::application::repositories::traits::movement_repository::{
         MovementRecords, MovementRepository,
@@ -145,7 +145,9 @@ mod tests {
     use crate::infra::database::harvest_repository::PgHarvestRepository;
     use crate::infra::database::movement_repository::PgMovementRepository;
     use crate::infra::database::product_repository::PgProductRepository;
-    use crate::infra::database::queries::{find_balances, find_harvests, find_products};
+    use crate::infra::database::queries::{
+        find_balances, find_grain_balances, find_harvests, find_products,
+    };
     use crate::infra::database::testing::{action, migrate};
 
     fn records(saved: &[Movement]) -> MovementRecords {
@@ -363,6 +365,81 @@ mod tests {
         assert_eq!(harvests[0].crop, "soybean");
         assert_eq!(balances[&kept], 500);
         assert_eq!(balances[&missing], 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn finds_the_grain_balances_above_zero_of_the_company_per_harvest(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let products = PgProductRepository::new(pool.clone());
+        let soybean = soybean(company_id);
+        let diesel = diesel(company_id);
+        let other = crate::application::usecases::fixtures::soybean(Uuid::now_v7());
+        for product in [&soybean, &diesel, &other] {
+            products
+                .register(product, &action(product.id()))
+                .await
+                .unwrap();
+        }
+        let harvests = PgHarvestRepository::new(pool.clone());
+        let current = soybean_harvest(company_id);
+        let previous = crate::application::usecases::fixtures::harvest(
+            company_id,
+            "Soja 2024/25",
+            crate::enterprise::value_objects::crop::Crop::Soybean,
+            "2024-09-01",
+            "2025-04-30",
+        );
+        let elsewhere = soybean_harvest(other.company_id());
+        for harvest in [&current, &previous, &elsewhere] {
+            harvests
+                .register(harvest, &action(harvest.id()))
+                .await
+                .unwrap();
+        }
+        let (marco, joao) = (Uuid::now_v7(), Uuid::now_v7());
+        enter(&pool, &soybean, None, Some(current.id()), 60_000, 0).await;
+        enter(&pool, &soybean, Some(marco), Some(current.id()), 120_000, 0).await;
+        enter(&pool, &soybean, Some(joao), Some(previous.id()), 30_000, 0).await;
+        enter(&pool, &soybean, Some(joao), None, 6_000, 0).await;
+        enter(&pool, &diesel, None, None, 1_000, 600).await;
+        enter(&pool, &other, None, Some(elsewhere.id()), 9_000, 0).await;
+        sqlx::query(
+            "UPDATE inventory.stock_balances SET quantity = 0, value = 0
+             WHERE product_id = $1 AND owner_id IS NULL",
+        )
+        .bind(soybean.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let in_current = find_grain_balances(&pool, company_id, Some(current.id()))
+            .await
+            .unwrap();
+        let all = find_grain_balances(&pool, company_id, None).await.unwrap();
+
+        assert_eq!(
+            in_current,
+            vec![GrainBalanceSummary {
+                product_id: soybean.id(),
+                owner_id: Some(marco),
+                harvest_id: Some(current.id()),
+                quantity: 120_000,
+            }]
+        );
+        let mut found: Vec<(Option<Uuid>, Option<Uuid>, i64)> = all
+            .iter()
+            .map(|balance| (balance.owner_id, balance.harvest_id, balance.quantity))
+            .collect();
+        found.sort();
+        let mut expected = vec![
+            (Some(marco), Some(current.id()), 120_000),
+            (Some(joao), Some(previous.id()), 30_000),
+            (Some(joao), None, 6_000),
+        ];
+        expected.sort();
+        assert_eq!(found, expected);
+        assert!(all.iter().all(|balance| balance.product_id == soybean.id()));
     }
 
     #[sqlx::test(migrations = false)]

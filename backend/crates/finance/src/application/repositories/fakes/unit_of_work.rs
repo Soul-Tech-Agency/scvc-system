@@ -475,6 +475,23 @@ impl UnitOfWork for FakeFinance {
             {
                 current.set_drying_cleaning_fee(fee).unwrap();
             }
+            if change.before.shareholder_ids() != change.after.shareholder_ids() {
+                current.set_shareholders(change.after.shareholder_ids().to_vec());
+            }
+            if change.before.buyer_payment_business_days()
+                != change.after.buyer_payment_business_days()
+            {
+                current
+                    .set_buyer_payment_days(change.after.buyer_payment_business_days())
+                    .unwrap();
+            }
+            if change.before.producer_payment_business_days()
+                != change.after.producer_payment_business_days()
+            {
+                current
+                    .set_producer_payment_days(change.after.producer_payment_business_days())
+                    .unwrap();
+            }
             state
                 .settings
                 .retain(|stored| stored.company_id() != company_id);
