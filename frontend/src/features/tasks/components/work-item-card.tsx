@@ -1,0 +1,39 @@
+import type { ReactNode } from "react";
+
+import { Button } from "@/components/ui/button";
+
+import { TextLink } from "./text-link";
+
+export function WorkItemCard({
+  id,
+  title,
+  href,
+  context,
+  badges,
+  dateLine,
+  action,
+}: {
+  id: string;
+  title: string;
+  href: string;
+  context: ReactNode;
+  badges?: ReactNode;
+  dateLine: ReactNode;
+  action?: { label: string; name: string; onClick: () => void };
+}) {
+  return (
+    <li className="flex min-h-18 flex-col gap-2 rounded-lg border p-4">
+      <TextLink href={href} data-work-item={id} className="line-clamp-3 self-start text-base">
+        {title}
+      </TextLink>
+      <p className="text-sm text-muted-foreground">{context}</p>
+      {badges ? <div className="flex flex-wrap gap-2">{badges}</div> : null}
+      <p className="text-sm">{dateLine}</p>
+      {action ? (
+        <Button type="button" variant="outline" aria-label={action.name} className="h-11 w-full" onClick={action.onClick}>
+          {action.label}
+        </Button>
+      ) : null}
+    </li>
+  );
+}

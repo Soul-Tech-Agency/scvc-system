@@ -1,0 +1,91 @@
+import { formatCount } from "@/lib/formatters";
+
+import type { ObservationSituation } from "../api/observations";
+import type { Person, Priority, TaskSituation, TaskStatus } from "../api/tasks";
+
+export const TASKS_PATH = "/tarefas";
+export const NEW_TASK_PATH = "/tarefas/nova";
+export const MY_TASKS_PATH = "/tarefas/minhas";
+export const SUMMARY_PATH = "/tarefas/resumo";
+export const AREAS_PATH = "/tarefas/areas";
+export const NEW_SECTOR_PATH = "/tarefas/setores/novo";
+export const OBSERVATIONS_PATH = "/tarefas/observacoes";
+export const NEW_OBSERVATION_PATH = "/tarefas/observacoes/nova";
+
+export const taskHref = (id: string) => `${TASKS_PATH}/${id}`;
+export const editTaskHref = (id: string) => `${TASKS_PATH}/${id}/editar`;
+export const sectorHref = (id: string) => `/tarefas/setores/${id}`;
+export const observationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}`;
+export const editObservationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}/editar`;
+export const auditHref = (entity: string, id: string) => `/auditoria/alteracoes?entidade=${entity}&registro=${id}`;
+
+export const FORMER_MEMBER_SUFFIX = "(não é mais membro)";
+export const UNKNOWN_PERSON = "Pessoa sem nome disponível";
+export const NETWORK_TEXT = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+export const REFRESH_LABEL = "Atualizar";
+export const RETRY_LABEL = "Tentar de novo";
+export const TEXT_MAX = 200;
+export const LONG_TEXT_MAX = 2000;
+export const TOO_LONG = "Use até 200 caracteres.";
+export const LONG_TOO_LONG = "Use até 2.000 caracteres.";
+
+export function personName(person: Person): string {
+  const name = person.name ?? UNKNOWN_PERSON;
+  return person.member ? name : `${name} ${FORMER_MEMBER_SUFFIX}`;
+}
+
+export function peopleText(people: readonly Person[]): string {
+  return people.map(personName).join(", ");
+}
+
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  to_do: "A fazer",
+  in_progress: "Em andamento",
+  done: "Concluída",
+  canceled: "Cancelada",
+};
+
+export const TASK_SITUATION_LABELS: Record<TaskSituation, string> = {
+  on_schedule: "Em dia",
+  due_today: "Vence hoje",
+  overdue: "Atrasada",
+  on_time: "No prazo",
+  late: "Com atraso",
+};
+
+export const PRIORITY_LABELS: Record<Priority, string> = {
+  high: "Alta",
+  medium: "Média",
+  low: "Baixa",
+};
+
+export const OBSERVATION_SITUATION_LABELS: Record<ObservationSituation, string> = {
+  ok: "OK",
+  done: "Feito",
+  minor: "Leve",
+  moderate: "Média",
+  severe: "Grave",
+};
+
+export function daysText(days: number): string {
+  return days === 1 ? "1 dia" : `${formatCount(days)} dias`;
+}
+
+export function situationText(situation: TaskSituation, daysLate: number | null): string {
+  const label = TASK_SITUATION_LABELS[situation];
+  return daysLate !== null && daysLate > 0 && (situation === "overdue" || situation === "late")
+    ? `${label} · ${daysText(daysLate)}`
+    : label;
+}
+
+export function taskCountText(count: number): string {
+  return count === 1 ? "1 tarefa" : `${formatCount(count)} tarefas`;
+}
+
+export function frequencyText(days: number): string {
+  return days === 1 ? "Todo dia" : `A cada ${formatCount(days)} dias`;
+}
+
+export function isOpen(status: TaskStatus): boolean {
+  return status === "to_do" || status === "in_progress";
+}
