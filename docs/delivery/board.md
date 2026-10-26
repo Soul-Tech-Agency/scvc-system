@@ -47,3 +47,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Docs: audit/CLAUDE.md is ~16 KB, over the 8 KB index limit (split into topic files) | — | idea | — | — | PO |
 | #39 slice 3 finance: planting_id on titles/transactions, PlantingDirectory (removed -> 404, name kept), find_planting_expenses; align finance integration.md; replace the empty FinancePlantingExpenses adapter | — | ready (spec exists) | — | — | backend finance + Integration |
 | Backend: a workspace-wide check that every routed GET is in the OpenAPI spec (security info, defense in depth) | — | idea | — | — | backend Integration |
+| #58 slice 1 (frontend): hide the grain merchant's screens on a farm | — | waiting for the user: production query result | — | docs/ops/farm-grain-merchant-records.sql run on production | frontend Integration |
+| #58 slice 2 (frontend): the farm's read-only harvest position | Frontend Developer Pincel | in progress | main checkout | — | frontend QA |
