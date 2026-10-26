@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::crop::Crop;
+use crate::enterprise::value_objects::harvest_season::HarvestSeason;
 use crate::enterprise::value_objects::text::NAME;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,6 +12,7 @@ pub struct Harvest {
     company_id: Uuid,
     name: String,
     crop: Crop,
+    season: Option<HarvestSeason>,
     starts_on: NaiveDate,
     ends_on: NaiveDate,
     created_at: DateTime<Utc>,
@@ -22,6 +24,7 @@ pub struct HarvestRecord {
     pub company_id: Uuid,
     pub name: String,
     pub crop: Crop,
+    pub season: Option<HarvestSeason>,
     pub starts_on: NaiveDate,
     pub ends_on: NaiveDate,
     pub created_at: DateTime<Utc>,
@@ -54,6 +57,7 @@ impl Harvest {
             company_id,
             name,
             crop,
+            season: None,
             starts_on,
             ends_on,
             created_at: Utc::now(),
@@ -70,6 +74,7 @@ impl Harvest {
             company_id: record.company_id,
             name,
             crop: record.crop,
+            season: record.season,
             starts_on: record.starts_on,
             ends_on: record.ends_on,
             created_at: record.created_at,
@@ -91,6 +96,10 @@ impl Harvest {
 
     pub fn crop(&self) -> Crop {
         self.crop
+    }
+
+    pub fn season(&self) -> Option<HarvestSeason> {
+        self.season
     }
 
     pub fn starts_on(&self) -> NaiveDate {
@@ -121,6 +130,7 @@ impl Harvest {
         self.id != other.id
             && self.company_id == other.company_id
             && self.crop == other.crop
+            && self.season == other.season
             && !self.is_removed()
             && !other.is_removed()
             && self.starts_on <= other.ends_on
@@ -131,7 +141,7 @@ impl Harvest {
         DomainError::Rule {
             code: "harvest_overlap",
             message: format!(
-                "O período se sobrepõe ao da safra {}, da mesma cultura.",
+                "O período se sobrepõe ao da safra {}, da mesma cultura e do mesmo tipo.",
                 self.name
             ),
         }
@@ -151,6 +161,10 @@ impl Harvest {
         self.starts_on = starts_on;
         self.ends_on = ends_on;
         Ok(())
+    }
+
+    pub fn change_season(&mut self, season: Option<HarvestSeason>) {
+        self.season = season;
     }
 
     pub fn remove(&mut self) {
@@ -232,6 +246,33 @@ mod tests {
         assert!(!soybean.overlaps(&corn));
         assert!(!soybean.overlaps(&elsewhere));
         assert!(!soybean.overlaps(&soybean));
+    }
+
+    #[test]
+    fn harvests_of_the_same_crop_and_different_types_may_overlap_and_no_type_is_a_type_of_its_own()
+    {
+        let company_id = Uuid::now_v7();
+        let mut summer = harvest(company_id, Crop::Corn, "2025-09-01", "2026-07-31");
+        summer.change_season(Some(HarvestSeason::First));
+        let mut second = harvest(company_id, Crop::Corn, "2026-01-01", "2026-08-31");
+        second.change_season(Some(HarvestSeason::Second));
+        let mut another_second = harvest(company_id, Crop::Corn, "2026-03-01", "2026-09-30");
+        another_second.change_season(Some(HarvestSeason::Second));
+        let untyped = harvest(company_id, Crop::Corn, "2026-01-01", "2026-08-31");
+        let another_untyped = harvest(company_id, Crop::Corn, "2026-02-01", "2026-03-31");
+
+        assert!(!summer.overlaps(&second));
+        assert!(second.overlaps(&another_second));
+        assert!(!untyped.overlaps(&second));
+        assert!(untyped.overlaps(&another_untyped));
+    }
+
+    #[test]
+    fn a_new_harvest_has_no_type() {
+        assert_eq!(
+            harvest(Uuid::now_v7(), Crop::Corn, "2025-09-01", "2026-07-31").season(),
+            None
+        );
     }
 
     #[test]

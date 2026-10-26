@@ -1,6 +1,7 @@
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 
 use crate::enterprise::value_objects::crop::Crop;
+use crate::enterprise::value_objects::harvest_season::HarvestSeason;
 use crate::enterprise::value_objects::movement::origin::OriginKind;
 use crate::enterprise::value_objects::product::category::ProductCategory;
 use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
@@ -83,6 +84,14 @@ pub fn purpose(purpose: TransferPurpose) -> &'static str {
         TransferPurpose::Purchase => "Compra",
         TransferPurpose::Sale => "Venda",
         TransferPurpose::Correction => "Correção",
+    }
+}
+
+pub fn season(season: HarvestSeason) -> &'static str {
+    match season {
+        HarvestSeason::First => "1ª safra (verão)",
+        HarvestSeason::Second => "2ª safra (safrinha)",
+        HarvestSeason::Third => "3ª safra (inverno)",
     }
 }
 

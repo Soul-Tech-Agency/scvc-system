@@ -38,6 +38,7 @@ macro_rules! text_enum {
 }
 
 pub mod crop;
+pub mod harvest_season;
 pub mod movement;
 pub mod period;
 pub mod product;

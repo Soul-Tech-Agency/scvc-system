@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::enterprise::value_objects::crop::Crop;
+use crate::enterprise::value_objects::harvest_season::HarvestSeason;
 use crate::enterprise::value_objects::movement::origin::OriginKind;
 use crate::enterprise::value_objects::product::category::ProductCategory;
 use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
@@ -96,6 +97,7 @@ struct HarvestRow {
     id: Uuid,
     name: String,
     crop: String,
+    season: Option<String>,
     starts_on: NaiveDate,
     ends_on: NaiveDate,
     created_at: DateTime<Utc>,
@@ -107,7 +109,7 @@ async fn harvests(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<HarvestRow> = sqlx::query_as(
-        "SELECT id, name, crop, starts_on, ends_on, created_at, deleted_at
+        "SELECT id, name, crop, season, starts_on, ends_on, created_at, deleted_at
          FROM inventory.harvests
          WHERE company_id = $1
          ORDER BY created_at, id",
@@ -120,6 +122,7 @@ async fn harvests(
         "Id",
         "Nome",
         "Cultura",
+        "Tipo",
         "Início",
         "Fim",
         "Criada em",
@@ -127,10 +130,19 @@ async fn harvests(
     ]);
     for row in rows {
         let crop: Crop = row.crop.parse().map_err(corrupt)?;
+        let season = row
+            .season
+            .as_deref()
+            .map(str::parse::<HarvestSeason>)
+            .transpose()
+            .map_err(corrupt)?;
         csv.row([
             CsvField::uuid(row.id),
             CsvField::text(row.name),
             CsvField::text(labels::crop(crop)),
+            season
+                .map(|season| CsvField::text(labels::season(season)))
+                .unwrap_or_default(),
             CsvField::date(row.starts_on),
             CsvField::date(row.ends_on),
             CsvField::date_time(row.created_at),
@@ -892,19 +904,24 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn exports_the_harvests_with_the_removed_ones(pool: PgPool) {
         let s = scenario(&pool).await;
+        sqlx::query("UPDATE inventory.harvests SET season = 'second' WHERE id = $1")
+            .bind(s.harvest)
+            .execute(&pool)
+            .await
+            .unwrap();
 
         let files = export_company(&pool, s.company).await.unwrap();
 
         assert_eq!(
             file(&files, "estoque/safras.csv"),
             csv(&[
-                "Id;Nome;Cultura;Início;Fim;Criada em;Removida em".to_string(),
+                "Id;Nome;Cultura;Tipo;Início;Fim;Criada em;Removida em".to_string(),
                 format!(
-                    "{};Soja 2025/26;Soja;01/09/2025;30/04/2026;01/03/2026 09:10;",
+                    "{};Soja 2025/26;Soja;2ª safra (safrinha);01/09/2025;30/04/2026;01/03/2026 09:10;",
                     s.harvest
                 ),
                 format!(
-                    "{};Soja 2024/25;Soja;01/09/2024;30/04/2025;01/03/2026 09:11;\
+                    "{};Soja 2024/25;Soja;;01/09/2024;30/04/2025;01/03/2026 09:11;\
                      02/03/2026 09:00",
                     s.old_harvest
                 ),
@@ -1148,7 +1165,7 @@ mod tests {
                 ),
                 (
                     "estoque/safras.csv",
-                    "Id;Nome;Cultura;Início;Fim;Criada em;Removida em",
+                    "Id;Nome;Cultura;Tipo;Início;Fim;Criada em;Removida em",
                 ),
                 (
                     "estoque/movimentos.csv",
@@ -1405,7 +1422,7 @@ mod tests {
         let mut expected_products =
             vec!["Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em".to_string()];
         let mut expected_harvests =
-            vec!["Id;Nome;Cultura;Início;Fim;Criada em;Removida em".to_string()];
+            vec!["Id;Nome;Cultura;Tipo;Início;Fim;Criada em;Removida em".to_string()];
         for (index, (_, written)) in names.iter().enumerate() {
             expected_products.push(format!(
                 "{};{written};Outros;;un;01/03/2026 09:0{index};",
@@ -1413,7 +1430,7 @@ mod tests {
             ));
             let year = 2000 + index;
             expected_harvests.push(format!(
-                "{};{written};Soja;01/09/{year};31/12/{year};01/03/2026 09:0{index};",
+                "{};{written};Soja;;01/09/{year};31/12/{year};01/03/2026 09:0{index};",
                 harvests[index]
             ));
         }

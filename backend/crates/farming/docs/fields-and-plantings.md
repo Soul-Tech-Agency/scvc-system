@@ -10,7 +10,7 @@ A fazenda of the company (Paraúna...). Optional: a company with one fazenda nee
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| name | `String` | required; unique within the company among propriedades not removed |
+| name | `String` | required; unique within the company among propriedades not removed; case-sensitive, as safras' names |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
@@ -23,7 +23,7 @@ A talhão: a plot of the farm.
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | property_id | `Option<Uuid>` | a propriedade of the company, not removed; `None` = no propriedade |
-| name | `String` | required; unique among the talhões not removed of the same propriedade (or, without one, among those without one) |
+| name | `String` | required; unique among the talhões not removed of the same propriedade (or, without one, among those without one); case-sensitive |
 | area_m2 | `i64` | required; greater than 0; the area in square meters (see Area) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
@@ -95,6 +95,10 @@ A plantio: one talhão in one safra (an `inventory` `Harvest`, which gives the c
 | `property_in_use` | 422 | A propriedade já tem talhões e não pode ser apagada. | property `purge` of one a talhão uses or used |
 | `field_in_use` | 422 | O talhão já tem plantios e não pode ser apagado. | field `purge` of a talhão with plantios |
 | `planting_in_use` | 422 | O plantio já tem aplicações, colheitas ou despesas e não pode ser removido. | planting `remove` or `purge` (see Usecases) |
+
+A planting `register` on a removed talhão answers 422 `field_removed`. `GET /plantings` keeps listing the plantios of a removed talhão (history stays).
+
+In slice 1 `planting_in_use` looks only at `finance`'s expenses (`FinanceDirectory.planting_expenses`); applications and colheitas join it in slices 2 and 4. A plantio whose only expense was removed can be purged; the purge is soft (see Usecases), so that removed title or transaction keeps pointing at it.
 
 An area of 0 or below is `invalid` on `area_m2` ("Informe a área do talhão."); a planted area above the talhão's is `invalid` on `planted_area_m2` ("A área plantada não pode passar da área do talhão.").
 

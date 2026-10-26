@@ -16,7 +16,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Query | Returns | Used by |
 |---|---|---|
-| `find_plantings(company_id, ids)` | `Vec<PlantingSummary>` (`id`, `field_id`, `field_name`, `property_name`, `harvest_id`) of the plantios that exist and aren't removed | `finance`, through its `PlantingDirectory` port (to check the plantio of an expense and to name it) |
+| `find_plantings(company_id, ids)` | `Vec<PlantingSummary>` (`id`, `field_id`, `field_name`, `property_name`, `harvest_id`, `removed`) of the plantios that exist, removed and purged ones included (a purge is soft) | `finance`, through its `PlantingDirectory` port: it refuses a `removed` plantio when it checks an expense's plantio, and uses the name otherwise, so a removed expense keeps its `planting_name` |
 | `export_company(company_id)` | the company's files for its data export, in `lavoura/`: `propriedades.csv`, `talhoes.csv` (the area in hectares, with 4 decimals), `plantios.csv`, `aplicacoes.csv` (with the stock status in words, as the screen shows it), `itens_das_aplicacoes.csv` (the dose with its unit, the quantity in the product's smallest unit, the cost), and `colheitas.csv` (weights in kg), removed and canceled records included, in the format of `crates/data_export/docs/contents-and-format.md`; it reads a removed company; none for a company without propriedades or talhões | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
