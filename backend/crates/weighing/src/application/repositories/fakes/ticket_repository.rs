@@ -278,7 +278,10 @@ impl TicketRepository for FakeStore {
             *self.participant_aliases.lock().unwrap() = snapshot.1.clone();
             *self.discount_aliases.lock().unwrap() = snapshot.2.clone();
         };
-        let resolved = self.resolve(candidates);
+        let mut resolved = self.resolve(candidates);
+        if let Some(change) = self.aliases_on_write.lock().unwrap().take() {
+            change(&mut resolved);
+        }
         let admission = match admit(&resolved) {
             Ok(admission) => admission,
             Err(error) => {
@@ -309,11 +312,6 @@ impl TicketRepository for FakeStore {
         candidates: &TicketAliases,
         apply: &Admit<'_>,
     ) -> Result<Ticket, RepositoryError> {
-        if let Some(rival) = self.product_alias_on_resend.lock().unwrap().take() {
-            let mut aliases = self.product_aliases.lock().unwrap();
-            aliases.retain(|alias| alias.external_id() != rival.external_id());
-            aliases.push(rival);
-        }
         let snapshot = (
             self.product_aliases.lock().unwrap().clone(),
             self.participant_aliases.lock().unwrap().clone(),
@@ -324,7 +322,10 @@ impl TicketRepository for FakeStore {
             *self.participant_aliases.lock().unwrap() = snapshot.1.clone();
             *self.discount_aliases.lock().unwrap() = snapshot.2.clone();
         };
-        let resolved = self.resolve(candidates);
+        let mut resolved = self.resolve(candidates);
+        if let Some(change) = self.aliases_on_write.lock().unwrap().take() {
+            change(&mut resolved);
+        }
         let admission = match apply(&resolved) {
             Ok(admission) => admission,
             Err(error) => {

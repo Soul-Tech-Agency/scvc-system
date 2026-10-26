@@ -277,7 +277,22 @@ fn resent_changes(
     })
 }
 
-fn resend_error(error: DomainError) -> UseCaseError {
+fn keep(failure: &Mutex<Option<DomainError>>, error: &DomainError) {
+    if let Ok(mut failure) = failure.lock() {
+        *failure = Some(match error {
+            DomainError::Invalid { field, message } => DomainError::Invalid {
+                field,
+                message: message.clone(),
+            },
+            DomainError::Rule { code, message } => DomainError::Rule {
+                code,
+                message: message.clone(),
+            },
+        });
+    }
+}
+
+fn domain_error(error: DomainError) -> UseCaseError {
     match error {
         DomainError::Rule {
             code: "ticket_in_stock",
@@ -463,14 +478,18 @@ impl RegisterTicketUseCase {
 
         let candidates = candidates(company_id, &import)?;
         let fingerprint = import.fingerprint();
-        let admission = |aliases: &TicketAliases| admit(actor, &import, &fingerprint, aliases);
-        match self
+        let failure = Mutex::new(None);
+        let admission = |aliases: &TicketAliases| {
+            admit(actor, &import, &fingerprint, aliases).inspect_err(|error| keep(&failure, error))
+        };
+        let result = self
             .ticket_repository
             .register(&candidates, &admission)
-            .await
-        {
-            Ok(ticket) => self.respond(ticket, true).await,
-            Err(RepositoryError::Conflict(constraint)) => {
+            .await;
+        match (result, failure.into_inner().ok().flatten()) {
+            (Ok(ticket), _) => self.respond(ticket, true).await,
+            (Err(_), Some(error)) => Err(domain_error(error)),
+            (Err(RepositoryError::Conflict(constraint)), None) => {
                 match self.existing(company_id, &import).await? {
                     Some(existing) => {
                         self.respond(self.resend(actor, existing, &import).await?, false)
@@ -479,7 +498,7 @@ impl RegisterTicketUseCase {
                     None => Err(RepositoryError::Conflict(constraint).into()),
                 }
             }
-            Err(error) => Err(error.into()),
+            (Err(error), None) => Err(error.into()),
         }
     }
 
@@ -523,29 +542,17 @@ impl RegisterTicketUseCase {
         match ticket.clone().resend(&fingerprint, changes) {
             Ok(Some(_)) => {}
             Ok(None) => return Ok(ticket),
-            Err(error) => return Err(resend_error(error)),
+            Err(error) => return Err(domain_error(error)),
         }
         let failure = Mutex::new(None);
         let apply = |aliases: &TicketAliases| {
-            amend(actor, &ticket, import, &fingerprint, aliases, &previous).inspect_err(|error| {
-                if let Ok(mut failure) = failure.lock() {
-                    *failure = Some(match error {
-                        DomainError::Invalid { field, message } => DomainError::Invalid {
-                            field,
-                            message: message.clone(),
-                        },
-                        DomainError::Rule { code, message } => DomainError::Rule {
-                            code,
-                            message: message.clone(),
-                        },
-                    });
-                }
-            })
+            amend(actor, &ticket, import, &fingerprint, aliases, &previous)
+                .inspect_err(|error| keep(&failure, error))
         };
         let result = self.ticket_repository.resend(&candidates, &apply).await;
         match (result, failure.into_inner().ok().flatten()) {
             (Ok(ticket), _) => Ok(ticket),
-            (Err(_), Some(error)) => Err(resend_error(error)),
+            (Err(_), Some(error)) => Err(domain_error(error)),
             (Err(error), None) => Err(error.into()),
         }
     }
@@ -1228,9 +1235,11 @@ mod tests {
     async fn a_resend_whose_codes_resolve_to_other_aliases_in_the_write_is_a_conflict() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Posted).await;
-        world.store.replace_product_alias_on_resend(
-            ProductAlias::new(world.company_id, world.scale.id(), "3", Some("SOJA")).unwrap(),
-        );
+        let rival =
+            ProductAlias::new(world.company_id, world.scale.id(), "3", Some("SOJA")).unwrap();
+        world
+            .store
+            .change_aliases_on_write(move |aliases| aliases.product = Some(rival));
         let mut request = world.request();
         request.scale_code = "48299".into();
 
@@ -1239,6 +1248,26 @@ mod tests {
             other => panic!("expected ticket_in_stock, got {:?}", other.err()),
         }
         assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_register_whose_codes_do_not_resolve_in_the_write_is_invalid() {
+        let world = World::new().linked();
+        world
+            .store
+            .change_aliases_on_write(|aliases| aliases.product = None);
+
+        match usecase(&world)
+            .handle(&scale_key(&world), world.request())
+            .await
+        {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => {
+                assert_eq!(field, "aliases")
+            }
+            other => panic!("expected an invalid aliases error, got {:?}", other.err()),
+        }
+        assert!(world.store.tickets().is_empty());
         assert!(world.store.actions().is_empty());
     }
 
