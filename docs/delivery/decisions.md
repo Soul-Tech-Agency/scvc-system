@@ -92,3 +92,4 @@ Append-only log of user decisions.
 - L-1 (a race loser keeps a session until the purge reaches auth): accepted and documented; reach is limited (no company can be opened by an unconfirmed user) and it closes with the purge.
 - I-1 (the decided claim message tells that a CPF has a pending sign-up): accepted; wording decided by the user, bounded by the per-IP budget.
 - I-2 (pre-existing: an unproven e-mail on a WhatsApp sign-up becomes a login channel): open question to the user, proposed backlog item "an e-mail logs in only after a code to it has been confirmed".
+- **User decision (2026-10-26): approved I-2.** An e-mail is a login channel only after a code sent to it has been confirmed. Owner: Product Owner writes the rule and the criteria; built together with the M-1 fix.
