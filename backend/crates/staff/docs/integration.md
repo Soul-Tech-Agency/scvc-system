@@ -4,6 +4,7 @@
 
 - `Employee` and `TimePunch` have a `version` (see Concurrency in `backend/docs/database.md`).
 - Adding, changing, or disregarding a punch, and closing or reopening a month, lock the employee's row (`FOR UPDATE`) first, so a closing never races an adjustment of the same month. An own punch locks it too, so two taps at once are written one after the other.
+- The order of a punch and a closing (see A closed month never changes in `docs/time-clock.md`) is decided under that lock. An own punch takes its time after reading the closed months, and re-checks them under the lock: a month closed meanwhile answers 409 `conflict`, and the employee punches again. A closing re-checks under the lock that no punch was recorded at or after its time: if one was, it answers 409 `conflict`, and the manager closes again.
 
 ## Ports
 
@@ -14,6 +15,8 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `PartnerDirectory` | `find(company_id, ids)`: the `name`, `document`, and `types` of the partners that exist and aren't removed | `party::find_partners` and `party::find_partner_details` |
 | `MembershipDirectory` | `is_member(company_id, user_id)`; `phones(company_id, user_ids)`: each linked account's phone, for the members among them; `user_names(user_ids)`: the names of the users who adjusted, closed, or reopened (users not removed, members or not) | `party::find_membership`, `party::find_member_contacts`, and `party::find_user_contacts` |
 | `CompanyDirectory` | `find(company_id)`: the company's `name` and `document`, for the sheet's header | `party::find_companies` |
+
+Internal, not implemented by `app`: the `Clock` trait (`application/ports/clock.rs`), the server's time of an own punch. The router builds its system implementation (`infra/clock.rs`); tests use a fixed one.
 
 ## Gateways
 

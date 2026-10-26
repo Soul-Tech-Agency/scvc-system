@@ -1,0 +1,222 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use super::store::{FakeStore, conflict, paginate};
+use crate::application::repositories::traits::time_punch_repository::{
+    PunchFilter, TimePunchRepository, ValidSpan,
+};
+use crate::enterprise::entities::time_punch::TimePunch;
+use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
+use crate::enterprise::value_objects::month::Month;
+
+impl FakeStore {
+    fn adjusted(&self, punch_id: Uuid) -> bool {
+        self.adjustments().iter().any(|adjustment| {
+            adjustment.punch_id() == punch_id && adjustment.kind().marks_adjusted()
+        })
+    }
+
+    fn guard(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        closed_months: Option<&[Month]>,
+    ) -> Result<(), RepositoryError> {
+        if !self.employee_is_live(company_id, employee_id) {
+            return Err(conflict("staff.employees"));
+        }
+        if closed_months.is_some_and(|months| {
+            let mut expected = months.to_vec();
+            expected.sort();
+            expected != self.open_months(employee_id)
+        }) {
+            return Err(conflict("staff.time_sheet_closings"));
+        }
+        Ok(())
+    }
+}
+
+fn sorted(mut punches: Vec<TimePunch>) -> Vec<TimePunch> {
+    punches.sort_by_key(|punch| (punch.punched_at(), punch.id()));
+    punches
+}
+
+fn chain_start(sorted_punches: &[TimePunch], from: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let valid: Vec<DateTime<Utc>> = sorted_punches
+        .iter()
+        .filter(|punch| !punch.disregarded() && punch.punched_at() < from)
+        .map(TimePunch::punched_at)
+        .collect();
+    valid
+        .iter()
+        .enumerate()
+        .filter(|(index, at)| *index == 0 || **at - valid[*index - 1] > chrono::Duration::hours(24))
+        .map(|(_, at)| *at)
+        .max()
+}
+
+#[async_trait]
+impl TimePunchRepository for FakeStore {
+    async fn find_by_id(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TimePunch>, RepositoryError> {
+        Ok(self
+            .punch(id)
+            .filter(|punch| punch.company_id() == company_id))
+    }
+
+    async fn has_punches(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self
+            .punches()
+            .iter()
+            .any(|punch| punch.company_id() == company_id && punch.employee_id() == employee_id))
+    }
+
+    async fn valid_span(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Option<ValidSpan>, RepositoryError> {
+        let times: Vec<DateTime<Utc>> = self
+            .punches()
+            .iter()
+            .filter(|punch| {
+                punch.company_id() == company_id
+                    && punch.employee_id() == employee_id
+                    && !punch.disregarded()
+            })
+            .map(TimePunch::punched_at)
+            .collect();
+        Ok(times
+            .iter()
+            .min()
+            .zip(times.iter().max())
+            .map(|(first, last)| ValidSpan {
+                first: *first,
+                last: *last,
+            }))
+    }
+
+    async fn for_pairing(
+        &self,
+        company_id: Uuid,
+        employee_ids: &[Uuid],
+        from: DateTime<Utc>,
+        to: Option<DateTime<Utc>>,
+    ) -> Result<Vec<TimePunch>, RepositoryError> {
+        let of_company: Vec<TimePunch> = self
+            .punches()
+            .into_iter()
+            .filter(|punch| {
+                punch.company_id() == company_id && employee_ids.contains(&punch.employee_id())
+            })
+            .collect();
+        let mut loaded = Vec::new();
+        for employee_id in employee_ids {
+            let own = sorted(
+                of_company
+                    .iter()
+                    .filter(|punch| punch.employee_id() == *employee_id)
+                    .cloned()
+                    .collect(),
+            );
+            let start = chain_start(&own, from).unwrap_or(from);
+            loaded.extend(own.into_iter().filter(|punch| {
+                punch.punched_at() >= start && to.is_none_or(|to| punch.punched_at() < to)
+            }));
+        }
+        Ok(sorted(loaded))
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &PunchFilter,
+        page: &PageRequest,
+    ) -> Result<Page<TimePunch>, RepositoryError> {
+        let punches = sorted(
+            self.punches()
+                .into_iter()
+                .filter(|punch| punch.company_id() == company_id)
+                .filter(|punch| {
+                    filter
+                        .employee_id
+                        .is_none_or(|id| punch.employee_id() == id)
+                })
+                .filter(|punch| filter.from.is_none_or(|from| punch.punched_at() >= from))
+                .filter(|punch| filter.to.is_none_or(|to| punch.punched_at() < to))
+                .filter(|punch| {
+                    filter
+                        .adjusted
+                        .is_none_or(|adjusted| self.adjusted(punch.id()) == adjusted)
+                })
+                .collect(),
+        );
+        Ok(paginate(punches, page))
+    }
+
+    async fn adjustments(
+        &self,
+        company_id: Uuid,
+        punch_ids: &[Uuid],
+    ) -> Result<Vec<TimePunchAdjustment>, RepositoryError> {
+        let mut adjustments: Vec<TimePunchAdjustment> = FakeStore::adjustments(self)
+            .into_iter()
+            .filter(|adjustment| {
+                adjustment.company_id() == company_id && punch_ids.contains(&adjustment.punch_id())
+            })
+            .collect();
+        adjustments.sort_by_key(|adjustment| (adjustment.created_at(), adjustment.id()));
+        Ok(adjustments)
+    }
+
+    async fn register(
+        &self,
+        punch: &TimePunch,
+        adjustment: Option<&TimePunchAdjustment>,
+        closed_months: Option<&[Month]>,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.guard(punch.company_id(), punch.employee_id(), closed_months)?;
+        self.add_punch(punch.clone());
+        if let Some(adjustment) = adjustment {
+            self.add_adjustment(adjustment.clone());
+        }
+        self.record(action);
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        punch: &TimePunch,
+        adjustment: &TimePunchAdjustment,
+        closed_months: &[Month],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.guard(punch.company_id(), punch.employee_id(), Some(closed_months))?;
+        let mut punches = self.punches.lock().unwrap();
+        let Some(index) = punches.iter().position(|stored| {
+            stored.id() == punch.id()
+                && stored.company_id() == punch.company_id()
+                && stored.version() == punch.version()
+        }) else {
+            return Err(conflict("staff.time_punches"));
+        };
+        let mut saved = punch.clone();
+        saved.mark_saved();
+        punches[index] = saved;
+        drop(punches);
+        self.add_adjustment(adjustment.clone());
+        self.record(action);
+        Ok(())
+    }
+}

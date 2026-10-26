@@ -317,7 +317,7 @@ async fn discounts(
 struct CorrectionRow {
     ticket_id: Uuid,
     corrected_at: DateTime<Utc>,
-    user_id: Uuid,
+    user_id: Option<Uuid>,
     reason: String,
     fields: Vec<String>,
 }
@@ -353,7 +353,7 @@ async fn corrections(
         csv.row([
             CsvField::uuid(row.ticket_id),
             CsvField::date_time_seconds(row.corrected_at),
-            CsvField::uuid(row.user_id),
+            row.user_id.map_or_else(CsvField::empty, CsvField::uuid),
             CsvField::text(fields.join(LIST_SEPARATOR)),
             CsvField::text(row.reason),
         ]);

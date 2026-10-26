@@ -85,7 +85,9 @@ A month closed after the employee signed its printed sheet.
 
 The screen prints it on A4, never cutting a line between pages, with a legend for the marks, the declaration "Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês.", and two signature lines: `Funcionário` and `Empregador`.
 
-**Closing:** after the employee signs the printed sheet, a manager closes the month with the date he signed. A closed month's punches can't be added, changed, or disregarded. That includes an adjustment that would change a pair counted in that month, such as a Saída early on the next month's first day (`DomainError::Rule` with code `month_closed`). The employee's own punches never touch it (see A closed month never changes in Pairs and hours). Reopening needs a reason and is audited.
+**Closing:** after the employee signs the printed sheet, a manager closes the month with the date he signed. A closed month's punches can't be added, changed, or disregarded. That includes an adjustment that would change a pair counted in that month, such as a Saída early on the next month's first day (`DomainError::Rule` with code `month_closed`). A manager's change of a punch recorded after the closing that would make it close the closed month's Entrada (06:00 to 06:10) also gets `month_closed`. Moving it beyond 24 hours of the Entrada, or disregarding it, is allowed. The employee's own punches never touch it (see A closed month never changes in Pairs and hours). Reopening needs a reason and is audited.
+
+**Reopening:** a punch recorded after a closing is held only while that closing stands. After a reopening and a new closing, it counts as usual: it was recorded before the new closing, so it closes the Entrada again, and the sheet changes at the new closing.
 
 **After the termination:** once the termination takes effect, the former employee is no longer current. "Meu ponto" and his own sheets answer `not_an_employee`. His sheets stay with the managers (`time_punch:read`) and on the printed copies.
 

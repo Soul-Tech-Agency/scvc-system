@@ -1,0 +1,1088 @@
+use std::collections::{BTreeSet, HashSet};
+
+use axum::body::{Body, to_bytes};
+use axum::http::{Method, Request, StatusCode};
+use chrono::{Duration, Utc};
+use serde_json::{Value, json};
+use shared_kernel::{Actor, Caller, CallerKind};
+use sqlx::PgPool;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+use super::*;
+use crate::application::usecases::fixtures::{World, at, days_ago};
+use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
+use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::punch_origin::PunchOrigin;
+use crate::infra::database::testing::{action, actions, migrate};
+
+enum As {
+    Owner,
+    Member(&'static [&'static str]),
+    Key(&'static [&'static str]),
+    User(Uuid),
+    Stranger,
+}
+
+struct Api {
+    router: Router,
+    world: World,
+    pool: PgPool,
+    owner_id: Uuid,
+}
+
+async fn api(pool: &PgPool) -> Api {
+    migrate(pool).await;
+    let world = World::new();
+    let employees = PgEmployeeRepository::new(pool.clone());
+    for employee in [&world.jose, &world.maria, &world.antonio] {
+        employees
+            .register(employee, &action(employee.id()))
+            .await
+            .unwrap();
+    }
+    Api {
+        router: router(
+            pool.clone(),
+            Arc::new(world.partners()),
+            Arc::new(world.memberships()),
+            Arc::new(world.companies()),
+        ),
+        world,
+        pool: pool.clone(),
+        owner_id: Uuid::now_v7(),
+    }
+}
+
+impl Api {
+    async fn call(
+        &self,
+        who: As,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+            .unwrap();
+        let granted = |values: &[&str]| -> BTreeSet<String> {
+            values.iter().map(|value| value.to_string()).collect()
+        };
+        let company_id = self.world.company_id;
+        let (caller, actor) = match who {
+            As::Owner => (
+                Caller::new(None, CallerKind::User(self.owner_id)),
+                Actor::user(None, self.owner_id, company_id, true, BTreeSet::new()),
+            ),
+            As::Member(permissions) => {
+                let user_id = self.world.manager_user;
+                (
+                    Caller::new(None, CallerKind::User(user_id)),
+                    Actor::user(None, user_id, company_id, false, granted(permissions)),
+                )
+            }
+            As::Key(permissions) => {
+                let key_id = Uuid::now_v7();
+                (
+                    Caller::new(None, CallerKind::Integration(key_id)),
+                    Actor::integration(None, key_id, company_id, granted(permissions)),
+                )
+            }
+            As::User(user_id) => (
+                Caller::new(None, CallerKind::User(user_id)),
+                Actor::user(None, user_id, company_id, false, BTreeSet::new()),
+            ),
+            As::Stranger => (
+                Caller::new(None, CallerKind::User(self.owner_id)),
+                Actor::user(None, self.owner_id, Uuid::now_v7(), true, BTreeSet::new()),
+            ),
+        };
+        request.extensions_mut().insert(caller);
+        request.extensions_mut().insert(actor);
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn owner(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        self.call(As::Owner, method, uri, body).await
+    }
+
+    async fn store_punch(&self, employee_id: Uuid, moment: chrono::DateTime<Utc>) -> Uuid {
+        let punch = TimePunch::restore(TimePunchRecord {
+            id: Uuid::now_v7(),
+            company_id: self.world.company_id,
+            employee_id,
+            punched_at: moment,
+            origin: PunchOrigin::Employee,
+            disregarded: false,
+            version: 1,
+            created_at: moment,
+        })
+        .unwrap();
+        PgTimePunchRepository::new(self.pool.clone())
+            .register(&punch, None, None, &action(punch.id()))
+            .await
+            .unwrap();
+        punch.id()
+    }
+}
+
+fn last_month() -> Month {
+    Month::of(Month::of(days_ago(0)).first_day() - Duration::days(1))
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: PgPool) {
+    let api = api(&pool).await;
+    let (status, created) = api
+        .owner(
+            Method::POST,
+            "/employees",
+            Some(json!({
+                "partner_id": api.world.carlos_partner,
+                "kind": "day_laborer",
+                "job_title": " Colheita ",
+                "admitted_on": "2026-05-05",
+                "user_id": api.world.manager_user
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let data = &created["data"];
+    assert_eq!(data["partner_name"], "Carlos Pereira");
+    assert_eq!(data["partner_document"], "28625587887");
+    assert_eq!(data["kind"], "day_laborer");
+    assert_eq!(data["status"], "active");
+    assert_eq!(data["job_title"], "Colheita");
+    assert_eq!(data["user_phone"], "14977777777");
+    assert_eq!(data["user_is_member"], true);
+    let id = data["id"].as_str().unwrap();
+
+    let (_, diaristas) = api
+        .owner(Method::GET, "/employees?kind=day_laborer", None)
+        .await;
+    let (kind_change, _) = api
+        .owner(
+            Method::PATCH,
+            &format!("/employees/{id}"),
+            Some(json!({ "kind": "registered" })),
+        )
+        .await;
+    let (stale, _) = api
+        .owner(
+            Method::PATCH,
+            &format!("/employees/{id}"),
+            Some(json!({ "notes": "Turno da noite", "version": 9 })),
+        )
+        .await;
+    let (changed, updated) = api
+        .owner(
+            Method::PATCH,
+            &format!("/employees/{id}"),
+            Some(json!({ "notes": "Turno da noite", "version": 1 })),
+        )
+        .await;
+    let (terminated, ended) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{id}/terminate"),
+            Some(json!({ "terminated_on": "2026-05-31" })),
+        )
+        .await;
+    let (before_admission, refused) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{id}/terminate"),
+            Some(json!({ "terminated_on": "2026-05-01" })),
+        )
+        .await;
+    let (_, active) = api.owner(Method::GET, "/employees", None).await;
+    let (_, gone) = api
+        .owner(Method::GET, "/employees?status=terminated", None)
+        .await;
+    let (_, duplicate) = api
+        .owner(
+            Method::POST,
+            "/employees",
+            Some(json!({
+                "partner_id": api.world.jose.partner_id(),
+                "kind": "registered",
+                "job_title": "Operador",
+                "admitted_on": "2026-05-05"
+            })),
+        )
+        .await;
+    let (missing, invalid) = api
+        .owner(
+            Method::POST,
+            "/employees",
+            Some(json!({ "partner_id": api.world.carlos_partner, "kind": "registered" })),
+        )
+        .await;
+
+    assert_eq!(diaristas["meta"]["total"], 2);
+    assert_eq!(kind_change, StatusCode::BAD_REQUEST);
+    assert_eq!(stale, StatusCode::CONFLICT);
+    assert_eq!(changed, StatusCode::OK);
+    assert_eq!(updated["data"]["notes"], "Turno da noite");
+    assert_eq!(updated["data"]["version"], 2);
+    assert_eq!(terminated, StatusCode::OK);
+    assert_eq!(ended["data"]["status"], "terminated");
+    assert_eq!(ended["data"]["user_id"], json!(api.world.manager_user));
+    assert_eq!(before_admission, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused["error"]["field"], "terminated_on");
+    assert_eq!(
+        refused["error"]["message"],
+        "O desligamento não pode ser antes da admissão nem da última marcação de ponto."
+    );
+    assert_eq!(active["meta"]["total"], 3);
+    assert_eq!(gone["data"][0]["id"], json!(id));
+    assert_eq!(duplicate["error"]["code"], "employee_exists");
+    assert_eq!(missing, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(invalid["error"]["field"], "job_title");
+    let records = actions(&pool, "staff.employee.register").await;
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0]["personal_fields"],
+        json!(["/job_title", "/notes"])
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_employee_sees_his_own_record_and_nobody_elses(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = As::User(api.world.jose_user);
+
+    let (status, own) = api.call(jose, Method::GET, "/employees/me", None).await;
+    let (other, _) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            &format!("/employees/{}", api.world.maria.id()),
+            None,
+        )
+        .await;
+    let (listing, _) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            "/employees",
+            None,
+        )
+        .await;
+    let (key, _) = api
+        .call(
+            As::Key(&["employee:read"]),
+            Method::GET,
+            "/employees/me",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{own}");
+    assert_eq!(own["data"]["id"], json!(api.world.jose.id()));
+    assert_eq!(own["data"]["partner_name"], "José da Silva");
+    assert_eq!(own["data"]["job_title"], "Operador de secador");
+    assert_eq!(other, StatusCode::NOT_FOUND);
+    assert_eq!(listing, StatusCode::FORBIDDEN);
+    assert_eq!(key, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_employee_punches_and_reads_his_punches_and_sheet(pool: PgPool) {
+    let api = api(&pool).await;
+    let before = Utc::now() - Duration::seconds(1);
+
+    let (first, entrada) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::POST,
+            "/time-punches",
+            None,
+        )
+        .await;
+    let (_, saida) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::POST,
+            "/time-punches",
+            None,
+        )
+        .await;
+    let (_, punches) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            "/employees/me/time-punches",
+            None,
+        )
+        .await;
+    let month = Month::of(days_ago(0)).label();
+    let (sheet_status, sheet) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            &format!("/employees/me/time-sheets/{month}"),
+            None,
+        )
+        .await;
+    let (manager_status, _) = api
+        .call(As::Member(&[]), Method::POST, "/time-punches", None)
+        .await;
+    let (forbidden, _) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            &format!("/employees/{}/time-sheets/{month}", api.world.maria.id()),
+            None,
+        )
+        .await;
+
+    assert_eq!(first, StatusCode::CREATED, "{entrada}");
+    assert_eq!(entrada["data"]["role"], "entrada");
+    assert_eq!(saida["data"]["role"], "saida");
+    let punched_at: chrono::DateTime<Utc> = entrada["data"]["punched_at"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(punched_at >= before);
+    assert_eq!(punches["meta"]["total"], 2);
+    assert!(punches["meta"]["server_time"].is_string());
+    assert_eq!(sheet_status, StatusCode::OK, "{sheet}");
+    assert!(sheet["meta"]["server_time"].is_string());
+    assert_eq!(sheet["data"]["employee_kind"], "registered");
+    assert_eq!(sheet["data"]["company_name"], "Cerealista Marco");
+    assert_eq!(sheet["data"]["employee_document"], "52998224725");
+    assert_eq!(sheet["data"]["days_with_punches"], 1);
+    assert_eq!(manager_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(forbidden, StatusCode::NOT_FOUND);
+    assert_eq!(actions(&pool, "staff.time_punch.register").await.len(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) {
+    let api = api(&pool).await;
+    let month = last_month();
+    let day = month.first_day() + Duration::days(15);
+    let jose = api.world.jose.id();
+    let first = api.store_punch(jose, at(day, "07:58")).await;
+    api.store_punch(jose, at(day, "11:30")).await;
+    api.store_punch(jose, at(day, "13:00")).await;
+    api.store_punch(jose, at(day + Duration::days(1), "07:00"))
+        .await;
+    let sheet_uri = format!("/employees/{jose}/time-sheets/{}", month.label());
+
+    let (_, long) = api
+        .call(
+            As::Member(&["time_punch:read"]),
+            Method::GET,
+            &sheet_uri,
+            None,
+        )
+        .await;
+    let (added_status, added) = api
+        .call(
+            As::Member(&["time_punch:update"]),
+            Method::POST,
+            &format!("/employees/{jose}/time-punches"),
+            Some(json!({ "punched_at": at(day, "17:30"), "reason": "Esqueceu de bater a saída" })),
+        )
+        .await;
+    let (_, changed) = api
+        .owner(
+            Method::PATCH,
+            &format!("/time-punches/{first}"),
+            Some(json!({ "punched_at": at(day, "07:50"), "reason": "Chegou antes", "version": 1 })),
+        )
+        .await;
+    let (_, fixed) = api.owner(Method::GET, &sheet_uri, None).await;
+    let (closed_status, closed) = api
+        .owner(
+            Method::POST,
+            &format!("{sheet_uri}/close"),
+            Some(json!({ "signed_on": days_ago(0) })),
+        )
+        .await;
+    let (twice, again) = api
+        .owner(
+            Method::POST,
+            &format!("{sheet_uri}/close"),
+            Some(json!({ "signed_on": days_ago(0) })),
+        )
+        .await;
+    let (in_closed, refused) = api
+        .owner(
+            Method::POST,
+            &format!("/time-punches/{first}/disregard"),
+            Some(json!({ "reason": "Duplicada" })),
+        )
+        .await;
+    let (reopened_status, reopened) = api
+        .owner(
+            Method::POST,
+            &format!("{sheet_uri}/reopen"),
+            Some(json!({ "reason": "Faltou conferir" })),
+        )
+        .await;
+    let (disregarded, _) = api
+        .owner(
+            Method::POST,
+            &format!("/time-punches/{first}/disregard"),
+            Some(json!({ "reason": "Duplicada" })),
+        )
+        .await;
+    let (current, not_ended) = api
+        .owner(
+            Method::POST,
+            &format!(
+                "/employees/{jose}/time-sheets/{}/close",
+                Month::of(days_ago(0)).label()
+            ),
+            Some(json!({ "signed_on": days_ago(0) })),
+        )
+        .await;
+
+    let line = |sheet: &Value| sheet["data"]["days"][15].clone();
+    assert_eq!(line(&long)["date"], json!(day));
+    assert_eq!(line(&long)["pairs"][1]["minutes"], 18 * 60);
+    assert_eq!(line(&long)["pairs"][1]["long"], true);
+    assert_eq!(added_status, StatusCode::CREATED, "{added}");
+    assert_eq!(added["data"]["adjusted"], true);
+    assert_eq!(
+        added["data"]["adjustments"][0]["adjusted_by_name"],
+        "Ana Gestora"
+    );
+    assert_eq!(changed["data"]["adjustments"][0]["kind"], "change");
+    assert_eq!(line(&fixed)["minutes"], 3 * 60 + 40 + 4 * 60 + 30);
+    assert_eq!(line(&fixed)["pairs"][0]["entrada"]["adjusted"], true);
+    assert_eq!(closed_status, StatusCode::OK, "{closed}");
+    assert_eq!(closed["data"]["month"], month.label());
+    assert_eq!(twice, StatusCode::CONFLICT);
+    assert_eq!(again["error"]["code"], "month_already_closed");
+    assert_eq!(in_closed, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused["error"]["code"], "month_closed");
+    assert_eq!(reopened_status, StatusCode::OK, "{reopened}");
+    assert_eq!(reopened["data"]["reopen_reason"], "Faltou conferir");
+    assert!(reopened["data"]["reopened_by_name"].is_null());
+    assert_eq!(disregarded, StatusCode::OK);
+    assert_eq!(current, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(not_ended["error"]["code"], "month_not_ended");
+    assert_eq!(
+        actions(&pool, "staff.time_sheet_closing.reopen").await[0]["personal_fields"],
+        json!(["/reopen_reason"])
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_sheets_documents_go_only_to_readers_of_employees(pool: PgPool) {
+    let api = api(&pool).await;
+    let uri = format!(
+        "/employees/{}/time-sheets/{}",
+        api.world.jose.id(),
+        last_month().label()
+    );
+
+    let (_, hours_only) = api
+        .call(As::Member(&["time_punch:read"]), Method::GET, &uri, None)
+        .await;
+    let (_, reader) = api
+        .call(
+            As::Member(&["time_punch:read", "employee:read"]),
+            Method::GET,
+            &uri,
+            None,
+        )
+        .await;
+
+    assert_eq!(hours_only["data"]["employee_name"], "José da Silva");
+    assert!(hours_only["data"]["employee_document"].is_null());
+    assert!(hours_only["data"]["company_document"].is_null());
+    assert_eq!(reader["data"]["employee_document"], "52998224725");
+    assert_eq!(reader["data"]["company_document"], "12345678000195");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_day_view_lists_the_day_and_the_days_to_check(pool: PgPool) {
+    let api = api(&pool).await;
+    let day = days_ago(3);
+    for time in ["07:58", "11:30", "13:00", "17:32"] {
+        api.store_punch(api.world.jose.id(), at(day, time)).await;
+    }
+    api.store_punch(api.world.jose.id(), at(days_ago(5), "07:00"))
+        .await;
+
+    let (status, view) = api
+        .call(
+            As::Member(&["time_punch:read"]),
+            Method::GET,
+            &format!("/time-sheets/day?date={day}"),
+            None,
+        )
+        .await;
+    let (forbidden, _) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            "/time-sheets/day",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert!(view["meta"]["server_time"].is_string());
+    let employees = view["data"]["employees"].as_array().unwrap();
+    assert_eq!(employees.len(), 2);
+    assert_eq!(employees[0]["employee_name"], "José da Silva");
+    assert_eq!(employees[0]["minutes"], 8 * 60 + 4);
+    assert_eq!(employees[1]["employee_name"], "Maria Souza");
+    assert_eq!(employees[1]["pairs"], json!([]));
+    assert_eq!(
+        view["data"]["days_to_check"],
+        json!([{
+            "employee_id": api.world.jose.id(),
+            "employee_name": "José da Silva",
+            "date": days_ago(5),
+            "reasons": ["incomplete"]
+        }])
+    );
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_company_never_reaches_the_employees_or_punches(pool: PgPool) {
+    let api = api(&pool).await;
+    let punch = api
+        .store_punch(api.world.jose.id(), at(days_ago(2), "07:58"))
+        .await;
+    let jose = api.world.jose.id();
+    let month = last_month().label();
+
+    for (method, uri) in [
+        (Method::GET, format!("/employees/{jose}")),
+        (
+            Method::GET,
+            format!("/employees/{jose}/time-sheets/{month}"),
+        ),
+        (Method::POST, format!("/employees/{jose}/terminate")),
+    ] {
+        let (status, _) = api
+            .call(
+                As::Stranger,
+                method.clone(),
+                &uri,
+                Some(json!({ "terminated_on": "2026-01-01" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
+    }
+    let (status, _) = api
+        .call(
+            As::Stranger,
+            Method::POST,
+            &format!("/time-punches/{punch}/disregard"),
+            Some(json!({ "reason": "Duplicada" })),
+        )
+        .await;
+    let (_, punches) = api
+        .call(As::Stranger, Method::GET, "/time-punches", None)
+        .await;
+    let (_, employees) = api
+        .call(As::Stranger, Method::GET, "/employees?status=all", None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(punches["meta"]["total"], 0);
+    assert_eq!(employees["meta"]["total"], 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_route_asks_for_its_own_permission(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let maria = api.world.maria.id();
+    let punch = api.store_punch(jose, at(days_ago(2), "07:58")).await;
+    let month = last_month().label();
+    let routes: Vec<(&'static str, Method, String, Option<Value>)> = vec![
+        (
+            "employee:create",
+            Method::POST,
+            "/employees".to_string(),
+            Some(json!({
+                "partner_id": api.world.carlos_partner,
+                "kind": "registered",
+                "job_title": "Operador",
+                "admitted_on": "2026-01-05"
+            })),
+        ),
+        ("employee:read", Method::GET, "/employees".to_string(), None),
+        (
+            "employee:read",
+            Method::GET,
+            format!("/employees/{jose}"),
+            None,
+        ),
+        (
+            "employee:update",
+            Method::PATCH,
+            format!("/employees/{jose}"),
+            Some(json!({ "job_title": "Encarregado" })),
+        ),
+        (
+            "employee:update",
+            Method::POST,
+            format!("/employees/{maria}/terminate"),
+            Some(json!({ "terminated_on": "2026-01-31" })),
+        ),
+        (
+            "time_punch:read",
+            Method::GET,
+            "/time-punches".to_string(),
+            None,
+        ),
+        (
+            "time_punch:read",
+            Method::GET,
+            format!("/employees/{jose}/time-sheets/{month}"),
+            None,
+        ),
+        (
+            "time_punch:read",
+            Method::GET,
+            "/time-sheets/day".to_string(),
+            None,
+        ),
+        (
+            "time_punch:update",
+            Method::POST,
+            format!("/employees/{jose}/time-punches"),
+            Some(json!({ "punched_at": at(days_ago(2), "17:30"), "reason": "Esqueceu" })),
+        ),
+        (
+            "time_punch:update",
+            Method::PATCH,
+            format!("/time-punches/{punch}"),
+            Some(json!({ "punched_at": at(days_ago(2), "07:50"), "reason": "Ajuste" })),
+        ),
+        (
+            "time_punch:update",
+            Method::POST,
+            format!("/employees/{jose}/time-sheets/{month}/close"),
+            Some(json!({ "signed_on": days_ago(0) })),
+        ),
+        (
+            "time_punch:update",
+            Method::POST,
+            format!("/employees/{jose}/time-sheets/{month}/reopen"),
+            Some(json!({ "reason": "Ajuste" })),
+        ),
+        (
+            "time_punch:update",
+            Method::POST,
+            format!("/time-punches/{punch}/disregard"),
+            Some(json!({ "reason": "Duplicada" })),
+        ),
+        (
+            "employee:delete",
+            Method::DELETE,
+            format!("/employees/{maria}"),
+            None,
+        ),
+    ];
+
+    for (permission, method, uri, body) in routes {
+        let granted: &'static [&'static str] = crate::PERMISSIONS
+            .iter()
+            .find(|candidate| **candidate == permission)
+            .map(std::slice::from_ref)
+            .unwrap();
+        let (nobody, _) = api
+            .call(As::Member(&[]), method.clone(), &uri, body.clone())
+            .await;
+        let (allowed, answer) = api
+            .call(As::Member(granted), method.clone(), &uri, body.clone())
+            .await;
+
+        assert_eq!(nobody, StatusCode::FORBIDDEN, "{method} {uri}");
+        assert_ne!(allowed, StatusCode::FORBIDDEN, "{method} {uri}: {answer}");
+        assert!(allowed.is_success(), "{method} {uri}: {answer}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_employee_never_adjusts_closes_or_reopens_not_even_his_own(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let punch = api.store_punch(jose, at(days_ago(2), "07:58")).await;
+    let month = last_month().label();
+    let routes: Vec<(Method, String, Value)> = vec![
+        (
+            Method::POST,
+            format!("/employees/{jose}/time-punches"),
+            json!({ "punched_at": at(days_ago(2), "17:30"), "reason": "Esqueceu" }),
+        ),
+        (
+            Method::PATCH,
+            format!("/time-punches/{punch}"),
+            json!({ "punched_at": at(days_ago(2), "07:50"), "reason": "Ajuste" }),
+        ),
+        (
+            Method::POST,
+            format!("/time-punches/{punch}/disregard"),
+            json!({ "reason": "Duplicada" }),
+        ),
+        (
+            Method::POST,
+            format!("/employees/{jose}/time-sheets/{month}/close"),
+            json!({ "signed_on": days_ago(0) }),
+        ),
+        (
+            Method::POST,
+            format!("/employees/{jose}/time-sheets/{month}/reopen"),
+            json!({ "reason": "Ajuste" }),
+        ),
+    ];
+
+    for (method, uri, body) in routes {
+        let (employee, _) = api
+            .call(
+                As::User(api.world.jose_user),
+                method.clone(),
+                &uri,
+                Some(body.clone()),
+            )
+            .await;
+        let (key, key_body) = api
+            .call(
+                As::Key(&["time_punch:update"]),
+                method.clone(),
+                &uri,
+                Some(body),
+            )
+            .await;
+
+        assert_eq!(employee, StatusCode::FORBIDDEN, "{method} {uri}");
+        assert_eq!(key, StatusCode::FORBIDDEN, "{method} {uri}: {key_body}");
+    }
+    let (_, own) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            "/employees/me/time-punches",
+            None,
+        )
+        .await;
+    assert_eq!(own["meta"]["total"], 1);
+    assert_eq!(own["data"][0]["adjusted"], false);
+}
+
+#[sqlx::test(migrations = false)]
+async fn bad_months_dates_periods_and_pages_are_refused_with_their_field(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+
+    let cases = [
+        (
+            format!("/employees/{jose}/time-sheets/2026-13"),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/employees/me/time-sheets/10-2026".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/time-punches?from=2026-10-10&to=2026-10-01".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/time-punches?per_page=101".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/time-punches?page=0".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/employees?per_page=0".to_string(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+        ),
+        (
+            "/time-sheets/day?date=16-10-2026".to_string(),
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+        ),
+        (
+            "/time-punches?adjusted=maybe".to_string(),
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+        ),
+    ];
+
+    for (uri, status, code) in cases {
+        let who = if uri.contains("/me/") {
+            As::User(api.world.jose_user)
+        } else {
+            As::Owner
+        };
+        let (got, body) = api.call(who, Method::GET, &uri, None).await;
+
+        assert_eq!(got, status, "{uri}: {body}");
+        assert_eq!(body["error"]["code"], code, "{uri}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_punch_change_with_an_unknown_field_or_a_missing_reason_is_refused(pool: PgPool) {
+    let api = api(&pool).await;
+    let punch = api
+        .store_punch(api.world.jose.id(), at(days_ago(2), "07:58"))
+        .await;
+    let uri = format!("/time-punches/{punch}");
+
+    let (unknown, unknown_body) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "punched_at": at(days_ago(2), "07:50"), "reason": "Ajuste", "origin": "manager" })),
+        )
+        .await;
+    let (no_reason, no_reason_body) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "punched_at": at(days_ago(2), "07:50") })),
+        )
+        .await;
+    let (short, short_body) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "punched_at": at(days_ago(2), "07:50"), "reason": "ok" })),
+        )
+        .await;
+    let (future, future_body) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "punched_at": Utc::now() + Duration::hours(2), "reason": "Ajuste" })),
+        )
+        .await;
+
+    assert_eq!(unknown, StatusCode::BAD_REQUEST, "{unknown_body}");
+    assert_eq!(no_reason, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(no_reason_body["error"]["field"], "reason");
+    assert_eq!(short, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        short_body["error"]["message"],
+        "Informe o motivo do ajuste."
+    );
+    assert_eq!(future, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(future_body["error"]["field"], "punched_at");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_employee_sees_the_adjustment_mark_and_who_made_it_in_his_own_list(pool: PgPool) {
+    let api = api(&pool).await;
+    let punch = api
+        .store_punch(api.world.jose.id(), at(days_ago(2), "07:58"))
+        .await;
+    let (status, _) = api
+        .call(
+            As::Member(&["time_punch:update"]),
+            Method::PATCH,
+            &format!("/time-punches/{punch}"),
+            Some(json!({ "punched_at": at(days_ago(2), "07:50"), "reason": "Chegou antes" })),
+        )
+        .await;
+
+    let (_, own) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            "/employees/me/time-punches",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(own["data"][0]["adjusted"], true);
+    assert_eq!(own["data"][0]["adjustments"][0]["reason"], "Chegou antes");
+    assert_eq!(
+        own["data"][0]["adjustments"][0]["adjusted_by_name"],
+        "Ana Gestora"
+    );
+    assert_eq!(own["data"][0]["adjustments"][0]["kind"], "change");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_punch_ignores_any_time_the_phone_sends(pool: PgPool) {
+    let api = api(&pool).await;
+    let before = Utc::now() - Duration::seconds(1);
+
+    let (status, punch) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::POST,
+            "/time-punches",
+            Some(json!({ "punched_at": "2020-01-01T07:30:00-03:00", "role": "saida" })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED, "{punch}");
+    let punched_at: chrono::DateTime<Utc> = punch["data"]["punched_at"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(punched_at >= before && punched_at <= Utc::now());
+    assert_eq!(punch["data"]["role"], "entrada");
+    assert_eq!(punch["data"].as_object().unwrap().len(), 3);
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_owners_purge_and_never_an_employee_with_punches(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let maria = api.world.maria.id();
+    api.store_punch(jose, at(days_ago(2), "07:58")).await;
+
+    let (member, _) = api
+        .call(
+            As::Member(crate::PERMISSIONS),
+            Method::POST,
+            &format!("/employees/{maria}/purge"),
+            None,
+        )
+        .await;
+    let (with_punches, refused) = api
+        .owner(Method::POST, &format!("/employees/{jose}/purge"), None)
+        .await;
+    let (removed, _) = api
+        .owner(Method::DELETE, &format!("/employees/{jose}"), None)
+        .await;
+    let (purged, _) = api
+        .owner(Method::POST, &format!("/employees/{maria}/purge"), None)
+        .await;
+
+    assert_eq!(member, StatusCode::FORBIDDEN);
+    assert_eq!(with_punches, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused["error"]["code"], "employee_has_records");
+    assert_eq!(removed, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(purged, StatusCode::OK);
+}
+
+fn spec() -> Value {
+    serde_json::to_value(ApiDoc::openapi()).unwrap()
+}
+
+#[test]
+fn every_operation_has_a_unique_staff_id_and_the_company_header() {
+    let spec = spec();
+    let mut ids = HashSet::new();
+    for (path, methods) in spec["paths"].as_object().unwrap() {
+        for (method, operation) in methods.as_object().unwrap() {
+            let id = operation["operationId"].as_str().unwrap();
+            assert!(id.starts_with("staff_"), "{method} {path}: {id}");
+            assert!(ids.insert(id.to_string()), "{id} repeats");
+            assert_eq!(
+                operation["parameters"][0]["$ref"], COMPANY_HEADER,
+                "{method} {path}"
+            );
+            assert!(operation["responses"]["500"].is_object(), "{method} {path}");
+        }
+    }
+    assert_eq!(ids.len(), 19);
+}
+
+#[test]
+fn always_present_nullable_fields_are_required_and_nullable() {
+    let spec = spec();
+    let expected: [(&str, &[&str]); 5] = [
+        (
+            "EmployeeData",
+            &[
+                "partner_name",
+                "partner_document",
+                "terminated_on",
+                "user_id",
+                "user_phone",
+                "user_is_member",
+                "notes",
+                "deleted_at",
+            ],
+        ),
+        ("AdjustmentData", &["before", "after", "adjusted_by_name"]),
+        ("PairData", &["saida"]),
+        (
+            "TimeSheetData",
+            &[
+                "company_name",
+                "company_document",
+                "employee_name",
+                "employee_document",
+                "closing",
+            ],
+        ),
+        (
+            "ClosingData",
+            &[
+                "closed_by_name",
+                "reopened_at",
+                "reopened_by",
+                "reopened_by_name",
+                "reopen_reason",
+            ],
+        ),
+    ];
+
+    for (name, fields) in expected {
+        let schema = &spec["components"]["schemas"][name];
+        let required = schema["required"].as_array().unwrap();
+        for field in fields {
+            assert!(
+                required.contains(&json!(field)),
+                "{name}.{field} is not required"
+            );
+            assert!(
+                schema["properties"][field].to_string().contains("null"),
+                "{name}.{field} is not nullable"
+            );
+        }
+    }
+}
+
+#[test]
+fn own_routes_adjustments_and_closings_need_a_session() {
+    let spec = spec();
+    for (path, method) in [
+        ("/time-punches", "post"),
+        ("/employees/me", "get"),
+        ("/employees/me/time-punches", "get"),
+        ("/employees/me/time-sheets/{month}", "get"),
+        ("/employees/{id}/time-punches", "post"),
+        ("/time-punches/{id}", "patch"),
+        ("/time-punches/{id}/disregard", "post"),
+        ("/employees/{id}/time-sheets/{month}/close", "post"),
+        ("/employees/{id}/time-sheets/{month}/reopen", "post"),
+        ("/employees/{id}/purge", "post"),
+    ] {
+        assert_eq!(
+            spec["paths"][path][method]["security"],
+            json!([{ "session": [] }]),
+            "{method} {path}"
+        );
+    }
+}

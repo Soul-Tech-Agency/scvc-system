@@ -1,0 +1,97 @@
+pub mod company_data_repository;
+pub mod employee_repository;
+pub mod export;
+pub mod time_punch_repository;
+pub mod time_sheet_closing_repository;
+
+use shared_kernel::{DomainError, RepositoryError};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::enterprise::value_objects::month::Month;
+
+const INBOX: &str = "staff.inbox";
+
+fn corrupt(error: DomainError) -> RepositoryError {
+    RepositoryError::Unexpected(Box::new(error))
+}
+
+fn conflict(table: &str) -> RepositoryError {
+    RepositoryError::Conflict(table.to_string())
+}
+
+async fn lock_employee(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> Result<(), RepositoryError> {
+    let locked: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM staff.employees
+         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
+         FOR UPDATE",
+    )
+    .bind(employee_id)
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    locked
+        .map(|_| ())
+        .ok_or_else(|| conflict("staff.employees"))
+}
+
+async fn check_closed_months(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+    expected: &[Month],
+) -> Result<(), RepositoryError> {
+    let stored: Vec<chrono::NaiveDate> = sqlx::query_scalar(
+        "SELECT month FROM staff.time_sheet_closings
+         WHERE company_id = $1 AND employee_id = $2 AND reopened_at IS NULL
+         ORDER BY month",
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut expected: Vec<chrono::NaiveDate> =
+        expected.iter().map(|month| month.first_day()).collect();
+    expected.sort();
+    if stored == expected {
+        Ok(())
+    } else {
+        Err(conflict("staff.time_sheet_closings"))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use shared_kernel::Caller;
+    use shared_kernel::events::ActionPerformed;
+    use sqlx::PgPool;
+    use uuid::Uuid;
+
+    pub async fn migrate(pool: &PgPool) {
+        let mut outbox = sqlx::migrate!("../../app/migrations");
+        outbox.dangerous_set_table_name("outbox._sqlx_migrations");
+        outbox.create_schema("outbox");
+        outbox.run(pool).await.unwrap();
+        crate::migrate(pool).await.unwrap();
+    }
+
+    pub fn action(entity_id: Uuid) -> ActionPerformed {
+        ActionPerformed::new(&Caller::system(None), "staff.test", "test", entity_id)
+    }
+
+    pub async fn actions(pool: &PgPool, action: &str) -> Vec<serde_json::Value> {
+        sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events
+             WHERE event_type = 'ActionPerformed' AND payload->'payload'->>'action' = $1
+             ORDER BY created_at, id",
+        )
+        .bind(action)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+}

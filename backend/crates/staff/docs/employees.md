@@ -12,7 +12,7 @@ An employee is a person who works for the company: registered (CLT) or a diarist
 | company_id | `Uuid` | |
 | partner_id | `Uuid` | a partner of the company, not removed, with the type `Employee` (`PartnerDirectory`); without the type, `DomainError::Rule` with code `partner_not_employee`; never changes |
 | kind | `EmploymentKind` | required: `Registered` or `DayLaborer`; never changes (see Diaristas) |
-| user_id | `Option<Uuid>` | the linked account; when set by a request, the user must be a member of the company then (`MembershipDirectory`; `DomainError::Rule` with code `not_a_member`); `None` for an employee without access |
+| user_id | `Option<Uuid>` | the linked account; when set by a request, the user must be a member of the company then (`MembershipDirectory`; `DomainError::Rule` with code `not_a_member`); `None` for an employee without access; setting, changing, or clearing it (in `register` or `update`) also needs `time_punch:update`, because the linked account acts as the employee himself on his punches: without it, 403 `forbidden`, even for the caller's own account |
 | job_title | `String` | required (Função, e.g., "Operador de secador"); see Text fields in `CLAUDE.md` |
 | admitted_on | `NaiveDate` | required (for a diarista, the first day he worked, shown as "Início"); not after the date of his first valid punch |
 | terminated_on | `Option<NaiveDate>` | his last day of work (for a diarista, shown as "Fim"); not before `admitted_on` nor before the date of his last valid punch (`DomainError::Invalid` on `terminated_on`) |
@@ -57,10 +57,10 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `employee:create` | see Employee; `kind` required (the screen proposes `Registrado`); `user_id` optional |
+| register | owner or `employee:create` | see Employee; `kind` required (the screen proposes `Registrado`); `user_id` optional, and needs `time_punch:update` too |
 | get / list | owner or `employee:read` | `list` filters: `status` (`active`, the default, `terminated`, or `all`), `kind`, and `partner_id`; ordered by `admitted_on DESC, id DESC` |
 | get_own | the employee himself | `GetOwnEmployeeUseCase`: the current employee linked to the caller in the active company; 404 `not_found` when there is none |
-| update | owner or `employee:update` | not `kind` (an unknown field, 400 `bad_request`); `job_title`, `admitted_on`, `notes`, `user_id` (link another account, or `null` to unlink), and `terminated_on: null` (undo a termination); see Employee |
+| update | owner or `employee:update` | not `kind` (an unknown field, 400 `bad_request`); `job_title`, `admitted_on`, `notes`, `user_id` (link another account, or `null` to unlink; a change needs `time_punch:update` too), and `terminated_on: null` (undo a termination); see Employee |
 | terminate | owner or `employee:update` | `TerminateEmployeeUseCase`: sets `terminated_on`; see Terminating |
 | remove | owner or `employee:delete` | only while he has no punch (`DomainError::Rule` with code `employee_has_records`); for an employee registered by mistake; one who left is terminated, not removed |
 | purge | owner only | same rule as `remove`; also works on a removed employee |
@@ -70,6 +70,7 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `POST /employees/{id}/terminate` (with `terminated_on`).
 
 - Responses embed `partner_name` and `partner_document` (`PartnerDirectory`, the CPF as stored), `status`, and, for a linked account, `user_phone` and `user_is_member` (`MembershipDirectory`), so the page shows "Acesso pelo celular (14) 99999-9999" or that the account is no longer a member.
+- In the answers of `register`, `update`, `terminate`, `remove`, and `purge`, `partner_document` and `user_phone` are `null` unless the caller has `employee:read` (the same rule as the sheet's documents in `docs/time-clock.md`); the other fields stay.
 - `PATCH /employees/{id}` takes an optional `version`, the one the client read; a different one answers 409 `conflict`.
 
 ## Errors
@@ -84,7 +85,7 @@ The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `PO
 | `invalid` (`terminated_on`) | 422 | O desligamento não pode ser antes da admissão nem da última marcação de ponto. | `terminate` or `update` with such a date |
 | `invalid` (`terminated_on`) | 422 | O desligamento não pode passar da admissão do vínculo seguinte desta pessoa. | `terminate` or `update` that would overlap the partner's next record (see No overlap in Employee) |
 | `invalid` (`admitted_on`) | 422 | A admissão não pode ser depois da primeira marcação de ponto. | `update` with such a date |
-| `invalid` (`admitted_on`) | 422 | A admissão deve ser depois do último desligamento desta pessoa. | `register` or `update` that would overlap the partner's earlier record (see Rehire and No overlap in Employee) |
+| `invalid` (`admitted_on`) | 422 | A admissão deve ser depois do último desligamento desta pessoa. | `register`: any overlap with the partner's records; `update`: an earlier record (see Rehire and No overlap in Employee) |
 
 A partner of another company or removed, or a user id that is no account, answers 404 `not_found`.
 

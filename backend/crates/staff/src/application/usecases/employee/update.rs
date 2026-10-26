@@ -1,0 +1,674 @@
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+use super::{
+    EmployeeLabels, PERSONAL_FIELDS, check_account, check_account_free, employee_exists,
+    employee_json, punch_span,
+};
+use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
+use crate::application::usecases::{subjects, today, unique};
+use crate::enterprise::entities::employee::Employee;
+
+pub struct UpdateEmployeeRequest {
+    pub id: Uuid,
+    pub job_title: Option<String>,
+    pub admitted_on: Option<NaiveDate>,
+    pub notes: Option<Option<String>>,
+    pub user_id: Option<Option<Uuid>>,
+    pub terminated_on: Option<Option<NaiveDate>>,
+    pub version: Option<i64>,
+}
+
+impl UpdateEmployeeRequest {
+    #[cfg(test)]
+    pub fn new(id: Uuid) -> Self {
+        Self {
+            id,
+            job_title: None,
+            admitted_on: None,
+            notes: None,
+            user_id: None,
+            terminated_on: None,
+            version: None,
+        }
+    }
+}
+
+pub struct UpdateEmployeeResponse {
+    pub data: Employee,
+    pub labels: EmployeeLabels,
+}
+
+pub struct UpdateEmployeeUseCase {
+    employee_repository: Arc<dyn EmployeeRepository>,
+    time_punch_repository: Arc<dyn TimePunchRepository>,
+    partner_directory: Arc<dyn PartnerDirectory>,
+    membership_directory: Arc<dyn MembershipDirectory>,
+}
+
+impl UpdateEmployeeUseCase {
+    pub fn new(
+        employee_repository: Arc<dyn EmployeeRepository>,
+        time_punch_repository: Arc<dyn TimePunchRepository>,
+        partner_directory: Arc<dyn PartnerDirectory>,
+        membership_directory: Arc<dyn MembershipDirectory>,
+    ) -> Self {
+        Self {
+            employee_repository,
+            time_punch_repository,
+            partner_directory,
+            membership_directory,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: UpdateEmployeeRequest,
+    ) -> Result<UpdateEmployeeResponse, UseCaseError> {
+        actor.require("employee:update")?;
+
+        let mut employee = self
+            .employee_repository
+            .find_by_id(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("employee"))?;
+        if request
+            .version
+            .is_some_and(|version| version != employee.version())
+        {
+            return Err(RepositoryError::Conflict("staff.employees".to_string()).into());
+        }
+        let before = employee.clone();
+        if let Some(job_title) = &request.job_title {
+            employee.change_job_title(Some(job_title))?;
+        }
+        if let Some(notes) = &request.notes {
+            employee.change_notes(notes.as_deref())?;
+        }
+        if let Some(admitted_on) = request.admitted_on {
+            employee.change_admission(admitted_on);
+        }
+        if let Some(terminated_on) = request.terminated_on {
+            employee.change_termination(terminated_on);
+        }
+        if let Some(user_id) = request.user_id {
+            employee.link(user_id);
+            if employee.user_id() != before.user_id() {
+                actor.require("time_punch:update")?;
+            }
+        }
+        let span = punch_span(self.time_punch_repository.as_ref(), &employee).await?;
+        employee.check_dates(span)?;
+        let same_person = self
+            .employee_repository
+            .of_partner(actor.company_id(), employee.partner_id())
+            .await?;
+        if employee.holds_uniqueness()
+            && !before.holds_uniqueness()
+            && same_person
+                .iter()
+                .any(|other| other.id() != employee.id() && other.holds_uniqueness())
+        {
+            return Err(employee_exists());
+        }
+        employee.check_overlap(&same_person)?;
+        match employee.user_id() {
+            Some(user_id) if employee.user_id() != before.user_id() => {
+                check_account(
+                    self.membership_directory.as_ref(),
+                    self.employee_repository.as_ref(),
+                    &employee,
+                    user_id,
+                )
+                .await?;
+            }
+            _ => check_account_free(self.employee_repository.as_ref(), &employee).await?,
+        }
+
+        let action =
+            ActionPerformed::new(actor, "staff.employee.update", "employee", employee.id())
+                .before(employee_json(&before))
+                .after(employee_json(&employee))
+                .personal_fields(PERSONAL_FIELDS)
+                .subject_ids(unique(
+                    subjects(&before).into_iter().chain(subjects(&employee)),
+                ));
+        self.employee_repository.save(&employee, &action).await?;
+        employee.mark_saved();
+
+        let labels = EmployeeLabels::load(
+            self.partner_directory.as_ref(),
+            self.membership_directory.as_ref(),
+            actor.company_id(),
+            &[&employee],
+            today(),
+        )
+        .await?
+        .for_actor(actor);
+        Ok(UpdateEmployeeResponse {
+            data: employee,
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{
+        World, at, conflict_code, date, invalid_field, member, owner, rule_code, user,
+    };
+
+    fn usecase(world: &World) -> UpdateEmployeeUseCase {
+        UpdateEmployeeUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.partners()),
+            Arc::new(world.memberships()),
+        )
+    }
+
+    #[tokio::test]
+    async fn changes_the_job_title_notes_and_admission() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(
+                &member(world.company_id, &["employee:update"]),
+                UpdateEmployeeRequest {
+                    job_title: Some(" Encarregado ".to_string()),
+                    notes: Some(Some("Turno da noite".to_string())),
+                    admitted_on: Some(date("2024-02-01")),
+                    version: Some(1),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.job_title(), "Encarregado");
+        assert_eq!(response.data.notes(), Some("Turno da noite"));
+        assert_eq!(response.data.version(), 2);
+        let stored = world.store.employee(world.jose.id()).unwrap();
+        assert_eq!(stored.admitted_on(), date("2024-02-01"));
+        assert_eq!(stored.version(), 2);
+        let action = &world.store.actions()[0];
+        assert_eq!(action.action, "staff.employee.update");
+        assert!(action.before.is_some());
+    }
+
+    #[tokio::test]
+    async fn another_version_is_a_conflict() {
+        let world = World::new();
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &owner(world.company_id),
+                    UpdateEmployeeRequest {
+                        job_title: Some("Encarregado".to_string()),
+                        version: Some(7),
+                        ..UpdateEmployeeRequest::new(world.jose.id())
+                    }
+                )
+                .await,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_admission_is_not_after_the_first_valid_punch() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2024-03-04"), "07:58"));
+
+        assert_eq!(
+            invalid_field(
+                usecase(&world)
+                    .handle(
+                        &owner(world.company_id),
+                        UpdateEmployeeRequest {
+                            admitted_on: Some(date("2024-03-05")),
+                            ..UpdateEmployeeRequest::new(world.jose.id())
+                        }
+                    )
+                    .await
+            ),
+            "admitted_on"
+        );
+    }
+
+    #[tokio::test]
+    async fn links_and_unlinks_an_account_and_audits_both_users() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let linked = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    user_id: Some(Some(world.manager_user)),
+                    ..UpdateEmployeeRequest::new(world.maria.id())
+                },
+            )
+            .await
+            .unwrap();
+        let unlinked = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    user_id: Some(None),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(linked.data.user_id(), Some(world.manager_user));
+        assert_eq!(unlinked.data.user_id(), None);
+        let unlink = &world.store.actions()[1];
+        assert!(unlink.subject_ids.contains(&world.jose_user));
+        assert!(unlink.subject_ids.contains(&world.jose.partner_id()));
+    }
+
+    #[tokio::test]
+    async fn an_account_not_a_member_or_in_use_is_refused() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+        let link = |user_id: Uuid| UpdateEmployeeRequest {
+            user_id: Some(Some(user_id)),
+            ..UpdateEmployeeRequest::new(world.maria.id())
+        };
+
+        assert_eq!(
+            rule_code(usecase.handle(&actor, link(world.outsider_user)).await),
+            "not_a_member"
+        );
+        assert_eq!(
+            conflict_code(usecase.handle(&actor, link(world.antonio_user)).await),
+            "employee_account_in_use"
+        );
+    }
+
+    #[tokio::test]
+    async fn sets_or_undoes_a_termination() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let terminated = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    terminated_on: Some(Some(date("2025-01-31"))),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+        let undone = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    terminated_on: Some(None),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(terminated.data.terminated_on(), Some(date("2025-01-31")));
+        assert_eq!(undone.data.terminated_on(), None);
+    }
+
+    #[tokio::test]
+    async fn undoing_a_termination_keeps_one_active_employee_per_person_and_account() {
+        let world = World::new();
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.terminate(Some(date("2025-01-31")), None).unwrap()
+        });
+        let rehired = Employee::new(crate::enterprise::entities::employee::NewEmployee {
+            company_id: world.company_id,
+            partner_id: world.jose.partner_id(),
+            kind: Some("registered"),
+            user_id: None,
+            job_title: Some("Operador"),
+            admitted_on: Some(date("2025-03-01")),
+            notes: None,
+        })
+        .unwrap();
+        world.store.add_employee(rehired);
+
+        assert_eq!(
+            conflict_code(
+                usecase(&world)
+                    .handle(
+                        &owner(world.company_id),
+                        UpdateEmployeeRequest {
+                            terminated_on: Some(None),
+                            ..UpdateEmployeeRequest::new(world.jose.id())
+                        }
+                    )
+                    .await
+            ),
+            "employee_exists"
+        );
+    }
+
+    fn rehire(world: &World, admitted_on: &str, terminated_on: Option<&str>) -> Employee {
+        let mut rehired = Employee::new(crate::enterprise::entities::employee::NewEmployee {
+            company_id: world.company_id,
+            partner_id: world.jose.partner_id(),
+            kind: Some("registered"),
+            user_id: None,
+            job_title: Some("Operador"),
+            admitted_on: Some(date(admitted_on)),
+            notes: None,
+        })
+        .unwrap();
+        if let Some(last_day) = terminated_on {
+            rehired.terminate(Some(date(last_day)), None).unwrap();
+        }
+        world.store.add_employee(rehired.clone());
+        rehired
+    }
+
+    #[tokio::test]
+    async fn the_records_of_one_person_never_overlap() {
+        let world = World::new();
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.terminate(Some(date("2025-01-31")), None).unwrap()
+        });
+        let later = rehire(&world, "2025-03-01", Some("2025-06-30"));
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let undone = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    terminated_on: Some(None),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+        let past_the_next = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    terminated_on: Some(Some(date("2025-03-01"))),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+        let moved_back = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    admitted_on: Some(date("2025-01-31")),
+                    ..UpdateEmployeeRequest::new(later.id())
+                },
+            )
+            .await;
+        let still_apart = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    terminated_on: Some(Some(date("2025-02-28"))),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+
+        match undone {
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "terminated_on");
+                assert_eq!(
+                    message,
+                    "O desligamento não pode passar da admissão do vínculo seguinte desta pessoa."
+                );
+            }
+            _ => panic!("expected an overlap on terminated_on"),
+        }
+        assert_eq!(invalid_field(past_the_next), "terminated_on");
+        assert_eq!(invalid_field(moved_back), "admitted_on");
+        assert!(still_apart.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_termination_before_the_last_valid_punch_is_invalid() {
+        let world = World::new();
+        world.punch(&world.jose, at(date("2025-02-03"), "07:58"));
+
+        assert_eq!(
+            invalid_field(
+                usecase(&world)
+                    .handle(
+                        &owner(world.company_id),
+                        UpdateEmployeeRequest {
+                            terminated_on: Some(Some(date("2025-02-02"))),
+                            ..UpdateEmployeeRequest::new(world.jose.id())
+                        }
+                    )
+                    .await
+            ),
+            "terminated_on"
+        );
+    }
+
+    #[tokio::test]
+    async fn requires_employee_update_and_an_employee_of_the_company() {
+        let world = World::new();
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &world.jose_actor(),
+                    UpdateEmployeeRequest::new(world.jose.id())
+                )
+                .await,
+            Err(UseCaseError::Forbidden("employee:update"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &owner(Uuid::now_v7()),
+                    UpdateEmployeeRequest::new(world.jose.id())
+                )
+                .await,
+            Err(UseCaseError::NotFound("employee"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_audit_keeps_both_states_and_clears_notes_with_null() {
+        let world = World::new();
+        usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                UpdateEmployeeRequest {
+                    notes: Some(Some("Turno da noite".to_string())),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let cleared = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                UpdateEmployeeRequest {
+                    notes: Some(None),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(cleared.data.notes(), None);
+        let action = &world.store.actions()[1];
+        assert_eq!(action.before.as_ref().unwrap()["notes"], "Turno da noite");
+        assert!(action.after.as_ref().unwrap()["notes"].is_null());
+        assert_eq!(action.personal_fields, ["/job_title", "/notes"]);
+    }
+
+    #[tokio::test]
+    async fn an_empty_job_title_or_a_long_note_is_invalid_on_its_field() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+
+        let job_title = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    job_title: Some("  ".to_string()),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+        let notes = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    notes: Some(Some("x".repeat(201))),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+
+        assert_eq!(invalid_field(job_title), "job_title");
+        assert_eq!(invalid_field(notes), "notes");
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removed_employee_is_not_found() {
+        let world = World::new();
+        world
+            .store
+            .update_employee(world.maria.id(), |maria| maria.remove());
+
+        let result = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                UpdateEmployeeRequest::new(world.maria.id()),
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("employee"))));
+    }
+
+    #[tokio::test]
+    async fn a_member_with_only_the_read_permission_cannot_update() {
+        let world = World::new();
+
+        let result = usecase(&world)
+            .handle(
+                &member(world.company_id, &["employee:read", "employee:create"]),
+                UpdateEmployeeRequest::new(world.jose.id()),
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Forbidden("employee:update"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn linking_or_unlinking_an_account_requires_time_punch_update() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = user(world.company_id, world.manager_user, &["employee:update"]);
+
+        let own = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    user_id: Some(Some(world.manager_user)),
+                    ..UpdateEmployeeRequest::new(world.maria.id())
+                },
+            )
+            .await;
+        let unlink = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    user_id: Some(None),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+        let same = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    user_id: Some(Some(world.jose_user)),
+                    job_title: Some("Encarregado".to_string()),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            own,
+            Err(UseCaseError::Forbidden("time_punch:update"))
+        ));
+        assert!(matches!(
+            unlink,
+            Err(UseCaseError::Forbidden("time_punch:update"))
+        ));
+        assert_eq!(same.data.user_id(), Some(world.jose_user));
+        assert_eq!(world.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_answer_hides_the_document_and_phone_without_employee_read() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(
+                &member(world.company_id, &["employee:update"]),
+                UpdateEmployeeRequest {
+                    job_title: Some("Encarregado".to_string()),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+        let shown = usecase(&world)
+            .handle(
+                &member(world.company_id, &["employee:update", "employee:read"]),
+                UpdateEmployeeRequest::new(world.jose.id()),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response.labels.partner_document(world.jose.partner_id()),
+            None
+        );
+        assert_eq!(response.labels.user_phone(world.jose_user), None);
+        assert!(
+            shown
+                .labels
+                .partner_document(world.jose.partner_id())
+                .is_some()
+        );
+        assert_eq!(
+            shown.labels.user_phone(world.jose_user),
+            Some("14999999999")
+        );
+    }
+}

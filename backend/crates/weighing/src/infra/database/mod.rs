@@ -267,6 +267,15 @@ pub(crate) mod testing {
             self.inner.register(candidates, admit).await
         }
 
+        async fn resend(
+            &self,
+            candidates: &TicketAliases,
+            apply: &Admit<'_>,
+        ) -> Result<Ticket, RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner.resend(candidates, apply).await
+        }
+
         async fn save(
             &self,
             ticket: &Ticket,
