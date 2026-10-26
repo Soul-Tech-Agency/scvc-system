@@ -12,8 +12,8 @@ pub async fn find_plantings(
     let rows: Vec<(Uuid, Uuid, String, Option<String>, Uuid)> = sqlx::query_as(
         "SELECT pl.id, pl.field_id, f.name, p.name, pl.harvest_id
          FROM farming.plantings pl
-         JOIN farming.fields f ON f.id = pl.field_id
-         LEFT JOIN farming.properties p ON p.id = f.property_id
+         JOIN farming.fields f ON f.id = pl.field_id AND f.company_id = pl.company_id
+         LEFT JOIN farming.properties p ON p.id = f.property_id AND p.company_id = f.company_id
          WHERE pl.company_id = $1 AND pl.id = ANY($2) AND pl.deleted_at IS NULL",
     )
     .bind(company_id)

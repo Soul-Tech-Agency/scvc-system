@@ -259,3 +259,52 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
     )));
     assert!(none.is_empty());
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_planting_never_shows_another_companys_field_or_property_name(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let other = Uuid::now_v7();
+    let (stray_field, stray_planting, mine_on_stray) =
+        (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO farming.fields (id, company_id, property_id, name, area_m2, created_at)
+         VALUES ($1, $2, $3, 'Alheio', 1000, now())",
+    )
+    .bind(stray_field)
+    .bind(other)
+    .bind(s.property.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (planting, company, field) in [
+        (stray_planting, other, s.field.id()),
+        (mine_on_stray, s.company_id, stray_field),
+    ] {
+        sqlx::query(
+            "INSERT INTO farming.plantings (id, company_id, field_id, harvest_id, planted_area_m2, created_at)
+             VALUES ($1, $2, $3, $4, 1000, now())",
+        )
+        .bind(planting)
+        .bind(company)
+        .bind(field)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let ids = [s.planting.id(), stray_planting, mine_on_stray];
+    let mine = find_plantings(&pool, s.company_id, &ids).await.unwrap();
+    let theirs = find_plantings(&pool, other, &ids).await.unwrap();
+    let listed = PgPlantingRepository::new(pool.clone())
+        .list(s.company_id, &Default::default())
+        .await
+        .unwrap();
+
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].id, s.planting.id());
+    assert!(theirs.is_empty());
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id(), s.planting.id());
+}

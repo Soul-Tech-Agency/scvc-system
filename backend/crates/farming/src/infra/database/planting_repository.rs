@@ -77,7 +77,7 @@ impl PlantingRepository for PgPlantingRepository {
             "SELECT pl.id, pl.company_id, pl.field_id, pl.harvest_id, pl.planted_area_m2,
                     pl.planted_on, pl.cultivar, pl.version, pl.created_at, pl.deleted_at
              FROM farming.plantings pl
-             JOIN farming.fields f ON f.id = pl.field_id
+             JOIN farming.fields f ON f.id = pl.field_id AND f.company_id = pl.company_id
              WHERE pl.company_id = $1 AND pl.deleted_at IS NULL
                AND ($2::uuid IS NULL OR pl.field_id = $2)
                AND ($3::uuid IS NULL OR pl.harvest_id = $3)
