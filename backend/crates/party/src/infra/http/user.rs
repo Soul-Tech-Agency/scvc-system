@@ -26,7 +26,7 @@ pub struct RegisterUserBody {
     #[schema(example = "Ana Souza")]
     name: String,
     #[schema(example = "ana@example.com")]
-    email: String,
+    email: Option<String>,
     #[schema(example = "(14) 99999-9999")]
     phone: String,
     #[schema(example = "529.982.247-25")]
@@ -44,8 +44,8 @@ pub struct UpdateUserBody {
 pub struct UserData {
     id: Uuid,
     name: String,
-    #[schema(example = "ana@example.com")]
-    email: String,
+    #[schema(example = "ana@example.com", required = true)]
+    email: Option<String>,
     #[schema(example = "+5514999999999")]
     phone: String,
     #[schema(example = "52998224725")]
@@ -68,7 +68,7 @@ impl From<&User> for UserBody {
             data: UserData {
                 id: user.id(),
                 name: user.name().to_string(),
-                email: user.email().as_str().to_string(),
+                email: user.email().map(|email| email.as_str().to_string()),
                 phone: user.phone().as_str().to_string(),
                 document: user.document().as_str().to_string(),
                 confirmed_at: user.confirmed_at(),

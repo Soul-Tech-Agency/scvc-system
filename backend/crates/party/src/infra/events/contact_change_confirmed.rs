@@ -111,7 +111,7 @@ mod tests {
         subscriber(&users, &changes).handle(&event).await.unwrap();
 
         assert_eq!(
-            users.stored(user.id()).unwrap().email().as_str(),
+            users.stored(user.id()).unwrap().email().unwrap().as_str(),
             "nova@example.com"
         );
         assert_eq!(

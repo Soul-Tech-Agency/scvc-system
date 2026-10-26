@@ -8,7 +8,7 @@ use crate::enterprise::value_objects::contact::Contact;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectoryUser {
     pub id: Uuid,
-    pub email: Email,
+    pub email: Option<Email>,
     pub phone: Phone,
     pub confirmed: bool,
 }

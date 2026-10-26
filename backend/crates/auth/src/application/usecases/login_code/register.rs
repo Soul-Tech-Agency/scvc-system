@@ -146,6 +146,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac4_a_user_without_email_gets_the_login_code_by_whatsapp() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let mut jose = directory_user("jose@example.com", "+5514999999999", true);
+        jose.email = None;
+
+        let issued = usecase(&repository, vec![jose.clone()])
+            .handle(&anonymous(), request("(14) 99999-9999"))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(issued.login_code.user_id(), jose.id);
+        assert_eq!(issued.login_code.purpose(), LoginCodePurpose::Login);
+        assert_eq!(issued.login_code.channel(), Channel::WhatsApp);
+        assert_eq!(issued.login_code.destination(), "+5514999999999");
+    }
+
+    #[tokio::test]
+    async fn ac4_an_email_nobody_has_gets_the_same_answer_and_nothing_is_written() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let mut jose = directory_user("jose@example.com", "+5514999999999", true);
+        jose.email = None;
+
+        let response = usecase(&repository, vec![jose])
+            .handle(&anonymous(), request("jose@example.com"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(repository.all().is_empty());
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
     async fn sends_a_sign_up_code_to_a_user_not_confirmed_yet() {
         let repository = Arc::new(FakeLoginCodeRepository::default());
         let user = directory_user("bia@example.com", "+5514988888888", false);
