@@ -1,0 +1,192 @@
+import { configure, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { seriousAxeViolations } from "@/test/axe";
+import { aPartner, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+
+import { anEmployee } from "../test/factories";
+import { jsonOf, renderPage, serveEmployee } from "../test/helpers";
+import { EmployeeCreatePage, EmployeeEditPage } from "./employee-form";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+type Calls = { partners: Record<string, unknown>[]; patches: Record<string, unknown>[]; employees: Record<string, unknown>[] };
+
+function servePartnerFlow({
+  found = [],
+  employeeError,
+}: {
+  found?: ReturnType<typeof aPartner>[];
+  employeeError?: () => ReturnType<typeof errorBody> | null;
+} = {}): Calls {
+  const calls: Calls = { partners: [], patches: [], employees: [] };
+  server.use(
+    http.get("/partners", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      return response(200).json({ data: found, meta: { page: 1, per_page: Number(query.get("per_page")), total: found.length } });
+    }),
+    http.post("/partners", async ({ request, response }) => {
+      calls.partners.push(await jsonOf(request));
+      return response(201).json({ data: aPartner({ id: "new-partner", name: "José da Silva", types: ["employee"] }) });
+    }),
+    http.patch("/partners/{id}", async ({ request, response }) => {
+      calls.patches.push(await jsonOf(request));
+      return response(200).json({ data: { ...(found[0] ?? aPartner()), types: ["producer", "employee"] } });
+    }),
+    http.post("/employees", async ({ request, response }) => {
+      calls.employees.push(await jsonOf(request));
+      const error = employeeError?.();
+      if (error) return response(409).json(error);
+      return response(201).json({ data: anEmployee({ id: "new-employee" }) });
+    }),
+  );
+  return calls;
+}
+
+async function fillPerson(user: ReturnType<typeof userEvent.setup>, { withName = true } = {}) {
+  await user.type(await screen.findByLabelText("CPF"), "529.982.247-25");
+  if (withName) {
+    await user.type(screen.getByLabelText("Nome"), "José da Silva");
+    await user.type(screen.getByLabelText("Celular"), "14999999999");
+  }
+  await user.click(screen.getByRole("button", { name: "Continuar" }));
+}
+
+describe("EmployeeCreatePage", () => {
+  beforeEach(() => {
+    resetNavigation();
+    sessionStorage.clear();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("creates the person as Funcionário and registers the employee in one go", async () => {
+    const calls = servePartnerFlow();
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+
+    await fillPerson(user);
+    await user.type(await screen.findByLabelText("Função"), "Operador de secador");
+    expect(screen.getByLabelText("Admissão")).toHaveValue("16/10/2026");
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
+    expect(calls.partners[0]).toMatchObject({ document: "52998224725", name: "José da Silva", phone: "+5514999999999", types: ["employee"] });
+    expect(calls.employees[0]).toEqual({
+      partner_id: "new-partner",
+      kind: "registered",
+      job_title: "Operador de secador",
+      admitted_on: "2026-10-16",
+      notes: null,
+    });
+  });
+
+  it("adds the type to a partner found by CPF and changes the words for a diarista", async () => {
+    const producer = aPartner({ id: "p-joao", name: "João da Silva", document: "52998224725", types: ["producer"] });
+    const calls = servePartnerFlow({ found: [producer] });
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("CPF"), "529.982.247-25");
+    expect(await screen.findByText(/Já existe um cadastro com este CPF: João da Silva \(Produtor\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("radio", { name: "Diarista" }));
+    expect(screen.getByLabelText("Início")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    expect(await screen.findByText("Informe a função.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Função"), "Colheita");
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+
+    await waitFor(() => expect(calls.employees).toHaveLength(1));
+    expect(calls.partners).toHaveLength(0);
+    expect(calls.patches[0]).toEqual({ types: ["producer", "employee"] });
+    expect(calls.employees[0]).toMatchObject({ partner_id: "p-joao", kind: "day_laborer" });
+  });
+
+  it("keeps the saved partner when the employee fails, and the next try only registers the employee", async () => {
+    let fail = true;
+    const calls = servePartnerFlow({
+      employeeError: () => (fail ? errorBody("employee_exists", "Esta pessoa já é funcionário ativo desta companhia.") : null),
+    });
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await fillPerson(user);
+    await user.type(await screen.findByLabelText("Função"), "Operador de secador");
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+
+    expect(
+      await screen.findByText(
+        "O cadastro de José da Silva foi salvo, mas o funcionário não. Esta pessoa já é funcionário ativo desta companhia.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver os funcionários" })).toHaveAttribute(
+      "href",
+      "/funcionarios?parceiro=new-partner&situacao=all",
+    );
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
+    expect(calls.partners).toHaveLength(1);
+    expect(calls.employees).toHaveLength(2);
+  });
+
+  it("validates the person's step", async () => {
+    servePartnerFlow();
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Continuar" }));
+    expect(await screen.findByText("Informe o CPF.")).toBeInTheDocument();
+    expect(screen.getByText("Informe o nome.")).toBeInTheDocument();
+    expect(screen.getByText("Informe o celular com DDD.")).toBeInTheDocument();
+  });
+});
+
+describe("EmployeeEditPage", () => {
+  beforeEach(() => resetNavigation());
+
+  it("sends only what changed, with the version, and never the kind", async () => {
+    const employee = anEmployee({ notes: "Turno da noite" });
+    serveEmployee(employee);
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.patch("/employees/{id}", async ({ request, response }) => {
+        bodies.push(await jsonOf(request));
+        return response(200).json({ data: employee });
+      }),
+    );
+    renderPage(<EmployeeEditPage id={employee.id} />);
+    const user = userEvent.setup();
+    expect(await screen.findByText("O tipo não muda depois de salvo.")).toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+    const notes = screen.getByLabelText(/Observações/);
+    await user.clear(notes);
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ notes: null, version: 3 }]));
+    expect(router.push).toHaveBeenCalledWith(`/funcionarios/${employee.id}`);
+  });
+
+  it("shows the conflict with a refresh", async () => {
+    serveEmployee(anEmployee());
+    server.use(
+      http.patch("/employees/{id}", ({ response }) =>
+        response(409).json(errorBody("conflict", "O registro foi alterado por outra pessoa. Atualize e tente de novo.")),
+      ),
+    );
+    renderPage(<EmployeeEditPage id={anEmployee().id} />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Função"), " chefe");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("O registro foi alterado por outra pessoa. Atualize e tente de novo.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
+  });
+});

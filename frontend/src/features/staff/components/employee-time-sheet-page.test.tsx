@@ -1,0 +1,167 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { seriousAxeViolations } from "@/test/axe";
+import { errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+
+import { EMPLOYEE_ID, OCT_16_PAIRS, aClosing, aDay, aPair, aSheet } from "../test/factories";
+import { jsonOf, renderPage, serveSheet } from "../test/helpers";
+import { EmployeeTimeSheetPage } from "./employee-time-sheet-page";
+import { TimeSheetPrintPage } from "./time-sheet-print-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const NOVEMBER = "2026-11-04T13:00:00Z";
+const october = aSheet({
+  days: [
+    aDay("2026-10-09", [aPair("2026-10-09T10:58:00Z", "2026-10-09T14:30:00Z"), aPair("2026-10-09T16:00:00Z", null, { incomplete: true })], {
+      incomplete: true,
+    }),
+    aDay("2026-10-13", [aPair("2026-10-13T09:00:00Z", "2026-10-13T23:00:00Z", { long: true })]),
+    aDay("2026-10-16", OCT_16_PAIRS, { disregarded: [{ punch_id: "d1", at: "2026-10-16T15:41:00Z" }] }),
+  ],
+});
+
+describe("EmployeeTimeSheetPage", () => {
+  beforeEach(() => {
+    resetNavigation();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(NOVEMBER));
+    vi.spyOn(notify, "success");
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("shows every day of an ended open month, the days to check, the totals, and closes it with the signature date", async () => {
+    serveSheet(october, NOVEMBER);
+    const closes: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/employees/{id}/time-sheets/{month}/close", async ({ request, params, response }) => {
+        closes.push({ month: params.month, ...(await jsonOf(request)) });
+        return response(200).json({ data: aClosing({ month: "2026-10" }) });
+      }),
+    );
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Ponto de José da Silva" })).toBeInTheDocument();
+    expect(screen.getByText("Folha de outubro: aberta")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Imprimir folha de outubro de 2026" })).toHaveAttribute(
+      "href",
+      `/funcionarios/${EMPLOYEE_ID}/ponto/2026-10/folha`,
+    );
+    expect(screen.getByText("2 dias para conferir:")).toBeInTheDocument();
+    expect(screen.getByText(/13\/10\/2026 \(jornada com mais de 12 horas\)/)).toBeInTheDocument();
+    expect(screen.getByText(/09\/10\/2026 \(marcação incompleta\)/)).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Ponto de outubro de 2026" });
+    expect(within(table).getAllByRole("row")).toHaveLength(31 + 2);
+    expect(within(table).getByText("07:58 → 11:30 · 13:00 → 17:32")).toBeInTheDocument();
+    expect(within(table).getByText("3 dias com marcação")).toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Fechar o mês de outubro de 2026" }));
+    const dialog = await screen.findByRole("dialog", { name: "Fechar o mês de outubro de 2026" });
+    const date = within(dialog).getByLabelText("Data da assinatura");
+    await user.clear(date);
+    await user.type(date, "03112026");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
+    await waitFor(() => expect(closes).toEqual([{ month: "2026-10", signed_on: "2026-11-03" }]));
+    expect(notify.success).toHaveBeenCalledWith("Mês fechado.");
+  });
+
+  it("refuses closing twice with the API's message and offers to close the dialog", async () => {
+    serveSheet(october, NOVEMBER);
+    server.use(
+      http.post("/employees/{id}/time-sheets/{month}/close", ({ response }) =>
+        response(409).json(errorBody("month_already_closed", "Este mês já foi fechado.")),
+      ),
+    );
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Fechar o mês de outubro de 2026" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
+    expect(await within(dialog).findByText("Este mês já foi fechado.")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Fechar mês" })).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button", { name: "Fechar" }).length).toBeGreaterThan(0);
+  });
+
+  it("reopens a closed month with a reason", async () => {
+    serveSheet(aSheet({ ...october, closing: aClosing({ month: "2026-10", signed_on: "2026-11-03", created_at: "2026-11-03T13:12:00Z" }) }), NOVEMBER);
+    const reasons: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/employees/{id}/time-sheets/{month}/reopen", async ({ request, response }) => {
+        reasons.push(await jsonOf(request));
+        return response(200).json({ data: aClosing({ reopened_at: NOVEMBER }) });
+      }),
+    );
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
+    expect(await screen.findByText("Folha de outubro: mês fechado")).toBeInTheDocument();
+    expect(screen.getByText("Assinada em 03/11/2026. Fechado por Ana Souza em 03/11/2026 às 10:12.")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Reabrir o mês de outubro de 2026" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reabrir o mês de outubro de 2026?" });
+    await user.click(within(dialog).getByRole("button", { name: "Reabrir mês" }));
+    expect(await within(dialog).findByText("Informe o motivo da reabertura.")).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Motivo"), "O funcionário pediu para corrigir a saída");
+    await user.click(within(dialog).getByRole("button", { name: "Reabrir mês" }));
+    await waitFor(() => expect(reasons).toEqual([{ reason: "O funcionário pediu para corrigir a saída" }]));
+  });
+
+  it("says the current month has not ended and is read-only with only time_punch:read", async () => {
+    vi.setSystemTime(new Date("2026-10-16T17:30:00Z"));
+    serveSheet(october, "2026-10-16T17:30:00Z");
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { membership: restrictedTo("time_punch:read") });
+    expect(await screen.findByText("Folha de outubro: o mês ainda não terminou")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a folha de outubro de 2026" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Fechar o mês/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("TimeSheetPrintPage", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(NOVEMBER));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("draws the sheet to sign: header, every day, notes in words, legend, declaration, and signatures", async () => {
+    serveSheet(october, NOVEMBER);
+    renderPage(<TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Folha de ponto de outubro de 2026" })).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Marcações de José da Silva em outubro de 2026" });
+    expect(screen.getByText("CNPJ 11.222.333/0001-81")).toBeInTheDocument();
+    expect(screen.getByText("529.982.247-25")).toBeInTheDocument();
+    expect(within(table).getByText("José da Silva · 10/2026")).toBeInTheDocument();
+    expect(within(table).getByText("07:58 → 11:30 · 13:00 → sem saída")).toBeInTheDocument();
+    expect(within(table).getByText("Incompleta")).toBeInTheDocument();
+    expect(within(table).getByText("Jornada com mais de 12 horas")).toBeInTheDocument();
+    expect(within(table).getByText("Desconsiderada: 12:41")).toBeInTheDocument();
+    expect(within(table).getByText("Total do mês: 25h36 em 3 dias com marcação")).toBeInTheDocument();
+    expect(screen.getByText("Jornada com mais de 12 horas: conta inteira nas horas.")).toBeInTheDocument();
+    expect(screen.getByText("Marcação desconsiderada: não conta nas horas.")).toBeInTheDocument();
+    expect(screen.getByText("Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês.")).toBeInTheDocument();
+    expect(screen.getByText("Empregador")).toBeInTheDocument();
+    expect(screen.queryByText(/REP/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Imprimir" })).toBeEnabled();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("marks a sheet of a month not ended as partial", async () => {
+    vi.setSystemTime(new Date("2026-10-16T17:30:00Z"));
+    serveSheet(october, "2026-10-16T17:30:00Z");
+    renderPage(<TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />);
+    expect(await screen.findByText("Folha parcial até 16/10/2026 às 14:30. O mês ainda não terminou.")).toBeInTheDocument();
+    expect(screen.getByText("Este mês ainda não terminou. A folha sai marcada como parcial e não deve ser assinada.")).toBeInTheDocument();
+  });
+});
