@@ -220,7 +220,20 @@ async fn lists_fields_by_property_name_with_none_first_and_finds_plantings_for_f
     assert_eq!(summaries[0].field_name, "Talhão A");
     assert_eq!(summaries[0].property_name.as_deref(), Some("Paraúna"));
     assert_eq!(summaries[0].harvest_id, s.planting.harvest_id());
+    assert!(!summaries[0].removed);
     assert!(elsewhere.is_empty());
+
+    sqlx::query("UPDATE farming.plantings SET deleted_at = now() WHERE id = $1")
+        .bind(s.planting.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let removed = find_plantings(&pool, s.company_id, &[s.planting.id()])
+        .await
+        .unwrap();
+    assert_eq!(removed.len(), 1);
+    assert!(removed[0].removed);
+    assert_eq!(removed[0].field_name, "Talhão A");
 }
 
 #[sqlx::test(migrations = false)]

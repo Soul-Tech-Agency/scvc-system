@@ -7,4 +7,5 @@ pub struct PlantingSummary {
     pub field_name: String,
     pub property_name: Option<String>,
     pub harvest_id: Uuid,
+    pub removed: bool,
 }
