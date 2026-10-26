@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::net::IpAddr;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use uuid::Uuid;
@@ -11,6 +12,7 @@ const MAX_KEYS: usize = 10_000;
 enum Key {
     Member(Uuid, Uuid),
     Company(Uuid),
+    Address(IpAddr),
 }
 
 pub struct Limiter {
@@ -33,24 +35,44 @@ impl Limiter {
     }
 
     fn allow_at(&self, user_id: Uuid, company_id: Uuid, now: Instant) -> bool {
-        let mut windows = self
-            .windows
+        self.take(
+            &[Key::Member(company_id, user_id), Key::Company(company_id)],
+            now,
+        )
+    }
+
+    pub fn address_blocked(&self, address: IpAddr) -> bool {
+        self.is_full(&self.lock(), &[Key::Address(address)], Instant::now())
+    }
+
+    pub fn address_failed(&self, address: IpAddr) {
+        self.take(&[Key::Address(address)], Instant::now());
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<Key, (Instant, u32)>> {
+        self.windows
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if windows.len() >= MAX_KEYS {
-            windows.retain(|_, (start, _)| now.duration_since(*start) < self.window);
-        }
-        let keys = [Key::Member(company_id, user_id), Key::Company(company_id)];
-        let full = keys.iter().any(|key| {
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn is_full(&self, windows: &HashMap<Key, (Instant, u32)>, keys: &[Key], now: Instant) -> bool {
+        keys.iter().any(|key| {
             windows.get(key).is_some_and(|(start, count)| {
                 now.duration_since(*start) < self.window && *count >= self.limit
             })
-        });
-        if full {
+        })
+    }
+
+    fn take(&self, keys: &[Key], now: Instant) -> bool {
+        let mut windows = self.lock();
+        if windows.len() >= MAX_KEYS {
+            windows.retain(|_, (start, _)| now.duration_since(*start) < self.window);
+        }
+        if self.is_full(&windows, keys, now) {
             return false;
         }
         for key in keys {
-            let entry = windows.entry(key).or_insert((now, 0));
+            let entry = windows.entry(*key).or_insert((now, 0));
             if now.duration_since(entry.0) >= self.window {
                 *entry = (now, 0);
             }
@@ -82,6 +104,18 @@ mod tests {
         assert!(limiter.allow_at(Uuid::now_v7(), company, now));
         assert!(!limiter.allow_at(Uuid::now_v7(), company, now));
         assert!(limiter.allow_at(Uuid::now_v7(), Uuid::now_v7(), now));
+    }
+
+    #[test]
+    fn an_address_with_failed_attempts_is_blocked_apart_from_members() {
+        let limiter = Limiter::new(2, Duration::from_secs(60));
+        let (address, other) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        limiter.address_failed(address);
+        assert!(!limiter.address_blocked(address));
+        limiter.address_failed(address);
+        assert!(limiter.address_blocked(address));
+        assert!(!limiter.address_blocked(other));
+        assert!(limiter.allow(Uuid::now_v7(), Uuid::now_v7()));
     }
 
     #[test]

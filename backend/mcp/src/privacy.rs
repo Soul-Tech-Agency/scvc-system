@@ -17,44 +17,91 @@ fn normalized(name: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
+}
+
+fn digits(text: &str) -> String {
+    text.chars().filter(char::is_ascii_digit).collect()
+}
+
+fn canonical(id: &str) -> String {
+    Uuid::parse_str(id).map_or_else(|_| id.to_owned(), |id| id.to_string())
 }
 
 impl Employees {
     pub fn add(&mut self, partners: &[Value]) {
         for partner in partners.iter().filter(|partner| is_employee(partner)) {
             if let Some(id) = partner["id"].as_str() {
-                self.ids.insert(id.to_owned());
+                self.ids.insert(canonical(id));
             }
-            if let Some(name) = partner["name"].as_str() {
-                self.names.insert(normalized(name));
-            }
-            if let Some(document) = partner["document"].as_str() {
-                self.documents.insert(document.to_owned());
-            }
+            self.names.extend(
+                partner["name"]
+                    .as_str()
+                    .map(normalized)
+                    .filter(|name| !name.is_empty()),
+            );
+            self.documents.extend(
+                partner["document"]
+                    .as_str()
+                    .map(digits)
+                    .filter(|document| !document.is_empty()),
+            );
         }
     }
 
     pub fn mentioned_in(&self, args: &Map<String, Value>) -> bool {
         args.values().any(|value| match value {
-            Value::String(text) => self.ids.contains(text),
-            Value::Array(items) => items
-                .iter()
-                .any(|item| item.as_str().is_some_and(|text| self.ids.contains(text))),
-            _ => false,
+            Value::Array(items) => items.iter().any(|item| self.mentions(item)),
+            value => self.mentions(value),
         })
     }
 
+    fn mentions(&self, value: &Value) -> bool {
+        let text = match value {
+            Value::String(text) => text.clone(),
+            Value::Number(number) => number.to_string(),
+            _ => return false,
+        };
+        let name = normalized(&text);
+        self.is_id(&text)
+            || self
+                .names
+                .iter()
+                .any(|employee| name.contains(employee.as_str()))
+            || self.documents.contains(&digits(&text))
+    }
+
+    fn is_id(&self, text: &str) -> bool {
+        self.ids.contains(&canonical(text))
+    }
+
     fn is_one(&self, value: &Value) -> bool {
-        value["id"].as_str().is_some_and(|id| self.ids.contains(id))
+        value["id"].as_str().is_some_and(|id| self.is_id(id))
+    }
+
+    fn is_named(&self, text: &str) -> bool {
+        self.names.contains(&normalized(text))
     }
 
     fn hides(&self, key: &str, value: &Value) -> bool {
         let Some(text) = value.as_str() else {
             return self.is_one(value);
         };
-        self.ids.contains(text)
-            || (key.ends_with("name") && self.names.contains(&normalized(text)))
-            || ((key == "document" || key.ends_with("_document")) && self.documents.contains(text))
+        self.is_id(text)
+            || ((key.ends_with("name") || key.ends_with("_by")) && self.is_named(text))
+            || ((key == "document" || key.ends_with("_document"))
+                && self.documents.contains(&digits(text)))
     }
 
     fn redact(&self, value: &mut Value) {
@@ -75,7 +122,12 @@ impl Employees {
                 fields.values_mut().for_each(|value| self.redact(value));
             }
             Value::Array(items) => {
-                items.retain(|item| !self.is_one(item));
+                items.retain(|item| {
+                    !self.is_one(item)
+                        && !item
+                            .as_str()
+                            .is_some_and(|text| self.is_id(text) || self.is_named(text))
+                });
                 items.iter_mut().for_each(|item| self.redact(item));
             }
             _ => {}
@@ -92,6 +144,7 @@ pub fn apply(
         return Err(UNAVAILABLE);
     }
     employees.redact(body);
+    drop_fields(body, is_payment_account);
     match operation_id {
         "party_partner_list" => {
             if let Some(items) = body["data"].as_array_mut() {
@@ -102,7 +155,9 @@ pub fn apply(
         _ => {}
     }
     if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
-        items.iter_mut().for_each(drop_personal);
+        items
+            .iter_mut()
+            .for_each(|item| drop_fields(item, is_personal));
     }
     if holds_secret(body) {
         return Err("A resposta foi bloqueada por conter um dado sigiloso.");
@@ -123,13 +178,19 @@ fn is_personal(key: &str) -> bool {
         || matches!(key, "street" | "zip" | "state_registration")
 }
 
-fn drop_personal(value: &mut Value) {
+fn is_payment_account(key: &str) -> bool {
+    key.contains("payment_account")
+}
+
+fn drop_fields(value: &mut Value, drops: fn(&str) -> bool) {
     match value {
         Value::Object(fields) => {
-            fields.retain(|key, _| !is_personal(key));
-            fields.values_mut().for_each(drop_personal);
+            fields.retain(|key, _| !drops(key));
+            fields
+                .values_mut()
+                .for_each(|value| drop_fields(value, drops));
         }
-        Value::Array(items) => items.iter_mut().for_each(drop_personal),
+        Value::Array(items) => items.iter_mut().for_each(|item| drop_fields(item, drops)),
         _ => {}
     }
 }
@@ -146,7 +207,7 @@ fn holds_secret(value: &Value) -> bool {
 fn looks_like_secret(text: &str) -> bool {
     ["sca_", "scr_", "scc_"]
         .iter()
-        .any(|prefix| text.starts_with(prefix))
+        .any(|prefix| text.contains(prefix))
         || text
             .split_once('.')
             .is_some_and(|(id, secret)| secret.len() >= 16 && Uuid::parse_str(id).is_ok())
@@ -285,5 +346,66 @@ mod tests {
         assert!(employees.mentioned_in(json!({ "id": "e1" }).as_object().unwrap()));
         assert!(employees.mentioned_in(json!({ "ids": ["p1", "e1"] }).as_object().unwrap()));
         assert!(!employees.mentioned_in(json!({ "id": "p1" }).as_object().unwrap()));
+    }
+
+    #[test]
+    fn finds_an_employee_id_in_any_spelling_name_or_document_in_the_arguments() {
+        let mut employees = Employees::default();
+        let id = "0190a8a8-7b1c-7c3e-8f00-000000000004";
+        employees.add(&[
+            json!({ "id": id, "name": "José da Silva", "document": "111.444.777-35", "types": ["employee"] }),
+        ]);
+        for value in [
+            json!(id.to_uppercase()),
+            json!(id.replace('-', "")),
+            json!(format!("urn:uuid:{id}")),
+            json!("jose DA silva"),
+            json!("contrato de José da Silva"),
+            json!("11144477735"),
+            json!(11144477735_u64),
+            json!(["p1", "111.444.777-35"]),
+        ] {
+            assert!(
+                employees.mentioned_in(json!({ "q": value }).as_object().unwrap()),
+                "{value}"
+            );
+        }
+        assert!(!employees.mentioned_in(json!({ "q": "Maria" }).as_object().unwrap()));
+    }
+
+    #[test]
+    fn hides_accented_names_requesters_and_formatted_documents() {
+        let mut body = json!({ "data": [{
+            "id": "r1",
+            "requested_by": "JOSE DA SILVA",
+            "bought_by": "Maria",
+            "partner_name": "jose da silva",
+            "document": "111.444.777-35",
+            "names": ["José da Silva", "Maria", "e1"],
+        }] });
+        apply("procurement_purchase_request_list", &mut body, &employees()).unwrap();
+        assert_eq!(
+            body["data"],
+            json!([{ "id": "r1", "bought_by": "Maria", "names": ["Maria"] }])
+        );
+    }
+
+    #[test]
+    fn drops_payment_accounts_from_every_answer() {
+        let mut body = json!({ "data": {
+            "id": "t1",
+            "amount": "100.00",
+            "partner_payment_account": { "pix_key": "x", "holder": "y" },
+        } });
+        apply("finance_title_get", &mut body, &employees()).unwrap();
+        assert_eq!(body["data"], json!({ "id": "t1", "amount": "100.00" }));
+    }
+
+    #[test]
+    fn blocks_a_token_anywhere_in_a_text() {
+        for text in ["token sca_abc", "x scr_abc", "(scc_abc)"] {
+            let mut body = json!({ "data": { "note": text } });
+            assert!(apply("x_get", &mut body, &employees()).is_err(), "{text}");
+        }
     }
 }

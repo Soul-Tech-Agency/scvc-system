@@ -8,13 +8,26 @@ use uuid::Uuid;
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Identity {
     pub token: String,
     pub user_id: Uuid,
     pub company_id: Uuid,
     pub connection_id: Uuid,
     pub scope: String,
+}
+
+impl std::fmt::Debug for Identity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Identity")
+            .field("token", &"[redacted]")
+            .field("user_id", &self.user_id)
+            .field("company_id", &self.company_id)
+            .field("connection_id", &self.connection_id)
+            .field("scope", &self.scope)
+            .finish()
+    }
 }
 
 #[derive(Debug)]

@@ -174,12 +174,15 @@ impl Assistant {
                 ));
             }
             let body = response.json()?;
+            let total = body["meta"]["total"]
+                .as_u64()
+                .ok_or_else(|| ToolFailure::new("O sistema respondeu algo inesperado."))?;
             let partners = body["data"]
                 .as_array()
                 .map(Vec::as_slice)
                 .unwrap_or_default();
             employees.add(partners);
-            if partners.is_empty() || page * 100 >= body["meta"]["total"].as_u64().unwrap_or(0) {
+            if partners.is_empty() || page * 100 >= total {
                 return Ok(employees);
             }
         }

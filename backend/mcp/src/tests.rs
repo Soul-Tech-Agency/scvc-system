@@ -150,7 +150,14 @@ async fn server_with(fake: impl FnOnce(String) -> Router) -> Server {
     .unwrap();
     let state = crate::state(&config).unwrap();
     let router = crate::http::router(config, state, CancellationToken::new());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .unwrap()
+    });
     Server {
         url: public_url,
         client: reqwest::Client::new(),
@@ -722,4 +729,90 @@ async fn logs_hold_no_token_argument_or_answer() {
     ] {
         assert!(!text.contains(leaked), "{leaked} in {text}");
     }
+}
+
+#[tokio::test]
+async fn defect_an_employee_id_in_another_spelling_is_still_refused() {
+    let server = server().await;
+    for id in [EMPLOYEE.to_uppercase(), EMPLOYEE.replace('-', "")] {
+        let (is_error, text) = server
+            .call(
+                "read",
+                json!({ "operation_id": "fiscal_partner_tax_profile_get", "path": { "partner_id": id } }),
+            )
+            .await;
+        assert!(is_error, "{id}: {text}");
+        assert_eq!(text, crate::privacy::UNAVAILABLE, "{id}");
+    }
+}
+
+#[tokio::test]
+async fn defect_name_suggestions_are_not_offered() {
+    let server = server().await;
+    let (is_error, text) = server
+        .call(
+            "read",
+            json!({ "operation_id": "procurement_purchase_request_person_names" }),
+        )
+        .await;
+    assert!(is_error, "{text}");
+    assert_eq!(text, "Operação não disponível para o assistente.");
+}
+
+#[tokio::test]
+async fn read_is_refused_when_the_employee_lookup_has_no_total() {
+    let server = server_with(|resource| {
+        fake_api_with(
+            resource,
+            get(|| async { Json(json!({ "data": [{ "id": "p1", "types": ["producer"] }] })) }),
+        )
+    })
+    .await;
+    let (is_error, _) = server
+        .call("read", json!({ "operation_id": "finance_commission_list" }))
+        .await;
+    assert!(is_error);
+}
+
+#[tokio::test]
+async fn an_address_with_too_many_failed_attempts_gets_429_before_introspection() {
+    let server = server().await;
+    for _ in 0..crate::limits::CALLS_PER_MINUTE {
+        let response = server
+            .rpc(Some("sca_revoked"), "tools/list", json!({}))
+            .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    let response = server.rpc(None, "tools/list", json!({})).await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    let response = server.rpc(Some(TOKEN), "tools/list", json!({})).await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn the_bearer_scheme_is_case_insensitive() {
+    let server = server().await;
+    let response = server
+        .client
+        .post(&server.url)
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2025-06-18")
+        .header("authorization", format!("bearer {TOKEN}"))
+        .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[test]
+fn an_identity_debug_hides_the_token() {
+    let identity = crate::api::Identity {
+        token: TOKEN.to_owned(),
+        user_id: uuid::Uuid::nil(),
+        company_id: uuid::Uuid::nil(),
+        connection_id: uuid::Uuid::nil(),
+        scope: "read".to_owned(),
+    };
+    assert!(!format!("{identity:?}").contains(TOKEN));
 }

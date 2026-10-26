@@ -1,7 +1,8 @@
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Json, Response};
@@ -71,8 +72,9 @@ fn bearer(request: &Request) -> Option<&str> {
         .get(header::AUTHORIZATION)?
         .to_str()
         .ok()?
-        .strip_prefix("Bearer ")
-        .map(str::trim)
+        .split_once(' ')
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, token)| token.trim())
         .filter(|token| token.starts_with(ACCESS_TOKEN_PREFIX))
 }
 
@@ -94,8 +96,17 @@ fn unauthorized(config: &Config, invalid_token: bool) -> Response {
 }
 
 async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next) -> Response {
+    let address = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map_or(IpAddr::from([0, 0, 0, 0]), |ConnectInfo(peer)| peer.ip());
+    let limiter = &auth.tools.limiter;
+    if limiter.address_blocked(address) {
+        return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")]).into_response();
+    }
     let presented = request.headers().contains_key(header::AUTHORIZATION);
     let Some(token) = bearer(&request).map(str::to_owned) else {
+        limiter.address_failed(address);
         return unauthorized(&auth.config, presented);
     };
     match auth
@@ -108,7 +119,10 @@ async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next
             request.extensions_mut().insert(identity);
             next.run(request).await
         }
-        Ok(None) => unauthorized(&auth.config, true),
+        Ok(None) => {
+            limiter.address_failed(address);
+            unauthorized(&auth.config, true)
+        }
         Err(error) => {
             tracing::error!(error = %error.without_url(), "introspection failed");
             StatusCode::SERVICE_UNAVAILABLE.into_response()

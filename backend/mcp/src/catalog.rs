@@ -18,7 +18,12 @@ const DENIED_PREFIXES: &[&str] = &[
     "app_",
 ];
 
-const DENIED_OPERATIONS: &[&str] = &["party_company_list", "party_user_get", "fiscal_profile_get"];
+const DENIED_OPERATIONS: &[&str] = &[
+    "party_company_list",
+    "party_user_get",
+    "fiscal_profile_get",
+    "procurement_purchase_request_person_names",
+];
 
 const DENIED_PATH_PREFIXES: &[&str] = &[
     "/employees",
