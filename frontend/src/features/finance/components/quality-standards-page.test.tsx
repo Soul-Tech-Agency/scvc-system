@@ -121,6 +121,9 @@ describe("QualityStandardNewPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Adicionar do laudo" }));
     const add = await screen.findByRole("button", { name: "Adicionar 0 itens" });
     expect(add).toBeDisabled();
+    expect(screen.getByRole("dialog", { name: "Adicionar do laudo" })).toHaveClass(
+      "max-h-(--radix-popover-content-available-height)",
+    );
     await userEvent.click(screen.getByRole("option", { name: "Umidade" }));
     await userEvent.click(screen.getByRole("option", { name: "Insetos (sim/não)" }));
     await userEvent.click(screen.getByRole("button", { name: "Adicionar 2 itens" }));

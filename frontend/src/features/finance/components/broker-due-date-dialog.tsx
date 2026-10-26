@@ -190,7 +190,7 @@ function DateForm({
         )}
       />
       {sentence ? (
-        <Alert variant="info">
+        <Alert variant="info" role="note">
           <Info aria-hidden="true" />
           <AlertDescription>{sentence}</AlertDescription>
         </Alert>

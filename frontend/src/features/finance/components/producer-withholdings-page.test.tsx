@@ -99,6 +99,19 @@ describe("ProducerWithholdingsPage", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).toHaveFocus());
   });
 
+  it("moves between the choices with the arrow keys and checks the focused one (AC-3)", async () => {
+    setup();
+    renderPage(<ProducerWithholdingsPage partnerId={PRODUCER_ID} />);
+    const funrural = (await screen.findAllByRole("group", { name: TAX }))[0];
+    within(funrural).getByRole("radio", { name: "Seguir o padrão do imposto: retido na nota" }).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(within(funrural).getByRole("radio", { name: "Retido na nota" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowRight}");
+    const payroll = within(funrural).getByRole("radio", { name: "Na folha" });
+    expect(payroll).toHaveFocus();
+    expect(payroll).toBeChecked();
+  });
+
   it("sends nothing when nothing changed and still confirms", async () => {
     const { bodies } = setup();
     const success = vi.spyOn(notify, "success");

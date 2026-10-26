@@ -349,6 +349,9 @@ describe("The date's dialog: what the API answers", () => {
     const dialog = await screen.findByRole("dialog", { name: "Data de pagamento ao corretor" });
     const date = within(dialog).getByRole("textbox", { name: "Data de pagamento" });
     await userEvent.type(date, "30062026");
+    const sentence = within(dialog).getByRole("note").textContent ?? "";
+    expect(sentence).not.toBe("");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
 
     server.use(http.patch("/contracts/{id}", () => Response.error()));
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar data" }));
