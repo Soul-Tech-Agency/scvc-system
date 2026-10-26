@@ -820,3 +820,50 @@ fn an_identity_debug_hides_the_token() {
     };
     assert!(!format!("{identity:?}").contains(TOKEN));
 }
+
+#[tokio::test]
+async fn an_employee_id_in_braces_or_as_urn_is_still_refused() {
+    let server = server().await;
+    for id in [
+        format!("{{{EMPLOYEE}}}"),
+        format!("urn:uuid:{}", EMPLOYEE.to_uppercase()),
+    ] {
+        let (is_error, text) = server
+            .call(
+                "read",
+                json!({ "operation_id": "fiscal_partner_tax_profile_get", "path": { "partner_id": id } }),
+            )
+            .await;
+        assert!(is_error, "{id}: {text}");
+        assert_eq!(text, crate::privacy::UNAVAILABLE, "{id}");
+    }
+}
+
+#[tokio::test]
+async fn a_search_by_an_employee_name_or_document_in_any_spelling_is_refused() {
+    let server = server().await;
+    for search in [
+        json!("FUNCIONARIO"),
+        json!("funcionário"),
+        json!("Funcion\u{e1}rio"),
+        json!("111.444.777-35"),
+        json!("111 444 777 35"),
+        json!(11144477735_u64),
+    ] {
+        let (is_error, text) = server
+            .call(
+                "read",
+                json!({ "operation_id": "party_partner_list", "query": { "search": search } }),
+            )
+            .await;
+        assert!(is_error, "{search}: {text}");
+        assert_eq!(text, crate::privacy::UNAVAILABLE, "{search}");
+    }
+    let (is_error, text) = server
+        .call(
+            "read",
+            json!({ "operation_id": "party_partner_list", "query": { "search": "Funcionários" } }),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+}
