@@ -14,6 +14,8 @@
 - #37 pagamento de funcionários e #21 fatia 1 posição da safra (backend): 2ad4eb9
 - Secagem #38 (custo por saca e caderno do secador) e compras #40 fatia 1 ligadas ao app (backend): 055f301
 - #21 fatia 2 (saldo por dono) e #31 painel de capacidade de recebimento (backend): 5b7b92a
+- Painel de capacidade de recebimento #31, donos na posição da safra #21 fatia 2, sócios e prazos nas configurações (telas): 9988af8
+- Telas de pedidos de compra #40 fatia 1 (pedidos, cotações, aprovação, loja escolhida): 12b6976
 - Menu com as telas novas, nomes das permissões, impressão sem o menu, schema.ts: ver log 2026-10-26-frontend-integration
 - Marca 'É umidade' nos descontos da balança: c904423
 - Telas da secagem #38 (custo por saca, secadores e silos, caderno do secador): 83bbb43
