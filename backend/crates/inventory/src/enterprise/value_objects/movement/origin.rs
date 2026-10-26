@@ -7,6 +7,7 @@ pub enum OriginKind {
     Ticket,
     Purchase,
     InputPurchase,
+    HarvestClosing,
     Reversal,
 }
 
@@ -15,6 +16,7 @@ text_enum!(OriginKind, "origin", "Origem do movimento inválida.", {
     Ticket => "ticket",
     Purchase => "purchase",
     InputPurchase => "input_purchase",
+    HarvestClosing => "harvest_closing",
     Reversal => "reversal",
 });
 
@@ -24,6 +26,7 @@ pub enum MovementOrigin {
     Ticket(Uuid),
     Purchase(Uuid),
     InputPurchase(Uuid),
+    HarvestClosing(Uuid),
     Reversal(Uuid),
 }
 
@@ -34,6 +37,7 @@ impl MovementOrigin {
             (OriginKind::Ticket, Some(id)) => Ok(MovementOrigin::Ticket(id)),
             (OriginKind::Purchase, Some(id)) => Ok(MovementOrigin::Purchase(id)),
             (OriginKind::InputPurchase, Some(id)) => Ok(MovementOrigin::InputPurchase(id)),
+            (OriginKind::HarvestClosing, Some(id)) => Ok(MovementOrigin::HarvestClosing(id)),
             (OriginKind::Reversal, Some(id)) => Ok(MovementOrigin::Reversal(id)),
             _ => Err(DomainError::Invalid {
                 field: "origin_id",
@@ -48,6 +52,7 @@ impl MovementOrigin {
             MovementOrigin::Ticket(_) => OriginKind::Ticket,
             MovementOrigin::Purchase(_) => OriginKind::Purchase,
             MovementOrigin::InputPurchase(_) => OriginKind::InputPurchase,
+            MovementOrigin::HarvestClosing(_) => OriginKind::HarvestClosing,
             MovementOrigin::Reversal(_) => OriginKind::Reversal,
         }
     }
@@ -58,6 +63,7 @@ impl MovementOrigin {
             MovementOrigin::Ticket(id)
             | MovementOrigin::Purchase(id)
             | MovementOrigin::InputPurchase(id)
+            | MovementOrigin::HarvestClosing(id)
             | MovementOrigin::Reversal(id) => Some(*id),
         }
     }
@@ -85,7 +91,7 @@ mod tests {
 
     #[test]
     fn every_origin_kind_round_trips_through_its_stored_value() {
-        assert_eq!(OriginKind::ALL.len(), 5);
+        assert_eq!(OriginKind::ALL.len(), 6);
         for kind in OriginKind::ALL {
             assert_eq!(kind.as_str().parse::<OriginKind>().unwrap(), *kind);
         }
@@ -100,6 +106,7 @@ mod tests {
             MovementOrigin::Ticket(id),
             MovementOrigin::Purchase(id),
             MovementOrigin::InputPurchase(id),
+            MovementOrigin::HarvestClosing(id),
             MovementOrigin::Reversal(id),
         ] {
             let stored = origin.kind().as_str().parse::<OriginKind>().unwrap();

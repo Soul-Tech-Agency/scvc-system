@@ -19,3 +19,13 @@ pub struct InboundTotal {
     pub final_kg: i64,
     pub final_kg_with_moisture: i64,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedExitSummary {
+    pub id: Uuid,
+    pub scale_code: String,
+    pub product_id: Uuid,
+    pub quantity_grams: i64,
+    pub customer_id: Option<Uuid>,
+    pub second_weighing_at: DateTime<Utc>,
+}

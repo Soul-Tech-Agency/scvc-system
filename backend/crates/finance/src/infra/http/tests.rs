@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
@@ -48,6 +49,8 @@ struct Api {
     ticket: Uuid,
     partners: Arc<FakePartnerDirectory>,
     stock: Arc<FakeStockDirectory>,
+    tickets: Arc<FakeTicketDirectory>,
+    members: Arc<FakeMemberDirectory>,
     events: Vec<Arc<dyn shared_kernel::events::EventSubscriber>>,
 }
 
@@ -99,6 +102,8 @@ async fn api(pool: &PgPool) -> Api {
                     id: harvest,
                     name: "Soja 2025/26".to_string(),
                     crop: "soybean".to_string(),
+                    starts_on: chrono::NaiveDate::from_ymd_opt(2025, 9, 1).unwrap(),
+                    ends_on: chrono::NaiveDate::from_ymd_opt(2026, 4, 30).unwrap(),
                 },
             )
             .with(
@@ -107,6 +112,8 @@ async fn api(pool: &PgPool) -> Api {
                     id: old_harvest,
                     name: "Soja 2024/25".to_string(),
                     crop: "soybean".to_string(),
+                    starts_on: chrono::NaiveDate::from_ymd_opt(2024, 9, 1).unwrap(),
+                    ends_on: chrono::NaiveDate::from_ymd_opt(2025, 4, 30).unwrap(),
                 },
             )
             .with(
@@ -115,6 +122,8 @@ async fn api(pool: &PgPool) -> Api {
                     id: corn_harvest,
                     name: "Milho 2026".to_string(),
                     crop: "corn".to_string(),
+                    starts_on: chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+                    ends_on: chrono::NaiveDate::from_ymd_opt(2026, 8, 31).unwrap(),
                 },
             ),
     );
@@ -130,6 +139,7 @@ async fn api(pool: &PgPool) -> Api {
         },
     ));
     let stock = Arc::new(FakeStockDirectory::default());
+    let members = Arc::new(FakeMemberDirectory::default());
     Api {
         pool: pool.clone(),
         router: router(
@@ -139,14 +149,16 @@ async fn api(pool: &PgPool) -> Api {
             harvests.clone(),
             tickets.clone(),
             stock.clone(),
+            members.clone(),
         ),
         events: subscribers(
             pool.clone(),
             partners.clone(),
             products,
             harvests,
-            tickets,
+            tickets.clone(),
             stock.clone(),
+            members.clone(),
         ),
         company_id,
         user_id: Uuid::now_v7(),
@@ -162,6 +174,8 @@ async fn api(pool: &PgPool) -> Api {
         ticket,
         partners,
         stock,
+        tickets,
+        members,
     }
 }
 
@@ -1632,6 +1646,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/purge")
                 && !path.ends_with("/close")
                 && !path.ends_with("/cancel")
+                && !path.ends_with("/reopen")
             {
                 "201"
             } else {
@@ -1682,7 +1697,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 89);
+    assert_eq!(total, 94);
 }
 
 impl Api {
@@ -1704,6 +1719,8 @@ impl Api {
             ticket: self.ticket,
             partners: self.partners.clone(),
             stock: self.stock.clone(),
+            tickets: self.tickets.clone(),
+            members: self.members.clone(),
             events: self.events.clone(),
         }
     }
@@ -2081,6 +2098,36 @@ fn routes() -> Vec<Route> {
             None,
             Some("commission:read"),
         ),
+        route(
+            Method::GET,
+            "/harvest-closings/preview?harvest_id={a}",
+            None,
+            Some("harvest_closing:create"),
+        ),
+        route(
+            Method::POST,
+            "/harvest-closings",
+            Some(json!({ "harvest_id": "{a}" })),
+            Some("harvest_closing:create"),
+        ),
+        route(
+            Method::GET,
+            "/harvest-closings",
+            None,
+            Some("finance_report:read"),
+        ),
+        route(
+            Method::GET,
+            "/harvest-closings/{a}",
+            None,
+            Some("finance_report:read"),
+        ),
+        route(
+            Method::POST,
+            "/harvest-closings/{a}/reopen",
+            Some(json!({ "reason": "Motivo" })),
+            None,
+        ),
     ]
 }
 
@@ -2090,7 +2137,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 77);
+    assert_eq!(routes.len(), 82);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -4936,4 +4983,172 @@ async fn the_receiving_capacity_answers_its_figures_with_the_permission(pool: Pg
     assert_eq!(data["terms"], Value::Null);
     assert_eq!(status, StatusCode::OK);
     assert_eq!(forbidden, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool: PgPool) {
+    use crate::application::ports::ticket_directory::RefusedExit;
+    use shared_kernel::events::{HarvestSurplusMovement, HarvestSurplusRecorded};
+
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        48_000_000,
+    );
+    api.members
+        .set(api.company_id, api.user_id, "Marco Antonio");
+    let ticket_id = Uuid::now_v7();
+    api.tickets.refuse(
+        api.company_id,
+        None,
+        RefusedExit {
+            id: ticket_id,
+            scale_code: "1201".to_string(),
+            product_id: api.soybean,
+            quantity_grams: 15_000_000,
+            customer_id: Some(api.buyer),
+            second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+        },
+    );
+    let preview_path = format!("/harvest-closings/preview?harvest_id={}", api.harvest);
+
+    let preview = api.ok(Method::GET, &preview_path, None).await;
+    let product = &preview["data"]["products"][0];
+    assert_eq!(product["surplus_quantity"], 15_000_000);
+    assert_eq!(product["price_per_sack"], Value::Null);
+    assert_eq!(product["tickets"][0]["ticket_scale_code"], "1201");
+    assert_eq!(
+        product["tickets"][0]["customer_name"],
+        "Cerealista Boa Safra"
+    );
+    assert_eq!(preview["data"]["harvest_ends_on"], "2026-04-30");
+
+    let (status, body) = api
+        .owner(
+            Method::POST,
+            "/harvest-closings",
+            Some(json!({ "harvest_id": api.harvest, "products": [
+                { "product_id": api.soybean, "surplus_price_per_sack": 0 }
+            ] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "products.0.surplus_price_per_sack");
+    let closing = api
+        .created(
+            "/harvest-closings",
+            json!({ "harvest_id": api.harvest, "products": [
+                { "product_id": api.soybean, "surplus_price_per_sack": 12_000 }
+            ] }),
+        )
+        .await;
+    assert_eq!(closing["status"], "closed");
+    assert_eq!(closing["closed_by_name"], "Marco Antonio");
+    assert_eq!(closing["products"][0]["surplus_value"], 3_000_000);
+    assert_eq!(closing["products"][0]["surplus_status"], "requested");
+    assert_eq!(closing["products"][0]["silo_total"], 48_000_000);
+    assert_eq!(closing["total_result"], 3_000_000);
+    assert!(
+        outbox_types(&pool)
+            .await
+            .contains(&"HarvestClosed".to_string())
+    );
+    let (status, code) = api.error(Method::GET, &preview_path, None).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "harvest_already_closed")
+    );
+
+    let movement_id = Uuid::now_v7();
+    api.deliver(&HarvestSurplusRecorded {
+        closing_id: closing["id"].as_str().unwrap().parse().unwrap(),
+        company_id: api.company_id,
+        harvest_id: api.harvest,
+        movements: vec![HarvestSurplusMovement {
+            product_id: api.soybean,
+            movement_id,
+        }],
+        ticket_ids: vec![ticket_id],
+    })
+    .await;
+    let path = format!("/harvest-closings/{}", id(&closing));
+    let recorded = api.ok(Method::GET, &path, None).await;
+    assert_eq!(
+        recorded["data"]["products"][0]["surplus_status"],
+        "recorded"
+    );
+    assert_eq!(
+        recorded["data"]["products"][0]["surplus_movement_id"],
+        json!(movement_id)
+    );
+    let position = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                api.harvest
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(position["data"]["closing"]["id"], closing["id"]);
+
+    let (status, body) = api
+        .owner(
+            Method::POST,
+            &format!("{path}/reopen"),
+            Some(json!({ "reason": "ab" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["field"], "reason");
+    let reopened = api
+        .ok(
+            Method::POST,
+            &format!("{path}/reopen"),
+            Some(json!({ "reason": "Compra de 200 sc registrada depois do fechamento" })),
+        )
+        .await;
+    assert_eq!(reopened["data"]["status"], "reopened");
+    assert_eq!(reopened["data"]["reopened_by_name"], "Marco Antonio");
+    let (status, code) = api
+        .error(
+            Method::POST,
+            &format!("{path}/reopen"),
+            Some(json!({ "reason": "De novo" })),
+        )
+        .await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "harvest_closing_reopened")
+    );
+    let list = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/harvest-closings?harvest_id={}&status=reopened",
+                api.harvest
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(list["meta"]["total"], 1);
+    assert_eq!(
+        list["data"][0]["reopen_reason"],
+        "Compra de 200 sc registrada depois do fechamento"
+    );
+    let position = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                api.harvest
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(position["data"]["closing"], Value::Null);
 }

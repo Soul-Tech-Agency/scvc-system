@@ -10,7 +10,8 @@ use uuid::Uuid;
 use super::paginate;
 use super::store::FakeStore;
 use crate::application::repositories::traits::ticket_repository::{
-    Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    Admission, Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey,
+    TicketRepository,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -359,6 +360,26 @@ impl TicketRepository for FakeStore {
                 return Err(error);
             }
             self.record(change.action, &[]);
+        }
+        Ok(true)
+    }
+
+    async fn answer_reposts(
+        &self,
+        inbox: &InboxEntry,
+        reposts: &[Admission],
+    ) -> Result<bool, RepositoryError> {
+        if !self.first_entry(inbox) {
+            return Ok(false);
+        }
+        for repost in reposts {
+            if let Err(error) = self.store_ticket(&repost.ticket) {
+                self.forget_entry(inbox);
+                return Err(error);
+            }
+        }
+        for repost in reposts {
+            self.record(&repost.action, &repost.events);
         }
         Ok(true)
     }

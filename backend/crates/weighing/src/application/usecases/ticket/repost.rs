@@ -5,7 +5,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{TicketAliasMap, TicketLabels, TicketSources, stock_json, stock_requested};
-use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::application::repositories::traits::ticket_repository::{Admission, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
 
 pub struct RepostTicketRequest {
@@ -38,7 +38,7 @@ impl RepostTicketUseCase {
     ) -> Result<RepostTicketResponse, UseCaseError> {
         actor.require("ticket:update")?;
 
-        let mut ticket = self
+        let ticket = self
             .ticket_repository
             .find_by_id(actor.company_id(), request.id)
             .await?
@@ -60,17 +60,13 @@ impl RepostTicketUseCase {
             }
         };
 
-        let before = stock_json(&ticket);
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
-        let events: Vec<_> = ticket
-            .repost(harvest_id, &aliases.links(&ticket))?
-            .map(|request| stock_requested(actor, &ticket, request))
-            .into_iter()
-            .collect();
-        let action = ActionPerformed::new(actor, "weighing.ticket.repost", "ticket", ticket.id())
-            .before(before)
-            .after(stock_json(&ticket));
+        let Admission {
+            ticket,
+            action,
+            events,
+        } = reposted(actor, ticket, harvest_id, &aliases)?;
         self.ticket_repository
             .save(&ticket, &action, &events)
             .await?;
@@ -81,6 +77,28 @@ impl RepostTicketUseCase {
             labels,
         })
     }
+}
+
+pub fn reposted(
+    actor: &Actor,
+    mut ticket: Ticket,
+    harvest_id: Option<Uuid>,
+    aliases: &TicketAliasMap,
+) -> Result<Admission, UseCaseError> {
+    let before = stock_json(&ticket);
+    let events: Vec<_> = ticket
+        .repost(harvest_id, &aliases.links(&ticket))?
+        .map(|request| stock_requested(actor, &ticket, request))
+        .into_iter()
+        .collect();
+    let action = ActionPerformed::new(actor, "weighing.ticket.repost", "ticket", ticket.id())
+        .before(before)
+        .after(stock_json(&ticket));
+    Ok(Admission {
+        ticket,
+        action,
+        events,
+    })
 }
 
 #[cfg(test)]

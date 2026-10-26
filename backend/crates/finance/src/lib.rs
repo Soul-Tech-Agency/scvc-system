@@ -6,12 +6,13 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::harvest_catalog::{HarvestCatalog, HarvestInfo};
+pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::partner_directory::{
     PartnerAccountHolder, PartnerBankAccount, PartnerDirectory, PartnerPaymentAccount, PartnerPix,
 };
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::stock_directory::{GrainBalance, StockDirectory};
-pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
+pub use application::ports::ticket_directory::{RefusedExit, TicketDirectory, TicketInfo};
 pub use application::queries::category::{CategoryExpense, CategorySummary};
 pub use application::queries::operation::OperationKind;
 pub use application::queries::sale::{
@@ -84,6 +85,7 @@ pub const PERMISSIONS: &[&str] = &[
     "employee_payment:read",
     "employee_payment:delete",
     "receiving_capacity:read",
+    "harvest_closing:create",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
@@ -162,6 +164,7 @@ mod tests {
                 "employee_payment:read",
                 "employee_payment:delete",
                 "receiving_capacity:read",
+                "harvest_closing:create",
             ]
         );
     }
