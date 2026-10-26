@@ -42,6 +42,10 @@ fn apply_with(
             upload_limit::limit,
         ))
         .layer(from_fn_with_state(
+            upload_limit::UploadLimit::media(),
+            upload_limit::limit,
+        ))
+        .layer(from_fn_with_state(
             caller::Identify::new(pool.clone()),
             caller::identify,
         ))

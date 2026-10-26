@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::http::error_response;
@@ -10,16 +10,19 @@ use shared_kernel::{Actor, Caller, CallerKind};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::middleware::timeout::is_upload;
+use crate::middleware::timeout::{is_file_upload, is_media_upload};
 
 const MAX_UPLOADS: usize = 8;
 const MAX_UPLOADS_PER_CALLER: usize = 2;
 const MAX_UPLOADS_PER_COMPANY: usize = 4;
+const MAX_MEDIA_UPLOADS: usize = 16;
+const MAX_MEDIA_UPLOADS_PER_COMPANY: usize = 6;
 
 type Held = Arc<Mutex<HashMap<Uuid, usize>>>;
 
 #[derive(Clone)]
 pub struct UploadLimit {
+    applies: fn(&Method, &str) -> bool,
     slots: Arc<Semaphore>,
     per_caller: usize,
     by_caller: Held,
@@ -62,12 +65,36 @@ impl UploadLimit {
         Self::with_slots(MAX_UPLOADS)
     }
 
+    pub fn media() -> Self {
+        Self::of(
+            is_media_upload,
+            MAX_MEDIA_UPLOADS,
+            MAX_UPLOADS_PER_CALLER,
+            MAX_MEDIA_UPLOADS_PER_COMPANY,
+        )
+    }
+
     fn with_slots(slots: usize) -> Self {
+        Self::of(
+            is_file_upload,
+            slots,
+            MAX_UPLOADS_PER_CALLER,
+            MAX_UPLOADS_PER_COMPANY,
+        )
+    }
+
+    fn of(
+        applies: fn(&Method, &str) -> bool,
+        slots: usize,
+        per_caller: usize,
+        per_company: usize,
+    ) -> Self {
         Self {
+            applies,
             slots: Arc::new(Semaphore::new(slots)),
-            per_caller: MAX_UPLOADS_PER_CALLER,
+            per_caller,
             by_caller: Arc::new(Mutex::new(HashMap::new())),
-            per_company: MAX_UPLOADS_PER_COMPANY,
+            per_company,
             by_company: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -97,7 +124,7 @@ pub async fn limit(
     request: Request,
     next: Next,
 ) -> Response {
-    if !is_upload(request.method(), request.uri().path()) {
+    if !(upload_limit.applies)(request.method(), request.uri().path()) {
         return next.run(request).await;
     }
 
@@ -218,6 +245,67 @@ mod tests {
     #[test]
     fn the_server_takes_at_most_eight_uploads_at_once() {
         assert_eq!(UploadLimit::new().slots.available_permits(), 8);
+    }
+
+    #[test]
+    fn photos_and_videos_count_on_their_own_with_16_at_once_2_per_caller_and_6_per_company() {
+        let media = UploadLimit::media();
+
+        assert_eq!(media.slots.available_permits(), 16);
+        assert_eq!(media.per_caller, 2);
+        assert_eq!(media.per_company, 6);
+        assert!((media.applies)(
+            &Method::POST,
+            "/observations/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/attachments"
+        ));
+        assert!(!(media.applies)(&Method::POST, "/invoices"));
+        assert!(!(UploadLimit::new().applies)(
+            &Method::POST,
+            "/observations/1/attachments"
+        ));
+    }
+
+    #[tokio::test]
+    async fn photo_uploads_beyond_their_limit_answer_503_busy_while_invoices_still_pass() {
+        let media = UploadLimit::of(is_media_upload, 1, 2, 6);
+        let release = Arc::new(Semaphore::new(0));
+        let held = {
+            let release = Arc::clone(&release);
+            move || {
+                let release = Arc::clone(&release);
+                async move {
+                    release.acquire().await.unwrap().forget();
+                    "ok"
+                }
+            }
+        };
+        let router = Router::new()
+            .route("/observations/{id}/attachments", post(held))
+            .route("/invoices", post(|| async { "ok" }))
+            .layer(axum::middleware::from_fn_with_state(media.clone(), limit));
+        let first = tokio::spawn(
+            router
+                .clone()
+                .oneshot(post_to("/observations/1/attachments")),
+        );
+        wait_until_taken(&media, 1, 1).await;
+
+        let busy = router
+            .clone()
+            .oneshot(post_to("/observations/2/attachments"))
+            .await
+            .unwrap();
+        let invoice = router.clone().oneshot(post_to("/invoices")).await.unwrap();
+
+        assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let bytes = to_bytes(busy.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap()["error"]["code"],
+            "busy"
+        );
+        assert_eq!(invoice.status(), StatusCode::OK);
+        release.add_permits(1);
+        assert_eq!(first.await.unwrap().unwrap().status(), StatusCode::OK);
     }
 
     #[tokio::test]

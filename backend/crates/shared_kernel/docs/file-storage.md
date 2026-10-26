@@ -22,7 +22,7 @@ pub trait FileStorage: Send + Sync {
 ```
 
 - `put` stores the object only when the body ends cleanly; an error item in the body aborts the upload and is returned. `get` answers `None` for a missing object. `delete` of a missing object succeeds.
-- `delete_prefix` deletes every object whose key starts with `prefix` and answers how many; none is fine. The prefix is always a company's whole folder of one module (`tasks/<company_id>/`); anything shorter is refused with `UseCaseError::Unexpected`, so no call can empty the bucket.
+- `delete_prefix` deletes every object whose key starts with `prefix` and answers how many; none is fine. The prefix is always a company's whole folder of one module (`tasks/<company_id>/`); anything else is refused with `RepositoryError::Unexpected` before any request (`check_company_folder`, which every implementation calls), so no call can empty the bucket. `S3FileStorage` lists the first 1,000 keys again after each batch it deletes, until none is left.
 - A failure is `UseCaseError::Gateway` with service `file_storage`.
 - The feature also has `InMemoryFileStorage`, a fake for the modules' tests, which keeps the objects and the calls.
 
@@ -54,7 +54,7 @@ Built by `app` (`app/src/gateways/`) from the `S3_*` variables (see Environment 
 | Photo | JPEG (`image/jpeg`), PNG (`image/png`), WebP (`image/webp`) | 10 MB |
 | Video | MP4 (`video/mp4`), MOV (`video/quicktime`), WebM (`video/webm`) | 60 MB, about 30 seconds of 1080p from a phone |
 
-- The type is read from the bytes (`MediaType::sniff`, in this feature); the file's name and the browser's type are ignored. Each module sets how many files a record takes (`tasks`: 10 photos and 3 videos per observation).
+- The type is read from the bytes (`MediaType::sniff(first_bytes)`, in this feature, with `mime()`, `kind()` (`MediaKind::Photo` or `Video`), `limit_bytes()`, and `check_size(size_bytes)`); the file's name and the browser's type are ignored. MP4 is accepted only with a video brand in its `ftyp` box (`isom`, `iso2`-`iso6`, `mp41`, `mp42`, `avc1`, `M4V `, `MSNV`, `dash`, `mmp4`), so a HEIC or AVIF photo (`ftyp heic`, `mif1`, `avif`) is refused; WebM is an EBML file whose header names `webm` (Matroska is refused). The limits are binary: 10 MB is 10 × 1,024 × 1,024 bytes, 60 MB is 60 × 1,024 × 1,024. Each module sets how many files a record takes (`tasks`: 10 photos and 3 videos per observation).
 - Errors, all `DomainError::Invalid` on `file`: another type, "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."; a photo above its limit, "A foto passa de 10 MB."; a video above its limit, "O vídeo passa de 60 MB. Grave um vídeo mais curto."; an empty file, "O arquivo está vazio."; a photo that can't be decoded, "Não foi possível ler esta foto. Envie em JPG ou PNG.".
 
 ### On the device

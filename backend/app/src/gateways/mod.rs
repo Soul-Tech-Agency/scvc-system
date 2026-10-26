@@ -1,4 +1,5 @@
 mod local_file_storage;
+mod s3_file_storage;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,10 +8,11 @@ use crate::BoxError;
 use crate::config::{Config, Environment, FileStorageSettings};
 
 pub use local_file_storage::LocalFileStorage;
+pub use s3_file_storage::{S3FileStorage, S3Settings};
 
 #[derive(Clone)]
 pub struct Gateways {
-    pub file_storage: Arc<dyn data_export::FileStorage>,
+    pub file_storage: Arc<dyn shared_kernel::storage::FileStorage>,
     pub fiscal: Option<fiscal::FiscalGateways>,
 }
 
@@ -36,17 +38,17 @@ fn local_storage_root() -> PathBuf {
 
 fn file_storage(
     settings: &FileStorageSettings,
-) -> Result<Arc<dyn data_export::FileStorage>, BoxError> {
+) -> Result<Arc<dyn shared_kernel::storage::FileStorage>, BoxError> {
     match settings {
         FileStorageSettings::S3(settings) => Ok(Arc::new(
-            data_export::S3FileStorage::new(settings.clone())
+            S3FileStorage::new(settings.clone())
                 .map_err(|error| crate::gateway_setup("S3_*", &error))?,
         )),
         FileStorageSettings::Local => {
             let root = local_storage_root();
             tracing::warn!(
                 folder = %root.display(),
-                "S3_* are not set: the company exports are kept in a local folder (development only)"
+                "S3_* are not set: the files (company exports, photos and videos) are kept in a local folder (development only)"
             );
             Ok(Arc::new(LocalFileStorage::new(root)))
         }
@@ -105,7 +107,7 @@ mod tests {
 
     #[test]
     fn an_invalid_s3_setting_stops_the_startup_without_showing_the_secret() {
-        let settings = FileStorageSettings::S3(data_export::S3Settings {
+        let settings = FileStorageSettings::S3(S3Settings {
             endpoint: "not an url".to_string(),
             region: "auto".to_string(),
             bucket: "safra-exports".to_string(),
@@ -123,7 +125,7 @@ mod tests {
 
     #[test]
     fn valid_s3_settings_build_the_s3_storage() {
-        let settings = FileStorageSettings::S3(data_export::S3Settings {
+        let settings = FileStorageSettings::S3(S3Settings {
             endpoint: "https://storage.example.com".to_string(),
             region: "auto".to_string(),
             bucket: "safra-exports".to_string(),

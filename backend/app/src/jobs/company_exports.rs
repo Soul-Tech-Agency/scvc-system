@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::{AFTER_STARTUP, Job, MINUTE};
 use crate::adapters::{PartyCompanyDocument, company_data_sources};
 
-pub fn job(file_storage: Arc<dyn data_export::FileStorage>) -> Job {
+pub fn job(file_storage: Arc<dyn shared_kernel::storage::FileStorage>) -> Job {
     Job::new(
         "company_exports",
         AFTER_STARTUP,

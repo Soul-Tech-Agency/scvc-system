@@ -2,9 +2,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
-use data_export::{ByteStream, FileStorage, StoredFile};
 use futures_util::StreamExt;
 use shared_kernel::UseCaseError;
+use shared_kernel::storage::{ByteStream, FileStorage, StoredFile, check_company_folder};
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
@@ -97,6 +97,24 @@ impl FileStorage for LocalFileStorage {
             Err(error) => Err(failure(error)),
         }
     }
+
+    async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError> {
+        check_company_folder(prefix)?;
+        let folder = self.path_of(prefix.trim_end_matches('/'))?;
+        let mut entries = match tokio::fs::read_dir(&folder).await {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(failure(error)),
+        };
+        let mut deleted = 0;
+        while let Some(entry) = entries.next_entry().await.map_err(failure)? {
+            if !entry.file_name().to_string_lossy().starts_with('.') {
+                deleted += 1;
+            }
+        }
+        tokio::fs::remove_dir_all(&folder).await.map_err(failure)?;
+        Ok(deleted)
+    }
 }
 
 #[cfg(test)]
@@ -148,6 +166,54 @@ mod tests {
             .collect::<Vec<_>>()
             .await;
         chunks.concat()
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_removes_the_company_folder_of_the_module_only() {
+        let folder = Folder::new();
+        let storage = folder.storage();
+        let company = Uuid::now_v7();
+        let ours = format!("tasks/{company}/{}", Uuid::now_v7());
+        let other = format!("tasks/{}/{}", Uuid::now_v7(), Uuid::now_v7());
+        for key in [ours.clone(), format!("{ours}.preview"), other.clone()] {
+            storage
+                .put(&key, body(vec![Ok(Bytes::from_static(b"photo"))]))
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(
+            storage
+                .delete_prefix(&format!("tasks/{company}/"))
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            storage
+                .delete_prefix(&format!("tasks/{company}/"))
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(storage.get(&ours).await.unwrap().is_none());
+        assert!(storage.get(&other).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_refuses_anything_shorter_than_a_company_folder() {
+        let folder = Folder::new();
+        let storage = folder.storage();
+        let key = format!("tasks/{}/{}", Uuid::now_v7(), Uuid::now_v7());
+        storage
+            .put(&key, body(vec![Ok(Bytes::from_static(b"photo"))]))
+            .await
+            .unwrap();
+
+        for prefix in ["", "tasks/", "tasks", "../"] {
+            assert!(storage.delete_prefix(prefix).await.is_err(), "{prefix}");
+        }
+        assert!(storage.get(&key).await.unwrap().is_some());
     }
 
     #[tokio::test]

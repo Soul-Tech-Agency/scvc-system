@@ -4,7 +4,6 @@ use shared_kernel::{Caller, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::application::gateways::file_storage::FileStorage;
 use crate::application::ports::company_data_source::CompanyDataSource;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::usecases::company_export::build::{
@@ -15,6 +14,7 @@ use crate::application::usecases::company_export::expire::{
 };
 use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
 use crate::infra::database::company_export_repository::PgCompanyExportRepository;
+use shared_kernel::storage::FileStorage;
 
 pub async fn build_company_exports(
     pool: PgPool,
@@ -61,13 +61,13 @@ mod tests {
     use shared_kernel::events::{ActionPerformed, InboxEntry};
 
     use super::*;
-    use crate::application::gateways::fakes::file_storage::FakeFileStorage;
     use crate::application::ports::fakes::company_data_source::FakeCompanyDataSource;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::repositories::traits::company_export_repository::CompanyExportRepository;
     use crate::enterprise::entities::company_export::tests::file_of;
     use crate::enterprise::entities::company_export::{CompanyExport, NewCompanyExport};
     use crate::infra::database::testing::{migrate, outbox_types};
+    use shared_kernel::storage::InMemoryFileStorage;
 
     async fn registered(pool: &PgPool) -> CompanyExport {
         let export = CompanyExport::new(NewCompanyExport {
@@ -109,7 +109,7 @@ mod tests {
     async fn the_build_job_stores_the_zip_and_publishes_that_it_is_ready(pool: PgPool) {
         migrate(&pool).await;
         let export = registered(&pool).await;
-        let storage = Arc::new(FakeFileStorage::default());
+        let storage = Arc::new(InMemoryFileStorage::default());
 
         let built = build_company_exports(
             pool.clone(),
@@ -151,7 +151,7 @@ mod tests {
                 "11222333000181",
             )),
             vec![source],
-            Arc::new(FakeFileStorage::default()),
+            Arc::new(InMemoryFileStorage::default()),
         )
         .await
         .unwrap();
@@ -186,7 +186,7 @@ mod tests {
                     "11222333000181",
                 )),
                 vec![source.clone()],
-                Arc::new(FakeFileStorage::default()),
+                Arc::new(InMemoryFileStorage::default()),
             )
         };
         run().await.unwrap();
@@ -227,7 +227,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let storage = Arc::new(FakeFileStorage::with(&export.storage_key(), b"zip"));
+        let storage = Arc::new(InMemoryFileStorage::with(&export.storage_key(), b"zip"));
 
         let expired = expire_company_exports(pool.clone(), None, storage.clone())
             .await

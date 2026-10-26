@@ -9,11 +9,13 @@ use shared_kernel::http::error_response;
 const DEFAULT: Duration = Duration::from_secs(30);
 const UPLOAD: Duration = Duration::from_secs(5 * 60);
 const SEFAZ: Duration = Duration::from_secs(3 * 60);
+const MEDIA_UPLOAD: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Copy)]
 pub struct Timeouts {
     default: Duration,
     upload: Duration,
+    media_upload: Duration,
     sefaz: Duration,
 }
 
@@ -22,6 +24,7 @@ impl Timeouts {
         Self {
             default: DEFAULT,
             upload: UPLOAD,
+            media_upload: MEDIA_UPLOAD,
             sefaz: SEFAZ,
         }
     }
@@ -35,7 +38,9 @@ impl Timeouts {
     }
 
     fn for_request(&self, method: &Method, path: &str) -> Duration {
-        if is_upload(method, path) {
+        if is_media_upload(method, path) {
+            self.media_upload
+        } else if is_file_upload(method, path) {
             self.upload
         } else if calls_sefaz(method, path) {
             self.sefaz
@@ -46,7 +51,19 @@ impl Timeouts {
 }
 
 pub fn is_upload(method: &Method, path: &str) -> bool {
+    is_file_upload(method, path) || is_media_upload(method, path)
+}
+
+pub fn is_file_upload(method: &Method, path: &str) -> bool {
     method == Method::POST && (path == "/invoices" || path == "/fiscal-profile/certificate")
+}
+
+pub fn is_media_upload(method: &Method, path: &str) -> bool {
+    method == Method::POST
+        && path
+            .strip_prefix("/observations/")
+            .and_then(|rest| rest.strip_suffix("/attachments"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
 }
 
 fn calls_sefaz(method: &Method, path: &str) -> bool {
@@ -100,6 +117,7 @@ mod tests {
         Timeouts {
             default: SHORT,
             upload: Duration::from_secs(5),
+            media_upload: Duration::from_secs(5),
             sefaz: Duration::from_secs(5),
         }
     }
@@ -191,6 +209,12 @@ mod tests {
     }
 
     #[test]
+    fn photos_and_videos_get_ten_minutes_for_60_mb_over_a_weak_4g() {
+        assert_eq!(MEDIA_UPLOAD, Duration::from_secs(600));
+        assert!(MEDIA_UPLOAD.as_secs() > 60 * 1024 * 1024 * 8 / 2_000_000);
+    }
+
+    #[test]
     fn the_sefaz_routes_get_three_minutes_for_two_certificate_turns_and_one_sefaz_call() {
         assert_eq!(SEFAZ, Duration::from_secs(180));
         assert!(SEFAZ >= Duration::from_secs(2 * 30 + 90));
@@ -206,6 +230,16 @@ mod tests {
             (Method::POST, "/fiscal-profile/certificate".to_string()),
         ] {
             assert_eq!(timeouts.for_request(&method, &path), UPLOAD, "{path}");
+        }
+        for path in [
+            format!("/observations/{id}/attachments"),
+            "/observations/{id}/attachments".to_string(),
+        ] {
+            assert_eq!(
+                timeouts.for_request(&Method::POST, &path),
+                MEDIA_UPLOAD,
+                "{path}"
+            );
         }
         for (method, path) in [
             (Method::POST, "/invoices/issue".to_string()),
@@ -223,6 +257,9 @@ mod tests {
             (Method::POST, "/invoices/cancel".to_string()),
             (Method::GET, format!("/company-exports/{id}/download")),
             (Method::POST, "/partners".to_string()),
+            (Method::GET, format!("/observations/{id}/attachments")),
+            (Method::POST, "/observations//attachments".to_string()),
+            (Method::POST, format!("/observations/{id}/x/attachments")),
         ] {
             assert_eq!(
                 timeouts.for_request(&method, &path),
@@ -299,6 +336,7 @@ mod tests {
         let router = router_with(Timeouts {
             default: SHORT,
             upload: Duration::from_millis(200),
+            media_upload: Duration::from_secs(5),
             sefaz: Duration::from_secs(5),
         });
 
@@ -316,6 +354,7 @@ mod tests {
         let router = router_with(Timeouts {
             default: SHORT,
             upload: Duration::from_secs(5),
+            media_upload: Duration::from_secs(5),
             sefaz: Duration::from_millis(200),
         });
         let id = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
@@ -340,6 +379,7 @@ mod tests {
                 Timeouts {
                     default: SHORT,
                     upload: Duration::from_secs(5),
+                    media_upload: Duration::from_secs(5),
                     sefaz: Duration::from_secs(5),
                 },
                 limit,

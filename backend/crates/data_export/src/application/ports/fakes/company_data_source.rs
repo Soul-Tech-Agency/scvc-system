@@ -22,9 +22,9 @@ impl FakeCompanyDataSource {
     }
 
     pub fn paged(folder: &'static str, pages: &[&[(&str, &[u8])]]) -> Self {
-        Self {
+        Self::with_entries(
             folder,
-            pages: pages
+            pages
                 .iter()
                 .map(|files| {
                     files
@@ -33,6 +33,13 @@ impl FakeCompanyDataSource {
                         .collect()
                 })
                 .collect(),
+        )
+    }
+
+    pub fn with_entries(folder: &'static str, pages: Vec<Vec<ExportEntry>>) -> Self {
+        Self {
+            folder,
+            pages,
             failing: AtomicBool::new(false),
             failing_from_page: AtomicU32::new(0),
             calls: Mutex::default(),
