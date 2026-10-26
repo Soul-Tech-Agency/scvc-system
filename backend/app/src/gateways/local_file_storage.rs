@@ -43,21 +43,36 @@ async fn write(path: &Path, body: &mut ByteStream) -> Result<(), UseCaseError> {
     file.sync_all().await.map_err(failure)
 }
 
+struct Partial {
+    path: PathBuf,
+    renamed: bool,
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if !self.renamed {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
 #[async_trait]
 impl FileStorage for LocalFileStorage {
     async fn put(&self, key: &str, mut body: ByteStream) -> Result<(), UseCaseError> {
         let path = self.path_of(key)?;
         let folder = path.parent().unwrap_or(&self.root).to_path_buf();
         tokio::fs::create_dir_all(&folder).await.map_err(failure)?;
-        let partial = folder.join(format!(".{}.partial", Uuid::now_v7()));
+        let mut partial = Partial {
+            path: folder.join(format!(".{}.partial", Uuid::now_v7())),
+            renamed: false,
+        };
 
-        match write(&partial, &mut body).await {
-            Ok(()) => tokio::fs::rename(&partial, &path).await.map_err(failure),
-            Err(error) => {
-                let _ = tokio::fs::remove_file(&partial).await;
-                Err(error)
-            }
-        }
+        write(&partial.path, &mut body).await?;
+        tokio::fs::rename(&partial.path, &path)
+            .await
+            .map_err(failure)?;
+        partial.renamed = true;
+        Ok(())
     }
 
     async fn get(&self, key: &str) -> Result<Option<StoredFile>, UseCaseError> {
@@ -254,6 +269,24 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        assert!(folder.files().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_put_dropped_midway_leaves_no_partial_file() {
+        let folder = Folder::new();
+        let storage = folder.storage();
+        let stalled = futures_util::stream::iter([Ok(Bytes::from_static(b"PK"))])
+            .chain(futures_util::stream::pending())
+            .boxed();
+
+        let cut = tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            storage.put("company-exports/cut.zip", stalled),
+        )
+        .await;
+
+        assert!(cut.is_err());
         assert!(folder.files().is_empty());
     }
 

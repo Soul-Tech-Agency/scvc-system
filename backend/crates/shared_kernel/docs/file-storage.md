@@ -31,7 +31,8 @@ pub trait FileStorage: Send + Sync {
 
 - A company's file: `<module>/<company_id>/<file_id>`, and a file made from it (a photo's preview) the same key with a suffix (`.preview`). Ids are lowercase hyphenated UUIDs. Nothing a user typed, no name, and no date goes in a key.
 - `data_export`'s files keep their keys, `company-exports/<export_id>.zip`.
-- The bucket should have a lifecycle rule that aborts incomplete multipart uploads after a day or so: an upload cut by a crash or a restart leaves its parts in the bucket (billed, invisible as an object) until the rule removes them.
+- A `put` dropped midway (its request cut by the client or a time limit) aborts its upload in the background: `S3FileStorage` sends `AbortMultipartUpload`, the folder storage removes its `.partial` file.
+- The bucket must have a lifecycle rule that aborts incomplete multipart uploads after 1 day (AWS S3: `AbortIncompleteMultipartUpload` with `DaysAfterInitiation: 1`; R2 and B2 have the same rule in their bucket settings): an upload cut by a crash or a restart, or whose abort failed, leaves its parts in the bucket (billed, invisible as an object) until the rule removes them.
 
 ## Implementations
 
@@ -56,7 +57,7 @@ Built by `app` (`app/src/gateways/`) from the `S3_*` variables (see Environment 
 | Video | MP4 (`video/mp4`), MOV (`video/quicktime`), WebM (`video/webm`) | 60 MB, about 30 seconds of 1080p from a phone |
 
 - The type is read from the bytes (`MediaType::sniff(first_bytes)`; the consumer buffers about 64 leading bytes of the body before calling it, since the `ftyp` and EBML headers can be longer than the first chunk, in this feature, with `mime()`, `kind()` (`MediaKind::Photo` or `Video`), `limit_bytes()`, and `check_size(size_bytes)`); the file's name and the browser's type are ignored. MP4 is accepted only with a video brand in its `ftyp` box (`isom`, `iso2`-`iso6`, `mp41`, `mp42`, `avc1`, `M4V `, `MSNV`, `dash`, `mmp4`), so a HEIC or AVIF photo (`ftyp heic`, `mif1`, `avif`) is refused; WebM is an EBML file whose header names `webm` (Matroska is refused). The limits are binary: 10 MB is 10 × 1,024 × 1,024 bytes, 60 MB is 60 × 1,024 × 1,024. Each module sets how many files a record takes (`tasks`: 10 photos and 3 videos per observation).
-- Errors, all `DomainError::Invalid` on `file`: another type, "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."; a photo above its limit, "A foto passa de 10 MB."; a video above its limit, "O vídeo passa de 60 MB. Grave um vídeo mais curto."; an empty file, "O arquivo está vazio."; a photo that can't be decoded, "Não foi possível ler esta foto. Envie em JPG ou PNG.".
+- Errors, all `DomainError::Invalid` on `file`: another type, "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."; a photo above its limit, "A foto passa de 10 MB."; a video above its limit, "O vídeo passa de 60 MB. Grave um vídeo mais curto."; an empty file, "O arquivo está vazio."; a photo that can't be decoded, "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP.".
 
 ### On the device
 
@@ -76,13 +77,13 @@ Only through the API, behind the session, for whoever can read the record the fi
 
 ### Removal, retention, and quotas
 
-- A file is removed for good: its objects are deleted first (a missing one is fine), then its record is marked removed, with who and when; the screens say who removed it. No trash.
+- A file is removed for good: its record is marked removed first, with who and when, then its objects are deleted (a missing one is fine); the screens say who removed it. No trash. Marking first means the export never lists a file already deleted; an object whose delete failed is logged and left for the company purge.
 - A file is kept as long as its record. There is no quota per company; the operator watches each company's usage by its prefixes.
 
 ### Export and purge
 
 - Each module hands its files to `data_export` in its own folder, as stored entries (see `docs/data-export.md`), in bounded pages; `data_export` streams each one from the bucket into the .zip.
-- On `CompanyPurged` (which comes only after the .zip is ready), each module deletes its company's folder (`delete_prefix`) and then its rows; a failure is retried until nothing is left.
+- On `CompanyPurged` (which comes only after the .zip is ready), each module deletes its company's folder (`delete_prefix`) and then its rows; a failure is retried until nothing is left. Files go before rows on purpose: a purge that stops between them leaves rows pointing at deleted files, which only the retry reads, and the retry deletes the rest (`delete_prefix` of an empty folder is fine) and then the rows.
 
 ### Personal data
 

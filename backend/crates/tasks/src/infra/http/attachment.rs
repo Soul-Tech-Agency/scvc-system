@@ -32,7 +32,7 @@ const FILE_PART: &str = "file";
 const CHUNKS_IN_FLIGHT: usize = 4;
 const RATE_WINDOW: Duration = Duration::from_secs(30);
 const PART_TIMEOUT: Duration = Duration::from_secs(30);
-const MIN_BYTES_PER_WINDOW: u64 = 16 * 1024 * 30;
+const MIN_BYTES_PER_WINDOW: u64 = 128 * 1024 * 30;
 const CACHE_CONTROL: &str = "private, max-age=86400";
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -394,7 +394,6 @@ pub async fn preview(
         (status = 403, description = "Not its sender nor holding `observation:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "With `observation:update`, no such attachment on the observation, or already removed (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
-        (status = 502, description = "The file storage failed; nothing changed (`gateway`)", body = ErrorBody),
     )
 )]
 pub async fn remove(
@@ -420,6 +419,13 @@ pub async fn remove(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_body_that_keeps_up_with_the_floor_ends_well_before_the_route_time_limit() {
+        let slowest = (BODY_LIMIT as u64).div_ceil(MIN_BYTES_PER_WINDOW) * RATE_WINDOW.as_secs();
+
+        assert!(slowest + 90 <= 10 * 60);
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_body_that_keeps_up_passes_and_a_slow_one_stops() {

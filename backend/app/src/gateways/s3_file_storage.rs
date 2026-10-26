@@ -279,14 +279,47 @@ impl S3FileStorage {
         Ok(())
     }
 
-    async fn abort_upload(&self, key: &str, upload_id: &str) {
+    fn abort_request(&self, key: &str, upload_id: &str) -> RequestBuilder {
         let url = self
             .bucket
             .abort_multipart_upload(Some(&self.credentials), key, upload_id)
             .sign(SIGNED_FOR);
-        let request = self.client.delete(url).timeout(REQUEST_TIMEOUT);
-        if let Ok(response) = send("AbortMultipartUpload", request).await {
-            let _ = checked("AbortMultipartUpload", response);
+        self.client.delete(url).timeout(REQUEST_TIMEOUT)
+    }
+}
+
+async fn abort(request: RequestBuilder) {
+    if let Ok(response) = send("AbortMultipartUpload", request).await {
+        let _ = checked("AbortMultipartUpload", response);
+    }
+}
+
+struct OpenUpload<'a> {
+    storage: &'a S3FileStorage,
+    key: &'a str,
+    upload_id: String,
+    open: bool,
+}
+
+impl OpenUpload<'_> {
+    fn completed(mut self) {
+        self.open = false;
+    }
+
+    async fn abort(mut self) {
+        self.open = false;
+        abort(self.storage.abort_request(self.key, &self.upload_id)).await;
+    }
+}
+
+impl Drop for OpenUpload<'_> {
+    fn drop(&mut self) {
+        if !self.open {
+            return;
+        }
+        let request = self.storage.abort_request(self.key, &self.upload_id);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(abort(request));
         }
     }
 }
@@ -364,13 +397,19 @@ async fn text_of(operation: &'static str, response: Response) -> Result<String, 
 impl FileStorage for S3FileStorage {
     async fn put(&self, key: &str, body: ByteStream) -> Result<(), UseCaseError> {
         check_key(key)?;
-        let upload_id = self.create_upload(key).await?;
-        let uploaded = match self.upload_parts(key, &upload_id, body).await {
-            Ok(etags) => self.complete_upload(key, &upload_id, &etags).await,
+        let upload = OpenUpload {
+            storage: self,
+            key,
+            upload_id: self.create_upload(key).await?,
+            open: true,
+        };
+        let uploaded = match self.upload_parts(key, &upload.upload_id, body).await {
+            Ok(etags) => self.complete_upload(key, &upload.upload_id, &etags).await,
             Err(error) => Err(error),
         };
-        if uploaded.is_err() {
-            self.abort_upload(key, &upload_id).await;
+        match uploaded {
+            Ok(()) => upload.completed(),
+            Err(_) => upload.abort().await,
         }
         uploaded
     }
@@ -849,6 +888,28 @@ mod tests {
                 .iter()
                 .any(|request| request.is(Method::POST, "uploadId"))
         );
+    }
+
+    #[tokio::test]
+    async fn aborts_the_upload_when_the_put_is_dropped_midway() {
+        let (address, s3) = fake_s3().await;
+        let storage = storage(address, 4);
+        let stalled = futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"01234567"))])
+            .chain(futures_util::stream::pending())
+            .boxed();
+
+        let cut = tokio::time::timeout(Duration::from_millis(200), storage.put(KEY, stalled)).await;
+
+        assert!(cut.is_err());
+        for _ in 0..100 {
+            if s3.uploads.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(s3.uploads.lock().unwrap().is_empty());
+        assert!(s3.received().last().unwrap().is(Method::DELETE, "uploadId"));
+        assert_eq!(s3.object(KEY), None);
     }
 
     #[tokio::test]
