@@ -11,6 +11,7 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 | id | `Uuid` | generated in `new` |
 | name | `String` | required, cannot be empty; at most 200 characters, without control characters (see Text fields) |
 | email | `Option<Email>` | optional (decided: "not everyone has e-mail, but everyone has WhatsApp"); unique among users when present |
+| email_proven_at | `Option<DateTime<Utc>>` | when a code sent to the current e-mail was confirmed; `None` for an unproven e-mail and for a user without one (see Proven e-mail) |
 | phone | `Phone` | required; unique among users; the only way in for a user without e-mail |
 | document | `Document` | required; CPF or CNPJ; unique among users |
 | confirmed_at | `Option<DateTime<Utc>>` | set when the user confirms the sign-up code (event `UserConfirmed`); `None` while unconfirmed |
@@ -33,6 +34,13 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 **Known risks** (accepted):
 
 - Whoever has a CPF and a WhatsApp number can confirm an account with that CPF first, as with any sign-up: the system doesn't check that the document belongs to the person. The real owner then has a confirmed account against him and goes to support (Pending 1 in `crates/party/CLAUDE.md`).
+
+**Proven e-mail** (decided by the user, 2026-10-26, finding I-2). An e-mail is a login channel only after a code sent to it has been confirmed. Otherwise a WhatsApp sign-up could carry someone else's e-mail: Pedro signs up with José's CPF and phone and his own e-mail, José confirms by WhatsApp, and Pedro logs in by e-mail.
+
+- `email_proven_at` is set when the user confirms a `SignUp` code that went by e-mail (`UserConfirmed` from an e-mail code), when a contact change to an e-mail is applied (the new e-mail is proven), and when the user confirms their current unproven e-mail (see Contact change). A sign-up confirmed by WhatsApp with an e-mail, every claim included, keeps it unproven.
+- Changing the e-mail sets the proof of the new one; changing the phone never touches it.
+- An unproven e-mail is not a way in: `auth` treats it as a contact nobody has (see How login works in `crates/auth/docs/login-and-sessions.md`). It still belongs to the user: unique, shown in `GET /me`, and used everywhere else as today (open questions 3 and 4 of slice 3 in `docs/product/features/accounts-without-email.md`).
+- Accounts that exist at the release: a user whose sign-up code went by e-mail, or whose e-mail came from a confirmed contact change, has it proven; no stored e-mail, phone, or `confirmed_at` changes. The others wait for the user's answer (Pending 2 in `crates/party/CLAUDE.md`).
 
 ### ContactChange
 
@@ -73,7 +81,7 @@ Actions on one's own user don't depend on company permissions.
 | user get, update, remove, purge (the user themselves) | `GET /me`, `PATCH /me`, `DELETE /me`, `POST /me/purge` |
 | user request_contact_change (the user themselves) | `POST /me/contact-changes` (202) |
 
-- `POST /users` takes `email` optional (absent or `null` for none); `GET /me` answers `email: null` for a user without one.
+- `POST /users` takes `email` optional (absent or `null` for none); `GET /me` answers `email: null` for a user without one, and `email_proven` (`true` only when `email_proven_at` is set).
 
 - `POST /me/contact-changes` takes `{ "email": ... }` or `{ "phone": ... }`; neither, both, or any other field answers 400 `bad_request`. It answers the pending change: `id`, `channel` (`email` or `whatsapp`), `destination` (normalized), and `created_at`. There is no route to read a pending change.
 
@@ -86,7 +94,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 | `email_in_use` | 409 | Este e-mail já está em uso por outra conta. | sign-up with the e-mail of a user not removed |
 | `phone_in_use` | 409 | Este telefone já está em uso por outra conta. | sign-up with the phone of a user not removed |
 | `document_in_use` | 409 | Este CPF ou CNPJ já está em uso por outra conta. | sign-up with the document of a confirmed user not removed (one held only by unconfirmed users makes a claim) |
-| `contact_unchanged` | 422 | Este já é o seu contato atual. | `request_contact_change` with the user's current e-mail or phone |
+| `contact_unchanged` | 422 | Este já é o seu contato atual. | `request_contact_change` with the user's current phone, or current proven e-mail |
 | `contact_in_use` | 422 | Este e-mail ou telefone já está em uso por outra conta. | `request_contact_change` with the e-mail or phone of another user not removed (unconfirmed ones included) |
 
 The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
@@ -101,9 +109,10 @@ A user's e-mail or phone changes only after the user confirms a code sent to the
 4. `ApplyContactChangeUseCase` finds the user's pending change for the event's channel:
    - none, one with another destination (a newer request replaced it), or a removed user: it records only the inbox entry;
    - the contact now belongs to another user (taken after the request): it deletes the pending change and leaves the user as is;
-   - otherwise: it sets the user's e-mail or phone to the destination and deletes the pending change, in one transaction.
+   - otherwise: it sets the user's e-mail or phone to the destination (for an e-mail, also `email_proven_at`) and deletes the pending change, in one transaction.
 
 - A user without e-mail adds one the same way (`{ "email": ... }`): there is no current e-mail, so never `contact_unchanged`. There is no way to remove an e-mail.
+- A user proves their current unproven e-mail the same way, with that e-mail (`{ "email": <current> }`): it never answers `contact_unchanged`, the code goes to it, and applying the change sets `email_proven_at` (step 4), ending the user's other sessions as any contact change. Proposed route; `backend-dev` may choose another with the same outcome (AC-14 of `docs/product/features/accounts-without-email.md`).
 - A pending change has no expiry of its own: it is applied only with a valid code, which `auth` expires after 10 minutes. For a new code, the user asks for the change again, within `auth`'s limits per destination.
 - A pending change doesn't reserve the contact: sign-up and other users' changes check only the users' contacts.
 - Pending changes are deleted with the user's purge.
