@@ -42,3 +42,15 @@ Append-only log of user decisions.
 - **PROVISÓRIA (night mode): #35 slice 3 photos and videos, open choices** taken by the dev: when both kinds are full the answer uses the photos' message; a body slower than 16 KB/s over 30 s is stopped with 503 timeout; sending and removing need a user (an integration key gets 403); a file's number never changes (it counts removed ones). New dependency: `image` 0.25 (jpeg, png, webp) for the photo preview, under security review.
 - **PROVISÓRIA (night mode): #35 slice 3 hardening.** A body cut by the 61 MB limit before its type is known answers the video size message; at most 2 photo previews decode at once, each limited to 96 MiB and 6000 px per side (a 24 MP phone photo still previews).
 - **PROVISÓRIA (night mode): #32 close-a-harvest screens, texts the spec lacked:** a ticket reposted with zero sobra reads "O ticket X é lançado de novo e vira venda: o estoque da companhia já cobre essa carga."; without the previous closing's date the text says "depois do fechamento anterior". The designer may replace them.
+
+## 2026-10-26 (morning, user)
+
+- **#39 DB change approved**, on condition that the migration creates the new constraint (crop + season) and drops the old one in the same transaction. Checked: `inventory/20261026120000_add_harvest_season` has no `no-transaction` marker, so sqlx runs it in one transaction; it adds the new constraint before dropping the old.
+- **Push of `build/first-round` authorized and done** (5e90f3f).
+- **Money cap: R$ 100 bilhões** on every money input, stored as integer cents (today BIGINT cents everywhere; sums read as numeric).
+- **Sócios' names:** only for the owner and members with partner:read or receiving_capacity:read; others see ids only.
+- **#39 planting purge:** allowed, but as a soft delete with audit (not a hard delete).
+- **#45 scale resend NOT approved yet.** The user wants idempotency by the scale's event id, not by content. Explanation and options pending.
+- **#46 reopened:** an unconfirmed sign-up expires in 24 h, and the real owner can take the CPF back through WhatsApp. Replaces the accepted risk S-2 and the 3-per-hour replacement cap rule, to be specified.
+- **Payment terms exclude national holidays.** Reverses the provisional "holidays count as business days".
+- **Before any new item:** e2e and an independent Code Reviewer on every delivery of the night, starting with weighing and fiscal; fix the 2 fiscal flaky tests without ignoring them.
