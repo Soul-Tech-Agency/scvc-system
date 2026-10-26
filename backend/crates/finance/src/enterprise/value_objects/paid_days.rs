@@ -16,7 +16,7 @@ pub fn invalid_days() -> DomainError {
 
 impl PaidDays {
     pub fn from_days(days: Decimal) -> Result<Self, DomainError> {
-        let halves = days * Decimal::TWO;
+        let halves = days.checked_mul(Decimal::TWO).ok_or_else(invalid_days)?;
         if !halves.fract().is_zero() {
             return Err(invalid_days());
         }
