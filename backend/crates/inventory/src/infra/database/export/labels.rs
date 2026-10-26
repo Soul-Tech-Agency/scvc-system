@@ -73,6 +73,7 @@ pub fn origin(origin: OriginKind) -> &'static str {
         OriginKind::Ticket => "Ticket",
         OriginKind::Purchase => "Compra",
         OriginKind::InputPurchase => "Compra de insumo",
+        OriginKind::HarvestClosing => "Fechamento de safra",
         OriginKind::Reversal => "Estorno",
     }
 }
@@ -459,7 +460,14 @@ mod tests {
                 .copied()
                 .map(origin)
                 .collect::<Vec<_>>(),
-            ["Manual", "Ticket", "Compra", "Compra de insumo", "Estorno"]
+            [
+                "Manual",
+                "Ticket",
+                "Compra",
+                "Compra de insumo",
+                "Fechamento de safra",
+                "Estorno"
+            ]
         );
     }
 

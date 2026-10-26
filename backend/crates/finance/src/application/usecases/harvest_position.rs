@@ -3,11 +3,13 @@ use std::collections::{BTreeMap, HashMap};
 use shared_kernel::{Actor, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::repositories::traits::contract_repository::ContractFilter;
 use crate::application::repositories::traits::purchase_repository::PurchaseFilter;
 use crate::application::repositories::traits::sale_repository::SaleFilter;
 use crate::application::usecases::{Ports, Repositories, invalid};
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::harvest_closing::HarvestClosing;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -48,6 +50,7 @@ pub struct ProductPosition {
 pub struct HarvestPositionResponse {
     pub harvest_id: Uuid,
     pub harvest_name: String,
+    pub closing: Option<HarvestClosing>,
     pub products: Vec<ProductPosition>,
     pub bought: i64,
     pub sold: i64,
@@ -92,255 +95,271 @@ impl HarvestPositionUseCase {
             .into_iter()
             .find(|harvest| harvest.id == harvest_id)
             .ok_or(UseCaseError::NotFound("harvest"))?;
-
-        let mut positions: BTreeMap<Uuid, HarvestPosition> = BTreeMap::new();
-        for purchase in self.purchases(company_id, harvest_id).await? {
-            if counts(purchase.status()) {
-                let item = purchase.item();
-                positions
-                    .entry(purchase.product_id())
-                    .or_default()
-                    .bought
-                    .add(item.quantity(), item.value());
-            }
-        }
-        for sale in self.sales(company_id, harvest_id).await? {
-            if counts(sale.status()) {
-                let position = positions.entry(sale.product_id()).or_default();
-                for item in sale.items() {
-                    position.sold.add(item.quantity(), item.value());
-                }
-            }
-        }
-        let contracts = self.contracts(company_id, harvest_id).await?;
-        let ids: Vec<Uuid> = contracts.iter().map(Contract::id).collect();
-        let totals = if ids.is_empty() {
-            Default::default()
-        } else {
-            self.repositories.contracts.totals(company_id, &ids).await?
-        };
-        for contract in &contracts {
-            let delivered = totals
-                .get(&contract.id())
-                .map_or(0, |totals| totals.delivered);
-            let remaining = (contract.quantity() - delivered).max(0);
-            let position = positions.entry(contract.product_id()).or_default();
-            match contract.kind() {
-                ContractKind::Sale => position.to_deliver += remaining,
-                ContractKind::Purchase => position.to_receive += remaining,
-            }
-        }
-
-        let balances = self
-            .ports
-            .stock
-            .grain_balances(company_id, Some(harvest_id))
+        let mut response = compute(
+            &self.repositories,
+            &self.ports,
+            company_id,
+            harvest,
+            actor.has("stock_balance:read"),
+        )
+        .await?;
+        response.closing = self
+            .repositories
+            .harvest_closings
+            .in_force(company_id, harvest_id)
             .await?;
-        let mut per_product: HashMap<Uuid, Vec<(Option<Uuid>, i64)>> = HashMap::new();
-        for balance in balances
-            .iter()
-            .filter(|balance| balance.harvest_id == Some(harvest_id) && balance.quantity > 0)
-        {
-            positions.entry(balance.product_id).or_default();
-            per_product
-                .entry(balance.product_id)
+        Ok(response)
+    }
+}
+
+pub async fn compute(
+    repositories: &Repositories,
+    ports: &Ports,
+    company_id: Uuid,
+    harvest: HarvestInfo,
+    shows_owners: bool,
+) -> Result<HarvestPositionResponse, UseCaseError> {
+    let harvest_id = harvest.id;
+    let mut positions: BTreeMap<Uuid, HarvestPosition> = BTreeMap::new();
+    for purchase in purchases(repositories, company_id, harvest_id).await? {
+        if counts(purchase.status()) {
+            let item = purchase.item();
+            positions
+                .entry(purchase.product_id())
                 .or_default()
-                .push((balance.owner_id, balance.quantity));
+                .bought
+                .add(item.quantity(), item.value());
         }
-        let shows_owners = actor.has("stock_balance:read");
-        let (settings, names) = if shows_owners {
-            let mut owner_ids: Vec<Uuid> = balances
-                .iter()
-                .filter_map(|balance| balance.owner_id)
+    }
+    for sale in sales(repositories, company_id, harvest_id).await? {
+        if counts(sale.status()) {
+            let position = positions.entry(sale.product_id()).or_default();
+            for item in sale.items() {
+                position.sold.add(item.quantity(), item.value());
+            }
+        }
+    }
+    let contracts = contracts(repositories, company_id, harvest_id).await?;
+    let ids: Vec<Uuid> = contracts.iter().map(Contract::id).collect();
+    let totals = if ids.is_empty() {
+        Default::default()
+    } else {
+        repositories.contracts.totals(company_id, &ids).await?
+    };
+    for contract in &contracts {
+        let delivered = totals
+            .get(&contract.id())
+            .map_or(0, |totals| totals.delivered);
+        let remaining = (contract.quantity() - delivered).max(0);
+        let position = positions.entry(contract.product_id()).or_default();
+        match contract.kind() {
+            ContractKind::Sale => position.to_deliver += remaining,
+            ContractKind::Purchase => position.to_receive += remaining,
+        }
+    }
+
+    let balances = ports
+        .stock
+        .grain_balances(company_id, Some(harvest_id))
+        .await?;
+    let mut per_product: HashMap<Uuid, Vec<(Option<Uuid>, i64)>> = HashMap::new();
+    for balance in balances
+        .iter()
+        .filter(|balance| balance.harvest_id == Some(harvest_id) && balance.quantity > 0)
+    {
+        positions.entry(balance.product_id).or_default();
+        per_product
+            .entry(balance.product_id)
+            .or_default()
+            .push((balance.owner_id, balance.quantity));
+    }
+    let (settings, names) = if shows_owners {
+        let mut owner_ids: Vec<Uuid> = balances
+            .iter()
+            .filter_map(|balance| balance.owner_id)
+            .collect();
+        owner_ids.sort();
+        owner_ids.dedup();
+        let names = if owner_ids.is_empty() {
+            HashMap::new()
+        } else {
+            ports.partners.names(company_id, &owner_ids).await?
+        };
+        (Some(repositories.settings.get(company_id).await?), names)
+    } else {
+        (None, HashMap::new())
+    };
+
+    let product_ids: Vec<Uuid> = positions.keys().copied().collect();
+    let products = if product_ids.is_empty() {
+        Vec::new()
+    } else {
+        ports.products.find(company_id, &product_ids).await?
+    };
+    let mut lines = Vec::new();
+    for (product_id, mut position) in positions {
+        let product = products.iter().find(|product| product.id == product_id);
+        if product.is_some_and(|product| !product.is_grain()) {
+            continue;
+        }
+        position.company_stock = ports
+            .stock
+            .quantity(company_id, product_id, None, Some(harvest_id))
+            .await?;
+        let balances = settings.as_ref().map(|settings| {
+            let mut owners: Vec<OwnerBalance> = per_product
+                .remove(&product_id)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(owner_id, quantity)| OwnerBalance {
+                    owner_id,
+                    owner_name: owner_id.and_then(|id| names.get(&id).cloned()),
+                    quantity,
+                    group: if settings.is_house(owner_id) {
+                        OwnerGroup::House
+                    } else {
+                        OwnerGroup::ThirdParty
+                    },
+                })
                 .collect();
-            owner_ids.sort();
-            owner_ids.dedup();
-            let names = if owner_ids.is_empty() {
-                HashMap::new()
-            } else {
-                self.ports.partners.names(company_id, &owner_ids).await?
-            };
-            (
-                Some(self.repositories.settings.get(company_id).await?),
-                names,
-            )
-        } else {
-            (None, HashMap::new())
-        };
-
-        let product_ids: Vec<Uuid> = positions.keys().copied().collect();
-        let products = if product_ids.is_empty() {
-            Vec::new()
-        } else {
-            self.ports.products.find(company_id, &product_ids).await?
-        };
-        let mut lines = Vec::new();
-        for (product_id, mut position) in positions {
-            let product = products.iter().find(|product| product.id == product_id);
-            if product.is_some_and(|product| !product.is_grain()) {
-                continue;
-            }
-            position.company_stock = self
-                .ports
-                .stock
-                .quantity(company_id, product_id, None, Some(harvest_id))
-                .await?;
-            let balances = settings.as_ref().map(|settings| {
-                let mut owners: Vec<OwnerBalance> = per_product
-                    .remove(&product_id)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|(owner_id, quantity)| OwnerBalance {
-                        owner_id,
-                        owner_name: owner_id.and_then(|id| names.get(&id).cloned()),
-                        quantity,
-                        group: if settings.is_house(owner_id) {
-                            OwnerGroup::House
-                        } else {
-                            OwnerGroup::ThirdParty
-                        },
-                    })
-                    .collect();
-                owners.sort_by(|a, b| {
-                    (
-                        a.group,
-                        a.owner_id.is_some(),
-                        a.owner_name.is_none(),
-                        &a.owner_name,
-                        a.owner_id,
-                    )
-                        .cmp(&(
-                            b.group,
-                            b.owner_id.is_some(),
-                            b.owner_name.is_none(),
-                            &b.owner_name,
-                            b.owner_id,
-                        ))
-                });
-                let total = |group| {
-                    owners
-                        .iter()
-                        .filter(|owner| owner.group == group)
-                        .map(|owner| owner.quantity)
-                        .sum::<i64>()
-                };
-                let (house_total, third_party_total) =
-                    (total(OwnerGroup::House), total(OwnerGroup::ThirdParty));
-                OwnerBalances {
-                    owners,
-                    house_total,
-                    third_party_total,
-                    silo_total: house_total + third_party_total,
-                }
+            owners.sort_by(|a, b| {
+                (
+                    a.group,
+                    a.owner_id.is_some(),
+                    a.owner_name.is_none(),
+                    &a.owner_name,
+                    a.owner_id,
+                )
+                    .cmp(&(
+                        b.group,
+                        b.owner_id.is_some(),
+                        b.owner_name.is_none(),
+                        &b.owner_name,
+                        b.owner_id,
+                    ))
             });
-            lines.push(ProductPosition {
-                product_id,
-                product_name: product.map(|product| product.name.clone()),
-                position,
-                balances,
-            });
-        }
-        lines.sort_by(|a, b| {
-            (a.product_name.is_none(), &a.product_name, a.product_id).cmp(&(
-                b.product_name.is_none(),
-                &b.product_name,
-                b.product_id,
-            ))
-        });
-
-        Ok(HarvestPositionResponse {
-            harvest_id,
-            harvest_name: harvest.name,
-            bought: lines
-                .iter()
-                .map(|line| line.position.bought.quantity())
-                .sum(),
-            sold: lines.iter().map(|line| line.position.sold.quantity()).sum(),
-            silo_total: settings.as_ref().map(|_| {
-                lines
+            let total = |group| {
+                owners
                     .iter()
-                    .filter_map(|line| line.balances.as_ref())
-                    .map(|balances| balances.silo_total)
-                    .sum()
-            }),
-            products: lines,
-        })
-    }
-
-    async fn purchases(
-        &self,
-        company_id: Uuid,
-        harvest_id: Uuid,
-    ) -> Result<Vec<Purchase>, UseCaseError> {
-        let filter = PurchaseFilter {
-            harvest_id: Some(harvest_id),
-            ..PurchaseFilter::default()
-        };
-        let mut all = Vec::new();
-        for number in 1.. {
-            let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
-            let found = self
-                .repositories
-                .purchases
-                .list(company_id, &filter, &page)
-                .await?;
-            let last = found.items.is_empty();
-            all.extend(found.items);
-            if last || all.len() as i64 >= found.total {
-                break;
+                    .filter(|owner| owner.group == group)
+                    .map(|owner| owner.quantity)
+                    .sum::<i64>()
+            };
+            let (house_total, third_party_total) =
+                (total(OwnerGroup::House), total(OwnerGroup::ThirdParty));
+            OwnerBalances {
+                owners,
+                house_total,
+                third_party_total,
+                silo_total: house_total + third_party_total,
             }
-        }
-        Ok(all)
+        });
+        lines.push(ProductPosition {
+            product_id,
+            product_name: product.map(|product| product.name.clone()),
+            position,
+            balances,
+        });
     }
+    lines.sort_by(|a, b| {
+        (a.product_name.is_none(), &a.product_name, a.product_id).cmp(&(
+            b.product_name.is_none(),
+            &b.product_name,
+            b.product_id,
+        ))
+    });
 
-    async fn sales(&self, company_id: Uuid, harvest_id: Uuid) -> Result<Vec<Sale>, UseCaseError> {
-        let filter = SaleFilter {
-            harvest_id: Some(harvest_id),
-            ..SaleFilter::default()
-        };
-        let mut all = Vec::new();
-        for number in 1.. {
-            let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
-            let found = self
-                .repositories
-                .sales
-                .list(company_id, &filter, &page)
-                .await?;
-            let last = found.items.is_empty();
-            all.extend(found.items);
-            if last || all.len() as i64 >= found.total {
-                break;
-            }
-        }
-        Ok(all)
-    }
+    Ok(HarvestPositionResponse {
+        harvest_id,
+        harvest_name: harvest.name,
+        closing: None,
+        bought: lines
+            .iter()
+            .map(|line| line.position.bought.quantity())
+            .sum(),
+        sold: lines.iter().map(|line| line.position.sold.quantity()).sum(),
+        silo_total: settings.as_ref().map(|_| {
+            lines
+                .iter()
+                .filter_map(|line| line.balances.as_ref())
+                .map(|balances| balances.silo_total)
+                .sum()
+        }),
+        products: lines,
+    })
+}
 
-    async fn contracts(
-        &self,
-        company_id: Uuid,
-        harvest_id: Uuid,
-    ) -> Result<Vec<Contract>, UseCaseError> {
-        let filter = ContractFilter {
-            harvest_id: Some(harvest_id),
-            open: Some(true),
-            ..ContractFilter::default()
-        };
-        let mut all = Vec::new();
-        for number in 1.. {
-            let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
-            let found = self
-                .repositories
-                .contracts
-                .list(company_id, &filter, &page)
-                .await?;
-            let last = found.items.is_empty();
-            all.extend(found.items);
-            if last || all.len() as i64 >= found.total {
-                break;
-            }
+async fn purchases(
+    repositories: &Repositories,
+    company_id: Uuid,
+    harvest_id: Uuid,
+) -> Result<Vec<Purchase>, UseCaseError> {
+    let filter = PurchaseFilter {
+        harvest_id: Some(harvest_id),
+        ..PurchaseFilter::default()
+    };
+    let mut all = Vec::new();
+    for number in 1.. {
+        let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
+        let found = repositories
+            .purchases
+            .list(company_id, &filter, &page)
+            .await?;
+        let last = found.items.is_empty();
+        all.extend(found.items);
+        if last || all.len() as i64 >= found.total {
+            break;
         }
-        Ok(all)
     }
+    Ok(all)
+}
+
+async fn sales(
+    repositories: &Repositories,
+    company_id: Uuid,
+    harvest_id: Uuid,
+) -> Result<Vec<Sale>, UseCaseError> {
+    let filter = SaleFilter {
+        harvest_id: Some(harvest_id),
+        ..SaleFilter::default()
+    };
+    let mut all = Vec::new();
+    for number in 1.. {
+        let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
+        let found = repositories.sales.list(company_id, &filter, &page).await?;
+        let last = found.items.is_empty();
+        all.extend(found.items);
+        if last || all.len() as i64 >= found.total {
+            break;
+        }
+    }
+    Ok(all)
+}
+
+async fn contracts(
+    repositories: &Repositories,
+    company_id: Uuid,
+    harvest_id: Uuid,
+) -> Result<Vec<Contract>, UseCaseError> {
+    let filter = ContractFilter {
+        harvest_id: Some(harvest_id),
+        open: Some(true),
+        ..ContractFilter::default()
+    };
+    let mut all = Vec::new();
+    for number in 1.. {
+        let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
+        let found = repositories
+            .contracts
+            .list(company_id, &filter, &page)
+            .await?;
+        let last = found.items.is_empty();
+        all.extend(found.items);
+        if last || all.len() as i64 >= found.total {
+            break;
+        }
+    }
+    Ok(all)
 }
 
 #[cfg(test)]

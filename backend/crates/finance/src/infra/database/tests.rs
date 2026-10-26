@@ -2079,6 +2079,72 @@ mod purge_and_defaults {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn purging_a_company_removes_its_harvest_closings_and_keeps_another_ones(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let other = Uuid::now_v7();
+        for company_id in [pg.company_id(), other] {
+            let closing = Uuid::now_v7();
+            let product = Uuid::now_v7();
+            for statement in [
+                "INSERT INTO finance.settings (company_id, withdrawal_markup_per_sack)
+                 VALUES ($1, 1000)",
+                "INSERT INTO finance.harvest_closings
+                   (id, company_id, harvest_id, closed_at, closed_by, partial)
+                 VALUES ($2, $1, gen_random_uuid(), now(), gen_random_uuid(), false)",
+                "INSERT INTO finance.harvest_closing_products
+                   (closing_id, product_id, bought, bought_unpriced, sold, sold_unpriced,
+                    to_deliver, to_receive, company_stock, uncovered, carried_surplus_quantity,
+                    carried_surplus_value, surplus_quantity, surplus_price_per_sack,
+                    surplus_value, surplus_status)
+                 VALUES ($2, $3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60000, 12000, 12000, 'recorded')",
+                "INSERT INTO finance.harvest_closing_owners
+                   (closing_id, product_id, owner_id, quantity, owner_group)
+                 VALUES ($2, $3, NULL, 60000, 'house')",
+                "INSERT INTO finance.harvest_closing_tickets
+                   (closing_id, ticket_id, product_id, quantity, second_weighing_at)
+                 VALUES ($2, gen_random_uuid(), $3, 60000, now())",
+            ] {
+                sqlx::query(statement)
+                    .bind(company_id)
+                    .bind(closing)
+                    .bind(product)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+        }
+        let usecase = PurgeCompanyFinanceUseCase::new(
+            Arc::new(PgCompanyDataRepository::new(pool.clone())),
+            pg.repositories.unit_of_work.clone(),
+        );
+
+        usecase
+            .handle(
+                &pg.kit.system(),
+                PurgeCompanyFinanceRequest {
+                    inbox: inbox("finance.CompanyPurged"),
+                },
+            )
+            .await
+            .unwrap();
+
+        for table in [
+            "harvest_closings",
+            "harvest_closing_products",
+            "harvest_closing_owners",
+            "harvest_closing_tickets",
+        ] {
+            assert_eq!(rows(&pool, table).await, 1, "{table}");
+        }
+        let left: Option<Uuid> =
+            sqlx::query_scalar("SELECT company_id FROM finance.harvest_closings")
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        assert_eq!(left, Some(other));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_defaults_are_created_once_even_when_two_first_reads_race(pool: PgPool) {
         let pg = Pg::new(&pool).await;
         let first = Category::defaults(pg.company_id()).unwrap();
@@ -5651,5 +5717,259 @@ mod employee_payments {
             .unwrap();
         assert_eq!(origins.len(), 1);
         assert_eq!(origins[0].description(), "Diárias 09/2026 (4,5 dias)");
+    }
+}
+
+mod harvest_closings {
+    use chrono::{Duration, Utc};
+    use shared_kernel::{PageRequest, RepositoryError};
+
+    use super::*;
+    use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingFilter;
+    use crate::enterprise::entities::harvest_closing::{
+        ClosingFigures, ClosingOwner, ClosingProduct, ClosingSurplus, ClosingTicket,
+        HarvestClosing, HarvestClosingDraft, SurplusAnswer,
+    };
+    use crate::enterprise::value_objects::closing_status::ClosingStatus;
+    use crate::enterprise::value_objects::owner_group::OwnerGroup;
+    use crate::enterprise::value_objects::surplus_status::SurplusStatus;
+
+    fn closing(pg: &Pg, harvest_id: Uuid, minutes_ago: i64) -> HarvestClosing {
+        let product_id = pg.kit.soybean.id;
+        HarvestClosing::new(HarvestClosingDraft {
+            company_id: pg.company_id(),
+            harvest_id,
+            closed_at: Utc::now() - Duration::minutes(minutes_ago),
+            closed_by: Uuid::now_v7(),
+            products: vec![ClosingProduct {
+                product_id,
+                figures: ClosingFigures {
+                    bought: 240_000_000,
+                    average_purchase_price: Some(11_550),
+                    sold: 240_000_000,
+                    sold_unpriced: 18_000_000,
+                    average_sale_price: Some(12_025),
+                    gain_per_sack: Some(475),
+                    gross_result: Some(1_900_000),
+                    uncovered: -1,
+                    ..ClosingFigures::default()
+                },
+                carried_surplus_quantity: 1,
+                carried_surplus_value: 2,
+                surplus: ClosingSurplus::new(21_399_000, Some(12_000)).unwrap(),
+            }],
+            owners: vec![
+                ClosingOwner {
+                    product_id,
+                    owner_id: None,
+                    quantity: 5,
+                    group: OwnerGroup::House,
+                },
+                ClosingOwner {
+                    product_id,
+                    owner_id: Some(pg.kit.producer),
+                    quantity: 48_000_000,
+                    group: OwnerGroup::ThirdParty,
+                },
+            ],
+            tickets: vec![ClosingTicket {
+                ticket_id: Uuid::now_v7(),
+                product_id,
+                quantity: 15_000_000,
+                second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+                customer_id: Some(pg.kit.buyer),
+            }],
+        })
+    }
+
+    async fn store(pg: &Pg, closing: &HarvestClosing) -> Result<bool, RepositoryError> {
+        let mut changes = pg.audited(closing.id());
+        changes.harvest_closings.push(Stored::New(closing.clone()));
+        pg.repositories.unit_of_work.commit(changes).await
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closing_comes_back_as_it_was_kept(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let kept = closing(&pg, pg.kit.harvest.id, 0);
+        store(&pg, &kept).await.unwrap();
+
+        let found = pg
+            .repositories
+            .harvest_closings
+            .find(pg.company_id(), kept.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(found.id(), kept.id());
+        assert_eq!(found.products(), kept.products());
+        assert_eq!(found.owners(), kept.owners());
+        assert_eq!(found.tickets(), kept.tickets());
+        assert!(found.partial());
+        assert_eq!(
+            found.closed_at().timestamp_micros(),
+            kept.closed_at().timestamp_micros()
+        );
+        assert!(
+            pg.repositories
+                .harvest_closings
+                .find(Uuid::now_v7(), kept.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_harvest_holds_one_closing_in_force(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let first = closing(&pg, pg.kit.harvest.id, 0);
+        store(&pg, &first).await.unwrap();
+
+        let second = store(&pg, &closing(&pg, pg.kit.harvest.id, 0)).await;
+
+        assert!(matches!(second, Err(RepositoryError::Conflict(_))));
+        store(&pg, &closing(&pg, pg.kit.old_harvest.id, 0))
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn reopening_and_the_stock_answer_are_written_on_the_version_read(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let kept = closing(&pg, pg.kit.harvest.id, 30);
+        store(&pg, &kept).await.unwrap();
+        let movement_id = Uuid::now_v7();
+        let mut recorded = kept.clone();
+        recorded.apply_surplus(SurplusAnswer::Recorded(&[(pg.kit.soybean.id, movement_id)]));
+        let mut changes = pg.audited(kept.id());
+        changes
+            .harvest_closings
+            .push(Stored::Changed(recorded.clone()));
+        pg.save(changes).await;
+        let mut reopened = pg
+            .repositories
+            .harvest_closings
+            .find(pg.company_id(), kept.id())
+            .await
+            .unwrap()
+            .unwrap();
+        reopened
+            .reopen(Uuid::now_v7(), "Compra registrada depois", Utc::now())
+            .unwrap();
+        let mut stale = kept.clone();
+        stale.apply_surplus(SurplusAnswer::Rejected("invalid"));
+
+        let mut changes = pg.audited(kept.id());
+        changes
+            .harvest_closings
+            .push(Stored::Changed(reopened.clone()));
+        pg.save(changes).await;
+        let mut late = pg.audited(kept.id());
+        late.harvest_closings.push(Stored::Changed(stale));
+
+        assert!(matches!(
+            pg.repositories.unit_of_work.commit(late).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        let found = pg
+            .repositories
+            .harvest_closings
+            .find(pg.company_id(), kept.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.status(), ClosingStatus::Reopened);
+        assert_eq!(found.reopen_reason(), Some("Compra registrada depois"));
+        assert_eq!(
+            found.products()[0].surplus.status,
+            Some(SurplusStatus::Recorded)
+        );
+        assert_eq!(found.products()[0].surplus.movement_id, Some(movement_id));
+        assert!(
+            pg.repositories
+                .harvest_closings
+                .in_force(pg.company_id(), pg.kit.harvest.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_closings_list_newest_first_and_filters_by_harvest_and_status(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let mut old = closing(&pg, pg.kit.harvest.id, 60);
+        old.reopen(Uuid::now_v7(), "Motivo antigo", Utc::now())
+            .unwrap_err();
+        old.apply_surplus(SurplusAnswer::Rejected("invalid"));
+        old.reopen(Uuid::now_v7(), "Motivo antigo", Utc::now())
+            .unwrap();
+        store(&pg, &old).await.unwrap();
+        let current = closing(&pg, pg.kit.harvest.id, 0);
+        store(&pg, &current).await.unwrap();
+        let other = closing(&pg, pg.kit.old_harvest.id, 30);
+        store(&pg, &other).await.unwrap();
+        let page = PageRequest::new(None, None).unwrap();
+        let ids = |filter: HarvestClosingFilter| {
+            let pg = &pg;
+            let page = &page;
+            async move {
+                let found = pg
+                    .repositories
+                    .harvest_closings
+                    .list(pg.company_id(), &filter, page)
+                    .await
+                    .unwrap();
+                let fake = pg
+                    .kit
+                    .repositories
+                    .harvest_closings
+                    .list(pg.company_id(), &filter, page)
+                    .await
+                    .unwrap();
+                let listed: Vec<Uuid> = found.items.iter().map(HarvestClosing::id).collect();
+                let faked: Vec<Uuid> = fake.items.iter().map(HarvestClosing::id).collect();
+                assert_eq!(listed, faked);
+                assert_eq!(found.total, listed.len() as i64);
+                listed
+            }
+        };
+        for kept in [&old, &current, &other] {
+            let copy = kept.clone();
+            pg.kit.store.seed(|state| state.harvest_closings.push(copy));
+        }
+
+        assert_eq!(
+            ids(HarvestClosingFilter::default()).await,
+            [current.id(), other.id(), old.id()]
+        );
+        assert_eq!(
+            ids(HarvestClosingFilter {
+                harvest_id: Some(pg.kit.harvest.id),
+                status: None
+            })
+            .await,
+            [current.id(), old.id()]
+        );
+        assert_eq!(
+            ids(HarvestClosingFilter {
+                harvest_id: Some(pg.kit.harvest.id),
+                status: Some(ClosingStatus::Reopened)
+            })
+            .await,
+            [old.id()]
+        );
+        let of_harvest: Vec<Uuid> = pg
+            .repositories
+            .harvest_closings
+            .of_harvest(pg.company_id(), pg.kit.harvest.id)
+            .await
+            .unwrap()
+            .iter()
+            .map(HarvestClosing::id)
+            .collect();
+        assert_eq!(of_harvest, [current.id(), old.id()]);
     }
 }

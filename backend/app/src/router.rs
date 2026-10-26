@@ -171,6 +171,7 @@ fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
                 harvests,
                 Arc::new(WeighingTicketDirectory::new(pool.clone())),
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
         ))

@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::adapters::{
     InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
-    PartyPartnerDirectory, PartyRecipientDirectory, WeighingTicketDirectory,
+    PartyMemberDirectory, PartyPartnerDirectory, PartyRecipientDirectory, WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
@@ -180,6 +180,7 @@ fn subscribers(
         Arc::new(InventoryHarvestCatalog::new(pool.clone())),
         Arc::new(WeighingTicketDirectory::new(pool.clone())),
         Arc::new(InventoryStockDirectory::new(pool.clone())),
+        Arc::new(PartyMemberDirectory::new(pool.clone())),
     ));
     subscribers.extend(fiscal::subscribers(pool.clone()));
     subscribers.extend(tasks::subscribers(pool.clone()));

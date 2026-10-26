@@ -441,6 +441,10 @@ impl Movement {
                     && self.transfer_purpose == Some(TransferPurpose::Purchase)
             }
             MovementOrigin::InputPurchase(_) => self.kind == MovementKind::Entry,
+            MovementOrigin::HarvestClosing(_) => {
+                self.kind == MovementKind::Adjustment
+                    && self.lines.iter().all(|line| line.quantity > 0)
+            }
             MovementOrigin::Reversal(_) => self.kind == MovementKind::Reversal,
         };
         if matches {
@@ -1192,5 +1196,33 @@ mod tests {
         assert!(purchase.needs_active_references());
         assert!(!input.needs_active_references());
         assert!(!reversal.needs_active_references());
+    }
+
+    #[test]
+    fn a_harvest_closing_is_only_an_adjustment_that_increases_the_stock() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let closing = |kind, quantity| {
+            Movement::new(MovementDraft {
+                origin: MovementOrigin::HarvestClosing(Uuid::now_v7()),
+                reason: Some("Sobra técnica do fechamento da safra Soja 2025/2026".to_string()),
+                ..draft(
+                    kind,
+                    vec![line(
+                        company_id,
+                        product_id,
+                        None,
+                        quantity,
+                        LineCost::Known(0),
+                    )],
+                )
+            })
+        };
+
+        let increase = closing(MovementKind::Adjustment, 10).unwrap();
+
+        assert!(!increase.is_reversible());
+        assert_eq!(field_of(closing(MovementKind::Adjustment, -10)), "origin");
+        assert_eq!(field_of(closing(MovementKind::Entry, 10)), "origin");
     }
 }

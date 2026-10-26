@@ -1,4 +1,5 @@
 mod company_purged;
+mod harvest_surplus_recorded;
 mod partner_purged;
 mod product_purged;
 mod ticket_stock_posted;
@@ -15,11 +16,13 @@ use crate::application::usecases::company_data::purge::PurgeCompanyDataUseCase;
 use crate::application::usecases::participant_alias::unlink_partner::UnlinkPurgedPartnerUseCase;
 use crate::application::usecases::product_alias::unlink_product::UnlinkPurgedProductUseCase;
 use crate::application::usecases::ticket::apply_stock_result::ApplyStockResultUseCase;
+use crate::application::usecases::ticket::repost_surplus::RepostSurplusTicketsUseCase;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use crate::infra::database::participant_alias_repository::PgParticipantAliasRepository;
 use crate::infra::database::product_alias_repository::PgProductAliasRepository;
 use crate::infra::database::ticket_repository::PgTicketRepository;
 use company_purged::CompanyPurgedSubscriber;
+use harvest_surplus_recorded::HarvestSurplusRecordedSubscriber;
 use partner_purged::PartnerPurgedSubscriber;
 use product_purged::ProductPurgedSubscriber;
 use ticket_stock_posted::TicketStockPostedSubscriber;
@@ -31,6 +34,7 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
     let tickets = Arc::new(PgTicketRepository::new(pool.clone()));
     let participant_aliases = Arc::new(PgParticipantAliasRepository::new(pool.clone()));
     let product_aliases = Arc::new(PgProductAliasRepository::new(pool.clone()));
+    let aliases = super::alias_readers(&pool);
     let company_data = Arc::new(PgCompanyDataRepository::new(pool));
 
     vec![
@@ -44,7 +48,10 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
             ApplyStockResultUseCase::new(tickets.clone()),
         )),
         Arc::new(TicketStockReversalRejectedSubscriber::new(
-            ApplyStockResultUseCase::new(tickets),
+            ApplyStockResultUseCase::new(tickets.clone()),
+        )),
+        Arc::new(HarvestSurplusRecordedSubscriber::new(
+            RepostSurplusTicketsUseCase::new(tickets, aliases),
         )),
         Arc::new(PartnerPurgedSubscriber::new(
             UnlinkPurgedPartnerUseCase::new(participant_aliases),
@@ -83,6 +90,7 @@ mod tests {
                     "weighing.TicketStockReversalRejected",
                     "TicketStockReversalRejected"
                 ),
+                ("weighing.HarvestSurplusRecorded", "HarvestSurplusRecorded"),
                 ("weighing.PartnerPurged", "PartnerPurged"),
                 ("weighing.ProductPurged", "ProductPurged"),
                 ("weighing.CompanyPurged", "CompanyPurged"),
@@ -117,9 +125,9 @@ mod tests {
     mod delivered {
         use shared_kernel::Caller;
         use shared_kernel::events::{
-            CompanyPurged, Event, EventEnvelope, PartnerPurged, ProductPurged, TicketStockPosted,
-            TicketStockRejected, TicketStockRequested, TicketStockReversalRejected,
-            TicketStockReversalRequested, TicketStockReversed,
+            CompanyPurged, Event, EventEnvelope, HarvestSurplusRecorded, PartnerPurged,
+            ProductPurged, TicketStockPosted, TicketStockRejected, TicketStockRequested,
+            TicketStockReversalRejected, TicketStockReversalRequested, TicketStockReversed,
         };
         use uuid::Uuid;
 
@@ -234,6 +242,45 @@ mod tests {
             let stored = delivery.pg.stored(ticket.id()).await;
             assert_eq!(stored.stock().status(), StockStatus::Rejected);
             assert_eq!(stored.stock().rejection(), Some("invalid"));
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_recorded_surplus_delivered_twice_reposts_its_tickets_in_the_harvest_once(
+            pool: PgPool,
+        ) {
+            let delivery = Delivery::new(pool).await;
+            let ticket = delivery.requested().await;
+            delivery
+                .deliver(&TicketStockRejected {
+                    ticket_id: ticket.id(),
+                    company_id: delivery.pg.company_id(),
+                    code: "insufficient_stock".to_string(),
+                })
+                .await;
+            let harvest_id = Uuid::now_v7();
+
+            delivery
+                .deliver(&HarvestSurplusRecorded {
+                    closing_id: Uuid::now_v7(),
+                    company_id: delivery.pg.company_id(),
+                    harvest_id,
+                    movements: vec![],
+                    ticket_ids: vec![ticket.id()],
+                })
+                .await;
+
+            let stored = delivery.pg.stored(ticket.id()).await;
+            assert_eq!(stored.stock().status(), StockStatus::Requested);
+            assert_eq!(stored.stock().harvest_id(), Some(harvest_id));
+            let requested = published::<TicketStockRequested>(&delivery.pg.pool).await;
+            assert_eq!(requested.len(), 2);
+            assert_eq!(requested[1].harvest_id, Some(harvest_id));
+            assert_eq!(
+                actions(&delivery.pg.pool, "weighing.ticket.repost")
+                    .await
+                    .len(),
+                1
+            );
         }
 
         #[sqlx::test(migrations = false)]

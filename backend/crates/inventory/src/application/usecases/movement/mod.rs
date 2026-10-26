@@ -2,6 +2,7 @@ pub mod get;
 pub mod list;
 pub mod post_ticket_stock;
 pub mod register;
+pub mod register_harvest_surplus;
 pub mod register_input_purchase_entries;
 pub mod register_purchase_transfer;
 pub mod reverse;
@@ -85,7 +86,9 @@ fn movement_registered(
         MovementOrigin::Ticket(id) => (Some(id), None, None),
         MovementOrigin::InputPurchase(id) => (None, Some(id), None),
         MovementOrigin::Purchase(id) => (None, None, Some(id)),
-        MovementOrigin::Manual | MovementOrigin::Reversal(_) => (None, None, None),
+        MovementOrigin::Manual
+        | MovementOrigin::HarvestClosing(_)
+        | MovementOrigin::Reversal(_) => (None, None, None),
     };
     let reverses_id = match movement.origin() {
         MovementOrigin::Reversal(id) => Some(id),

@@ -71,6 +71,28 @@ pub struct PurchaseRejected {
     pub code: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarvestSurplusMovement {
+    pub product_id: Uuid,
+    pub movement_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarvestSurplusRecorded {
+    pub closing_id: Uuid,
+    pub company_id: Uuid,
+    pub harvest_id: Uuid,
+    pub movements: Vec<HarvestSurplusMovement>,
+    pub ticket_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarvestSurplusRejected {
+    pub closing_id: Uuid,
+    pub company_id: Uuid,
+    pub code: String,
+}
+
 impl_event!(
     ProductPurged,
     TicketStockPosted,
@@ -79,6 +101,8 @@ impl_event!(
     TicketStockReversalRejected,
     MovementRegistered,
     PurchaseRejected,
+    HarvestSurplusRecorded,
+    HarvestSurplusRejected,
 );
 
 #[cfg(test)]
@@ -149,6 +173,21 @@ mod tests {
             purchase_id: id(),
             company_id,
             code: "insufficient_stock".to_string(),
+        });
+        assert_round_trip(HarvestSurplusRecorded {
+            closing_id: id(),
+            company_id,
+            harvest_id: id(),
+            movements: vec![HarvestSurplusMovement {
+                product_id: id(),
+                movement_id: id(),
+            }],
+            ticket_ids: vec![id()],
+        });
+        assert_round_trip(HarvestSurplusRejected {
+            closing_id: id(),
+            company_id,
+            code: "product_not_found".to_string(),
         });
     }
 }

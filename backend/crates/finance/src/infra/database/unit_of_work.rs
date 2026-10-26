@@ -6,6 +6,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::contract_repository::highest_sequence;
+use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::monthly_withholding_repository::MonthRow;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
 use super::title_repository::{TitleRow, assemble};
@@ -1661,6 +1662,16 @@ impl UnitOfWork for PgUnitOfWork {
         }
         for change in &changes.freights {
             write_freight(&mut tx, change).await?;
+        }
+        for change in &changes.harvest_closings {
+            match change {
+                Stored::New(closing) => insert_closing(&mut tx, closing).await?,
+                Stored::Changed(closing) => {
+                    if !update_closing(&mut tx, closing).await? {
+                        return Err(conflict("harvest_closings"));
+                    }
+                }
+            }
         }
         write_brokerages(&mut tx, &changes).await?;
         for fixation in &changes.deleted_fixations {
