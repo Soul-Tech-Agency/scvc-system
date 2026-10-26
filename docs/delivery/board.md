@@ -12,7 +12,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #39 fields/talhões (backend, slice 1) | — | reviewed (QA + security approved; L2 fixed b600923, QA approved) | `build/farming` @ f19332b | merge waits for the user's approval of a constraint drop | backend QA, security; slice 2 needs shared_kernel events |
 | Shared kernel: farming application events (FieldApplicationStock*) for #39 slice 2 | — | not started | — | — | backend Integration |
 | App integration checks for farming (security I1 Farm-only gate, I2 adapters by company_id; removed finance expense vs planting purge) | — | not started | — | user's DB approval | backend Integration |
-| Frontend Integration: navigation (tasks + staff + finance + drying), permission labels, employee-link typed api, print:hidden, schema.ts | QA [Frontend] Lupa | implemented (6022 tests) | main checkout, uncommitted | — | frontend-dev Integration |
 | Frontend deps: pnpm override fast-uri>=3.1.9 (security INFO-1, unreachable) | — | idea | — | — | frontend Integration |
 | Frontend tech debt: move local copies of actions-menu, text-link, list-parts, radio-field into components/shared | — | idea | — | — | frontend Integration |
 | Follow-up: explicit table roles under max-sm on the harvest position (Safari/VoiceOver), and a 360 px e2e case | — | idea | — | — | frontend finance / e2e |
@@ -23,3 +22,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Design docs: drying shifts.md reading_count; reading-form.md 200 and popper 'Hora' on the phone; staff employee-access-dialog.md time_punch:update | — | not started | — | — | Product Designer |
 | Permission label for receiving_capacity (after Integration E merges) | — | idea | — | Integration E | frontend Integration |
 | Flaky test: weighing ticket-correction-states.test.tsx:638 ('Salvando…') under load | — | idea | — | — | frontend weighing |
+| #32 close a harvest (backend, slices 1-2) | Backend Developer Malha | in progress | `build/harvest-close` | — | backend QA, security |
+| #33 file storage (shared infra, backend) | Backend Developer Forja | in progress | `build/file-storage` | — | backend QA, security |
+| #40 procurement frontend (slice 1) | Frontend Developer Vitral | in progress | main checkout | — | frontend QA |
