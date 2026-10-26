@@ -1271,7 +1271,8 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         sqlx::query_scalar(
-            "UPDATE party.users SET confirmed_at = now() WHERE email = 'ana@example.com' RETURNING id",
+            "UPDATE party.users SET confirmed_at = now(), email_proven_at = now()
+             WHERE email = 'ana@example.com' RETURNING id",
         )
         .fetch_one(&api.pool)
         .await
