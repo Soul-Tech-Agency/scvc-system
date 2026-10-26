@@ -51,13 +51,8 @@ Docs e registro: 4fd5da1, d3fbbcf (backlog acertado com o código), `docs/delive
 - #33: limites em MB binário; MP4 só com marca de vídeo; o proxy precisa de timeout de corpo na rota de mídia (documentado).
 - Staff: ações de ligar conta escondidas sem a permissão de ajustar ponto (segue a sua regra de 25/10).
 
-## Perguntas para você (as mais urgentes primeiro)
-1. Aprovação de banco do #39 (talhões): a migration do estoque troca a regra "safras da mesma cultura não se sobrepõem" por "não se sobrepõem na mesma cultura e no mesmo tipo (verão, safrinha, inverno)". Nenhum dado muda, mas apaga uma constraint. (a) aprovar; (b) não aprovar e repensar o tipo da safra. Recomendo (a). O merge do #39 espera.
-2. Push do `build/first-round` para o GitHub (92 commits desde 6d408a0). (a) push agora; (b) esperar. Recomendo (a), para ter cópia fora da máquina.
-3. Valor máximo de dinheiro (segurança): nenhum valor do financeiro tem teto, e um valor absurdo quebra os totais da própria empresa. (a) um teto único, por exemplo R$ 100 bilhões, em toda entrada de dinheiro; (b) sem teto, com 422 quando a soma estoura. Recomendo (a).
-4. Quem vê os nomes dos sócios (segurança): hoje qualquer membro e chave de integração vê os nomes nas configurações do financeiro, como a spec diz. (a) manter; (b) nomes só para o dono e quem tem permissão de parceiros ou do painel. Recomendo (b).
-5. #39: apagar um plantio cuja única despesa foi removida deixa o lançamento removido apontando para um plantio que não existe mais. (a) aceitar; (b) bloquear. Recomendo (a).
-6. A sequência A, B, A da balança deixa o ticket em B, porque o terceiro envio conta como repetido (é o que a spec diz). (a) manter; (b) o último envio sempre vence. Recomendo (a).
+## Perguntas para você
+- Todas respondidas às ~09:30 (você aprovou todas as recomendações). Aberta: a automação da balança consegue mandar um event_id em cada envio?
 
 ## Problemas e incidentes
 - 23:15: load 32 e swap 6 GB; compilação Rust passou a ser uma por vez.
