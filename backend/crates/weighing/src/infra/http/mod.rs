@@ -523,7 +523,7 @@ mod tests {
         assert_eq!(created["data"]["stock_status"], "awaiting_links");
         assert_eq!(created["data"]["tractor_plate"], "ABC1D23");
         assert_eq!(created["data"]["net_weight_kg"], 18000);
-        assert_eq!(created["data"]["final_weight_kg"], 17460);
+        assert_eq!(created["data"]["final_weight_kg"], "17460");
         assert_eq!(created["data"]["discounts"][0]["measured_value"], "18");
         assert_eq!(created["data"]["scale_name"], "Balança da matriz");
         assert_eq!(created["data"]["scale_responsible_name"], "Ana Souza");
@@ -588,7 +588,7 @@ mod tests {
         assert_eq!(data["participants"][0]["external_id"], "15");
         assert_eq!(data["discounts"].as_array().unwrap().len(), 1);
         assert!(data["discounts"][0]["name"].is_null());
-        assert_eq!(data["final_weight_kg"], 17460);
+        assert_eq!(data["final_weight_kg"], "17460");
     }
 
     #[sqlx::test(migrations = false)]
@@ -1990,9 +1990,170 @@ mod tests {
             assert_eq!(by_code("2")["discount_percentage"], "0.5");
             assert!(by_code("3")["measured_value"].is_null());
             assert!(by_code("3")["discount_percentage"].is_null());
-            assert_eq!(body["data"]["discount_weight_kg"], 150);
-            assert_eq!(body["data"]["final_weight_kg"], 17850);
+            assert_eq!(body["data"]["discount_weight_kg"], "150");
+            assert_eq!(body["data"]["final_weight_kg"], "17850");
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ticket_250_goes_to_the_stock_at_its_final_weight_exact_to_the_gram(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut ticket = api.ticket();
+        ticket["external_id"] = json!("250");
+        ticket["scale_code"] = json!("250");
+        ticket["gross_weight_kg"] = json!(49300);
+        ticket["discounts"][0]["discount_percentage"] = json!("2.5");
+        ticket["discounts"][0]["weight_kg"] = json!(857.5);
+
+        let (status, created) = api.send(&scale["id"], ticket).await;
+        api.link(&created).await;
+        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
+            .await
+            .unwrap();
+        let id = created["data"]["id"].as_str().unwrap();
+        let (_, fetched) = api
+            .owner(Method::GET, &format!("/tickets/{id}"), None)
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert!(created["data"]["stock_weight_kg"].is_null());
+        let data = &fetched["data"];
+        assert_eq!(data["net_weight_kg"], 34300);
+        assert_eq!(data["discounts"][0]["weight_kg"], "857.5");
+        assert_eq!(data["discount_weight_kg"], "857.5");
+        assert_eq!(data["final_weight_kg"], "33442.5");
+        assert_eq!(data["stock_weight_kg"], "33442.5");
+        let requested = published::<TicketStockRequested>(&pool).await;
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].quantity_grams, 33_442_500);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_discount_weight_comes_with_up_to_three_decimals_as_a_number_or_a_string(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let sent = |external_id: &str, weight: Value| {
+            let mut ticket = api.ticket();
+            ticket["external_id"] = json!(external_id);
+            ticket["discounts"][0]["weight_kg"] = weight;
+            ticket
+        };
+
+        let (grams, kept) = api.send(&scale["id"], sent("1", json!("728.875"))).await;
+        let (whole, whole_body) = api.send(&scale["id"], sent("2", json!(857))).await;
+        let (too_fine, too_fine_body) = api.send(&scale["id"], sent("3", json!(857.55555))).await;
+        let (negative, negative_body) = api.send(&scale["id"], sent("4", json!(-1))).await;
+
+        assert_eq!(grams, StatusCode::CREATED, "{kept}");
+        assert_eq!(kept["data"]["discounts"][0]["weight_kg"], "728.875");
+        assert_eq!(kept["data"]["final_weight_kg"], "17271.125");
+        assert_eq!(whole, StatusCode::CREATED, "{whole_body}");
+        assert_eq!(whole_body["data"]["discounts"][0]["weight_kg"], "857");
+        for (status, body) in [(too_fine, too_fine_body), (negative, negative_body)] {
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(body["error"]["code"], "invalid");
+            assert_eq!(body["error"]["field"], "discounts.0.weight_kg");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_discount_weight_sent_as_a_json_number_is_kept_to_the_gram(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let cases = [
+            (json!(857.001), "857.001"),
+            (json!(0.001), "0.001"),
+            (json!(1234.567), "1234.567"),
+            (json!(857.50), "857.5"),
+            (json!(0), "0"),
+        ];
+
+        for (index, (weight, kept)) in cases.into_iter().enumerate() {
+            let mut ticket = api.ticket();
+            ticket["external_id"] = json!(format!("n{index}"));
+            ticket["discounts"][0]["weight_kg"] = weight.clone();
+
+            let (status, body) = api.send(&scale["id"], ticket).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{weight}: {body}");
+            assert_eq!(body["data"]["discounts"][0]["weight_kg"], kept, "{weight}");
+            assert_eq!(body["data"]["discount_weight_kg"], kept, "{weight}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_discount_weight_beyond_the_grams_is_refused_whatever_its_json_type(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+
+        for (index, weight) in [json!(857.0001), json!("857.0001"), json!("-0.001")]
+            .into_iter()
+            .enumerate()
+        {
+            let mut ticket = api.ticket();
+            ticket["external_id"] = json!(format!("r{index}"));
+            ticket["discounts"][0]["weight_kg"] = weight.clone();
+
+            let (status, body) = api.send(&scale["id"], ticket).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{weight}: {body}");
+            assert_eq!(body["error"]["code"], "invalid", "{weight}");
+            assert_eq!(body["error"]["field"], "discounts.0.weight_kg", "{weight}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_discount_above_the_net_weight_by_one_gram_is_refused_at_the_import(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut ticket = api.ticket();
+        ticket["discounts"][0]["weight_kg"] = json!("18000.001");
+
+        let (status, body) = api.send(&scale["id"], ticket).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "discounts");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_correction_takes_discount_weights_with_decimals_as_the_import_does(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, created) = api.send(&scale["id"], api.ticket()).await;
+        let id = created["data"]["id"].as_str().unwrap();
+        let alias_id = created["data"]["discounts"][0]["alias_id"].clone();
+        let correction = |weight: Value| {
+            Some(json!({
+                "reason": "Desconto digitado errado",
+                "discounts": [{ "alias_id": alias_id, "weight_kg": weight }]
+            }))
+        };
+
+        let (refused, error) = api
+            .owner(
+                Method::PATCH,
+                &format!("/tickets/{id}"),
+                correction(json!("450.0001")),
+            )
+            .await;
+        let (status, corrected) = api
+            .owner(
+                Method::PATCH,
+                &format!("/tickets/{id}"),
+                correction(json!("450.125")),
+            )
+            .await;
+
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["error"]["field"], "discounts.0.weight_kg");
+        assert_eq!(status, StatusCode::OK, "{corrected}");
+        assert_eq!(corrected["data"]["discounts"][0]["weight_kg"], "450.125");
+        assert_eq!(corrected["data"]["final_weight_kg"], "17549.875");
+        assert_eq!(corrected["data"]["stock_status"], "awaiting_links");
     }
 
     #[test]

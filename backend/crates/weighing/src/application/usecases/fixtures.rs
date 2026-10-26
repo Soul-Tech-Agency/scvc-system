@@ -116,7 +116,7 @@ pub fn request(scale_id: Uuid) -> RegisterTicketRequest {
             name: "Umidade".to_string(),
             measured_value: Some(decimal("18.000")),
             discount_percentage: Some(decimal("3")),
-            weight_kg: 540,
+            weight_kg: decimal("540"),
         }],
         third_party: false,
     }

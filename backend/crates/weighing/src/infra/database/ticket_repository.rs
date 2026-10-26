@@ -21,6 +21,7 @@ use crate::enterprise::entities::ticket::{
     Discount, Participant, Ticket, TicketCorrection, TicketProduct, TicketRecord, TicketStock,
 };
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::discount_values::DiscountWeight;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
@@ -30,7 +31,7 @@ macro_rules! select_tickets {
                 t.tare_weight_kg, t.gross_weight_kg, t.first_weighing_at, t.second_weighing_at,
                 t.tractor_plate, t.trailer_plates, t.third_party, t.sent_fingerprint, t.version,
                 t.created_at, t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
-                k.harvest_id, k.alerted_at
+                k.harvest_id, k.stock_weight_grams, k.alerted_at
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
     };
@@ -108,6 +109,7 @@ struct TicketRow {
     stock_movement_id: Option<Uuid>,
     stock_rejection: Option<String>,
     harvest_id: Option<Uuid>,
+    stock_weight_grams: Option<i64>,
     alerted_at: Option<DateTime<Utc>>,
 }
 
@@ -118,7 +120,7 @@ struct DiscountRow {
     alias_id: Uuid,
     measured_value: Option<Decimal>,
     discount_percentage: Option<Decimal>,
-    weight_kg: i32,
+    weight_grams: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -180,6 +182,7 @@ impl TicketRow {
                 self.stock_movement_id,
                 self.stock_rejection,
                 self.harvest_id,
+                self.stock_weight_grams,
                 self.alerted_at,
             )
             .map_err(corrupt)?,
@@ -231,7 +234,7 @@ async fn hydrate(
     }
 
     let discounts: Vec<DiscountRow> = sqlx::query_as(
-        "SELECT ticket_id, name, alias_id, measured_value, discount_percentage, weight_kg
+        "SELECT ticket_id, name, alias_id, measured_value, discount_percentage, weight_grams
          FROM weighing.ticket_discounts WHERE ticket_id = ANY($1)
          ORDER BY ticket_id, position",
     )
@@ -245,7 +248,7 @@ async fn hydrate(
                 row.alias_id,
                 row.measured_value,
                 row.discount_percentage,
-                row.weight_kg,
+                DiscountWeight::from_grams(row.weight_grams).map_err(corrupt)?,
             )
             .map_err(corrupt)?,
         );
@@ -329,12 +332,13 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
             .collect();
         sqlx::query(
             "INSERT INTO weighing.ticket_discounts
-               (ticket_id, alias_id, position, name, measured_value, discount_percentage, weight_kg)
+               (ticket_id, alias_id, position, name, measured_value, discount_percentage,
+                weight_grams)
              SELECT $1, d.alias_id, d.position, d.name, d.measured_value, d.discount_percentage,
-                    d.weight_kg
+                    d.weight_grams
              FROM UNNEST($2::uuid[], $3::int2[], $4::text[], $5::numeric[], $6::numeric[],
-                         $7::int4[])
-               AS d (alias_id, position, name, measured_value, discount_percentage, weight_kg)",
+                         $7::int8[])
+               AS d (alias_id, position, name, measured_value, discount_percentage, weight_grams)",
         )
         .bind(ticket.id())
         .bind(discounts.iter().map(Discount::alias_id).collect::<Vec<_>>())
@@ -355,7 +359,7 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
         .bind(
             discounts
                 .iter()
-                .map(Discount::weight_kg)
+                .map(Discount::weight_grams)
                 .collect::<Vec<_>>(),
         )
         .execute(&mut *conn)
@@ -407,7 +411,7 @@ async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     sqlx::query(
         "INSERT INTO weighing.tickets
            (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
-            gross_weight_kg, discount_weight_kg, first_weighing_at, second_weighing_at,
+            gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
             tractor_plate, trailer_plates, third_party, sent_fingerprint, version, created_at,
             deleted_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
@@ -420,7 +424,7 @@ async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .bind(ticket.direction().as_str())
     .bind(ticket.tare_weight_kg())
     .bind(ticket.gross_weight_kg())
-    .bind(ticket.discount_weight_kg())
+    .bind(ticket.discount_weight_grams())
     .bind(ticket.first_weighing_at())
     .bind(ticket.second_weighing_at())
     .bind(ticket.tractor_plate().map(Plate::as_str))
@@ -435,14 +439,16 @@ async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     let stock = ticket.stock();
     sqlx::query(
         "INSERT INTO weighing.ticket_stock
-           (ticket_id, stock_status, stock_movement_id, stock_rejection, harvest_id, alerted_at)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+           (ticket_id, stock_status, stock_movement_id, stock_rejection, harvest_id,
+            stock_weight_grams, alerted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(ticket.id())
     .bind(stock.status().as_str())
     .bind(stock.movement_id())
     .bind(stock.rejection())
     .bind(stock.harvest_id())
+    .bind(stock.weight_grams())
     .bind(stock.alerted_at())
     .execute(&mut *conn)
     .await?;
@@ -453,7 +459,7 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     let updated = sqlx::query(
         "UPDATE weighing.tickets
          SET scale_code = $3, direction = $4, tare_weight_kg = $5, gross_weight_kg = $6,
-             discount_weight_kg = $7, first_weighing_at = $8, second_weighing_at = $9,
+             discount_weight_grams = $7, first_weighing_at = $8, second_weighing_at = $9,
              tractor_plate = $10, trailer_plates = $11, third_party = $12, deleted_at = $13,
              version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $14",
@@ -464,7 +470,7 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .bind(ticket.direction().as_str())
     .bind(ticket.tare_weight_kg())
     .bind(ticket.gross_weight_kg())
-    .bind(ticket.discount_weight_kg())
+    .bind(ticket.discount_weight_grams())
     .bind(ticket.first_weighing_at())
     .bind(ticket.second_weighing_at())
     .bind(ticket.tractor_plate().map(Plate::as_str))
@@ -481,7 +487,7 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     sqlx::query(
         "UPDATE weighing.ticket_stock
          SET stock_status = $2, stock_movement_id = $3, stock_rejection = $4, harvest_id = $5,
-             alerted_at = $6
+             stock_weight_grams = $6, alerted_at = $7
          WHERE ticket_id = $1",
     )
     .bind(ticket.id())
@@ -489,6 +495,7 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .bind(stock.movement_id())
     .bind(stock.rejection())
     .bind(stock.harvest_id())
+    .bind(stock.weight_grams())
     .bind(stock.alerted_at())
     .execute(&mut *conn)
     .await?;
@@ -2055,7 +2062,7 @@ mod resend_tests {
                         alias_id: first.discounts()[0].alias_id(),
                         measured_value: Some(decimal("17.5")),
                         discount_percentage: Some(decimal("2.5")),
-                        weight_kg: 450,
+                        weight_kg: Decimal::from(450),
                     }]),
                     ..UpdateTicketRequest::new(first.id(), "Dados conferidos na balança")
                 },
@@ -2073,12 +2080,12 @@ mod resend_tests {
                 name: "Umidade".to_string(),
                 measured_value: Some(decimal("17.500")),
                 discount_percentage: Some(decimal("2.5")),
-                weight_kg: 450,
+                weight_kg: Decimal::from(450),
             }];
             request
         };
         let mut neither = current();
-        neither.discounts[0].weight_kg = 451;
+        neither.discounts[0].weight_kg = Decimal::from(451);
         let mut half = pg.request();
         half.scale_code = "48299".to_string();
         let before = tables(&pool).await;

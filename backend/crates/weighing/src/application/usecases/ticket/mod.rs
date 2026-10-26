@@ -307,7 +307,7 @@ pub fn ticket_json(ticket: &Ticket) -> Value {
         "tare_weight_kg": ticket.tare_weight_kg(),
         "gross_weight_kg": ticket.gross_weight_kg(),
         "net_weight_kg": ticket.net_weight_kg(),
-        "final_weight_kg": ticket.final_weight_kg(),
+        "final_weight_kg": ticket.final_weight_kg().to_string(),
         "first_weighing_at": ticket.first_weighing_at(),
         "second_weighing_at": ticket.second_weighing_at(),
         "tractor_plate": ticket.tractor_plate().map(Plate::as_str),
@@ -326,7 +326,7 @@ pub fn ticket_json(ticket: &Ticket) -> Value {
             "alias_id": discount.alias_id(),
             "measured_value": discount.measured_value().map(|value| value.to_string()),
             "discount_percentage": discount.discount_percentage().map(|value| value.to_string()),
-            "weight_kg": discount.weight_kg(),
+            "weight_kg": discount.weight_kg().to_string(),
         })).collect::<Vec<_>>(),
         "third_party": ticket.third_party(),
         "corrections": ticket.corrections().iter().map(|correction| json!({
@@ -339,6 +339,7 @@ pub fn ticket_json(ticket: &Ticket) -> Value {
         "stock_movement_id": stock.movement_id(),
         "stock_rejection": stock.rejection(),
         "harvest_id": stock.harvest_id(),
+        "stock_weight_kg": stock.weight_kg().map(|kg| kg.to_string()),
         "alerted_at": stock.alerted_at(),
         "created_at": ticket.created_at(),
         "deleted_at": ticket.deleted_at(),
@@ -352,6 +353,7 @@ pub fn stock_json(ticket: &Ticket) -> Value {
         "stock_movement_id": stock.movement_id(),
         "stock_rejection": stock.rejection(),
         "harvest_id": stock.harvest_id(),
+        "stock_weight_kg": stock.weight_kg().map(|kg| kg.to_string()),
         "alerted_at": stock.alerted_at(),
     })
 }
@@ -999,6 +1001,8 @@ mod tests {
             "/discounts/*/alias_id",
             "/discounts/*/measured_value",
             "/discounts/*/discount_percentage",
+            "/discounts/*/weight_kg",
+            "/final_weight_kg",
             "/corrections/*/corrected_at",
             "/corrections/*/user_id",
             "/corrections/*/fields/*",
@@ -1006,6 +1010,7 @@ mod tests {
             "/stock_movement_id",
             "/stock_rejection",
             "/harvest_id",
+            "/stock_weight_kg",
             "/alerted_at",
             "/created_at",
             "/deleted_at",
@@ -1235,6 +1240,7 @@ mod tests {
             "stock_movement_id",
             "stock_rejection",
             "stock_status",
+            "stock_weight_kg",
         ]
         .into_iter()
         .collect();
