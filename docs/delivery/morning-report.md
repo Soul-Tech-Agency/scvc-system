@@ -13,6 +13,7 @@
 - Tarefas e staff ligados ao app, dependências com alerta atualizadas, #46 contas sem e-mail (backend): e65a86a
 - #37 pagamento de funcionários e #21 fatia 1 posição da safra (backend): 2ad4eb9
 - Secagem #38 (custo por saca e caderno do secador) e compras #40 fatia 1 ligadas ao app (backend): 055f301
+- Telas da secagem #38 (custo por saca, secadores e silos, caderno do secador): 83bbb43
 - Telas de pagamento de funcionários (#37) e posição da safra (#21 fatia 1): aeb8e83
 - Telas do staff (funcionários e ponto, fatia 1): 05f04d1
 - Telas das tarefas #35 (áreas, setores, tarefas, minhas tarefas, resumo do mês, observações): d476a7a
@@ -34,6 +35,8 @@
 
 - #39 talhões: aceitar que um plantio cuja única despesa foi removida possa ser apagado, deixando o lançamento removido apontando para um plantio que não existe mais (nome do plantio vazio)? Recomendo aceitar.
 
+- Quem vê os nomes dos sócios (segurança L-2): hoje qualquer membro e chave de integração vê os nomes completos nas configurações do financeiro, como a spec diz. (a) manter; (b) nomes só para o dono e quem tem partner:read ou receiving_capacity:read. Recomendo (b).
+
 ## Problemas e incidentes
 - 23:15: swap 6 GB e load 32; Rust passou a compilar um por vez, vitest com 2 workers.
 
@@ -42,6 +45,8 @@
 - 00:35: QA de frontend reprovou a pesagem (#45) e o StepForm: 2 maiores, 2 menores; em correção. 2 testes do fiscal falham: um já falhava antes, outro instável sob carga.
 
 - 01:05: QA da Integração C (Sonda) caiu com 'Connection lost mid-response'; proxy Headroom estava de pé (porta 6767), retomado no mesmo terminal às 01:23.
+
+- 03:42: disco caiu para 6 GB por caches de build esquecidos dentro dos worktrees (backend/target); apagados os de worktrees parados (~13 GB).
 
 ## Saúde da máquina
 - 23:15: load 32,4 / 10 núcleos; swap 6,0 de 7,0 GB; disco 8,5 GB livres; 4 terminais de role vivos.
