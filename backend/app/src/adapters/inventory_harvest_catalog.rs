@@ -52,6 +52,8 @@ impl finance::HarvestCatalog for InventoryHarvestCatalog {
                 id: harvest.id,
                 name: harvest.name,
                 crop: harvest.crop,
+                starts_on: harvest.starts_on,
+                ends_on: harvest.ends_on,
             })
             .collect())
     }
@@ -102,6 +104,12 @@ mod tests {
         let harvests = finance::HarvestCatalog::find(&catalog, company_id, &[soy, removed])
             .await
             .unwrap();
+        assert!(
+            finance::HarvestCatalog::find(&catalog, Uuid::now_v7(), &[soy])
+                .await
+                .unwrap()
+                .is_empty()
+        );
 
         assert_eq!(
             harvests,
@@ -109,6 +117,8 @@ mod tests {
                 id: soy,
                 name: "Soja 2025/26".to_string(),
                 crop: "soybean".to_string(),
+                starts_on: chrono::NaiveDate::from_ymd_opt(2025, 9, 1).unwrap(),
+                ends_on: chrono::NaiveDate::from_ymd_opt(2026, 4, 30).unwrap(),
             }]
         );
     }
