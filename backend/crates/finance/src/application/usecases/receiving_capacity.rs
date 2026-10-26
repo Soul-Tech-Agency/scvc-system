@@ -108,12 +108,13 @@ impl ReceivingCapacityUseCase {
 
         let accounts = self.accounts(company_id).await?;
         let cash = sum(accounts.iter().map(|account| account.balance))?;
-        let receivable_titles = self
+        let sale_titles = self
             .open_amount(company_id, TitleKind::Receivable, TitleOriginKind::Sale)
-            .await?
-            + self
-                .open_amount(company_id, TitleKind::Receivable, TitleOriginKind::Fixation)
-                .await?;
+            .await?;
+        let fixation_titles = self
+            .open_amount(company_id, TitleKind::Receivable, TitleOriginKind::Fixation)
+            .await?;
+        let receivable_titles = sum([sale_titles, fixation_titles].into_iter())?;
         let contracts_to_deliver = self.contracts_to_deliver(company_id).await?;
         let receivable = sum([receivable_titles, contracts_to_deliver].into_iter())?;
         let producer_payable_titles = self
@@ -124,12 +125,14 @@ impl ReceivingCapacityUseCase {
         let mut third_party_grams: BTreeMap<Uuid, i64> = BTreeMap::new();
         for balance in self.ports.stock.grain_balances(company_id, None).await? {
             if balance.quantity > 0 && !settings.is_house(balance.owner_id) {
-                *third_party_grams.entry(balance.product_id).or_default() += balance.quantity;
+                let grams = third_party_grams.entry(balance.product_id).or_default();
+                *grams = sum([*grams, balance.quantity].into_iter())?;
             }
         }
         let mut pending_grams: BTreeMap<Uuid, i64> = BTreeMap::new();
         for purchase in self.pending_purchases(company_id).await? {
-            *pending_grams.entry(purchase.0).or_default() += purchase.1;
+            let grams = pending_grams.entry(purchase.0).or_default();
+            *grams = sum([*grams, purchase.1].into_iter())?;
         }
 
         let board_prices = self.board_prices(company_id, now).await?;
@@ -435,6 +438,12 @@ mod tests {
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    #[test]
+    fn sum_of_near_max_values_is_an_error_not_a_panic() {
+        assert_eq!(sum([i64::MAX - 1, 1].into_iter()).unwrap(), i64::MAX);
+        assert!(sum([i64::MAX, i64::MAX].into_iter()).is_err());
+    }
 
     struct Example {
         receivable: Title,
