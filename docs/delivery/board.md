@@ -50,4 +50,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Docs: audit/CLAUDE.md is ~16 KB, over the 8 KB index limit (split into topic files) | — | idea | — | — | PO |
 | #57 MCP S3 add-on: internal endpoint for the MCP with employee partners' ids/names/documents (removed included; MCP secret; not counted in limits); party query with removed partners | — | ready with S3 | — | S2 | backend Integration + party |
 | Finance 2b holidays + 2c sócios names + #32 migration rename + review notes (sums, sócios lock, products 422) | Backend Developer Malha | in progress | `build/finance-2bc` | — | QA, security (permissions) |
-| #39 farming: merge first-round + planting purge soft delete | Backend Developer Talhão | in progress | `build/farming` | — | QA, then Integration (farming wiring) |
+| #39 farming: merge first-round + planting purge soft delete + removed plantings in find_plantings | QA [Backend] Prumo | implemented | `build/farming` @ bf4495d3 | — | QA, then Integration (farming wiring) |
+| #39 farming Integration: app wiring (routes, repos, FinanceDirectory, HarvestCatalog, CompanyPurged, data_export lavoura/), finance PlantingDirectory with removed (404 on validation, name kept), openapi.json | — | after #39 QA | — | — | backend Integration + finance, then security |
