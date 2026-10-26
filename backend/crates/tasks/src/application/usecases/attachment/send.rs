@@ -7,7 +7,7 @@ use shared_kernel::storage::{ByteStream, FileStorage, MediaType};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::preview::preview_of;
+use super::preview::preview;
 use super::{Meter, attachment_state, taken};
 use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
 use crate::application::repositories::traits::observation_repository::ObservationRepository;
@@ -123,14 +123,7 @@ impl SendAttachmentUseCase {
             .into_iter()
             .collect::<Result<_, _>>()?;
         let photo = Bytes::from(photo.concat());
-        let source = photo.clone();
-        let preview = tokio::task::spawn_blocking(move || preview_of(&source))
-            .await
-            .map_err(|error| {
-                UseCaseError::Repository(shared_kernel::RepositoryError::Unexpected(Box::new(
-                    error,
-                )))
-            })??;
+        let preview = preview(photo.clone()).await?;
         self.file_storage.put(&upload.key(), single(photo)).await?;
         self.file_storage
             .put(&preview_key, single(Bytes::from(preview)))

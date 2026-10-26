@@ -3,7 +3,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::body::Body;
 use axum::extract::State;
-use axum::extract::multipart::{Field, Multipart, MultipartRejection};
+use axum::extract::multipart::{Field, Multipart, MultipartError, MultipartRejection};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
@@ -11,7 +11,7 @@ use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use serde::Serialize;
 use shared_kernel::http::{ApiPath, ErrorBody, error_response};
-use shared_kernel::storage::ByteStream;
+use shared_kernel::storage::{ByteStream, MediaType};
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -31,6 +31,7 @@ pub const BODY_LIMIT: usize = 61 * 1024 * 1024;
 const FILE_PART: &str = "file";
 const CHUNKS_IN_FLIGHT: usize = 4;
 const RATE_WINDOW: Duration = Duration::from_secs(30);
+const PART_TIMEOUT: Duration = Duration::from_secs(30);
 const MIN_BYTES_PER_WINDOW: u64 = 16 * 1024 * 30;
 const CACHE_CONTROL: &str = "private, max-age=86400";
 
@@ -88,6 +89,7 @@ pub struct SendAttachmentForm {
 enum Upload {
     Finished,
     Malformed,
+    TooLarge,
     TooSlow,
 }
 
@@ -129,10 +131,36 @@ fn stopped() -> UseCaseError {
     ))
 }
 
+fn ended(error: &MultipartError) -> Upload {
+    if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        Upload::TooLarge
+    } else {
+        Upload::Malformed
+    }
+}
+
+async fn next_part(multipart: &mut Multipart) -> Result<Option<Field<'_>>, Upload> {
+    match tokio::time::timeout(PART_TIMEOUT, multipart.next_field()).await {
+        Ok(Ok(field)) => Ok(field),
+        Ok(Err(error)) => Err(ended(&error)),
+        Err(_) => Err(Upload::TooSlow),
+    }
+}
+
+async fn refuse(sender: &mpsc::Sender<Result<Bytes, UseCaseError>>, upload: Upload) -> Upload {
+    let _ = sender.send(Err(stopped())).await;
+    upload
+}
+
 async fn forward(
-    mut field: Field<'_>,
+    multipart: &mut Multipart,
     sender: mpsc::Sender<Result<Bytes, UseCaseError>>,
 ) -> Upload {
+    let mut field = match next_part(multipart).await {
+        Ok(Some(field)) if field.name() == Some(FILE_PART) => field,
+        Ok(_) => return refuse(&sender, Upload::Malformed).await,
+        Err(upload) => return refuse(&sender, upload).await,
+    };
     let mut throughput = Throughput::new();
     loop {
         let next = tokio::select! {
@@ -142,8 +170,8 @@ async fn forward(
         let (item, end) = match next {
             Err(_) if throughput.keeps_up(0) => continue,
             Err(_) => (Err(stopped()), Some(Upload::TooSlow)),
-            Ok(Ok(None)) => return Upload::Finished,
-            Ok(Err(_)) => (Err(stopped()), Some(Upload::Malformed)),
+            Ok(Ok(None)) => break,
+            Ok(Err(error)) => (Err(stopped()), Some(ended(&error))),
             Ok(Ok(Some(chunk))) if throughput.keeps_up(chunk.len()) => (Ok(chunk), None),
             Ok(Ok(Some(_))) => (Err(stopped()), Some(Upload::TooSlow)),
         };
@@ -153,6 +181,12 @@ async fn forward(
         if let Some(end) = end {
             return end;
         }
+    }
+    drop(field);
+    match next_part(multipart).await {
+        Ok(None) => Upload::Finished,
+        Ok(Some(_)) => refuse(&sender, Upload::Malformed).await,
+        Err(upload) => refuse(&sender, upload).await,
     }
 }
 
@@ -168,6 +202,13 @@ fn too_slow() -> Response {
         StatusCode::SERVICE_UNAVAILABLE,
         "timeout",
         "A requisição demorou demais. Tente novamente em instantes.",
+    )
+}
+
+fn too_large() -> Response {
+    MediaType::Mp4.check_size(u64::MAX).map_or_else(
+        |error| UseCaseError::from(error).into_response(),
+        |()| bad_query(),
     )
 }
 
@@ -208,10 +249,6 @@ pub async fn send(
     let Ok(mut multipart) = multipart else {
         return bad_query();
     };
-    let field = match multipart.next_field().await {
-        Ok(Some(field)) if field.name() == Some(FILE_PART) => field,
-        _ => return bad_query(),
-    };
     let (sender, receiver) = mpsc::channel(CHUNKS_IN_FLIGHT);
     let (result, upload) = tokio::join!(
         usecases.send_attachment.handle(
@@ -221,7 +258,7 @@ pub async fn send(
                 body: received(receiver),
             },
         ),
-        forward(field, sender),
+        forward(&mut multipart, sender),
     );
     match (result, upload) {
         (Ok(response), _) => (
@@ -233,6 +270,7 @@ pub async fn send(
             .into_response(),
         (Err(UseCaseError::Domain(error)), _) => UseCaseError::Domain(error).into_response(),
         (Err(_), Upload::Malformed) => bad_query(),
+        (Err(_), Upload::TooLarge) => too_large(),
         (Err(_), Upload::TooSlow) => too_slow(),
         (Err(error), Upload::Finished) => error.into_response(),
     }

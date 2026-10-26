@@ -168,6 +168,15 @@ async fn refuses_other_files_unknown_parts_and_bodies_that_are_not_multipart(poo
     let (part_status, _) = api
         .upload_part(As::Owner, &observation, "photo", &mp4())
         .await;
+    let extra = [
+        mp4(),
+        format!("\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx")
+            .into_bytes(),
+    ]
+    .concat();
+    let (extra_status, _) = api
+        .upload_part(As::Owner, &observation, "file", &extra)
+        .await;
     let (json_status, _) = api
         .owner(
             Method::POST,
@@ -188,8 +197,14 @@ async fn refuses_other_files_unknown_parts_and_bodies_that_are_not_multipart(poo
         )
     );
     assert_eq!(part_status, StatusCode::BAD_REQUEST);
+    assert_eq!(extra_status, StatusCode::BAD_REQUEST);
     assert_eq!(json_status, StatusCode::BAD_REQUEST);
     assert!(api.storage.keys().is_empty());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks.attachments")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
 }
 
 #[sqlx::test(migrations = false)]
@@ -444,7 +459,6 @@ async fn send_counted(api: &Api, who: As, observation_id: &str, body: Body) -> (
 }
 
 #[sqlx::test(migrations = false)]
-#[ignore = "defect: a video of 61 MB or more answers 400 bad_request instead of 422 (file-storage AC-3)"]
 async fn a_75_mb_video_stops_at_the_limit_and_nothing_is_stored(pool: PgPool) {
     let api = Api::new(&pool).await;
     let observation = api.inspection().await;

@@ -70,7 +70,7 @@ pub async fn rows(
          LEFT JOIN tasks.sectors s ON s.id = o.sector_id
          LEFT JOIN tasks.tasks t ON o.record_of = 'task' AND t.id = o.record_of_id
          JOIN tasks.areas area ON area.id = COALESCE(s.area_id, t.area_id)
-         WHERE a.company_id = $1
+         WHERE a.company_id = $1 AND o.company_id = $1
          ORDER BY o.created_at, o.id, a.uploaded_at, a.id",
     )
     .bind(company_id)
