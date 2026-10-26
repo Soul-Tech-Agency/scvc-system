@@ -52,7 +52,6 @@ flowchart TD
 |  | [        Entrar        ] |  |
 |  |                          |  |
 |  | Pedir novo código em 0:45|  |
-|  | Receber por WhatsApp     |  |   sign-up flow only
 |  | Usar outro contato       |  |   sign-in flow only
 |  +--------------------------+  |
 +--------------------------------+
@@ -68,7 +67,7 @@ The code field is the shared `CodeInput` (7.9): six joined slots of 44 × 44 px,
 
 ## State carried between screens
 
-The `(public)` layout keeps a small in-memory flow state (a React context, lost on reload, never in the URL or in `localStorage`): `contact`, `purpose` (`sign_up` or `login`), and, for sign-up, `alternate` (the other contact the person gave, with its channel). `retorno` stays in the URL because it is a relative path.
+The `(public)` layout keeps a small in-memory flow state (a React context, lost on reload, never in the URL or in `localStorage`): `contact`, `purpose` (`sign_up` or `login`). There is no `alternate` contact: a sign-up is confirmed only through the channel it chose (`accounts-without-email.md`, AC-16), so the screen offers no other one. `retorno` stays in the URL because it is a relative path.
 
 ## Fields
 
@@ -83,7 +82,6 @@ The `(public)` layout keeps a small in-memory flow state (a React context, lost 
 |---|---|---|
 | Entrar (submit; also automatic on the 6th digit) | sends the contact and the code. On 201 the API has set the `session` cookie (`HttpOnly`, 30 days) and answers the session: the client clears the query cache, loads `GET /me` and `GET /companies?per_page=100`, and decides where to go (below). A `SignUp` code also confirms the account in the same call | `POST /auth/sessions` `{ contact, code }` (`auth_session_register`) → 201 |
 | Pedir novo código | asks for another code to the same contact, then starts a 60-second wait before it can be used again. A toast says "Pedimos um novo código. Ele pode levar alguns instantes para chegar." The screen can not tell whether a code was really sent (the API answers 202 even above its limits of 1 per minute and 5 per hour per contact), so it never says "enviado". A new code makes the earlier unused ones stop working | `POST /auth/codes` `{ contact }` → 202 |
-| Receber por WhatsApp / Receber por e-mail (sign-up flow, **only when the other contact is in memory**: a sign-up without e-mail has no `alternate`, so the link is not drawn and the only way to get a new code is "Pedir novo código" to the celular) | asks the code at the other contact the person gave, and switches the screen to it ("Enviamos um código de 6 dígitos para (14) 99999-9999."). The code that matches may have gone to either contact of the account, so the session call accepts the code with whichever contact the screen holds | `POST /auth/codes` with the other contact |
 | Usar outro contato (sign-in flow) | goes back to `/entrar` | none |
 
 **Where to go after the session exists:**
@@ -110,7 +108,7 @@ Texts by flow:
 | Flow | Title | Description |
 |---|---|---|
 | Came from sign-up | "Confirme seu cadastro" | "Enviamos um código de 6 dígitos para {contato}. O código vale por 10 minutos." With no e-mail, {contato} is the celular as typed and the sentence says the channel: "Enviamos um código de 6 dígitos por WhatsApp para (14) 99999-9999. O código vale por 10 minutos." |
-| Came from sign-in | "Digite o código" | "Se {contato} tiver uma conta, enviamos um código de 6 dígitos. O código vale por 10 minutos." When the contact is an e-mail, a line follows: "Cadastrou só com o celular? Use outro contato e digite o celular." (it reveals nothing about who has an account; it is the way back for a person without e-mail who typed an e-mail by mistake) |
+| Came from sign-in | "Digite o código" | "Se {contato} tiver uma conta, enviamos um código de 6 dígitos. O código vale por 10 minutos." When the contact is an e-mail, a line follows: "Cadastrou pelo WhatsApp ou ainda não confirmou seu e-mail? Use outro contato e digite o celular." (it reveals nothing about who has an account; it is the way back for a person without e-mail who typed an e-mail by mistake, and for a person whose e-mail is not confirmed yet, which does not log in, AC-12) |
 | Contact unknown (reload) | "Digite o código" | "Use o código de 6 dígitos que enviamos. Ele vale por 10 minutos." |
 
 The sign-in description is conditional on purpose: the screen never confirms that the contact has an account.
@@ -130,9 +128,9 @@ The sign-in description is conditional on purpose: the screen never confirms tha
 
 ## Acceptance criteria covered
 
-From `docs/product/features/accounts-without-email.md`: **AC-1** (the sign-up without e-mail: the code goes by WhatsApp and confirming it logs the person in) and **AC-4** (the login by phone): the texts above for the celular, and no alternate contact. Derived from auth: the same answer for a wrong code, an expired code, and a contact that does not exist; five wrong attempts invalidate a code; a new code invalidates the previous; the 1-per-minute and 5-per-hour limits per contact; a `ContactChange` or `CompanyPurge` code never opens a session (they have no screen here).
+From `docs/product/features/accounts-without-email.md`: **AC-1** (the sign-up without e-mail: the code goes by WhatsApp and confirming it logs the person in) and **AC-4** (the login by phone): the texts above for the celular. **AC-16** (a sign-up is confirmed only through the channel it chose): no link to receive the code by the other contact; "Pedir novo código" asks it again at the same contact. **AC-12** (an unproven e-mail does not log in, with the same answers as an unknown contact): no change to the screen's answers, only the e-mail hint above. Derived from auth: the same answer for a wrong code, an expired code, and a contact that does not exist; five wrong attempts invalidate a code; a new code invalidates the previous; the 1-per-minute and 5-per-hour limits per contact; a `ContactChange` or `CompanyPurge` code never opens a session (they have no screen here).
 
 ## Open points
 
-- A person who made a typo in the e-mail at sign-up can still confirm by the other contact ("Receber por WhatsApp"); fixing the wrong e-mail afterwards is the contact change (#2), in `screens/party/contact-change.md`, opened from Meu perfil.
+- A person who chose e-mail at sign-up and made a typo in it can no longer confirm by WhatsApp (AC-16): the code went to the wrong address, and their celular and CPF stay held by the pending sign-up until it is purged after 24 hours (a new sign-up with the same celular answers `phone_in_use`). See the question in the report of #46 slice 3; a person who chose WhatsApp fixes a wrong e-mail afterwards with the contact change (#2), in `screens/party/contact-change.md`, opened from Meu perfil.
 - The request fields (`contact`, `code`) and the 201 are confirmed in `openapi.json` (`RegisterSessionBody`). A `ContactChange` or `CompanyPurge` code is answered by this call with `invalid_code`, so a person who pastes one here gets the ordinary message.

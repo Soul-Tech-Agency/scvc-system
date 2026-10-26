@@ -27,6 +27,27 @@ One job, two short steps, in a dialog: type the new contact, then type the code 
 
 The dialog's prop `current` is `null` in this mode (the profile passes the e-mail it read, `null` here).
 
+**Confirming the current e-mail.** An e-mail that was never proven (`email_proven: false` in `GET /me`; a WhatsApp sign-up's e-mail, `accounts-without-email.md` slice 3) does not log in. The profile's "Confirmar e-mail" opens this dialog in its "confirm" mode: the code goes to the current e-mail, and once it is typed the e-mail is proven and logs in from then on (AC-14). There is nothing to type in step 1, because the e-mail is the one the account has; to use another one, the person closes the dialog and uses "Alterar e-mail". The "confirm" mode is the e-mail version with these differences (everything not listed is the same):
+
+| Part | Confirm mode (current e-mail, not proven) |
+|---|---|
+| Step 1 title and description | "Confirmar e-mail" · "Enviaremos um código de 6 dígitos para {e-mail}. Até você confirmar, entre pelo WhatsApp." ({e-mail} is the current one, as the profile shows it) |
+| Current contact row | not drawn (the description names the e-mail) |
+| Field | none: step 1 is the description, the note about other devices, the link "Já tenho um código", and the buttons "Cancelar" and "Receber código"; focus goes to "Receber código" when the dialog opens. The code is never asked just by opening the dialog |
+| `contact_unchanged` | cannot happen: the API never answers it for the current unproven e-mail |
+| `contact_in_use` | cannot happen in practice (an e-mail stays unique among users); if it comes, the `Alert` destructive in the step with the API's message |
+| Step 2 title and description | "Confirme o e-mail" · "Enviamos um código de 6 dígitos para {e-mail}. O código vale por 10 minutos." |
+| Step 2 links | "Pedir novo código" only; no "Corrigir o e-mail" (there is nothing to correct) |
+| "Já tenho um código" | goes to step 2 with the same title and description, and **no contact field**: the e-mail is known. Focus on the code's first slot |
+| Step 2 button | "Confirmar e-mail" |
+| The note about other devices | the same: "Ao confirmar, você sai dos outros aparelhos em que está conectado. Neste você continua." |
+| After the confirmation (profile) | the profile polls `GET /me` until `email_proven` is `true` (the e-mail does not change); the alert "Código confirmado. Estamos confirmando seu e-mail."; then the badge and the helper go away, the toast "E-mail confirmado. Agora você também pode entrar com ele.", and the hidden status says the same |
+| Not applied after 15 seconds | the title "Seu e-mail ainda não foi confirmado"; the text "Confirmamos o código, mas o e-mail continua sem confirmação. Pode ser só uma demora. Se não mudar, você pode ter pedido outra troca de e-mail depois desta: peça a confirmação de novo."; buttons "Atualizar" and "Confirmar e-mail" |
+| Wrong, expired, or replaced code | `invalid_code` as in 6.11; the e-mail stays unproven |
+| Calls | `POST /me/contact-changes` `{ email: <current> }` → 202 and `POST /auth/contact-changes` `{ email: <current>, code }` → 200, the same calls as a change (the route proposed in `backend/crates/party/docs/users.md`, Contact change; if `backend-dev` chooses another, only the calls change) |
+
+The dialog's prop `mode` is `change`, `add`, or `confirm`; the profile picks it from `email` and `email_proven`.
+
 Why a dialog and not a page: it is one short task with one field per step (6.4: at most 4 fields), and it belongs to the profile it changes. Closing it loses nothing that cannot be typed again (see "Closing and coming back").
 
 ## Flow
@@ -213,6 +234,8 @@ From `docs/product/features/contact-change.md`:
 | AC-8 (two requests, only the last code works) | "Corrigir…" and "Pedir novo código" replace the pending change; the line "O código enviado antes deixa de valer." |
 | AC-9 (the contact was taken meanwhile; the user keeps the old one) | the profile warning after the 15 seconds |
 | AC-12 (1 per minute, 5 per hour) | the 60-second wait and the hourly helper; the screen never claims delivery |
+| accounts-without-email AC-14 ("Confirmar e-mail" sends the code to the current e-mail; once typed, the e-mail is proven, the other sessions end, and the profile reads "E-mail confirmado. Agora você também pode entrar com ele."; a wrong, expired, or replaced code keeps it unproven) | "Confirming the current e-mail" above |
+| accounts-without-email AC-15 (a contact change to an e-mail proves the new one) | no change to the dialog: after a change or an add, `GET /me` answers `email_proven: true` and the profile shows no badge |
 | accounts-without-email AC-5 (the profile of an account without e-mail shows "Sem e-mail" with "Adicionar e-mail"; adding one sends the code to it and, once confirmed, sets it, as a contact change does) | "Adding an e-mail" above, and `profile.md` |
 | AC-7, AC-10, AC-11 | no interface: the code cannot open a session, a login code reaches the new contact afterwards, and the audit of the contact change has no company, so no audit screen shows it (see `screens/audit/change-records.md`) |
 

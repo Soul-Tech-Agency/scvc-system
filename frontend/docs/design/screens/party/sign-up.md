@@ -79,7 +79,7 @@ The order is the person's: who he is (name, document), the number he has in hand
 
 | Action | What it does | Call |
 |---|---|---|
-| Criar conta (submit; Enter) | validates; on 201 goes to `/confirmar` with the contact of the chosen channel in the flow state (the celular for WhatsApp, the e-mail for e-mail), `purpose: sign_up`, and the other contact as `alternate` **only when an e-mail was given** | `POST /users` `{ name, phone, document, email?, confirmation_channel }` (`party_user_register`; `RegisterUserBody`) → 201 with the user, still unconfirmed (`confirmed_at` is `null`, `email` may be `null`). The route needs no session and no `X-Company-Id` |
+| Criar conta (submit; Enter) | validates; on 201 goes to `/confirmar` with the contact of the chosen channel in the flow state (the celular for WhatsApp, the e-mail for e-mail), and `purpose: sign_up`; the other contact is not carried, since the code is confirmed only through the chosen channel (`accounts-without-email.md`, AC-16) | `POST /users` `{ name, phone, document, email?, confirmation_channel }` (`party_user_register`; `RegisterUserBody`) → 201 with the user, still unconfirmed (`confirmed_at` is `null`, `email` may be `null`). The route needs no session and no `X-Company-Id` |
 | Entrar (link) | goes to `/entrar`, keeping `retorno` | none |
 
 ## States and texts
@@ -106,7 +106,7 @@ The order is the person's: who he is (name, document), the number he has in hand
 - `h1` "Criar conta"; every field has a visible label; the radio group is a `fieldset` with a legend.
 - Masked fields accept paste with or without punctuation; the password manager's autofill fills name, celular, and e-mail through `autocomplete`.
 - Errors are tied with `aria-describedby`; after a failed submit focus goes to the first invalid field.
-- The 409 errors are field errors (`aria-describedby`, `aria-invalid`), read with the field. Under the e-mail and celular ones (not the document one: a CPF held by a pending sign-up is claimed, not refused), a second line with the link "Entrar" says: "Se a conta é sua e ainda não foi confirmada, use Entrar para receber um novo código." (an unconfirmed account holds its e-mail, celular, and document for 24 hours).
+- The 409 errors are field errors (`aria-describedby`, `aria-invalid`), read with the field. Under the e-mail and celular ones (not the document one: a CPF held by a pending sign-up is claimed, not refused), a second line with the link "Entrar" says: "Se a conta é sua e ainda não foi confirmada, use Entrar com o contato pelo qual escolheu receber o código." (an unconfirmed account holds its e-mail, celular, and document for 24 hours).
 - The group that appears and disappears is announced politely; focus does not move to it.
 
 ## Acceptance criteria covered
