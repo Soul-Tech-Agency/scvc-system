@@ -1,0 +1,207 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
+
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
+
+import { procurementKeys, purchaseRequestKeys, type PurchaseRequestListParams } from "./keys";
+
+export type PurchaseRequest = components["schemas"]["PurchaseRequestData"];
+export type PurchaseRequestListItem = components["schemas"]["PurchaseRequestListItemData"];
+export type PurchaseRequestPage = components["schemas"]["PurchaseRequestListBody"];
+export type Quote = components["schemas"]["QuoteData"];
+export type Choice = components["schemas"]["ChoiceData"];
+export type RegisterPurchaseRequestBody = components["schemas"]["RegisterPurchaseRequestBody"];
+export type UpdatePurchaseRequestBody = components["schemas"]["UpdatePurchaseRequestBody"];
+export type RegisterQuoteBody = components["schemas"]["RegisterQuoteBody"];
+export type UpdateQuoteBody = components["schemas"]["UpdateQuoteBody"];
+export type ChooseBody = components["schemas"]["ChooseBody"];
+export type BuyBody = components["schemas"]["BuyBody"];
+export type DecisionBody = components["schemas"]["DecisionBody"];
+
+export type ProcurementSettings = { approval_required: boolean };
+
+export const PURCHASE_REQUESTS_PAGE_SIZE = 20;
+
+const settingsResponse = z.object({ data: z.object({ approval_required: z.boolean() }) });
+
+export async function fetchPurchaseRequests(
+  params: PurchaseRequestListParams,
+  signal?: AbortSignal,
+): Promise<PurchaseRequestPage> {
+  return dataOf(await api.GET("/purchase-requests", { params: { query: params }, signal }));
+}
+
+export async function fetchPurchaseRequest(id: string, signal?: AbortSignal): Promise<PurchaseRequest> {
+  return dataOf(await api.GET("/purchase-requests/{id}", { params: { path: { id } }, signal })).data;
+}
+
+export async function fetchProcurementSettings(signal?: AbortSignal): Promise<ProcurementSettings> {
+  const body: unknown = dataOf(await api.GET("/procurement/settings", { signal }));
+  return settingsResponse.parse(body).data;
+}
+
+export async function updateProcurementSettings(settings: ProcurementSettings): Promise<ProcurementSettings> {
+  // shortcut: openapi.json types /procurement/settings with finance's SettingsBody (schema name clash); drop the serializer and the zod parse once the backend renames it
+  const body: unknown = dataOf(
+    await api.PATCH("/procurement/settings", { body: {}, bodySerializer: () => JSON.stringify(settings) }),
+  );
+  return settingsResponse.parse(body).data;
+}
+
+export async function fetchStoreNames(term: string, signal: AbortSignal): Promise<readonly string[]> {
+  return dataOf(await api.GET("/purchase-requests/store-names", { params: { query: { search: term } }, signal })).data;
+}
+
+export async function fetchPersonNames(term: string, signal: AbortSignal): Promise<readonly string[]> {
+  return dataOf(await api.GET("/purchase-requests/person-names", { params: { query: { search: term } }, signal }))
+    .data;
+}
+
+export function usePurchaseRequests(params: PurchaseRequestListParams, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: purchaseRequestKeys.list(params),
+    queryFn: ({ signal }) => fetchPurchaseRequests(params, signal),
+    enabled,
+  });
+}
+
+export function usePurchaseRequestCount(params: PurchaseRequestListParams, enabled: boolean) {
+  const query = usePurchaseRequests({ ...params, per_page: 1 }, { enabled });
+  return { ...query, count: query.data?.meta.total };
+}
+
+export function usePurchaseRequest(id: string) {
+  return useQuery({
+    queryKey: purchaseRequestKeys.detail(id),
+    queryFn: ({ signal }) => fetchPurchaseRequest(id, signal),
+  });
+}
+
+export function useProcurementSettings() {
+  return useQuery({ queryKey: procurementKeys.settings(), queryFn: ({ signal }) => fetchProcurementSettings(signal) });
+}
+
+export function useUpdateProcurementSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updateProcurementSettings,
+    onSuccess: (settings) => queryClient.setQueryData(procurementKeys.settings(), settings),
+  });
+}
+
+function useSaveRequest() {
+  const queryClient = useQueryClient();
+  return (request: PurchaseRequest) => {
+    queryClient.setQueryData(purchaseRequestKeys.detail(request.id), request);
+    return queryClient.invalidateQueries({ queryKey: purchaseRequestKeys.lists() });
+  };
+}
+
+export function useRegisterPurchaseRequest() {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async (body: RegisterPurchaseRequestBody) =>
+      dataOf(await api.POST("/purchase-requests", { body })).data,
+    onSuccess: save,
+  });
+}
+
+export function useUpdatePurchaseRequest(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async (body: UpdatePurchaseRequestBody) =>
+      dataOf(await api.PATCH("/purchase-requests/{id}", { params: { path: { id } }, body })).data,
+    onSuccess: save,
+  });
+}
+
+export function useRegisterQuote(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async (body: RegisterQuoteBody) =>
+      dataOf(await api.POST("/purchase-requests/{id}/quotes", { params: { path: { id } }, body })).data,
+    onSuccess: save,
+  });
+}
+
+export function useUpdateQuote(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async ({ quoteId, body }: { quoteId: string; body: UpdateQuoteBody }) =>
+      dataOf(
+        await api.PATCH("/purchase-requests/{id}/quotes/{quote_id}", {
+          params: { path: { id, quote_id: quoteId } },
+          body,
+        }),
+      ).data,
+    onSuccess: save,
+  });
+}
+
+export function useRemoveQuote(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async ({ quoteId, version }: { quoteId: string; version: number }) =>
+      dataOf(
+        await api.DELETE("/purchase-requests/{id}/quotes/{quote_id}", {
+          params: { path: { id, quote_id: quoteId }, query: { version } },
+        }),
+      ).data,
+    onSuccess: save,
+  });
+}
+
+export function useChooseStore(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async (body: ChooseBody) =>
+      dataOf(await api.POST("/purchase-requests/{id}/choose", { params: { path: { id } }, body })).data,
+    onSuccess: save,
+  });
+}
+
+export function useBuy(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async (body: BuyBody) =>
+      dataOf(await api.POST("/purchase-requests/{id}/buy", { params: { path: { id } }, body })).data,
+    onSuccess: save,
+  });
+}
+
+export function useDecide(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async ({ approve, body }: { approve: boolean; body: DecisionBody }) =>
+      dataOf(
+        approve
+          ? await api.POST("/purchase-requests/{id}/approve", { params: { path: { id } }, body })
+          : await api.POST("/purchase-requests/{id}/reject", { params: { path: { id } }, body }),
+      ).data,
+    onSuccess: save,
+  });
+}
+
+export function useCancelRequest(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async ({ reason, version }: { reason: string; version: number }) =>
+      dataOf(await api.POST("/purchase-requests/{id}/cancel", { params: { path: { id } }, body: { reason, version } }))
+        .data,
+    onSuccess: save,
+  });
+}
+
+export function useUndo(id: string) {
+  const save = useSaveRequest();
+  return useMutation({
+    mutationFn: async ({ step, version }: { step: "choice" | "buy"; version: number }) =>
+      dataOf(
+        step === "choice"
+          ? await api.POST("/purchase-requests/{id}/undo-choice", { params: { path: { id } }, body: { version } })
+          : await api.POST("/purchase-requests/{id}/undo-buy", { params: { path: { id } }, body: { version } }),
+      ).data,
+    onSuccess: save,
+  });
+}
