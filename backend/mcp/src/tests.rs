@@ -27,21 +27,25 @@ async fn listen(router: Router) -> SocketAddr {
 
 fn authorized(headers: &HeaderMap) -> bool {
     headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(&format!("Bearer {TOKEN}"))
+        && headers.get("x-mcp-secret").and_then(|v| v.to_str().ok()) == Some(SECRET)
 }
 
 fn fake_api(resource: String) -> Router {
     fake_api_with(
         resource,
-        get(|| async {
+        get(|headers: HeaderMap| async move {
+            if !authorized(&headers) {
+                return StatusCode::UNAUTHORIZED.into_response();
+            }
             Json(json!({ "data": [
-                { "id": "p1", "name": "Produtor", "document": "52998224725", "phone": "+5514988887777", "types": ["producer"] },
-                { "id": EMPLOYEE, "name": "Funcionário", "document": "11144477735", "types": ["employee"] },
-            ], "meta": { "page": 1, "per_page": 20, "total": 2 } }))
+                { "id": EMPLOYEE, "name": "Funcionário", "document": "11144477735" },
+            ] }))
+            .into_response()
         }),
     )
 }
 
-fn fake_api_with(resource: String, partners: MethodRouter) -> Router {
+fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
     Router::new()
         .route(
             "/oauth/introspect",
@@ -84,7 +88,16 @@ fn fake_api_with(resource: String, partners: MethodRouter) -> Router {
                 .into_response()
             }),
         )
-        .route("/partners", partners)
+        .route("/assistant/employees", employees)
+        .route(
+            "/partners",
+            get(|| async {
+                Json(json!({ "data": [
+                    { "id": "p1", "name": "Produtor", "document": "52998224725", "phone": "+5514988887777", "types": ["producer"] },
+                    { "id": EMPLOYEE, "name": "Funcionário", "document": "11144477735", "types": ["employee"] },
+                ], "meta": { "page": 1, "per_page": 20, "total": 2 } }))
+            }),
+        )
         .route(
             "/partner-tax-profiles/{partner_id}",
             get(|Path(id): Path<String>| async move {
@@ -589,63 +602,17 @@ fn path_and_query_values_cannot_escape_or_change_type() {
 }
 
 #[tokio::test]
-async fn read_is_refused_when_the_member_cannot_list_partners() {
-    let server = server_with(|resource| {
-        fake_api_with(
-            resource,
-            get(|| async {
-                (
-                    StatusCode::FORBIDDEN,
-                    Json(json!({ "code": "forbidden", "message": "Você não tem permissão para isso." })),
-                )
-            }),
-        )
-    })
-    .await;
-    let (is_error, text) = server
-        .call("read", json!({ "operation_id": "finance_commission_list" }))
+async fn read_is_refused_when_the_employee_lookup_fails() {
+    for status in [StatusCode::INTERNAL_SERVER_ERROR, StatusCode::FORBIDDEN] {
+        let failing = server_with(move |resource| {
+            fake_api_with(resource, get(move || async move { status }))
+        })
         .await;
-    assert!(is_error);
-    assert_eq!(
-        text,
-        "Para ler dados do sistema, o assistente precisa da permissão de ver parceiros."
-    );
-}
-
-#[tokio::test]
-async fn read_is_refused_when_the_employee_lookup_fails_or_has_too_many_pages() {
-    let failing = server_with(|resource| {
-        fake_api_with(
-            resource,
-            get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
-        )
-    })
-    .await;
-    let (is_error, _) = failing
-        .call("read", json!({ "operation_id": "finance_commission_list" }))
-        .await;
-    assert!(is_error);
-
-    let crowded = server_with(|resource| {
-        fake_api_with(
-            resource,
-            get(|| async {
-                let partners: Vec<Value> = (0..100)
-                    .map(|n| json!({ "id": format!("e{n}"), "name": "F", "types": ["employee"] }))
-                    .collect();
-                Json(json!({ "data": partners, "meta": { "page": 1, "per_page": 100, "total": 2001 } }))
-            }),
-        )
-    })
-    .await;
-    let (is_error, text) = crowded
-        .call("read", json!({ "operation_id": "finance_commission_list" }))
-        .await;
-    assert!(is_error);
-    assert_eq!(
-        text,
-        "Há funcionários demais para conferir; o assistente não pode fazer esta leitura."
-    );
+        let (is_error, _) = failing
+            .call("read", json!({ "operation_id": "finance_commission_list" }))
+            .await;
+        assert!(is_error, "{status}");
+    }
 }
 
 #[tokio::test]
@@ -760,11 +727,11 @@ async fn defect_name_suggestions_are_not_offered() {
 }
 
 #[tokio::test]
-async fn read_is_refused_when_the_employee_lookup_has_no_total() {
+async fn read_is_refused_when_the_employee_lookup_has_no_list() {
     let server = server_with(|resource| {
         fake_api_with(
             resource,
-            get(|| async { Json(json!({ "data": [{ "id": "p1", "types": ["producer"] }] })) }),
+            get(|| async { Json(json!({ "data": { "id": "p1" } })) }),
         )
     })
     .await;
@@ -928,9 +895,7 @@ async fn a_read_answers_when_an_employee_name_has_no_letters() {
     let server = server_with(|resource| {
         fake_api_with(
             resource,
-            get(|| async {
-                Json(json!({ "data": [{ "id": EMPLOYEE, "name": "...", "types": ["employee"] }], "meta": { "total": 1 } }))
-            }),
+            get(|| async { Json(json!({ "data": [{ "id": EMPLOYEE, "name": "..." }] })) }),
         )
     })
     .await;

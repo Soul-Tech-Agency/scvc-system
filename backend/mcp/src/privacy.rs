@@ -48,24 +48,28 @@ fn canonical(id: &str) -> String {
 }
 
 impl Employees {
-    pub fn add(&mut self, partners: &[Value]) {
-        for partner in partners.iter().filter(|partner| is_employee(partner)) {
-            if let Some(id) = partner["id"].as_str() {
-                self.ids.insert(canonical(id));
-            }
-            self.names.extend(
-                partner["name"]
-                    .as_str()
-                    .map(normalized)
-                    .filter(|name| !words(name).is_empty()),
-            );
-            self.documents.extend(
-                partner["document"]
-                    .as_str()
-                    .map(digits)
-                    .filter(|document| !document.is_empty()),
-            );
+    pub fn add(&mut self, employees: &[Value]) {
+        for employee in employees {
+            self.insert(employee);
         }
+    }
+
+    fn insert(&mut self, partner: &Value) {
+        if let Some(id) = partner["id"].as_str() {
+            self.ids.insert(canonical(id));
+        }
+        self.names.extend(
+            partner["name"]
+                .as_str()
+                .map(normalized)
+                .filter(|name| !words(name).is_empty()),
+        );
+        self.documents.extend(
+            partner["document"]
+                .as_str()
+                .map(digits)
+                .filter(|document| !document.is_empty()),
+        );
     }
 
     pub fn mentioned_in(&self, args: &Map<String, Value>) -> bool {
@@ -299,7 +303,6 @@ mod tests {
         let mut employees = Employees::default();
         employees.add(&[
             json!({ "id": "e1", "name": "José  da Silva", "document": "11144477735", "types": ["employee"] }),
-            json!({ "id": "p1", "name": "Produtor", "document": "52998224725", "types": ["producer"] }),
         ]);
         employees
     }

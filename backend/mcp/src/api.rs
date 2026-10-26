@@ -138,6 +138,7 @@ impl Api {
             .client
             .get(format!("{}{path}", self.base))
             .bearer_auth(&identity.token)
+            .header("x-mcp-secret", &self.introspection_secret)
             .query(query)
             .send()
             .await?;
