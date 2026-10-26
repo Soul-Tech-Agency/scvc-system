@@ -10,7 +10,7 @@ pub use application::ports::partner_directory::{
     PartnerAccountHolder, PartnerBankAccount, PartnerDirectory, PartnerPaymentAccount, PartnerPix,
 };
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
-pub use application::ports::stock_directory::StockDirectory;
+pub use application::ports::stock_directory::{GrainBalance, StockDirectory};
 pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
 pub use application::queries::category::{CategoryExpense, CategorySummary};
 pub use application::queries::operation::OperationKind;
@@ -83,6 +83,7 @@ pub const PERMISSIONS: &[&str] = &[
     "employee_payment:create",
     "employee_payment:read",
     "employee_payment:delete",
+    "receiving_capacity:read",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
@@ -160,6 +161,7 @@ mod tests {
                 "employee_payment:create",
                 "employee_payment:read",
                 "employee_payment:delete",
+                "receiving_capacity:read",
             ]
         );
     }

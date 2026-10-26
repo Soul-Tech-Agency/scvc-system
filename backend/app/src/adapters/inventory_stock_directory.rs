@@ -30,6 +30,25 @@ impl finance::StockDirectory for InventoryStockDirectory {
         let balances = inventory::find_balances(&self.pool, company_id, &[key]).await?;
         Ok(balances.get(&key).copied().unwrap_or(0))
     }
+
+    async fn grain_balances(
+        &self,
+        company_id: Uuid,
+        harvest_id: Option<Uuid>,
+    ) -> Result<Vec<finance::GrainBalance>, UseCaseError> {
+        Ok(
+            inventory::find_grain_balances(&self.pool, company_id, harvest_id)
+                .await?
+                .into_iter()
+                .map(|balance| finance::GrainBalance {
+                    product_id: balance.product_id,
+                    owner_id: balance.owner_id,
+                    harvest_id: balance.harvest_id,
+                    quantity: balance.quantity,
+                })
+                .collect(),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -37,6 +56,7 @@ mod tests {
     use finance::StockDirectory;
 
     use super::*;
+    use crate::adapters::testing::product_of;
 
     async fn balance(
         pool: &PgPool,
@@ -94,6 +114,51 @@ mod tests {
                 .await
                 .unwrap(),
             0
+        );
+    }
+
+    #[sqlx::test]
+    async fn gives_only_the_grain_balances_of_the_company(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let (company_id, other_company, producer) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let soybean = product_of(
+            &pool,
+            company_id,
+            "Soja",
+            "grain",
+            Some("soybean"),
+            "kilogram",
+        )
+        .await;
+        let foreign = product_of(
+            &pool,
+            other_company,
+            "Milho",
+            "grain",
+            Some("corn"),
+            "kilogram",
+        )
+        .await;
+        balance(&pool, company_id, soybean, Some(producer), 5_000).await;
+        balance(&pool, other_company, foreign, Some(producer), 9_000).await;
+        let directory = InventoryStockDirectory::new(pool);
+
+        assert_eq!(
+            directory.grain_balances(company_id, None).await.unwrap(),
+            vec![finance::GrainBalance {
+                product_id: soybean,
+                owner_id: Some(producer),
+                harvest_id: None,
+                quantity: 5_000,
+            }]
+        );
+        assert!(
+            directory
+                .grain_balances(Uuid::now_v7(), None)
+                .await
+                .unwrap()
+                .is_empty()
         );
     }
 }

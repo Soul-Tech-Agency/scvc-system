@@ -8,8 +8,31 @@ use uuid::Uuid;
 
 use super::common::FinanceState;
 use crate::application::usecases::harvest_position::{
-    HarvestPositionRequest, HarvestPositionUseCase, ProductPosition,
+    HarvestPositionRequest, HarvestPositionUseCase, OwnerBalance, ProductPosition,
 };
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnerBalanceData {
+    #[schema(required = true)]
+    owner_id: Option<Uuid>,
+    #[schema(required = true, example = "Marco Antonio Martins Ramos")]
+    owner_name: Option<String>,
+    #[schema(example = 1_212_600_000)]
+    quantity: i64,
+    #[schema(example = "house")]
+    group: String,
+}
+
+impl From<OwnerBalance> for OwnerBalanceData {
+    fn from(owner: OwnerBalance) -> Self {
+        Self {
+            owner_id: owner.owner_id,
+            owner_name: owner.owner_name,
+            quantity: owner.quantity,
+            group: owner.group.as_str().to_string(),
+        }
+    }
+}
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -42,8 +65,8 @@ pub struct ProductPositionData {
     company_stock: i64,
     #[schema(example = 30_000_000)]
     uncovered: i64,
-    #[schema(required = true, value_type = Option<Vec<Object>>)]
-    owners: Option<Vec<serde_json::Value>>,
+    #[schema(required = true)]
+    owners: Option<Vec<OwnerBalanceData>>,
     #[schema(required = true)]
     house_total: Option<i64>,
     #[schema(required = true)]
@@ -55,6 +78,7 @@ pub struct ProductPositionData {
 impl From<ProductPosition> for ProductPositionData {
     fn from(line: ProductPosition) -> Self {
         let position = line.position;
+        let balances = line.balances;
         Self {
             product_id: line.product_id,
             product_name: line.product_name,
@@ -70,10 +94,10 @@ impl From<ProductPosition> for ProductPositionData {
             to_receive: position.to_receive,
             company_stock: position.company_stock,
             uncovered: position.uncovered(),
-            owners: None,
-            house_total: None,
-            third_party_total: None,
-            silo_total: None,
+            house_total: balances.as_ref().map(|balances| balances.house_total),
+            third_party_total: balances.as_ref().map(|balances| balances.third_party_total),
+            silo_total: balances.as_ref().map(|balances| balances.silo_total),
+            owners: balances.map(|balances| balances.owners.into_iter().map(Into::into).collect()),
         }
     }
 }
@@ -110,7 +134,7 @@ pub struct HarvestPositionBody {
     security(("session" = []), ("integration_key" = [])),
     params(HarvestPositionQuery),
     responses(
-        (status = 200, description = "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, or an open contract of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners`, the three owner totals, and `closing` are always `null` for now (slice 2 and the closing)", body = HarvestPositionBody),
+        (status = 200, description = "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is always `null` for now (the closing)", body = HarvestPositionBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
@@ -141,7 +165,7 @@ pub async fn position(
             totals: HarvestPositionTotals {
                 bought: response.bought,
                 sold: response.sold,
-                silo_total: None,
+                silo_total: response.silo_total,
             },
         },
     }))

@@ -12,6 +12,7 @@ mod harvest_position;
 mod input_purchase;
 mod purchase;
 mod quality_standard;
+mod receiving_capacity;
 mod sale;
 mod settings;
 mod settlement;
@@ -85,6 +86,10 @@ pub fn router(
         .route(
             "/finance/reports/harvest-position",
             get(harvest_position::position),
+        )
+        .route(
+            "/finance/reports/receiving-capacity",
+            get(receiving_capacity::capacity),
         )
         .route("/titles", post(title::register).get(title::list))
         .route(
@@ -265,6 +270,7 @@ pub fn router(
         input_purchase::list,
         input_purchase::get,
         harvest_position::position,
+        receiving_capacity::capacity,
         employee_payment::register,
         employee_payment::list,
         employee_payment::summary,
@@ -344,6 +350,7 @@ pub fn router(
         board_price::BoardPriceListBody,
         settings::UpdateSettingsBody,
         settings::SettingsData,
+        settings::ShareholderData,
         settings::SettingsBody,
         contract::BrokerageBody,
         contract::ContractBrokerageData,
@@ -393,10 +400,18 @@ pub fn router(
         input_purchase::InputPurchaseData,
         input_purchase::InputPurchaseBody,
         input_purchase::InputPurchaseListBody,
+        harvest_position::OwnerBalanceData,
         harvest_position::ProductPositionData,
         harvest_position::HarvestPositionTotals,
         harvest_position::HarvestPositionData,
         harvest_position::HarvestPositionBody,
+        receiving_capacity::AccountBalanceData,
+        receiving_capacity::ThirdPartyGrainData,
+        receiving_capacity::ProductCapacityData,
+        receiving_capacity::MissingBoardPriceData,
+        receiving_capacity::PaymentTermsData,
+        receiving_capacity::ReceivingCapacityData,
+        receiving_capacity::ReceivingCapacityBody,
         employee_payment::RegisterEmployeePaymentBody,
         employee_payment::EmployeePaymentData,
         employee_payment::EmployeePaymentBody,

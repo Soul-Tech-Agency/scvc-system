@@ -56,6 +56,7 @@ const INPUT_PURCHASE_ITEMS: &str = "financeiro/itens_das_compras_de_insumos.csv"
 const BOARD_PRICES: &str = "financeiro/lousas.csv";
 const FREIGHTS: &str = "financeiro/fretes.csv";
 const SETTINGS: &str = "financeiro/configuracoes.csv";
+const SHAREHOLDERS: &str = "financeiro/socios.csv";
 const WITHHOLDING_TAXES: &str = "financeiro/impostos_retidos.csv";
 const PRODUCER_WITHHOLDINGS: &str = "financeiro/retencoes_dos_produtores.csv";
 const PURCHASE_WITHHOLDINGS: &str = "financeiro/retencoes_das_compras.csv";
@@ -105,6 +106,7 @@ pub async fn export_company(
         quality_items(&mut tx, company_id, QualityTable::Standards).await?,
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
         employee_payments(&mut tx, company_id).await?,
+        shareholders(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -1342,6 +1344,8 @@ struct SettingsRow {
     company_id: Uuid,
     withdrawal_markup_per_sack: i64,
     drying_cleaning_fee_per_sack: Option<i64>,
+    buyer_payment_business_days: Option<i32>,
+    producer_payment_business_days: Option<i32>,
 }
 
 async fn settings(
@@ -1349,7 +1353,8 @@ async fn settings(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let row: Option<SettingsRow> = sqlx::query_as(
-        "SELECT company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack
+        "SELECT company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
+                buyer_payment_business_days, producer_payment_business_days
          FROM finance.settings
          WHERE company_id = $1",
     )
@@ -1358,12 +1363,21 @@ async fn settings(
     .await?;
 
     let settings = match row {
-        Some(row) => Settings::restore(
-            row.company_id,
-            row.withdrawal_markup_per_sack,
-            row.drying_cleaning_fee_per_sack,
-        )
-        .map_err(corrupt)?,
+        Some(row) => {
+            let mut settings = Settings::restore(
+                row.company_id,
+                row.withdrawal_markup_per_sack,
+                row.drying_cleaning_fee_per_sack,
+            )
+            .map_err(corrupt)?;
+            settings
+                .set_buyer_payment_days(row.buyer_payment_business_days)
+                .map_err(corrupt)?;
+            settings
+                .set_producer_payment_days(row.producer_payment_business_days)
+                .map_err(corrupt)?;
+            settings
+        }
         None => Settings::defaults(company_id),
     };
 
@@ -1371,7 +1385,13 @@ async fn settings(
         "Id da companhia",
         "Acréscimo na compra para retirada (por saca)",
         "Taxa de secagem e limpeza (por saca)",
+        "Prazo do comprador (dias úteis)",
+        "Prazo do produtor (dias úteis)",
     ]);
+    let days = |days: Option<i32>| {
+        days.map(|days| CsvField::integer(i64::from(days)))
+            .unwrap_or_default()
+    };
     csv.row([
         CsvField::uuid(settings.company_id()),
         CsvField::money(settings.withdrawal_markup_per_sack()),
@@ -1379,8 +1399,30 @@ async fn settings(
             .drying_cleaning_fee_per_sack()
             .map(CsvField::money)
             .unwrap_or_default(),
+        days(settings.buyer_payment_business_days()),
+        days(settings.producer_payment_business_days()),
     ]);
     csv.finish(SETTINGS).map_err(corrupt)
+}
+
+async fn shareholders(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT partner_id FROM finance.settings_shareholders
+         WHERE company_id = $1
+         ORDER BY partner_id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new(["Id do sócio"]);
+    for id in ids {
+        csv.row([CsvField::uuid(id)]);
+    }
+    csv.finish(SHAREHOLDERS).map_err(corrupt)
 }
 
 fn percentage(hundredths: i32) -> CsvField<'static> {

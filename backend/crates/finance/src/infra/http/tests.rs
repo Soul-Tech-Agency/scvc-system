@@ -1646,7 +1646,11 @@ fn every_operation_documents_the_responses_it_can_give() {
             if by_id {
                 assert!(statuses.contains(&"404"), "{context} lacks 404");
             }
-            if method == "get" && !by_id && path != "/finance/settings" {
+            if method == "get"
+                && !by_id
+                && path != "/finance/settings"
+                && path != "/finance/reports/receiving-capacity"
+            {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
             if method == "patch" || (method == "delete" && path != "/contract-links/{id}") {
@@ -1678,7 +1682,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 88);
+    assert_eq!(total, 89);
 }
 
 impl Api {
@@ -4775,12 +4779,13 @@ async fn the_harvest_position_needs_a_harvest_of_the_company_and_the_report_perm
     assert_eq!(position["data"]["products"], json!([]));
     assert_eq!(
         position["data"]["totals"],
-        json!({ "bought": 0, "sold": 0, "silo_total": null })
+        json!({ "bought": 0, "sold": 0, "silo_total": 0 })
     );
-    let (status, _) = api
+    let (status, report_only) = api
         .call(Some(&["finance_report:read"]), Method::GET, &path, None)
         .await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(report_only["data"]["totals"]["silo_total"], Value::Null);
     let (status, _) = api
         .call(
             Some(&["purchase:read", "sale:read", "contract:read"]),
@@ -4806,4 +4811,129 @@ async fn the_harvest_position_needs_a_harvest_of_the_company_and_the_report_perm
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_owner_sets_the_shareholders_and_the_payment_terms(pool: PgPool) {
+    let api = api(&pool).await;
+
+    let set = api
+        .ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({
+                "shareholder_ids": [api.producer],
+                "buyer_payment_business_days": 2,
+                "producer_payment_business_days": 3
+            })),
+        )
+        .await;
+    let cleared = api
+        .ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "buyer_payment_business_days": null })),
+        )
+        .await;
+    let (missing, missing_code) = api
+        .error(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "shareholder_ids": [Uuid::now_v7()] })),
+        )
+        .await;
+    let (above, above_code) = api
+        .error(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "producer_payment_business_days": 366 })),
+        )
+        .await;
+    let (member, _) = api
+        .call(
+            Some(&["finance_report:read"]),
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "shareholder_ids": [] })),
+        )
+        .await;
+
+    assert_eq!(
+        set["data"]["shareholders"],
+        json!([{ "partner_id": api.producer, "partner_name": "João da Silva" }])
+    );
+    assert_eq!(set["data"]["buyer_payment_business_days"], 2);
+    assert_eq!(set["data"]["producer_payment_business_days"], 3);
+    assert_eq!(cleared["data"]["buyer_payment_business_days"], Value::Null);
+    assert_eq!(cleared["data"]["producer_payment_business_days"], 3);
+    assert_eq!(
+        cleared["data"]["shareholders"][0]["partner_id"],
+        json!(api.producer)
+    );
+    assert_eq!(
+        (missing, missing_code.as_str()),
+        (StatusCode::NOT_FOUND, "not_found")
+    );
+    assert_eq!(
+        (above, above_code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
+    );
+    assert_eq!(member, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_receiving_capacity_answers_its_figures_with_the_permission(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        2_000 * SACK,
+    );
+    let (created, _) = api
+        .owner(
+            Method::POST,
+            "/board-prices",
+            Some(json!({
+                "product_id": api.soybean,
+                "effective_at": "2026-01-01T12:00:00Z",
+                "price_per_sack": 12_000
+            })),
+        )
+        .await;
+    assert_eq!(created, StatusCode::CREATED);
+
+    let figures = api
+        .ok(Method::GET, "/finance/reports/receiving-capacity", None)
+        .await;
+    let (status, _) = api
+        .call(
+            Some(&["receiving_capacity:read"]),
+            Method::GET,
+            "/finance/reports/receiving-capacity",
+            None,
+        )
+        .await;
+    let (forbidden, _) = api
+        .call(
+            Some(&["finance_report:read"]),
+            Method::GET,
+            "/finance/reports/receiving-capacity",
+            None,
+        )
+        .await;
+
+    let data = &figures["data"];
+    assert_eq!(data["cash"], 0);
+    assert_eq!(data["third_party"][0]["quantity"], 2_000 * SACK);
+    assert_eq!(data["third_party"][0]["value"], 24_000_000);
+    assert_eq!(data["capacity"], -24_000_000);
+    assert_eq!(data["no_cash"], true);
+    assert_eq!(data["per_product"][0]["quantity"], -120_000_000);
+    assert_eq!(data["missing_board_prices"], json!([]));
+    assert_eq!(data["shareholders"], json!([]));
+    assert_eq!(data["terms"], Value::Null);
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
 }

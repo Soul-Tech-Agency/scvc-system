@@ -8,6 +8,9 @@ pub struct Settings {
     company_id: Uuid,
     withdrawal_markup_per_sack: i64,
     drying_cleaning_fee_per_sack: Option<i64>,
+    shareholder_ids: Vec<Uuid>,
+    buyer_payment_business_days: Option<i32>,
+    producer_payment_business_days: Option<i32>,
 }
 
 fn check(field: &'static str, value: i64) -> Result<(), DomainError> {
@@ -20,12 +23,25 @@ fn check(field: &'static str, value: i64) -> Result<(), DomainError> {
     Ok(())
 }
 
+fn check_days(field: &'static str, value: Option<i32>) -> Result<Option<i32>, DomainError> {
+    if value.is_some_and(|days| !(0..=365).contains(&days)) {
+        return Err(DomainError::Invalid {
+            field,
+            message: "Informe de 0 a 365 dias úteis.".to_string(),
+        });
+    }
+    Ok(value)
+}
+
 impl Settings {
     pub fn defaults(company_id: Uuid) -> Self {
         Self {
             company_id,
             withdrawal_markup_per_sack: DEFAULT_WITHDRAWAL_MARKUP_PER_SACK,
             drying_cleaning_fee_per_sack: None,
+            shareholder_ids: Vec::new(),
+            buyer_payment_business_days: None,
+            producer_payment_business_days: None,
         }
     }
 
@@ -52,6 +68,38 @@ impl Settings {
 
     pub fn drying_cleaning_fee_per_sack(&self) -> Option<i64> {
         self.drying_cleaning_fee_per_sack
+    }
+
+    pub fn shareholder_ids(&self) -> &[Uuid] {
+        &self.shareholder_ids
+    }
+
+    pub fn buyer_payment_business_days(&self) -> Option<i32> {
+        self.buyer_payment_business_days
+    }
+
+    pub fn producer_payment_business_days(&self) -> Option<i32> {
+        self.producer_payment_business_days
+    }
+
+    pub fn is_house(&self, owner_id: Option<Uuid>) -> bool {
+        owner_id.is_none_or(|id| self.shareholder_ids.contains(&id))
+    }
+
+    pub fn set_shareholders(&mut self, mut ids: Vec<Uuid>) {
+        ids.sort();
+        ids.dedup();
+        self.shareholder_ids = ids;
+    }
+
+    pub fn set_buyer_payment_days(&mut self, days: Option<i32>) -> Result<(), DomainError> {
+        self.buyer_payment_business_days = check_days("buyer_payment_business_days", days)?;
+        Ok(())
+    }
+
+    pub fn set_producer_payment_days(&mut self, days: Option<i32>) -> Result<(), DomainError> {
+        self.producer_payment_business_days = check_days("producer_payment_business_days", days)?;
+        Ok(())
     }
 
     pub fn set_withdrawal_markup(&mut self, value: i64) -> Result<(), DomainError> {
@@ -99,5 +147,44 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn the_shareholders_keep_each_id_once_and_with_the_company_are_the_house() {
+        let mut settings = Settings::defaults(Uuid::now_v7());
+        let (marco, carlito, joao) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+
+        settings.set_shareholders(vec![marco, carlito, marco]);
+
+        assert_eq!(settings.shareholder_ids().len(), 2);
+        assert!(settings.is_house(None));
+        assert!(settings.is_house(Some(marco)));
+        assert!(settings.is_house(Some(carlito)));
+        assert!(!settings.is_house(Some(joao)));
+    }
+
+    #[test]
+    fn a_payment_term_is_from_0_to_365_business_days_or_unset() {
+        let mut settings = Settings::defaults(Uuid::now_v7());
+
+        assert!(settings.set_buyer_payment_days(Some(0)).is_ok());
+        assert!(settings.set_producer_payment_days(Some(365)).is_ok());
+        assert!(matches!(
+            settings.set_buyer_payment_days(Some(-1)),
+            Err(DomainError::Invalid {
+                field: "buyer_payment_business_days",
+                ..
+            })
+        ));
+        assert!(matches!(
+            settings.set_producer_payment_days(Some(366)),
+            Err(DomainError::Invalid {
+                field: "producer_payment_business_days",
+                ..
+            })
+        ));
+        assert_eq!(settings.producer_payment_business_days(), Some(365));
+        settings.set_producer_payment_days(None).unwrap();
+        assert_eq!(settings.producer_payment_business_days(), None);
     }
 }
