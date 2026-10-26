@@ -1,0 +1,212 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use chrono::{Days, NaiveDate};
+use shared_kernel::Actor;
+use shared_kernel::events::InboxEntry;
+use uuid::Uuid;
+
+use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
+use crate::application::repositories::fakes::store::FakeStore;
+use crate::application::usecases::labels::Lookups;
+use crate::enterprise::entities::area::Area;
+use crate::enterprise::entities::observation::{NewObservation, Observation};
+use crate::enterprise::entities::sector::{NewSector, Sector};
+use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
+use crate::enterprise::value_objects::brasilia::today;
+use crate::enterprise::value_objects::observation_situation::ObservationSituation;
+use crate::enterprise::value_objects::people::RESPONSIBLES;
+use crate::enterprise::value_objects::priority::Priority;
+use crate::enterprise::value_objects::record_of::RecordOf;
+use crate::enterprise::value_objects::task_origin::TaskOrigin;
+use crate::enterprise::value_objects::text::TASK_TITLE;
+
+pub fn granted(permissions: &[&str]) -> BTreeSet<String> {
+    permissions
+        .iter()
+        .map(|permission| permission.to_string())
+        .collect()
+}
+
+pub fn system(company_id: Uuid) -> Actor {
+    Actor::system(Some(Uuid::now_v7()), company_id)
+}
+
+pub fn integration(company_id: Uuid, permissions: &[&str]) -> Actor {
+    Actor::integration(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        company_id,
+        granted(permissions),
+    )
+}
+
+pub fn inbox(subscriber: &'static str) -> InboxEntry {
+    InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber,
+    }
+}
+
+pub fn days_from_today(days: i64) -> NaiveDate {
+    let today = today();
+    if days >= 0 {
+        today + Days::new(days.unsigned_abs())
+    } else {
+        today - Days::new(days.unsigned_abs())
+    }
+}
+
+pub struct World {
+    pub company_id: Uuid,
+    pub store: Arc<FakeStore>,
+    pub members: Arc<FakeMemberDirectory>,
+    pub ana: Uuid,
+    pub joao: Uuid,
+    pub pedro: Uuid,
+}
+
+impl World {
+    pub fn new() -> Self {
+        let world = Self {
+            company_id: Uuid::now_v7(),
+            store: Arc::new(FakeStore::default()),
+            members: Arc::new(FakeMemberDirectory::default()),
+            ana: Uuid::now_v7(),
+            joao: Uuid::now_v7(),
+            pedro: Uuid::now_v7(),
+        };
+        world.members.add(world.company_id, world.ana, "Ana");
+        world.members.add(world.company_id, world.joao, "João");
+        world.members.add(world.company_id, world.pedro, "Pedro");
+        world
+    }
+
+    pub fn lookups(&self) -> Lookups {
+        Lookups {
+            areas: self.store.clone(),
+            sectors: self.store.clone(),
+            tasks: self.store.clone(),
+            members: self.members.clone(),
+        }
+    }
+
+    pub fn owner(&self) -> Actor {
+        Actor::user(
+            Some(Uuid::now_v7()),
+            self.ana,
+            self.company_id,
+            true,
+            BTreeSet::new(),
+        )
+    }
+
+    pub fn member(&self, user_id: Uuid, permissions: &[&str]) -> Actor {
+        Actor::user(
+            Some(Uuid::now_v7()),
+            user_id,
+            self.company_id,
+            false,
+            granted(permissions),
+        )
+    }
+
+    pub fn stranger(&self) -> Actor {
+        Actor::user(
+            Some(Uuid::now_v7()),
+            self.ana,
+            Uuid::now_v7(),
+            true,
+            BTreeSet::new(),
+        )
+    }
+
+    pub fn area(&self, name: &str) -> Area {
+        let area = Area::new(self.company_id, name).unwrap();
+        self.store.add_area(area.clone());
+        area
+    }
+
+    pub fn sector(
+        &self,
+        area: &Area,
+        name: &str,
+        frequency_days: i32,
+        caretakers: &[Uuid],
+    ) -> Sector {
+        let sector = Sector::new(NewSector {
+            company_id: self.company_id,
+            area_id: area.id(),
+            name,
+            caretaker_ids: caretakers,
+            what_to_look_at: None,
+            frequency_days: Some(frequency_days),
+        })
+        .unwrap();
+        self.store.add_sector(sector.clone());
+        sector
+    }
+
+    pub fn task_with(
+        &self,
+        area: &Area,
+        responsibles: &[Uuid],
+        deadline: Option<NaiveDate>,
+        priority: Priority,
+    ) -> Task {
+        let number = self
+            .store
+            .tasks()
+            .iter()
+            .filter(|task| task.company_id() == self.company_id)
+            .count() as i64
+            + 1;
+        let task = UnnumberedTask::new(NewTask {
+            company_id: self.company_id,
+            title: &TASK_TITLE,
+            title_text: "Trocar lâmpada da moega",
+            description: None,
+            notes: None,
+            area_id: area.id(),
+            sector_id: None,
+            requester_id: self.ana,
+            responsibles: &RESPONSIBLES,
+            responsible_ids: responsibles,
+            priority,
+            deadline,
+            origin: TaskOrigin::Manual,
+        })
+        .unwrap()
+        .numbered(number);
+        self.store.add_task(task.clone());
+        task
+    }
+
+    pub fn task(&self, area: &Area, responsibles: &[Uuid]) -> Task {
+        self.task_with(area, responsibles, None, Priority::Medium)
+    }
+
+    pub fn observation(
+        &self,
+        sector: &Sector,
+        date: NaiveDate,
+        situation: ObservationSituation,
+    ) -> Observation {
+        let observation = Observation::new(
+            NewObservation {
+                company_id: self.company_id,
+                date: Some(date),
+                record_of: RecordOf::Inspection,
+                sector_id: Some(sector.id()),
+                point: None,
+                text: "Visto na ronda",
+                situation,
+                author_id: self.ana,
+            },
+            date,
+        )
+        .unwrap();
+        self.store.add_observation(observation.clone());
+        observation
+    }
+}

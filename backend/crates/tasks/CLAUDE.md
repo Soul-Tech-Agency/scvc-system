@@ -52,9 +52,9 @@ This file is the module's index: the rules every task here needs are below, and 
 
 - **Dates:** a deadline, a conclusion, an observation's date, and a run's day are `NaiveDate`s in Brasília time; "today" is the Brasília date of now.
 - **Never deleted:** tasks, observations, and runs have no `remove` or `purge`; a task is canceled. Areas, sectors, and routines are removed with `remove` (`deleted_at`), and the records that name them keep showing their names. Only the company purge erases the module's data (see `docs/integration.md`). Photos and videos are the exception: removed for good (see `docs/attachments.md`).
-- **People:** a requester, responsible, caretaker, or report recipient is a member of the company, checked through `MemberDirectory` when set (`invalid`, "Escolha um membro da companhia."). One who leaves stays on the records, answered with `member: false`, and the screens show "{nome} (não é mais membro)"; a purged user's name is `null`. The screens pick people from `party`'s names-only list (`GET /member-names`, any member; see `crates/party/docs/companies-and-members.md`), never from `GET /members`, which needs `member:read`.
+- **People:** a requester, responsible, caretaker, or report recipient is a member of the company, checked through `MemberDirectory` when set (`invalid`, "Escolha um membro da companhia."). On an update only the newly added people are checked; the requester isn't checked when he is the caller. A finding's default responsibles are the sector's caretakers still members: those who left are skipped (see `docs/observations.md`). One who leaves stays on the records, answered with `member: false`, and the screens show "{nome} (não é mais membro)"; a purged user's name is `null`. The screens pick people from `party`'s names-only list (`GET /member-names`, any member; see `crates/party/docs/companies-and-members.md`), never from `GET /members`, which needs `member:read`.
 - **The responsible's own work:** the responsible of a task, or of a routine's run, sees it and moves it without the module's permissions (see `docs/tasks.md` and `docs/routines.md`). It is the module's only right that comes from being someone, not from a permission.
-- **Text fields:** titles, names, points, and checklist items are trimmed, required where the topic file says so, without control characters, and at most 200 characters; free texts (description, notes, what was seen, what to look at, the cancel reason) are trimmed, at most 2,000 characters, and may have line breaks. Both limits are technical guards the user accepted. Errors are `invalid` on the field.
+- **Text fields:** titles, names, points, and checklist items are trimmed, required where the topic file says so, without control characters, and at most 200 characters; free texts (description, notes, what was seen, what to look at, the cancel reason) are trimmed, at most 2,000 characters, and refuse control characters other than line breaks. Both limits are technical guards the user accepted. Errors are `invalid` on the field.
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; an update that changes nothing writes nothing.
 
 ## This module's permissions
@@ -68,7 +68,7 @@ observation:create  observation:read  observation:update
 routine:create routine:read   routine:update  routine:delete
 ```
 
-- `sector:*` covers areas too. Reading areas and sectors needs no permission: every screen of the module picks them.
+- `sector:*` covers areas too. Reading areas and sectors needs no permission, but only a logged member reads them (every screen of the module picks them); an integration key answers 403 `forbidden`.
 - `task:update` also cancels and reopens; there is no `task:delete`.
 - **Owner only:** the daily report's recipients.
 - `COMPANY_KINDS`: `Farm`, `GrainMerchant`.

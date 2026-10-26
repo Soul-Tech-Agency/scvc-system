@@ -1,0 +1,398 @@
+mod area;
+mod daily_report;
+mod observation;
+mod sector;
+mod task;
+#[cfg(test)]
+mod tests;
+
+use std::str::FromStr;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::http::StatusCode;
+use axum::response::Response;
+use axum::routing::{get, post};
+use chrono::NaiveDate;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
+use shared_kernel::http::error_response;
+use sqlx::PgPool;
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{Modify, OpenApi, ToSchema};
+use uuid::Uuid;
+
+use crate::application::ports::member_directory::MemberDirectory;
+use crate::application::repositories::traits::observation_repository::{
+    ObservationRepository, RecordKind,
+};
+use crate::application::repositories::traits::unit_of_work::UnitOfWork;
+use crate::application::usecases::area::get::GetAreaUseCase;
+use crate::application::usecases::area::list::ListAreasUseCase;
+use crate::application::usecases::area::register::RegisterAreaUseCase;
+use crate::application::usecases::area::remove::RemoveAreaUseCase;
+use crate::application::usecases::area::update::UpdateAreaUseCase;
+use crate::application::usecases::daily_report::get::GetDailyReportUseCase;
+use crate::application::usecases::labels::Labels;
+use crate::application::usecases::observation::get::GetObservationUseCase;
+use crate::application::usecases::observation::list::ListObservationsUseCase;
+use crate::application::usecases::observation::register::RegisterObservationUseCase;
+use crate::application::usecases::observation::update::UpdateObservationUseCase;
+use crate::application::usecases::sector::get::GetSectorUseCase;
+use crate::application::usecases::sector::list::ListSectorsUseCase;
+use crate::application::usecases::sector::register::RegisterSectorUseCase;
+use crate::application::usecases::sector::remove::RemoveSectorUseCase;
+use crate::application::usecases::sector::update::UpdateSectorUseCase;
+use crate::application::usecases::task::change_status::ChangeTaskStatusUseCase;
+use crate::application::usecases::task::get::GetTaskUseCase;
+use crate::application::usecases::task::list::ListTasksUseCase;
+use crate::application::usecases::task::list_mine::ListMyTasksUseCase;
+use crate::application::usecases::task::register::RegisterTaskUseCase;
+use crate::application::usecases::task::summary::SummarizeTasksUseCase;
+use crate::application::usecases::task::update::UpdateTaskUseCase;
+use crate::enterprise::entities::task::Task;
+use crate::enterprise::value_objects::observation_situation::ObservationSituation;
+use crate::enterprise::value_objects::priority::Priority;
+use crate::enterprise::value_objects::task_situation::TaskSituation;
+use crate::enterprise::value_objects::task_status::TaskStatus;
+use crate::infra::database::area_repository::PgAreaRepository;
+use crate::infra::database::observation_repository::PgObservationRepository;
+use crate::infra::database::unit_of_work::PgUnitOfWork;
+use crate::infra::lookups;
+
+macro_rules! data_enum {
+    ($data:ident, $domain:ident, { $($variant:ident),+ $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $data {
+            $($variant),+
+        }
+
+        impl From<$domain> for $data {
+            fn from(value: $domain) -> Self {
+                match value {
+                    $($domain::$variant => $data::$variant),+
+                }
+            }
+        }
+
+        impl From<$data> for $domain {
+            fn from(value: $data) -> Self {
+                match value {
+                    $($data::$variant => $domain::$variant),+
+                }
+            }
+        }
+    };
+}
+
+data_enum!(PriorityData, Priority, { High, Medium, Low });
+data_enum!(TaskStatusData, TaskStatus, { ToDo, InProgress, Done, Canceled });
+data_enum!(TaskSituationData, TaskSituation, { OnSchedule, DueToday, Overdue, OnTime, Late });
+data_enum!(ObservationSituationData, ObservationSituation, { Ok, Done, Minor, Moderate, Severe });
+data_enum!(RecordKindData, RecordKind, { Inspection, Task });
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RefData {
+    id: Uuid,
+    #[schema(example = "Silos e Armazenagem")]
+    name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PersonData {
+    user_id: Uuid,
+    #[schema(required = true, example = "João")]
+    name: Option<String>,
+    member: bool,
+}
+
+impl PersonData {
+    fn new(user_id: Uuid, labels: &Labels) -> Self {
+        let person = labels.person(user_id);
+        Self {
+            user_id,
+            name: person.name,
+            member: person.member,
+        }
+    }
+
+    fn all(user_ids: &[Uuid], labels: &Labels) -> Vec<Self> {
+        user_ids
+            .iter()
+            .map(|user_id| Self::new(*user_id, labels))
+            .collect()
+    }
+}
+
+fn area_ref(area_id: Uuid, labels: &Labels) -> RefData {
+    RefData {
+        id: area_id,
+        name: labels
+            .area(area_id)
+            .map(|area| area.name().to_string())
+            .unwrap_or_default(),
+    }
+}
+
+fn sector_ref(sector_id: Uuid, labels: &Labels) -> RefData {
+    RefData {
+        id: sector_id,
+        name: labels
+            .sector(sector_id)
+            .map(|sector| sector.name().to_string())
+            .unwrap_or_default(),
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OpenedTaskData {
+    id: Uuid,
+    number: i64,
+    title: String,
+    status: TaskStatusData,
+    #[schema(required = true)]
+    situation: Option<TaskSituationData>,
+    responsibles: Vec<PersonData>,
+    #[schema(required = true)]
+    deadline: Option<NaiveDate>,
+}
+
+impl OpenedTaskData {
+    fn new(task: &Task, labels: &Labels) -> Self {
+        Self {
+            id: task.id(),
+            number: task.number(),
+            title: task.title().to_string(),
+            status: task.status().into(),
+            situation: task
+                .reading(labels.today())
+                .map(|reading| reading.situation.into()),
+            responsibles: PersonData::all(task.responsible_ids(), labels),
+            deadline: task.deadline(),
+        }
+    }
+}
+
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+fn bad_query() -> Response {
+    error_response(
+        StatusCode::BAD_REQUEST,
+        "bad_request",
+        "Requisição inválida.",
+    )
+}
+
+fn parsed<T: FromStr>(value: &str) -> Option<T> {
+    value.parse().ok()
+}
+
+fn parsed_enum<T: DeserializeOwned>(value: &str) -> Option<T> {
+    serde_json::from_value(serde_json::Value::String(value.to_string())).ok()
+}
+
+struct UseCases {
+    register_area: RegisterAreaUseCase,
+    list_areas: ListAreasUseCase,
+    get_area: GetAreaUseCase,
+    update_area: UpdateAreaUseCase,
+    remove_area: RemoveAreaUseCase,
+    register_sector: RegisterSectorUseCase,
+    list_sectors: ListSectorsUseCase,
+    get_sector: GetSectorUseCase,
+    update_sector: UpdateSectorUseCase,
+    remove_sector: RemoveSectorUseCase,
+    register_task: RegisterTaskUseCase,
+    list_tasks: ListTasksUseCase,
+    list_my_tasks: ListMyTasksUseCase,
+    summarize_tasks: SummarizeTasksUseCase,
+    get_task: GetTaskUseCase,
+    update_task: UpdateTaskUseCase,
+    change_task_status: ChangeTaskStatusUseCase,
+    register_observation: RegisterObservationUseCase,
+    list_observations: ListObservationsUseCase,
+    get_observation: GetObservationUseCase,
+    update_observation: UpdateObservationUseCase,
+    get_daily_report: GetDailyReportUseCase,
+}
+
+type TasksState = axum::extract::State<Arc<UseCases>>;
+
+pub fn router(pool: PgPool, members: Arc<dyn MemberDirectory>) -> Router {
+    let lookups = lookups(&pool, members);
+    let areas = Arc::new(PgAreaRepository::new(pool.clone()));
+    let observations: Arc<dyn ObservationRepository> =
+        Arc::new(PgObservationRepository::new(pool.clone()));
+    let unit_of_work: Arc<dyn UnitOfWork> = Arc::new(PgUnitOfWork::new(pool));
+
+    let usecases = UseCases {
+        register_area: RegisterAreaUseCase::new(areas.clone(), unit_of_work.clone()),
+        list_areas: ListAreasUseCase::new(areas.clone()),
+        get_area: GetAreaUseCase::new(areas.clone()),
+        update_area: UpdateAreaUseCase::new(areas.clone(), unit_of_work.clone()),
+        remove_area: RemoveAreaUseCase::new(areas, lookups.sectors.clone(), unit_of_work.clone()),
+        register_sector: RegisterSectorUseCase::new(lookups.clone(), unit_of_work.clone()),
+        list_sectors: ListSectorsUseCase::new(lookups.clone()),
+        get_sector: GetSectorUseCase::new(lookups.clone()),
+        update_sector: UpdateSectorUseCase::new(lookups.clone(), unit_of_work.clone()),
+        remove_sector: RemoveSectorUseCase::new(lookups.clone(), unit_of_work.clone()),
+        register_task: RegisterTaskUseCase::new(lookups.clone(), unit_of_work.clone()),
+        list_tasks: ListTasksUseCase::new(lookups.clone()),
+        list_my_tasks: ListMyTasksUseCase::new(lookups.clone()),
+        summarize_tasks: SummarizeTasksUseCase::new(lookups.clone()),
+        get_task: GetTaskUseCase::new(lookups.clone()),
+        update_task: UpdateTaskUseCase::new(lookups.clone(), unit_of_work.clone()),
+        change_task_status: ChangeTaskStatusUseCase::new(lookups.clone(), unit_of_work.clone()),
+        register_observation: RegisterObservationUseCase::new(
+            lookups.clone(),
+            unit_of_work.clone(),
+        ),
+        list_observations: ListObservationsUseCase::new(lookups.clone(), observations.clone()),
+        get_observation: GetObservationUseCase::new(lookups.clone(), observations.clone()),
+        update_observation: UpdateObservationUseCase::new(
+            lookups.clone(),
+            observations.clone(),
+            unit_of_work,
+        ),
+        get_daily_report: GetDailyReportUseCase::new(lookups, observations),
+    };
+
+    Router::new()
+        .route("/areas", post(area::register).get(area::list))
+        .route(
+            "/areas/{id}",
+            get(area::get).patch(area::update).delete(area::remove),
+        )
+        .route("/sectors", post(sector::register).get(sector::list))
+        .route(
+            "/sectors/{id}",
+            get(sector::get)
+                .patch(sector::update)
+                .delete(sector::remove),
+        )
+        .route("/tasks", post(task::register).get(task::list))
+        .route("/tasks/mine", get(task::list_mine))
+        .route("/tasks/summary", get(task::summary))
+        .route("/tasks/{id}", get(task::get).patch(task::update))
+        .route("/tasks/{id}/status", post(task::change_status))
+        .route(
+            "/observations",
+            post(observation::register).get(observation::list),
+        )
+        .route(
+            "/observations/{id}",
+            get(observation::get).patch(observation::update),
+        )
+        .route("/daily-reports/{date}", get(daily_report::get))
+        .with_state(Arc::new(usecases))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        area::register,
+        area::list,
+        area::get,
+        area::update,
+        area::remove,
+        sector::register,
+        sector::list,
+        sector::get,
+        sector::update,
+        sector::remove,
+        task::register,
+        task::list,
+        task::list_mine,
+        task::summary,
+        task::get,
+        task::update,
+        task::change_status,
+        observation::register,
+        observation::list,
+        observation::get,
+        observation::update,
+        daily_report::get,
+    ),
+    components(schemas(
+        PriorityData,
+        TaskStatusData,
+        TaskSituationData,
+        ObservationSituationData,
+        RecordKindData,
+        RefData,
+        PersonData,
+        OpenedTaskData,
+        area::RegisterAreaBody,
+        area::UpdateAreaBody,
+        area::AreaData,
+        area::AreaBody,
+        area::AreaListBody,
+        sector::RegisterSectorBody,
+        sector::UpdateSectorBody,
+        sector::SectorData,
+        sector::SectorBody,
+        sector::SectorListBody,
+        task::RegisterTaskBody,
+        task::UpdateTaskBody,
+        task::ChangeTaskStatusBody,
+        task::TaskOriginData,
+        task::TaskData,
+        task::TaskBody,
+        task::TaskListBody,
+        task::FiguresData,
+        task::ResponsibleFiguresData,
+        task::AreaFiguresData,
+        task::TaskSummaryData,
+        task::TaskSummaryBody,
+        observation::ActionBody,
+        observation::RegisterObservationBody,
+        observation::UpdateObservationBody,
+        observation::RecordOfData,
+        observation::ObservationSectorData,
+        observation::ObservationData,
+        observation::ObservationBody,
+        observation::ObservationListBody,
+        daily_report::ReportRecordData,
+        daily_report::ReportObservationData,
+        daily_report::ReportPointData,
+        daily_report::ReportSectorData,
+        daily_report::ReportAreaData,
+        daily_report::NotVisitedData,
+        daily_report::DailyReportData,
+        daily_report::DailyReportBody,
+    )),
+    modifiers(&ActiveCompanyHeader),
+    tags((name = "tasks", description = "Areas, sectors, tasks, observations, and the day's inspection report"))
+)]
+pub struct ApiDoc;
+
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}
