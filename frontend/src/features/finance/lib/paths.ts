@@ -36,6 +36,9 @@ export const OPERATION_PATHS = {
   newInputPurchase: "/financeiro/compras-de-insumos/nova",
   freights: "/financeiro/fretes",
   newFreight: "/financeiro/fretes/novo",
+  employeePayments: "/financeiro/pagamentos-a-funcionarios",
+  newEmployeePayment: "/financeiro/pagamentos-a-funcionarios/novo",
+  employeePaymentsSummary: "/financeiro/pagamentos-a-funcionarios/resumo",
 } as const;
 
 export function titleListPath(kind: "payable" | "receivable"): string {
@@ -56,6 +59,10 @@ export function newTitlePath(kind: "payable" | "receivable"): string {
 
 export function inputPurchasePath(id: string): string {
   return `${OPERATION_PATHS.inputPurchases}/${id}`;
+}
+
+export function employeePaymentPath(id: string): string {
+  return `${OPERATION_PATHS.employeePayments}/${id}`;
 }
 
 export function freightPath(id: string): string {
@@ -212,6 +219,7 @@ const ORIGIN_ROUTES: Readonly<Record<string, string>> = {
   withdrawal: "/comercial/retiradas",
   freight: OPERATION_PATHS.freights,
   input_purchase: OPERATION_PATHS.inputPurchases,
+  employee_payment: OPERATION_PATHS.employeePayments,
 };
 
 export const ORIGIN_READ_PERMISSIONS: Readonly<Record<string, string>> = {
@@ -222,6 +230,7 @@ export const ORIGIN_READ_PERMISSIONS: Readonly<Record<string, string>> = {
   input_purchase: "input_purchase:read",
   fixation: "fixation:read",
   brokerage: "commission:read",
+  employee_payment: "employee_payment:read",
 };
 
 export function originPath(origin: string, originId: string | null): string | null {

@@ -596,6 +596,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employee-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_employee_payment_list"];
+        put?: never;
+        post: operations["finance_employee_payment_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employee-payments/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_employee_payment_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employee-payments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_employee_payment_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employee-payments/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_employee_payment_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employees": {
         parameters: {
             query?: never;
@@ -780,6 +844,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["finance_category_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/finance/reports/harvest-position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_harvest_position"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3242,6 +3322,85 @@ export interface components {
             data: components["schemas"]["EmployeeData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        EmployeeMonthData: {
+            /**
+             * @example {
+             *       "advance": 50000,
+             *       "salary": 250000
+             *     }
+             */
+            by_kind: {
+                [key: string]: number;
+            };
+            /**
+             * Format: double
+             * @example 4.5
+             */
+            days: number;
+            /** Format: uuid */
+            employee_id: string;
+            /** @example José Pereira */
+            employee_name: string | null;
+            /** @example 2026-09 */
+            month: string;
+            /** Format: int64 */
+            total: number;
+        };
+        EmployeePaymentBody: {
+            data: components["schemas"]["EmployeePaymentData"];
+        };
+        EmployeePaymentData: components["schemas"]["TitleSummaryData"] & {
+            /** Format: int64 */
+            amount: number;
+            /** Format: uuid */
+            category_id: string;
+            /** @example Salários */
+            category_name: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: double
+             * @example 4.5
+             */
+            days: number | null;
+            /** Format: date */
+            due_on: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @example José Pereira */
+            employee_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @example salary */
+            kind: string;
+            notes: string | null;
+            /** Format: int64 */
+            open_amount: number | null;
+            /** @example 2026-09 */
+            reference_month: string;
+            /** @example registered */
+            status: string;
+        };
+        EmployeePaymentListBody: {
+            data: components["schemas"]["EmployeePaymentData"][];
+            meta: components["schemas"]["EmployeePaymentListMeta"];
+        };
+        EmployeePaymentListMeta: {
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            per_page: number;
+            /** Format: int64 */
+            total: number;
+            totals: components["schemas"]["EmployeePaymentTotals"];
+        };
+        EmployeePaymentSummaryBody: {
+            data: components["schemas"]["EmployeeMonthData"][];
+        };
+        EmployeePaymentTotals: {
+            /** Format: int64 */
+            amount: number;
+        };
         /** @enum {string} */
         EmploymentKindData: "registered" | "day_laborer";
         /** @enum {string} */
@@ -3418,6 +3577,26 @@ export interface components {
         HarvestListBody: {
             data: components["schemas"]["HarvestData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        HarvestPositionBody: {
+            data: components["schemas"]["HarvestPositionData"];
+        };
+        HarvestPositionData: {
+            closing: Record<string, never> | null;
+            /** Format: uuid */
+            harvest_id: string;
+            /** @example Soja 2025/26 */
+            harvest_name: string;
+            products: components["schemas"]["ProductPositionData"][];
+            totals: components["schemas"]["HarvestPositionTotals"];
+        };
+        HarvestPositionTotals: {
+            /** Format: int64 */
+            bought: number;
+            /** Format: int64 */
+            silo_total: number | null;
+            /** Format: int64 */
+            sold: number;
         };
         HealthBody: {
             data: components["schemas"]["HealthData"];
@@ -4170,6 +4349,64 @@ export interface components {
             data: components["schemas"]["ProductData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        ProductPositionData: {
+            /**
+             * Format: int64
+             * @example 11550
+             */
+            average_purchase_price: number | null;
+            /**
+             * Format: int64
+             * @example 12000
+             */
+            average_sale_price: number | null;
+            /**
+             * Format: int64
+             * @example 240000000
+             */
+            bought: number;
+            /** Format: int64 */
+            bought_unpriced: number;
+            /** Format: int64 */
+            company_stock: number;
+            /**
+             * Format: int64
+             * @example 450
+             */
+            gain_per_sack: number | null;
+            /**
+             * Format: int64
+             * @example 1350000
+             */
+            gross_result: number | null;
+            /** Format: int64 */
+            house_total: number | null;
+            owners: Record<string, never>[] | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+            /** Format: int64 */
+            silo_total: number | null;
+            /**
+             * Format: int64
+             * @example 180000000
+             */
+            sold: number;
+            /** Format: int64 */
+            sold_unpriced: number;
+            /** Format: int64 */
+            third_party_total: number | null;
+            /** Format: int64 */
+            to_deliver: number;
+            /** Format: int64 */
+            to_receive: number;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            uncovered: number;
+        };
         ProductTaxBody: {
             data: components["schemas"]["ProductTaxData"];
         };
@@ -4520,6 +4757,33 @@ export interface components {
             partner_id: string;
             /** Format: uuid */
             user_id?: string | null;
+        };
+        RegisterEmployeePaymentBody: {
+            /**
+             * Format: int64
+             * @example 250000
+             */
+            amount: number;
+            /** Format: uuid */
+            category_id: string;
+            /**
+             * Format: double
+             * @example 4.5
+             */
+            days?: number | null;
+            /**
+             * Format: date
+             * @example 2026-10-05
+             */
+            due_on?: string | null;
+            /** Format: uuid */
+            employee_id: string;
+            /** @example salary */
+            kind: string;
+            notes?: string | null;
+            paid_from?: components["schemas"]["PaidFromBody"] | null;
+            /** @example 2026-09 */
+            reference_month: string;
         };
         RegisterFixationBody: {
             /** Format: uuid */
@@ -11133,6 +11397,417 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_employee_payment_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                employee_id?: string;
+                /** @example salary */
+                kind?: string;
+                /** @example registered */
+                status?: string;
+                /** @example 2026-09 */
+                from_month?: string;
+                /** @example 2026-10 */
+                to_month?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeePaymentListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page, kind, status, or months (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_employee_payment_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A payment to an employee (a partner of type `employee`): its `kind` (`salary`, `daily_wage`, `advance`, `overtime`, `vacation`, `thirteenth_salary`, `termination`, `bonus`, or `other`), the `reference_month` it pays (`yyyy-mm`), the `amount` paid, the `days` it pays (only and always for `daily_wage`, in halves: `4.5`), an expense `category_id`, and either the payable's `due_on` or `paid_from`, for one already paid (the payable is then settled on that date from that account) */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterEmployeePaymentBody"];
+            };
+        };
+        responses: {
+            /** @description The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeePaymentBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The employee, the category, or the account doesn't exist in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The category or the account was removed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_employee_payment_summary: {
+        parameters: {
+            query: {
+                /** @example 2026-09 */
+                from_month: string;
+                /** @example 2026-10 */
+                to_month: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description For the months from `from_month` to `to_month` (`yyyy-mm`, both required), each employee and month with payments not canceled: the `total`, the total per kind (`by_kind`), and the `days` of the month's daily wages (`0` when none), ordered by month, then name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeePaymentSummaryBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A missing or invalid month (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_employee_payment_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The payment's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payment, with its payable */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeePaymentBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such payment in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_employee_payment_cancel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The payment's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payment, canceled, and its payable removed; names and the payable's fields null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeePaymentBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such payment in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Its payable has a settlement (`title_has_settlements`), or it was already canceled (`invalid`, with `field` `status`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     staff_employee_list: {
         parameters: {
             query?: {
@@ -12370,6 +13045,86 @@ export interface operations {
                 };
             };
             /** @description The period ends before it starts (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_harvest_position: {
+        parameters: {
+            query: {
+                harvest_id: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, or an open contract of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners`, the three owner totals, and `closing` are always `null` for now (slice 2 and the closing) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestPositionBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `finance_report:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such harvest in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No `harvest_id` (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
