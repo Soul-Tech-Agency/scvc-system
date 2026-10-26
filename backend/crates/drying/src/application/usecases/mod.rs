@@ -1,8 +1,12 @@
 pub mod company_data;
 pub mod cost_item;
+pub mod dryer;
 #[cfg(test)]
 pub(crate) mod fixtures;
+pub mod reading;
 pub mod report;
+pub mod shift;
+pub mod silo;
 
 use std::collections::HashMap;
 

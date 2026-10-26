@@ -6,13 +6,25 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::finance_directory::{FinanceCategory, FinanceDirectory};
+pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
 pub use application::ports::ticket_directory::{InboundTotal, TicketDirectory};
 pub use infra::database::export::export_company;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
 
-pub const PERMISSIONS: &[&str] = &["drying_cost:read", "drying_cost:update"];
+pub const PERMISSIONS: &[&str] = &[
+    "drying_cost:read",
+    "drying_cost:update",
+    "dryer:create",
+    "dryer:read",
+    "dryer:update",
+    "dryer:delete",
+    "drying_shift:create",
+    "drying_shift:read",
+    "drying_shift:update",
+    "drying_shift:delete",
+];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
@@ -29,8 +41,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exports_the_permissions_of_the_first_slice() {
-        assert_eq!(PERMISSIONS, ["drying_cost:read", "drying_cost:update"]);
+    fn exports_the_permissions_of_the_cost_and_the_log() {
+        assert_eq!(
+            PERMISSIONS,
+            [
+                "drying_cost:read",
+                "drying_cost:update",
+                "dryer:create",
+                "dryer:read",
+                "dryer:update",
+                "dryer:delete",
+                "drying_shift:create",
+                "drying_shift:read",
+                "drying_shift:update",
+                "drying_shift:delete",
+            ]
+        );
     }
 
     #[test]
@@ -62,15 +88,15 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_down_migration_drops_what_the_up_one_creates(pool: PgPool) {
+    async fn the_down_migrations_drop_what_the_up_ones_create(pool: PgPool) {
         migrate(&pool).await.unwrap();
 
-        sqlx::raw_sql(include_str!(
-            "../migrations/20261025160000_create_drying_cost_items.down.sql"
-        ))
-        .execute(&pool)
-        .await
-        .unwrap();
+        for down in [
+            include_str!("../migrations/20261026120000_create_drying_log.down.sql"),
+            include_str!("../migrations/20261025160000_create_drying_cost_items.down.sql"),
+        ] {
+            sqlx::raw_sql(down).execute(&pool).await.unwrap();
+        }
 
         let tables: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM information_schema.tables

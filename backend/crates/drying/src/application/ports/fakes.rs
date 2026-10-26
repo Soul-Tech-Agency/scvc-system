@@ -2,11 +2,13 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
+use crate::application::ports::clock::Clock;
 use crate::application::ports::finance_directory::{FinanceCategory, FinanceDirectory};
+use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::product_catalog::{CatalogProduct, ProductCatalog};
 use crate::application::ports::ticket_directory::{InboundTotal, TicketDirectory};
 
@@ -111,5 +113,36 @@ impl ProductCatalog for FakeProducts {
             .filter(|(company, product)| *company == company_id && ids.contains(&product.id))
             .map(|(_, product)| product.clone())
             .collect())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeMemberships {
+    pub members: Mutex<Vec<(Uuid, Uuid, String)>>,
+}
+
+#[async_trait]
+impl MembershipDirectory for FakeMemberships {
+    async fn names(
+        &self,
+        company_id: Uuid,
+        user_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        Ok(self
+            .members
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(company, user, _)| *company == company_id && user_ids.contains(user))
+            .map(|(_, user, name)| (*user, name.clone()))
+            .collect())
+    }
+}
+
+pub struct FakeClock(pub Mutex<DateTime<Utc>>);
+
+impl Clock for FakeClock {
+    fn now(&self) -> DateTime<Utc> {
+        *self.0.lock().unwrap()
     }
 }

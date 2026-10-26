@@ -18,8 +18,8 @@ use crate::application::usecases::report::cost::{
 #[serde(deny_unknown_fields)]
 pub struct CostItemInput {
     category_id: Uuid,
-    #[schema(minimum = 1, maximum = 100, example = 80)]
-    share: i32,
+    #[schema(value_type = i32, minimum = 1, maximum = 100, example = 80)]
+    share: serde_json::Number,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -226,7 +226,15 @@ pub async fn update_items(
                 items: body
                     .items
                     .into_iter()
-                    .map(|item| (item.category_id, item.share))
+                    .map(|item| {
+                        (
+                            item.category_id,
+                            item.share
+                                .as_i64()
+                                .and_then(|share| i32::try_from(share).ok())
+                                .unwrap_or(0),
+                        )
+                    })
                     .collect(),
             },
         )

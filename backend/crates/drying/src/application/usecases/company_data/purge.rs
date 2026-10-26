@@ -50,7 +50,13 @@ impl PurgeCompanyDataUseCase {
             "company",
             actor.company_id(),
         )
-        .after(json!({ "cost_items": counts.cost_items }));
+        .after(json!({
+            "cost_items": counts.cost_items,
+            "dryers": counts.dryers,
+            "silos": counts.silos,
+            "shifts": counts.shifts,
+            "readings": counts.readings,
+        }));
         let purged = self
             .company_data_repository
             .purge(actor.company_id(), &action, &request.inbox)
@@ -77,6 +83,36 @@ mod tests {
             .store
             .replace_for_test(world.company_id, &[(world.lenha, 100), (world.agua, 50)]);
         world.store.replace_for_test(other, &[(world.lenha, 100)]);
+        let dryer = world.dryer("Secador 1");
+        world.silo("Silo 1");
+        world.silo("Silo 2");
+        let mut shift = crate::enterprise::entities::shift::Shift::open(
+            world.company_id,
+            crate::enterprise::entities::shift::OpenShift {
+                dryer_id: dryer,
+                date: crate::application::usecases::fixtures::date("2026-03-15"),
+                period: crate::enterprise::value_objects::shift_period::ShiftPeriod::Day,
+                operator_user_id: Uuid::now_v7(),
+                helper_name: None,
+                product_id: None,
+                notes: None,
+            },
+            crate::application::usecases::fixtures::date("2026-03-15"),
+        )
+        .unwrap();
+        let reading = shift
+            .reading(
+                Uuid::now_v7(),
+                crate::application::usecases::fixtures::at("2026-03-15T07:00:00-03:00"),
+                &crate::enterprise::entities::shift::ReadingValues {
+                    moisture_in: Some(18.into()),
+                    ..Default::default()
+                },
+                crate::application::usecases::fixtures::at("2026-04-01T00:00:00Z"),
+            )
+            .unwrap();
+        shift.put_reading(reading);
+        world.store.add_shift(shift);
         let usecase = PurgeCompanyDataUseCase::new(world.store.clone());
         let entry = inbox("drying.CompanyPurged");
 
@@ -95,7 +131,21 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(first.data, Some(CompanyDataCounts { cost_items: 2 }));
+        assert_eq!(
+            first.data,
+            Some(CompanyDataCounts {
+                cost_items: 2,
+                dryers: 1,
+                silos: 2,
+                shifts: 1,
+                readings: 1,
+            })
+        );
+        assert!(world.store.dryer(dryer).is_none());
+        assert_eq!(
+            world.store.actions()[0].after.as_ref().unwrap()["readings"],
+            1
+        );
         assert_eq!(again.data, None);
         assert!(world.store.cost_items(world.company_id).is_none());
         assert!(world.store.cost_items(other).is_some());
