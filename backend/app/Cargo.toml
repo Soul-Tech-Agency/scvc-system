@@ -10,6 +10,7 @@ audit.workspace = true
 auth.workspace = true
 data_export.workspace = true
 drying.workspace = true
+farming.workspace = true
 finance.workspace = true
 fiscal.workspace = true
 inventory.workspace = true

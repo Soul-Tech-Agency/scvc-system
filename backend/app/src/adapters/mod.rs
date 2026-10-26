@@ -1,8 +1,10 @@
 mod audit_company_data;
 mod drying_company_data;
+mod farming_company_data;
 mod finance_company_data;
 mod finance_cost_directory;
 mod finance_operation_directory;
+mod finance_planting_expenses;
 mod fiscal_company_data;
 mod inventory_company_data;
 mod inventory_harvest_catalog;
@@ -32,9 +34,11 @@ use sqlx::PgPool;
 
 pub use audit_company_data::AuditCompanyData;
 pub use drying_company_data::DryingCompanyData;
+pub use farming_company_data::FarmingCompanyData;
 pub use finance_company_data::FinanceCompanyData;
 pub use finance_cost_directory::FinanceCostDirectory;
 pub use finance_operation_directory::FinanceOperationDirectory;
+pub use finance_planting_expenses::FinancePlantingExpenses;
 pub use fiscal_company_data::FiscalCompanyData;
 pub use inventory_company_data::InventoryCompanyData;
 pub use inventory_harvest_catalog::InventoryHarvestCatalog;
@@ -75,6 +79,7 @@ pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDa
         Arc::new(FiscalCompanyData::new(pool.clone())),
         Arc::new(ProcurementCompanyData::new(pool.clone())),
         Arc::new(TasksCompanyData::new(pool.clone())),
+        Arc::new(FarmingCompanyData::new(pool.clone())),
         Arc::new(StaffCompanyData::new(pool.clone())),
         Arc::new(DryingCompanyData::new(pool.clone())),
         Arc::new(AuditCompanyData::new(pool.clone())),
@@ -102,6 +107,7 @@ mod tests {
                 "fiscal",
                 "compras_internas",
                 "tarefas",
+                "lavoura",
                 "funcionarios",
                 "secagem",
                 "auditoria"

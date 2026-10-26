@@ -12,6 +12,7 @@ audit = { path = "crates/audit" }
 auth = { path = "crates/auth" }
 data_export = { path = "crates/data_export" }
 drying = { path = "crates/drying" }
+farming = { path = "crates/farming" }
 finance = { path = "crates/finance" }
 fiscal = { path = "crates/fiscal" }
 inventory = { path = "crates/inventory" }
