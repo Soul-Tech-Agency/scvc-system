@@ -462,6 +462,42 @@ describe("DiscountAliasesPage moisture mark", () => {
     ]);
   });
 
+  it("rolls back only the failed row when two rows toggle at once", async () => {
+    serveScales([aScale()]);
+    const rows = [aDiscountAlias({ moisture: false }), aDiscountAlias({ id: "d2", external_id: "2", name: "Impureza", moisture: false })];
+    serveCodes(rows);
+    server.use(
+      http.patch("/discount-aliases/{id}", async ({ params, response }) => {
+        if (params.id === "d2") {
+          await delay(100);
+          return response(403).json(errorBody("forbidden", "Você não pode marcar descontos."));
+        }
+        await delay(300);
+        rows[0].moisture = true;
+        return response(200).json({ data: rows[0] });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    const error = vi.spyOn(notify, "error");
+    renderPage(<DiscountAliasesPage />);
+
+    const first = await screen.findByRole("switch", { name: "É umidade: Umidade (código 1)" });
+    const second = screen.getByRole("switch", { name: "É umidade: Impureza (código 2)" });
+    await userEvent.click(first);
+    await userEvent.click(second);
+    expect(first).toBeChecked();
+    expect(second).toBeChecked();
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Você não pode marcar descontos."));
+    expect(second).not.toBeChecked();
+    expect(second).not.toHaveAttribute("aria-disabled");
+    expect(first).toBeChecked();
+    expect(first).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Desconto marcado como umidade."));
+    expect(first).toBeChecked();
+    expect(second).not.toBeChecked();
+    expect(first).not.toHaveAttribute("aria-disabled");
+  });
+
   it("refetches the moisture-filtered list after a toggle", async () => {
     serveScales([aScale()]);
     const row = aDiscountAlias({ moisture: true });

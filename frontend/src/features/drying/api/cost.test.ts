@@ -23,4 +23,18 @@ describe("fetchExpenseCategories", () => {
     expect(await fetchExpenseCategories()).toEqual(all);
     expect(pages).toEqual(["expense:1", "expense:2"]);
   });
+
+  it("stops at an empty page even when the total says there are more", async () => {
+    const first = Array.from({ length: CATEGORIES_PAGE_SIZE }, (_, index) => aCategory({ id: `c${index}` }));
+    const pages: number[] = [];
+    server.use(
+      http.get("/categories", ({ request, response }) => {
+        const page = Number(new URL(request.url).searchParams.get("page"));
+        pages.push(page);
+        return response(200).json({ data: page === 1 ? first : [], meta: { page, per_page: CATEGORIES_PAGE_SIZE, total: 999 } });
+      }),
+    );
+    expect(await fetchExpenseCategories()).toEqual(first);
+    expect(pages).toEqual([1, 2]);
+  });
 });
