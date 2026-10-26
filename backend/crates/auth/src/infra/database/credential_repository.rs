@@ -53,10 +53,12 @@ impl CredentialRepository for PgCredentialRepository {
             .bind(user_id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM auth.login_codes WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE auth.login_codes SET expires_at = LEAST(expires_at, created_at) WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("DELETE FROM auth.login_code_attempts WHERE user_id = $1")
             .bind(user_id)
             .execute(&mut *tx)
@@ -121,7 +123,14 @@ mod tests {
     use chrono::{TimeDelta, Utc};
     use shared_kernel::Caller;
 
+    use shared_kernel::value_objects::{Channel, LoginCodePurpose};
+
     use super::*;
+    use crate::application::repositories::traits::login_code_repository::{
+        Attempt, Issue, LoginCodeRepository,
+    };
+    use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord, SEND_LIMITS};
+    use crate::infra::database::login_code_repository::PgLoginCodeRepository;
     use crate::infra::database::testing::{migrate, outbox_types};
 
     fn action() -> ActionPerformed {
@@ -202,7 +211,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn purges_the_sessions_codes_and_tries_of_one_user_once(pool: PgPool) {
+    async fn purges_the_sessions_and_tries_and_expires_the_codes_of_one_user_once(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgCredentialRepository::new(pool.clone());
         let (user_id, stranger) = (Uuid::now_v7(), Uuid::now_v7());
@@ -238,10 +247,140 @@ mod tests {
                 .unwrap()
         );
 
-        assert!(repository.count_of_user(user_id).await.unwrap().is_zero());
-        assert_eq!(counts(&pool).await, (1, 0));
+        assert_eq!(counts(&pool).await, (1, 1));
+        let expired: bool = sqlx::query_scalar(
+            "SELECT bool_and(expires_at <= created_at) FROM auth.login_codes WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(expired);
         assert_eq!(tries(&pool).await, 1);
         assert_eq!(outbox_types(&pool).await, ["ActionPerformed"]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn replacing_sign_ups_to_one_phone_never_sends_more_than_five_codes_an_hour(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let credentials = PgCredentialRepository::new(pool.clone());
+        let codes = PgLoginCodeRepository::new(pool.clone());
+        let now = Utc::now();
+        let mut issued = 0;
+        for minutes_ago in [55, 45, 35, 25, 15, 5] {
+            let user_id = Uuid::now_v7();
+            let code = LoginCode::new(
+                user_id,
+                LoginCodePurpose::SignUp,
+                None,
+                Channel::WhatsApp,
+                "+5514999999999",
+                "h".to_string(),
+            )
+            .unwrap()
+            .requested_at(now - TimeDelta::minutes(minutes_ago));
+            if codes
+                .issue(&code, &SEND_LIMITS, &action(), &[], None)
+                .await
+                .unwrap()
+                == Issue::Issued
+            {
+                issued += 1;
+            }
+            let entry = InboxEntry {
+                event_id: Uuid::now_v7(),
+                subscriber: "auth.UserPurged",
+            };
+            credentials
+                .purge_user(user_id, &action(), &entry)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(issued, 5);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purged_users_code_is_refused_and_still_cleaned_up_after_24_hours(pool: PgPool) {
+        migrate(&pool).await;
+        let credentials = PgCredentialRepository::new(pool.clone());
+        let codes = PgLoginCodeRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let code = LoginCode::new(
+            user_id,
+            LoginCodePurpose::SignUp,
+            None,
+            Channel::WhatsApp,
+            "+5514999999999",
+            "h".to_string(),
+        )
+        .unwrap();
+        codes
+            .issue(&code, &SEND_LIMITS, &action(), &[], None)
+            .await
+            .unwrap();
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "auth.UserPurged",
+        };
+        credentials
+            .purge_user(user_id, &action(), &entry)
+            .await
+            .unwrap();
+        let db_now: chrono::DateTime<Utc> = sqlx::query_scalar("SELECT now()")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let used = LoginCode::restore(LoginCodeRecord {
+            id: code.id(),
+            user_id,
+            purpose: code.purpose(),
+            purge_request_id: None,
+            channel: code.channel(),
+            destination: code.destination().to_string(),
+            code_hash: code.code_hash().to_string(),
+            attempts: 0,
+            expires_at: code.expires_at(),
+            used_at: Some(db_now),
+            created_at: code.created_at(),
+        })
+        .unwrap();
+
+        let stored = codes
+            .latest(user_id, &[LoginCodePurpose::SignUp])
+            .await
+            .unwrap();
+        assert_eq!(stored.len(), 1);
+        assert!(!stored[0].is_usable(db_now));
+        assert!(matches!(
+            codes.record_attempt(&code, &action()).await.unwrap(),
+            Attempt::Refused
+        ));
+        assert!(!codes.confirm(&used, &action(), &[]).await.unwrap());
+        let used_at: Option<chrono::DateTime<Utc>> =
+            sqlx::query_scalar("SELECT used_at FROM auth.login_codes WHERE id = $1")
+                .bind(code.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(used_at, None);
+
+        let now = Utc::now();
+        let before = StaleBefore {
+            login_codes: now - TimeDelta::hours(24),
+            login_code_attempts: now - TimeDelta::hours(24),
+            sessions: now - TimeDelta::days(30),
+        };
+        credentials.clean_up(&before, &action()).await.unwrap();
+        assert_eq!(counts(&pool).await.1, 1);
+        let a_day_later = StaleBefore {
+            login_codes: code.created_at() + TimeDelta::seconds(1),
+            ..before
+        };
+        credentials.clean_up(&a_day_later, &action()).await.unwrap();
+        assert_eq!(counts(&pool).await.1, 0);
     }
 
     #[sqlx::test(migrations = false)]

@@ -168,7 +168,10 @@ mod tests {
             .unwrap();
         assert!(owner.owner);
         assert_eq!(owner.recipient.name, "Ana");
-        assert_eq!(owner.recipient.email.as_str(), "ana@example.com");
+        assert_eq!(
+            owner.recipient.email.as_ref().unwrap().as_str(),
+            "ana@example.com"
+        );
         assert_eq!(owner.recipient.phone.as_str(), "+5514999999999");
         let member = members
             .iter()
@@ -291,7 +294,7 @@ mod tests {
         assert_eq!(after, before);
         assert_eq!(after[0].user_id, ana);
         assert_eq!(after[0].name, "Ana");
-        assert_eq!(after[0].email.as_str(), "ana@example.com");
+        assert_eq!(after[0].email.as_ref().unwrap().as_str(), "ana@example.com");
         assert!(directory.owners(Uuid::now_v7()).await.unwrap().is_empty());
     }
 
@@ -397,7 +400,7 @@ mod tests {
         assert_eq!(users.len(), 1);
         assert_eq!(users[0].user_id, ana);
         assert_eq!(users[0].name, "Ana");
-        assert_eq!(users[0].email.as_str(), "ana@example.com");
+        assert_eq!(users[0].email.as_ref().unwrap().as_str(), "ana@example.com");
         assert_eq!(users[0].phone.as_str(), "+5514999999999");
     }
 }

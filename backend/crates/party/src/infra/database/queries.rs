@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 
 use shared_kernel::RepositoryError;
-use shared_kernel::value_objects::{CompanyKind, Document, Email, Phone};
+use shared_kernel::value_objects::{CompanyKind, Document, Phone};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::corrupt;
 use super::partner_repository::{AddressRow, partner_types};
 use super::payment_account_repository::AccountRow;
+use super::{corrupt, stored_email};
 use crate::application::queries::company::CompanySummary;
 use crate::application::queries::member::{MemberContact, MembershipSummary};
 use crate::application::queries::partner::{PartnerDetails, PartnerSummary};
@@ -30,7 +30,7 @@ struct PartnerDetailsRow {
 struct ContactRow {
     id: Uuid,
     name: String,
-    email: String,
+    email: Option<String>,
     phone: String,
     owner: bool,
 }
@@ -186,7 +186,7 @@ pub async fn find_member_contacts(
             Ok(MemberContact {
                 user_id: row.id,
                 name: row.name,
-                email: Email::new(&row.email).map_err(corrupt)?,
+                email: stored_email(row.email.as_deref())?,
                 phone: Phone::new(&row.phone).map_err(corrupt)?,
                 owner: row.owner,
             })
@@ -241,7 +241,7 @@ pub async fn find_user_by_contact(
         Contact::Email(email) => (Some(email.as_str()), None),
         Contact::Phone(phone) => (None, Some(phone.as_str())),
     };
-    let row: Option<(Uuid, String, String, bool)> = sqlx::query_as(
+    let row: Option<(Uuid, Option<String>, String, bool)> = sqlx::query_as(
         "SELECT id, email, phone, confirmed_at IS NOT NULL FROM party.users
          WHERE deleted_at IS NULL AND (email = $1 OR phone = $2)",
     )
@@ -253,7 +253,7 @@ pub async fn find_user_by_contact(
     row.map(|(id, email, phone, confirmed)| {
         Ok(UserSummary {
             id,
-            email: Email::new(&email).map_err(corrupt)?,
+            email: stored_email(email.as_deref())?,
             phone: Phone::new(&phone).map_err(corrupt)?,
             confirmed,
         })
@@ -265,7 +265,7 @@ pub async fn find_user_contacts(
     pool: &PgPool,
     ids: &[Uuid],
 ) -> Result<Vec<UserContact>, RepositoryError> {
-    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, Option<String>, String)> = sqlx::query_as(
         "SELECT id, name, email, phone FROM party.users
          WHERE id = ANY($1) AND deleted_at IS NULL",
     )
@@ -278,7 +278,7 @@ pub async fn find_user_contacts(
             Ok(UserContact {
                 user_id,
                 name,
-                email: Email::new(&email).map_err(corrupt)?,
+                email: stored_email(email.as_deref())?,
                 phone: Phone::new(&phone).map_err(corrupt)?,
             })
         })
@@ -289,7 +289,7 @@ pub async fn find_owner_contacts(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<UserContact>, RepositoryError> {
-    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, Option<String>, String)> = sqlx::query_as(
         "SELECT u.id, u.name, u.email, u.phone
          FROM party.members m
          JOIN party.users u ON u.id = m.user_id
@@ -306,7 +306,7 @@ pub async fn find_owner_contacts(
             Ok(UserContact {
                 user_id,
                 name,
-                email: Email::new(&email).map_err(corrupt)?,
+                email: stored_email(email.as_deref())?,
                 phone: Phone::new(&phone).map_err(corrupt)?,
             })
         })
@@ -316,7 +316,7 @@ pub async fn find_owner_contacts(
 #[cfg(test)]
 mod tests {
     use shared_kernel::events::ActionPerformed;
-    use shared_kernel::value_objects::PartnerType;
+    use shared_kernel::value_objects::{Email, PartnerType};
 
     use super::*;
     use crate::application::repositories::traits::company_repository::CompanyRepository;
@@ -440,14 +440,14 @@ mod tests {
                 MemberContact {
                     user_id: f.owner.id(),
                     name: "Bruno".to_string(),
-                    email: f.owner.email().clone(),
+                    email: f.owner.email().cloned(),
                     phone: f.owner.phone().clone(),
                     owner: true,
                 },
                 MemberContact {
                     user_id: f.ana.id(),
                     name: "Ana".to_string(),
-                    email: f.ana.email().clone(),
+                    email: f.ana.email().cloned(),
                     phone: f.ana.phone().clone(),
                     owner: false,
                 },
@@ -485,7 +485,7 @@ mod tests {
             .await
             .unwrap();
 
-        let by_email = find_user_by_contact(&pool, &Contact::Email(f.ana.email().clone()))
+        let by_email = find_user_by_contact(&pool, &Contact::Email(f.ana.email().unwrap().clone()))
             .await
             .unwrap()
             .unwrap();
@@ -521,7 +521,7 @@ mod tests {
             [UserContact {
                 user_id: f.ana.id(),
                 name: "Ana".to_string(),
-                email: f.ana.email().clone(),
+                email: f.ana.email().cloned(),
                 phone: f.ana.phone().clone(),
             }]
         );
@@ -638,7 +638,7 @@ mod tests {
             [UserContact {
                 user_id: f.owner.id(),
                 name: "Bruno".to_string(),
-                email: f.owner.email().clone(),
+                email: f.owner.email().cloned(),
                 phone: f.owner.phone().clone(),
             }]
         );
@@ -717,7 +717,10 @@ mod tests {
             [f.owner.id(), eva.id()]
         );
         assert_eq!(owners[1].name, "Eva");
-        assert_eq!(owners[1].email.as_str(), "eva@example.com");
+        assert_eq!(
+            owners[1].email.as_ref().unwrap().as_str(),
+            "eva@example.com"
+        );
         assert_eq!(
             others.iter().map(|owner| owner.user_id).collect::<Vec<_>>(),
             [f.ana.id()]

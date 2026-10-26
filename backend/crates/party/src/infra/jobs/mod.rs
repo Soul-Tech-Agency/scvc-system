@@ -55,12 +55,13 @@ mod tests {
         User::restore(UserRecord {
             id: user.id(),
             name: user.name().to_string(),
-            email: user.email().clone(),
+            email: user.email().cloned(),
             phone: user.phone().clone(),
             document: user.document().clone(),
             confirmed_at: confirmed.then_some(created_at),
             created_at,
             deleted_at: None,
+            replacements: Vec::new(),
         })
         .unwrap()
     }

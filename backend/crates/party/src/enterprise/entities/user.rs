@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Document, Email, Phone};
 use uuid::Uuid;
@@ -10,29 +10,31 @@ use crate::enterprise::value_objects::contact::Contact;
 pub struct User {
     id: Uuid,
     name: String,
-    email: Email,
+    email: Option<Email>,
     phone: Phone,
     document: Document,
     confirmed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    replacements: Vec<DateTime<Utc>>,
 }
 
 pub struct UserRecord {
     pub id: Uuid,
     pub name: String,
-    pub email: Email,
+    pub email: Option<Email>,
     pub phone: Phone,
     pub document: Document,
     pub confirmed_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    pub replacements: Vec<DateTime<Utc>>,
 }
 
 impl User {
     pub fn new(
         name: &str,
-        email: Email,
+        email: Option<Email>,
         phone: Phone,
         document: Document,
     ) -> Result<Self, DomainError> {
@@ -45,6 +47,7 @@ impl User {
             confirmed_at: None,
             created_at: Utc::now(),
             deleted_at: None,
+            replacements: Vec::new(),
         })
     }
 
@@ -58,6 +61,7 @@ impl User {
             confirmed_at: record.confirmed_at,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            replacements: record.replacements,
         })
     }
 
@@ -69,8 +73,8 @@ impl User {
         &self.name
     }
 
-    pub fn email(&self) -> &Email {
-        &self.email
+    pub fn email(&self) -> Option<&Email> {
+        self.email.as_ref()
     }
 
     pub fn phone(&self) -> &Phone {
@@ -93,6 +97,21 @@ impl User {
         self.deleted_at
     }
 
+    pub fn replacements(&self) -> &[DateTime<Utc>] {
+        &self.replacements
+    }
+
+    pub fn replace(&mut self, replaced: &User) {
+        let since = self.created_at - TimeDelta::hours(1);
+        self.replacements = replaced
+            .replacements
+            .iter()
+            .copied()
+            .filter(|at| *at > since)
+            .chain([self.created_at])
+            .collect();
+    }
+
     pub fn is_confirmed(&self) -> bool {
         self.confirmed_at.is_some()
     }
@@ -104,14 +123,14 @@ impl User {
 
     pub fn has_contact(&self, contact: &Contact) -> bool {
         match contact {
-            Contact::Email(email) => &self.email == email,
+            Contact::Email(email) => self.email.as_ref() == Some(email),
             Contact::Phone(phone) => &self.phone == phone,
         }
     }
 
     pub fn change_contact(&mut self, contact: &Contact) {
         match contact {
-            Contact::Email(email) => self.email = email.clone(),
+            Contact::Email(email) => self.email = Some(email.clone()),
             Contact::Phone(phone) => self.phone = phone.clone(),
         }
     }
@@ -136,10 +155,20 @@ mod tests {
     fn new_user(name: &str) -> Result<User, DomainError> {
         User::new(
             name,
-            Email::new("ana@example.com").unwrap(),
+            Some(Email::new("ana@example.com").unwrap()),
             Phone::new("+5514999999999").unwrap(),
             Document::new("52998224725").unwrap(),
         )
+    }
+
+    fn without_email() -> User {
+        User::new(
+            "José",
+            None,
+            Phone::new("(14) 99999-9999").unwrap(),
+            Document::new("52998224725").unwrap(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -198,11 +227,11 @@ mod tests {
         let mut user = new_user("Ana").unwrap();
 
         user.change_contact(&Contact::parse("nova@example.com").unwrap());
-        assert_eq!(user.email().as_str(), "nova@example.com");
+        assert_eq!(user.email().unwrap().as_str(), "nova@example.com");
         assert_eq!(user.phone().as_str(), "+5514999999999");
 
         user.change_contact(&Contact::parse("(14) 97777-6666").unwrap());
-        assert_eq!(user.email().as_str(), "nova@example.com");
+        assert_eq!(user.email().unwrap().as_str(), "nova@example.com");
         assert_eq!(user.phone().as_str(), "+5514977776666");
         assert_eq!(user.document().as_str(), "52998224725");
     }
@@ -225,15 +254,82 @@ mod tests {
         let restored = User::restore(UserRecord {
             id: user.id(),
             name: user.name().to_string(),
-            email: user.email().clone(),
+            email: user.email().cloned(),
             phone: user.phone().clone(),
             document: user.document().clone(),
             confirmed_at: None,
             created_at: user.created_at(),
             deleted_at: None,
+            replacements: Vec::new(),
         })
         .unwrap();
 
         assert_eq!(restored, user);
+    }
+
+    #[test]
+    fn a_user_can_have_no_email() {
+        let user = without_email();
+
+        assert_eq!(user.email(), None);
+        assert_eq!(user.phone().as_str(), "+5514999999999");
+        assert!(!user.is_confirmed());
+    }
+
+    #[test]
+    fn a_user_without_email_has_no_email_contact() {
+        let user = without_email();
+
+        assert!(!user.has_contact(&Contact::parse("jose@example.com").unwrap()));
+        assert!(user.has_contact(&Contact::parse("(14) 99999-9999").unwrap()));
+    }
+
+    #[test]
+    fn change_contact_adds_an_email_to_a_user_without_one() {
+        let mut user = without_email();
+
+        user.change_contact(&Contact::parse(" Jose@Example.com ").unwrap());
+
+        assert_eq!(user.email().unwrap().as_str(), "jose@example.com");
+        assert_eq!(user.phone().as_str(), "+5514999999999");
+    }
+
+    #[test]
+    fn restore_keeps_a_missing_email() {
+        let user = without_email();
+        let restored = User::restore(UserRecord {
+            id: user.id(),
+            name: user.name().to_string(),
+            email: None,
+            phone: user.phone().clone(),
+            document: user.document().clone(),
+            confirmed_at: None,
+            created_at: user.created_at(),
+            deleted_at: None,
+            replacements: Vec::new(),
+        })
+        .unwrap();
+
+        assert_eq!(restored, user);
+    }
+
+    #[test]
+    fn replace_keeps_the_replacements_of_the_last_hour_and_adds_its_own() {
+        let mut replaced = new_user("Ana").unwrap();
+        replaced.replacements = vec![
+            replaced.created_at() - TimeDelta::minutes(61),
+            replaced.created_at() - TimeDelta::minutes(30),
+        ];
+        let mut user = new_user("Ana").unwrap();
+
+        user.replace(&replaced);
+
+        assert_eq!(
+            user.replacements(),
+            [
+                replaced.created_at() - TimeDelta::minutes(30),
+                user.created_at()
+            ]
+        );
     }
 }

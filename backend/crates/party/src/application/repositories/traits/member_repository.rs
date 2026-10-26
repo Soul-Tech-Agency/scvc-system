@@ -9,7 +9,7 @@ use crate::enterprise::entities::member::Member;
 pub struct MemberDetails {
     pub member: Member,
     pub name: String,
-    pub email: Email,
+    pub email: Option<Email>,
     pub phone: Phone,
 }
 

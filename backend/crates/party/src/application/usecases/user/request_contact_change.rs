@@ -115,7 +115,7 @@ mod tests {
     use crate::application::repositories::fakes::contact_change_repository::FakeContactChangeRepository;
     use crate::application::repositories::fakes::user_repository::FakeUserRepository;
     use crate::application::usecases::fixtures::{
-        ana, anonymous, bruno, decode, unconfirmed_user, user_caller,
+        ana, anonymous, bruno, decode, jose, unconfirmed_user, user_caller,
     };
     use crate::enterprise::entities::user::User;
 
@@ -191,6 +191,42 @@ mod tests {
         assert_eq!(event.user_id, user.id());
         assert_eq!(event.channel, Channel::Email);
         assert_eq!(event.destination, "nova@example.com");
+    }
+
+    #[tokio::test]
+    async fn ac5_a_user_without_email_adds_one_and_the_code_goes_to_it() {
+        let user = jose();
+        let setup = setup(vec![user.clone()]);
+
+        let change = setup
+            .usecase
+            .handle(&user_caller(user.id()), email(" Jose@Example.com "))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(change.channel(), Channel::Email);
+        assert_eq!(change.destination(), "jose@example.com");
+        assert_eq!(setup.users.stored(user.id()), Some(user.clone()));
+        let event: ContactChangeRequested = decode(&setup.changes.events()[0]);
+        assert_eq!(event.user_id, user.id());
+        assert_eq!(event.channel, Channel::Email);
+        assert_eq!(event.destination, "jose@example.com");
+    }
+
+    #[tokio::test]
+    async fn ac5_an_email_of_another_user_is_contact_in_use_for_a_user_without_one() {
+        let (user, other) = (jose(), ana());
+        let setup = setup(vec![user.clone(), other]);
+
+        assert_rule(
+            setup
+                .usecase
+                .handle(&user_caller(user.id()), email("ana@example.com"))
+                .await,
+            "contact_in_use",
+        );
+        assert!(setup.changes.all().is_empty());
     }
 
     #[tokio::test]

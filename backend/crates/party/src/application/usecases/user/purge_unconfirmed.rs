@@ -71,12 +71,13 @@ mod tests {
         User::restore(UserRecord {
             id: user.id(),
             name: user.name().to_string(),
-            email: user.email().clone(),
+            email: user.email().cloned(),
             phone: user.phone().clone(),
             document: user.document().clone(),
             confirmed_at: confirmed.then_some(created_at),
             created_at,
             deleted_at: None,
+            replacements: Vec::new(),
         })
         .unwrap()
     }
@@ -237,7 +238,7 @@ mod tests {
             &crate::application::usecases::fixtures::anonymous(),
             crate::application::usecases::user::register::RegisterUserRequest {
                 name: "Ana".to_string(),
-                email: "ana@example.com".to_string(),
+                email: Some("ana@example.com".to_string()),
                 phone: "+5514999999999".to_string(),
                 document: "52998224725".to_string(),
                 confirmation_channel: shared_kernel::value_objects::Channel::Email,

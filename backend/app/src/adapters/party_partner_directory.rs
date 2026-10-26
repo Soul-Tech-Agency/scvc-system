@@ -124,6 +124,39 @@ fn payment_account(account: party::PaymentAccountSummary) -> finance::PartnerPay
     }
 }
 
+#[async_trait]
+impl staff::PartnerDirectory for PartyPartnerDirectory {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, staff::DirectoryPartner>, UseCaseError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut types: HashMap<Uuid, _> = party::find_partners(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|partner| (partner.id, partner.types))
+            .collect();
+        Ok(party::find_partner_details(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .filter_map(|partner| {
+                let types = types.remove(&partner.id)?;
+                Some((
+                    partner.id,
+                    staff::DirectoryPartner {
+                        name: partner.name,
+                        document: partner.document.as_str().to_string(),
+                        types,
+                    },
+                ))
+            })
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use inventory::PartnerDirectory;
@@ -351,5 +384,37 @@ mod tests {
             })
         );
         assert_eq!(accounts[&pedro].holder, None);
+    }
+
+    #[sqlx::test]
+    async fn staff_finds_only_the_partners_of_the_company_it_receives(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, ana, "11.444.777/0001-61").await;
+        let ours = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
+        let theirs = partner_of(&pool, ana, other_company, "Maria Souza", "11144477735").await;
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let found =
+            staff::PartnerDirectory::find(&directory, company_id, &[ours, theirs, Uuid::now_v7()])
+                .await
+                .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found[&ours],
+            staff::DirectoryPartner {
+                name: "João da Silva".to_string(),
+                document: "39053344705".to_string(),
+                types: vec![shared_kernel::value_objects::PartnerType::Producer],
+            }
+        );
+        assert!(
+            staff::PartnerDirectory::find(&directory, other_company, &[ours])
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 }

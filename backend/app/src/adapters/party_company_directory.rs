@@ -38,6 +38,23 @@ impl fiscal::CompanyDirectory for PartyCompanyDirectory {
     }
 }
 
+#[async_trait]
+impl staff::CompanyDirectory for PartyCompanyDirectory {
+    async fn find(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Option<staff::DirectoryCompany>, UseCaseError> {
+        Ok(party::find_companies(&self.pool, &[company_id])
+            .await?
+            .into_iter()
+            .find(|company| company.id == company_id)
+            .map(|company| staff::DirectoryCompany {
+                name: company.name,
+                document: company.document.as_str().to_string(),
+            }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use inventory::CompanyDirectory;
@@ -81,5 +98,30 @@ mod tests {
 
         assert_eq!(documents.len(), 1);
         assert_eq!(documents[&matriz].as_str(), "11222333000181");
+    }
+
+    #[sqlx::test]
+    async fn staff_gets_only_the_company_it_asks_for(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let matriz = company_of(&pool, ana, "11.222.333/0001-81").await;
+        company_of(&pool, ana, "11.444.777/0001-61").await;
+        let directory = PartyCompanyDirectory::new(pool);
+
+        assert_eq!(
+            staff::CompanyDirectory::find(&directory, matriz)
+                .await
+                .unwrap(),
+            Some(staff::DirectoryCompany {
+                name: "Cerealista".to_string(),
+                document: "11222333000181".to_string(),
+            })
+        );
+        assert_eq!(
+            staff::CompanyDirectory::find(&directory, Uuid::now_v7())
+                .await
+                .unwrap(),
+            None
+        );
     }
 }

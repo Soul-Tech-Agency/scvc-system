@@ -173,7 +173,7 @@ mod tests {
             purpose,
             None,
             Channel::Email,
-            user.email.as_str(),
+            user.email.as_ref().unwrap().as_str(),
             code_secret().hash(&Code::parse(code).unwrap()),
         )
         .unwrap()

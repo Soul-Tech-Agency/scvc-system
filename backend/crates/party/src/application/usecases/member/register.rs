@@ -108,7 +108,7 @@ mod tests {
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
     use crate::application::repositories::fakes::user_repository::FakeUserRepository;
     use crate::application::usecases::fixtures::{
-        ana, bruno, catalog, company_owned_by, decode, owner_of, permissions, restricted_in,
+        ana, bruno, catalog, company_owned_by, decode, jose, owner_of, permissions, restricted_in,
         unconfirmed_user,
     };
     use crate::enterprise::entities::company::Company;
@@ -206,6 +206,28 @@ mod tests {
             .data;
 
         assert_eq!(member.user_id(), s.ana.id());
+    }
+
+    #[tokio::test]
+    async fn ac6_adds_a_user_without_email_by_his_phone_and_tells_him() {
+        let jose = jose();
+        let s = setup_with(vec![jose.clone()], vec![]);
+
+        let member = s
+            .usecase
+            .handle(
+                &owner_of(&s.company, s.owner.id()),
+                request("(14) 96666-6666", Role::Restricted, &[]),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(member.user_id(), jose.id());
+        let stored = s.companies.stored(s.company.id()).unwrap();
+        assert_eq!(stored.active_member_of(jose.id()), Some(&member));
+        let added = decode::<MemberAdded>(&s.companies.events()[0]);
+        assert_eq!(added.user_id, jose.id());
     }
 
     #[tokio::test]

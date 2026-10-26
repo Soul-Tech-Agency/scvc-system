@@ -9,6 +9,7 @@ pub mod request_contact_change;
 pub mod update;
 
 use serde_json::json;
+use shared_kernel::value_objects::Email;
 
 use super::require_system;
 use crate::enterprise::entities::contact_change::ContactChange;
@@ -32,7 +33,7 @@ fn user_json(user: &User) -> serde_json::Value {
     json!({
         "id": user.id(),
         "name": user.name(),
-        "email": user.email().as_str(),
+        "email": user.email().map(Email::as_str),
         "phone": user.phone().as_str(),
         "document": user.document().as_str(),
         "confirmed_at": user.confirmed_at(),
@@ -70,6 +71,14 @@ mod tests {
         assert_eq!(CONTACT_CHANGE_PERSONAL_FIELDS, ["/destination"]);
         assert_eq!(json.pointer("/destination").unwrap(), "nova@example.com");
         assert_eq!(json["channel"], "email");
+    }
+
+    #[test]
+    fn a_user_without_email_is_audited_with_a_null_email() {
+        let json = user_json(&crate::application::usecases::fixtures::jose());
+
+        assert!(json["email"].is_null());
+        assert_eq!(json["phone"], "+5514966666666");
     }
 
     #[test]

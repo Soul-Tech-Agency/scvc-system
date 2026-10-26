@@ -16,18 +16,24 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 | confirmed_at | `Option<DateTime<Utc>>` | set when the user confirms the sign-up code (event `UserConfirmed`); `None` while unconfirmed |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
+| replacements | `Vec<DateTime<Utc>>` | for an unconfirmed user that replaced others (see Unconfirmed users): when each replacement of its document happened in the last hour, its own included; empty otherwise |
 
 **Unconfirmed users:** they can't log in, be members, or create companies. A daily job (`purge_unconfirmed`) purges the users not confirmed within 24 hours, which frees their e-mail, phone, and document.
 
 **A new sign-up replaces an unconfirmed one with the same document.** Someone who typed a wrong phone (or e-mail) never gets the code, and without this rule his CPF would stay taken for 24 hours. So a sign-up whose document belongs to an unconfirmed user replaces that user, in one transaction:
 
-- `party` purges the unconfirmed user, as `purge_unconfirmed` does, publishing `UserPurged` (so `auth` deletes his codes and tries).
+- `party` purges the unconfirmed user, as `purge_unconfirmed` does, publishing `UserPurged` (so `auth` expires his codes and deletes his tries; the codes stay until `auth`'s cleanup, so the limits per destination still count them, see Security rules in `crates/auth/docs/codes-and-security.md`).
 - It then registers the new one, publishing `UserRegistered`.
 - The replaced user's e-mail and phone don't count against the new sign-up. Every other user's still do (`email_in_use`, `phone_in_use`).
 - A confirmed user's document still answers `document_in_use`.
 - Audit: `party.user.purge` of the replaced user (actor `Anonymous`, the replaced user in `subject_ids`), then `party.user.register`.
 - A code sent for the replaced account no longer works: its contact now finds no user, or the new one, whose newest code is the one checked.
-- Known risk, accepted: someone who knows a person's CPF can replace that person's pending sign-up, as he could already hold the CPF for 24 hours. A confirmed account is never touched. The new user starts `auth`'s per-user caps from zero, but the limits per destination and `app`'s per-IP budget on `POST /users` still hold.
+- At most 3 replacements per document in any rolling hour. The new user carries the times of the replacements of the last hour, its own included (`replacements`); a sign-up that would be the 4th answers 429 `too_many_sign_ups` and changes nothing. Without this cap, each replacement would start a new user, and repeated sign-ups could send codes to one phone without end.
+
+**Known risks** (accepted):
+
+- Someone who knows a person's CPF can take it while that person's sign-up is pending: he replaces the pending sign-up with his own contacts, as he could already hold the CPF for 24 hours by signing up first. A confirmed account is never touched. The new user starts `auth`'s per-user caps from zero, but the limits per destination, the cap of replacements, and `app`'s per-IP budget on `POST /users` still hold.
+- The same person can use the 3 replacements of an hour, so the owner of the CPF gets `too_many_sign_ups` for up to an hour.
 
 ### ContactChange
 
@@ -81,6 +87,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 | `email_in_use` | 409 | Este e-mail já está em uso por outra conta. | sign-up with the e-mail of a user not removed |
 | `phone_in_use` | 409 | Este telefone já está em uso por outra conta. | sign-up with the phone of a user not removed |
 | `document_in_use` | 409 | Este CPF ou CNPJ já está em uso por outra conta. | sign-up with the document of a confirmed user not removed (an unconfirmed one is replaced) |
+| `too_many_sign_ups` | 429 | Muitos cadastros com este CPF ou CNPJ. Tente de novo em uma hora. | sign-up that would be the 4th replacement of an unconfirmed user with the same document in the last hour (see Unconfirmed users) |
 | `contact_unchanged` | 422 | Este já é o seu contato atual. | `request_contact_change` with the user's current e-mail or phone |
 | `contact_in_use` | 422 | Este e-mail ou telefone já está em uso por outra conta. | `request_contact_change` with the e-mail or phone of another user not removed (unconfirmed ones included) |
 
@@ -110,5 +117,5 @@ All tables live in the `party` schema (see Migrations in `backend/docs/database.
 
 | Table | Description |
 |---|---|
-| `party.users` | users; `email` is nullable (it was `NOT NULL` until accounts without e-mail; dropping the constraint only widens it), and its unique index lets several users have none |
+| `party.users` | users; `email` is nullable (it was `NOT NULL` until accounts without e-mail; dropping the constraint only widens it), and its unique index lets several users have none; `replacements` is a `TIMESTAMPTZ[]`, empty by default |
 | `party.contact_changes` | pending contact changes; unique `(user_id, channel)`, so a new request replaces the pending one (an upsert); `user_id` references `party.users` with `ON DELETE CASCADE`, so purging a user deletes their pending changes |

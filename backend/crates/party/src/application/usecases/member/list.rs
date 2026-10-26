@@ -64,7 +64,7 @@ mod tests {
         MemberDetails {
             member: member.clone(),
             name: user.name().to_string(),
-            email: user.email().clone(),
+            email: user.email().cloned(),
             phone: user.phone().clone(),
         }
     }
@@ -105,7 +105,7 @@ mod tests {
 
         let ids: Vec<Uuid> = response.data.iter().map(|row| row.member.id()).collect();
         assert_eq!(ids, [joined.id(), company.members()[0].id()]);
-        assert_eq!(response.data[0].email, *ana.email());
+        assert_eq!(response.data[0].email.as_ref(), ana.email());
         assert_eq!(response.meta.total, 2);
         assert_eq!(response.meta.per_page, 20);
     }

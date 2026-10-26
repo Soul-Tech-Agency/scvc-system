@@ -1,0 +1,129 @@
+use std::collections::{HashMap, HashSet};
+
+use async_trait::async_trait;
+use shared_kernel::UseCaseError;
+use sqlx::PgPool;
+use tasks::Person;
+use uuid::Uuid;
+
+pub struct PartyMemberDirectory {
+    pool: PgPool,
+}
+
+impl PartyMemberDirectory {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    async fn names_of_members(
+        &self,
+        company_id: Uuid,
+        user_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        if user_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(party::find_member_contacts(&self.pool, company_id)
+            .await?
+            .into_iter()
+            .filter(|member| user_ids.contains(&member.user_id))
+            .map(|member| (member.user_id, member.name))
+            .collect())
+    }
+}
+
+#[async_trait]
+impl tasks::MemberDirectory for PartyMemberDirectory {
+    async fn members(
+        &self,
+        company_id: Uuid,
+        user_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, UseCaseError> {
+        Ok(self
+            .names_of_members(company_id, user_ids)
+            .await?
+            .into_keys()
+            .collect())
+    }
+
+    async fn people(
+        &self,
+        company_id: Uuid,
+        user_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Person>, UseCaseError> {
+        let mut names = self.names_of_members(company_id, user_ids).await?;
+        Ok(user_ids
+            .iter()
+            .map(|user_id| {
+                let name = names.remove(user_id);
+                let member = name.is_some();
+                (*user_id, Person { name, member })
+            })
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tasks::MemberDirectory;
+
+    use super::*;
+    use crate::adapters::testing::{add_member, company_of, sign_up};
+
+    #[sqlx::test]
+    async fn answers_only_the_members_of_the_company_it_receives(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let bruno = sign_up(&pool, "bruno@example.com", "+5514988888888", "39053344705").await;
+        let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, carla, "11.444.777/0001-61").await;
+        add_member(&pool, ana, company_id, "bruno@example.com", &[]).await;
+        let directory = PartyMemberDirectory::new(pool);
+
+        let members = directory
+            .members(company_id, &[ana, bruno, carla, Uuid::now_v7()])
+            .await
+            .unwrap();
+        assert_eq!(members, HashSet::from([ana, bruno]));
+        assert_eq!(
+            directory
+                .members(other_company, &[ana, bruno])
+                .await
+                .unwrap(),
+            HashSet::new()
+        );
+        assert!(directory.members(company_id, &[]).await.unwrap().is_empty());
+    }
+
+    #[sqlx::test]
+    async fn people_holds_only_names_and_never_names_someone_outside_the_company(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, carla, "11.444.777/0001-61").await;
+        let unknown = Uuid::now_v7();
+        let directory = PartyMemberDirectory::new(pool);
+
+        let people = directory
+            .people(company_id, &[ana, carla, unknown])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            people[&ana],
+            Person {
+                name: Some("Pessoa".to_string()),
+                member: true
+            }
+        );
+        assert_eq!(people[&carla], Person::default());
+        assert_eq!(people[&unknown], Person::default());
+        let other = directory.people(other_company, &[ana]).await.unwrap();
+        assert_eq!(other[&ana], Person::default());
+        let printed = format!("{people:?}");
+        assert!(!printed.contains("example.com"));
+        assert!(!printed.contains("5514"));
+    }
+}

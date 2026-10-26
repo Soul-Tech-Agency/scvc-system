@@ -91,7 +91,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(by_email, by_phone);
-        assert_eq!(by_email.email.as_str(), "ana@example.com");
+        assert_eq!(by_email.email.as_ref().unwrap().as_str(), "ana@example.com");
         assert_eq!(by_email.phone.as_str(), "+5514999999999");
         assert!(!by_email.confirmed);
     }

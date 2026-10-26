@@ -7,13 +7,17 @@ pub mod payment_account_repository;
 pub mod queries;
 pub mod user_repository;
 
-use shared_kernel::value_objects::Permission;
+use shared_kernel::value_objects::{Email, Permission};
 use shared_kernel::{DomainError, RepositoryError};
 
 const INBOX: &str = "party.inbox";
 
 fn corrupt(error: DomainError) -> RepositoryError {
     RepositoryError::Unexpected(Box::new(error))
+}
+
+fn stored_email(email: Option<&str>) -> Result<Option<Email>, RepositoryError> {
+    email.map(Email::new).transpose().map_err(corrupt)
 }
 
 fn stored_permission(value: &str) -> Result<Permission, DomainError> {
@@ -260,7 +264,7 @@ mod tests {
         assert!(
             repository
                 .find_by_contact(&crate::enterprise::value_objects::contact::Contact::Email(
-                    first.email().clone()
+                    first.email().unwrap().clone()
                 ))
                 .await
                 .unwrap()

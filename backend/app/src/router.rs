@@ -14,7 +14,7 @@ use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
     InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
-    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMembershipDirectory,
+    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
     PartyPartnerDirectory, PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
@@ -110,6 +110,8 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .chain(weighing::PERMISSIONS)
         .chain(finance::PERMISSIONS)
         .chain(fiscal::PERMISSIONS)
+        .chain(tasks::PERMISSIONS)
+        .chain(staff::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
         .copied()
         .collect()
@@ -154,20 +156,36 @@ fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
                 partners.clone(),
                 products.clone(),
                 harvests.clone(),
-                memberships,
+                memberships.clone(),
             ),
             weighing::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
             finance::router(
                 pool.clone(),
-                partners,
+                partners.clone(),
                 products,
                 harvests,
                 Arc::new(WeighingTicketDirectory::new(pool.clone())),
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            tasks::router(
+                pool.clone(),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+            ),
+            tasks::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            staff::router(
+                pool.clone(),
+                partners.clone(),
+                memberships.clone(),
+                Arc::new(PartyCompanyDirectory::new(pool.clone())),
+            ),
+            staff::COMPANY_KINDS,
         ))
         .merge(data_export::router(
             pool.clone(),
@@ -736,6 +754,8 @@ mod tests {
                 + weighing::PERMISSIONS.len()
                 + finance::PERMISSIONS.len()
                 + fiscal::PERMISSIONS.len()
+                + tasks::PERMISSIONS.len()
+                + staff::PERMISSIONS.len()
                 + data_export::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
@@ -796,6 +816,8 @@ mod tests {
             weighing::migrate(&pool).await.unwrap();
             finance::migrate(&pool).await.unwrap();
             fiscal::migrate(&pool).await.unwrap();
+            tasks::migrate(&pool).await.unwrap();
+            staff::migrate(&pool).await.unwrap();
             data_export::migrate(&pool).await.unwrap();
             let config = config(Environment::Production);
             let gateways = gateways();
@@ -2116,6 +2138,63 @@ mod tests {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
+    #[sqlx::test]
+    async fn the_tasks_and_staff_routes_need_an_allowed_origin_and_a_company_of_the_user(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+
+        for uri in ["/areas", "/employees"] {
+            for origin in [None, Some("https://evil.example.com")] {
+                let mut builder = Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("cookie", format!("session={token}"))
+                    .header("x-company-id", &company)
+                    .header("content-type", "application/json");
+                if let Some(origin) = origin {
+                    builder = builder.header("origin", origin);
+                }
+                let response = api
+                    .router
+                    .clone()
+                    .oneshot(builder.body(Body::from(r#"{"name":"Barracão"}"#)).unwrap())
+                    .await
+                    .unwrap();
+
+                assert_eq!(response.status(), StatusCode::FORBIDDEN, "{uri} {origin:?}");
+            }
+            let foreign = Uuid::now_v7().to_string();
+            let (status, _, body) = api
+                .call("GET", uri, Some(&token), Some(&foreign), None)
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(body["error"]["code"], "forbidden", "{uri}");
+            let (status, _, _) = api
+                .call("GET", uri, Some(&token), Some("not-a-uuid"), None)
+                .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        }
+        let areas: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks.areas")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(areas, 0);
+
+        let (status, _, area) = api
+            .call(
+                "POST",
+                "/areas",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "Barracão" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{area}");
+    }
+
     fn session_cookie(headers: &axum::http::HeaderMap) -> String {
         headers["set-cookie"]
             .to_str()
@@ -2616,7 +2695,7 @@ mod tests {
         let tables: Vec<String> = sqlx::query_scalar(
             "SELECT table_schema || '.' || table_name FROM information_schema.columns
              WHERE column_name = 'company_id'
-               AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal')
+               AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks', 'staff')
              ORDER BY 1",
         )
         .fetch_all(pool)
@@ -2683,6 +2762,36 @@ mod tests {
                 .await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
         }
+        let (status, _, worker) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "name": "Funcionário da Boa Safra",
+                    "phone": "(14) 98888-6666",
+                    "document": "123.456.789-09",
+                    "types": ["employee"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{worker}");
+        let (status, _, employee) = api
+            .call(
+                "POST",
+                "/employees",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "partner_id": worker["data"]["id"],
+                    "kind": "registered",
+                    "job_title": "Operador de secador",
+                    "admitted_on": "2026-01-05"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{employee}");
         let created = [
             (
                 "/products",
@@ -2700,6 +2809,7 @@ mod tests {
                 "/accounts",
                 json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-09-01" }),
             ),
+            ("/areas", json!({ "name": "Barracão" })),
         ];
         for (path, body) in created {
             let (status, _, answer) = api
@@ -2736,6 +2846,8 @@ mod tests {
                 .any(|(table, _)| table == "finance.accounts")
         );
         assert!(own_rows.iter().any(|(table, _)| table == "fiscal.profiles"));
+        assert!(own_rows.iter().any(|(table, _)| table == "tasks.areas"));
+        assert!(own_rows.iter().any(|(table, _)| table == "staff.employees"));
 
         let (status, _, requested) = api
             .call(
@@ -2906,6 +3018,8 @@ mod tests {
                 "balanca",
                 "financeiro",
                 "fiscal",
+                "tarefas",
+                "funcionarios",
                 "auditoria",
                 "LEIA-ME.txt"
             ]
@@ -2917,6 +3031,8 @@ mod tests {
             "balanca/balancas.csv",
             "financeiro/contas.csv",
             "fiscal/perfil_fiscal.csv",
+            "tarefas/areas.csv",
+            "funcionarios/funcionarios.csv",
         ] {
             assert!(entries.contains(&file.to_string()), "{file}");
         }
@@ -3770,7 +3886,9 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_scale_exists_only_for_grain_merchants_and_finance_for_both_kinds(pool: PgPool) {
+    async fn the_scale_exists_only_for_grain_merchants_and_finance_tasks_and_staff_for_both_kinds(
+        pool: PgPool,
+    ) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
         let grain_merchant = api.company_of(&token).await;
@@ -3799,11 +3917,28 @@ mod tests {
         let (accounts_of_farm, _, _) = api
             .call("GET", "/accounts", Some(&token), Some(&farm), None)
             .await;
+        let (areas_of_merchant, _, _) = api
+            .call("GET", "/areas", Some(&token), Some(&grain_merchant), None)
+            .await;
+        let (areas_of_farm, _, _) = api
+            .call("GET", "/areas", Some(&token), Some(&farm), None)
+            .await;
+        let (employees_of_farm, _, _) = api
+            .call("GET", "/employees", Some(&token), Some(&farm), None)
+            .await;
+        let (employees_of_anonymous, _, _) =
+            api.call("GET", "/employees", None, Some(&farm), None).await;
+        let (areas_of_anonymous, _, _) = api.call("GET", "/areas", None, Some(&farm), None).await;
 
         assert_eq!(scales_of_merchant, StatusCode::OK);
         assert_eq!(scales_of_farm, StatusCode::NOT_FOUND);
         assert_eq!(scales_body["error"]["code"], "not_found");
         assert_eq!(accounts_of_farm, StatusCode::OK);
+        assert_eq!(areas_of_merchant, StatusCode::OK);
+        assert_eq!(areas_of_farm, StatusCode::OK);
+        assert_eq!(areas_of_anonymous, StatusCode::UNAUTHORIZED);
+        assert_eq!(employees_of_farm, StatusCode::OK);
+        assert_eq!(employees_of_anonymous, StatusCode::UNAUTHORIZED);
     }
 
     #[sqlx::test]

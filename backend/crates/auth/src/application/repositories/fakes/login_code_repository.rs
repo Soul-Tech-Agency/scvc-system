@@ -133,6 +133,18 @@ impl FakeLoginCodeRepository {
         (before - codes.len()) as i64
     }
 
+    pub fn expire_where(&self, condition: impl Fn(&LoginCode) -> bool, at: DateTime<Utc>) {
+        for code in self
+            .codes
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .filter(|code| condition(code))
+        {
+            code.expire(at);
+        }
+    }
+
     fn record(&self, action: &ActionPerformed, events: &[EventEnvelope]) {
         self.actions.lock().unwrap().push(action.clone());
         self.events.lock().unwrap().extend_from_slice(events);

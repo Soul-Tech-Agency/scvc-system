@@ -72,7 +72,7 @@ pub fn secret(byte: u8) -> Secret {
 pub fn directory_user(email: &str, phone: &str, confirmed: bool) -> DirectoryUser {
     DirectoryUser {
         id: Uuid::now_v7(),
-        email: Email::new(email).unwrap(),
+        email: Some(Email::new(email).unwrap()),
         phone: Phone::new(phone).unwrap(),
         confirmed,
     }
