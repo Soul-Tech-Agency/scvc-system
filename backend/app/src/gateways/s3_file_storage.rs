@@ -595,6 +595,7 @@ mod tests {
                 return refused();
             }
             let prefix = query.get("prefix").cloned().unwrap_or_default();
+            let ignores_prefix = s3.fails("ListObjectsV2 prefix");
             let max: usize = query["max-keys"].parse().unwrap();
             let start: usize = query
                 .get("continuation-token")
@@ -604,7 +605,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .keys()
-                .filter(|key| key.starts_with(&prefix))
+                .filter(|key| ignores_prefix || key.starts_with(&prefix))
                 .cloned()
                 .collect();
             keys.sort();
@@ -1296,6 +1297,27 @@ mod tests {
             );
         }
         assert!(s3.received().is_empty());
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_never_deletes_a_listed_key_outside_the_company_folder() {
+        let (address, s3) = fake_s3().await;
+        let ours = format!("{COMPANY_FOLDER}1");
+        let other = "tasks/0192f1c2-7a3b-7c4d-8e5f-60718293a4b6/1";
+        for key in [ours.as_str(), other, KEY] {
+            insert(&s3, key);
+        }
+        s3.fail("ListObjectsV2 prefix");
+
+        let deleted = storage(address, 10)
+            .delete_prefix(COMPANY_FOLDER)
+            .await
+            .unwrap();
+
+        assert_eq!(deleted, 1);
+        let mut left: Vec<String> = s3.objects.lock().unwrap().keys().cloned().collect();
+        left.sort();
+        assert_eq!(left, [KEY.to_string(), other.to_string()]);
     }
 
     #[tokio::test]

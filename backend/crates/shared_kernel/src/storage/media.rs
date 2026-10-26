@@ -163,6 +163,16 @@ mod tests {
     }
 
     #[test]
+    fn every_documented_video_brand_is_read_as_mp4() {
+        for brand in [
+            b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1",
+            b"M4V ", b"MSNV", b"dash", b"mmp4",
+        ] {
+            assert_eq!(MediaType::sniff(&ftyp(brand)).unwrap(), MediaType::Mp4);
+        }
+    }
+
+    #[test]
     fn a_pdf_named_as_a_photo_is_refused() {
         let error = MediaType::sniff(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3").unwrap_err();
 
