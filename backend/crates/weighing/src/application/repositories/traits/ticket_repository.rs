@@ -147,6 +147,12 @@ pub trait TicketRepository: Send + Sync {
         admit: &Admit<'_>,
     ) -> Result<Ticket, RepositoryError>;
 
+    async fn resend(
+        &self,
+        candidates: &TicketAliases,
+        apply: &Admit<'_>,
+    ) -> Result<Ticket, RepositoryError>;
+
     async fn save(
         &self,
         ticket: &Ticket,

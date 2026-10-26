@@ -102,4 +102,5 @@ Each topic file lists the tables of its subject.
 
 ## Pending (do not implement until defined)
 
+
 - **Subjects of a `register` record linked later.** A ticket's `register` record has no subjects when its participants are linked to partners only later (scales create aliases unlinked), so a partner purge never anonymizes the plates and names in that record. Should there be a rule for it? Until decided, `subject_ids` are taken from the links at the time of the record, and linking an alias later never changes past audit records.

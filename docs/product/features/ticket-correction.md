@@ -6,7 +6,7 @@ Rules: [weighing, Correcting a ticket](../../../backend/crates/weighing/docs/cor
 
 ## Problem
 
-The scale operator makes mistakes: picks producer code 15 instead of 87, types a tare by hand, forgets a plate. Until now a ticket was final, and a resend with other data was refused. The user decided: "Sim, pode corrigir um ticket depois de registrado", with a reason for every correction and a "Corrigido" mark on the ticket.
+The scale operator makes mistakes: picks producer code 15 instead of 87, types a tare by hand, forgets a plate. Until now a ticket was final, and a resend with other data was refused (since [stock-final-weight, slice 2](stock-final-weight.md#slice-2-the-scales-resend-updates-the-ticket) the resend updates it). The user decided: "Sim, pode corrigir um ticket depois de registrado", with a reason for every correction and a "Corrigido" mark on the ticket.
 
 ## User stories
 
@@ -28,7 +28,7 @@ Each points to [weighing, Correcting a ticket](../../../backend/crates/weighing/
 - **AC-8** Given a correction that breaks a rule of `register` (gross below tare, second weighing before the first, discounts above the net weight), then 422 `invalid` and nothing changes.
 - **AC-9** Given a request that changes nothing, then 422 `ticket_unchanged`, and no correction is recorded.
 - **AC-10** Given a corrected ticket, when the scale resends the ticket exactly as it first sent it, then it gets the corrected ticket, unchanged, without an error ([Import](../../../backend/crates/weighing/docs/scales-and-import.md#import)).
-- **AC-11** Given any ticket, when the scale resends it with data that matches neither the first send nor the current ticket, then 409 `ticket_conflict`, and nothing changes.
+- **AC-11** (changed by [stock-final-weight, slice 2](stock-final-weight.md#slice-2-the-scales-resend-updates-the-ticket)) Given any ticket not removed, when the scale resends it with data that matches neither a version it sent nor the current ticket, then the ticket is updated with the entry "Corrigido pela balança", or 409 `ticket_in_stock` for a field that moves the stock while it is in the stock; 409 `ticket_conflict` stays for a removed ticket.
 - **AC-12** Given an integration key with `ticket:update`, when it calls the correction, then 403.
 - **AC-13** Given a removed ticket, then 404.
 - **AC-14** Every correction records `weighing.ticket.update` with the whole ticket before and after; participants' names and plates are personal data.
@@ -36,7 +36,7 @@ Each points to [weighing, Correcting a ticket](../../../backend/crates/weighing/
 
 ## Out of scope
 
-- The scale correcting a ticket by resending it: a resend never changes a ticket.
+- (Out of scope no more: the scale's resend updates the ticket, see stock-final-weight, slice 2.) The scale still has no correction route: it only resends.
 - Creating aliases by hand: only the scale creates them.
 - Changing a freight or a note already linked to the ticket: they keep their data.
 - A one-click "correct and repost" for posted tickets: the frontend can chain `revert`, `update`, and `repost`, but the reversal must finish first.
@@ -45,4 +45,4 @@ Each points to [weighing, Correcting a ticket](../../../backend/crates/weighing/
 
 - A reason is required, and corrected tickets show "Corrigido".
 - `ticket:update` is enough for every field, weights included; nothing is owner only.
-- A resend that conflicts stays `ticket_conflict`; a user corrects by hand.
+- A user may still correct by hand; a resend that changes the ticket updates it (stock-final-weight, slice 2).

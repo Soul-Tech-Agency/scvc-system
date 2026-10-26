@@ -223,7 +223,7 @@ async fn the_discount_weights_become_grams_and_nothing_else_changes(pool: PgPool
 
     let tickets_after = rows(
         &pool,
-        "SELECT (to_jsonb(t) - 'discount_weight_grams' - 'final_weight_grams')::text
+        "SELECT (to_jsonb(t) - 'discount_weight_grams' - 'final_weight_grams' - 'last_sent_fingerprint')::text
          FROM weighing.tickets t ORDER BY id",
     )
     .await;

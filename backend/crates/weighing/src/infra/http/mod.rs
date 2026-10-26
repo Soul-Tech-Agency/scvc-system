@@ -540,6 +540,9 @@ mod tests {
         let mut other = api.ticket();
         other["gross_weight_kg"] = json!(33100);
         let (conflict, error) = api.send(&scale["id"], other).await;
+        let mut plate = api.ticket();
+        plate["tractor_plate"] = json!("XYZ9A87");
+        let (updated, by_scale) = api.send(&scale["id"], plate).await;
         let (_, scales) = api.owner(Method::GET, "/scales", None).await;
 
         assert_eq!(status, StatusCode::OK);
@@ -553,7 +556,20 @@ mod tests {
         assert_eq!(again, StatusCode::OK);
         assert_eq!(resent["data"]["id"], ticket["data"]["id"]);
         assert_eq!(conflict, StatusCode::CONFLICT);
-        assert_eq!(error["error"]["code"], "ticket_conflict");
+        assert_eq!(error["error"]["code"], "ticket_in_stock");
+        assert_eq!(
+            error["error"]["message"],
+            "Desfaça o lançamento do ticket no estoque antes de reenviá-lo."
+        );
+        assert_eq!(updated, StatusCode::OK, "{by_scale}");
+        assert_eq!(by_scale["data"]["tractor_plate"], "XYZ9A87");
+        assert_eq!(by_scale["data"]["corrected"], true);
+        assert_eq!(by_scale["data"]["corrections"][0]["user_id"], Value::Null);
+        assert_eq!(by_scale["data"]["corrections"][0]["user_name"], Value::Null);
+        assert_eq!(
+            by_scale["data"]["corrections"][0]["reason"],
+            "Corrigido pela balança"
+        );
         assert!(scales["data"][0]["last_ticket_at"].is_string());
         assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 1);
     }

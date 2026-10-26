@@ -4,9 +4,9 @@
 
 A user corrects a ticket the scale sent wrong (a weight, a time, a plate, the producer or product code the operator picked, whether it is a pesagem avulsa) with `UpdateTicketUseCase` (`PATCH /tickets/{id}`, with only the fields that change).
 
-- Owner or `ticket:update`, and only a user: an integration key gets `UseCaseError::Forbidden`, because the scale never corrects a ticket (see `docs/scales-and-import.md`). A removed ticket is `NotFound`.
-- Every correction needs a `reason` ("Motivo da correção") and adds a `TicketCorrection` to the ticket, with who, when, the reason, and the fields changed. A ticket with corrections shows the "Corrigido" mark: `get` returns them, and `list` returns `corrected` (true with at least one) and filters by it. The values before and after stay in the audit. A request that changes nothing is `DomainError::Rule` with code `ticket_unchanged`.
-- Never change: `scale_id`, `external_id`, `sent_fingerprint`, and the stock fields (`stock_status` to `alerted_at`), which only Stock (`docs/stock.md`) changes.
+- Owner or `ticket:update`, and only a user: an integration key gets `UseCaseError::Forbidden`. The scale changes a ticket only by resending it (see Import in `docs/scales-and-import.md`), which records a correction without a user, "Corrigido pela balança". A removed ticket is `NotFound`.
+- Every correction needs a `reason` ("Motivo da correção") and adds a `TicketCorrection` to the ticket, with who, when, the reason, and the fields changed (a resend by the scale that changes it adds one without a user). A ticket with corrections shows the "Corrigido" mark: `get` returns them, and `list` returns `corrected` (true with at least one) and filters by it. The values before and after stay in the audit. A request that changes nothing is `DomainError::Rule` with code `ticket_unchanged`.
+- Never change: `scale_id`, `external_id`, `sent_fingerprint` (`last_sent_fingerprint` changes only on the scale's resend), and the stock fields (`stock_status` to `alerted_at`), which only Stock (`docs/stock.md`) changes.
 - **Fields that don't move the stock**, in any status: `scale_code`, `first_weighing_at`, `tractor_plate`, `trailer_plates`, and the `Carrier`, `Driver`, and `GrainMerchant` participants.
 - **Fields that move the stock**, only while the ticket isn't in the stock (`Skipped`, `AwaitingLinks`, `Rejected`, or `Reverted`): `direction`, `tare_weight_kg`, `gross_weight_kg`, `discounts` (the stock takes the final weight, see Stock in `docs/stock.md`), `second_weighing_at`, `product`, the `Producer` and `Customer` participants, and `third_party`. Otherwise it is `DomainError::Rule` with code `ticket_in_stock` ("Desfaça o lançamento do ticket no estoque antes de corrigir este campo."), and the user `revert`s the ticket first.
 - The product and each participant change by choosing another alias of the ticket's scale (of the same partner type, for a participant), or are removed (`null`); the ticket takes the alias's current name. An alias of another scale is `NotFound`. Aliases are still created only by the scale. `discounts` is sent whole: the new list, each with a discount alias of the ticket's scale.
@@ -25,7 +25,7 @@ A user's correction of a ticket. Exists only inside a `Ticket`; never changed or
 | Field | Type | Rules |
 |---|---|---|
 | corrected_at | `DateTime<Utc>` | set in `new` |
-| user_id | `Uuid` | the user who corrected it |
+| user_id | `Option<Uuid>` | the user who corrected it; none for the scale's resend, whose reason is "Corrigido pela balança" |
 | reason | `String` | required, 3 to 500 characters after trimming (`DomainError::Invalid` with field `reason`) |
 | fields | `Vec<String>` | the names of the fields it changed (e.g., `gross_weight_kg`, `participants.producer`) |
 
@@ -44,4 +44,4 @@ A user's correction of a ticket. Exists only inside a `Ticket`; never changed or
 
 | Table | Description |
 |---|---|
-| `weighing.ticket_corrections` | the corrections of each ticket; primary key `(ticket_id, corrected_at)`; `fields` is a non-empty `TEXT[]` |
+| `weighing.ticket_corrections` | the corrections of each ticket; primary key `(ticket_id, corrected_at)`; `fields` is a non-empty `TEXT[]`; `user_id` is `NULL` for the scale's resend |

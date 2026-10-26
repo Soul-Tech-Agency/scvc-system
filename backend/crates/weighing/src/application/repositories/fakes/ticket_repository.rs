@@ -303,6 +303,37 @@ impl TicketRepository for FakeStore {
         Ok(admission.ticket)
     }
 
+    async fn resend(
+        &self,
+        candidates: &TicketAliases,
+        apply: &Admit<'_>,
+    ) -> Result<Ticket, RepositoryError> {
+        let snapshot = (
+            self.product_aliases.lock().unwrap().clone(),
+            self.participant_aliases.lock().unwrap().clone(),
+            self.discount_aliases.lock().unwrap().clone(),
+        );
+        let rollback = || {
+            *self.product_aliases.lock().unwrap() = snapshot.0.clone();
+            *self.participant_aliases.lock().unwrap() = snapshot.1.clone();
+            *self.discount_aliases.lock().unwrap() = snapshot.2.clone();
+        };
+        let resolved = self.resolve(candidates);
+        let admission = match apply(&resolved) {
+            Ok(admission) => admission,
+            Err(error) => {
+                rollback();
+                return Err(RepositoryError::Unexpected(Box::new(error)));
+            }
+        };
+        if let Err(error) = self.store_ticket(&admission.ticket) {
+            rollback();
+            return Err(error);
+        }
+        self.record(&admission.action, &admission.events);
+        Ok(admission.ticket)
+    }
+
     async fn save(
         &self,
         ticket: &Ticket,

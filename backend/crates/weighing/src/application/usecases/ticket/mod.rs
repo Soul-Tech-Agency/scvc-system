@@ -235,7 +235,7 @@ impl TicketLabels {
                     ticket
                         .corrections()
                         .iter()
-                        .map(|correction| correction.user_id())
+                        .filter_map(|correction| correction.user_id())
                 })
                 .chain(scales.values().map(Scale::responsible_user_id)),
         );

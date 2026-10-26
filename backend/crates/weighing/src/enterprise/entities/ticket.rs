@@ -33,6 +33,8 @@ pub const PARTNER_TYPES: [PartnerType; 5] = [
 const IN_STOCK_CORRECTION: &str =
     "Desfaça o lançamento do ticket no estoque antes de corrigir este campo.";
 const IN_STOCK_REMOVAL: &str = "Desfaça o lançamento do ticket no estoque antes de removê-lo.";
+const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
+pub const SCALE_RESEND_REASON: &str = "Corrigido pela balança";
 
 fn rule(code: &'static str, message: &str) -> DomainError {
     DomainError::Rule {
@@ -164,7 +166,7 @@ impl Discount {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketCorrection {
     corrected_at: DateTime<Utc>,
-    user_id: Uuid,
+    user_id: Option<Uuid>,
     reason: String,
     fields: Vec<String>,
 }
@@ -172,7 +174,7 @@ pub struct TicketCorrection {
 impl TicketCorrection {
     pub fn restore(
         corrected_at: DateTime<Utc>,
-        user_id: Uuid,
+        user_id: Option<Uuid>,
         reason: &str,
         fields: Vec<String>,
     ) -> Result<Self, DomainError> {
@@ -194,7 +196,7 @@ impl TicketCorrection {
         self.corrected_at
     }
 
-    pub fn user_id(&self) -> Uuid {
+    pub fn user_id(&self) -> Option<Uuid> {
         self.user_id
     }
 
@@ -348,6 +350,7 @@ pub struct TicketRecord {
     pub discounts: Vec<Discount>,
     pub third_party: bool,
     pub sent_fingerprint: String,
+    pub last_sent_fingerprint: Option<String>,
     pub corrections: Vec<TicketCorrection>,
     pub stock: TicketStock,
     pub created_at: DateTime<Utc>,
@@ -395,6 +398,7 @@ pub struct Ticket {
     discounts: Vec<Discount>,
     third_party: bool,
     sent_fingerprint: String,
+    last_sent_fingerprint: Option<String>,
     corrections: Vec<TicketCorrection>,
     stock: TicketStock,
     created_at: DateTime<Utc>,
@@ -470,6 +474,7 @@ impl Ticket {
             discounts: draft.discounts,
             third_party: draft.third_party,
             sent_fingerprint: draft.sent_fingerprint,
+            last_sent_fingerprint: None,
             corrections: Vec::new(),
             stock: TicketStock::skipped(),
             created_at: moment(Utc::now()),
@@ -505,6 +510,7 @@ impl Ticket {
             discounts: record.discounts,
             third_party: record.third_party,
             sent_fingerprint: record.sent_fingerprint,
+            last_sent_fingerprint: record.last_sent_fingerprint,
             corrections: record.corrections,
             stock: record.stock,
             created_at: record.created_at,
@@ -605,6 +611,15 @@ impl Ticket {
 
     pub fn sent_fingerprint(&self) -> &str {
         &self.sent_fingerprint
+    }
+
+    pub fn last_sent_fingerprint(&self) -> Option<&str> {
+        self.last_sent_fingerprint.as_deref()
+    }
+
+    pub fn was_sent_as(&self, fingerprint: &str) -> bool {
+        self.sent_fingerprint == fingerprint
+            || self.last_sent_fingerprint.as_deref() == Some(fingerprint)
     }
 
     pub fn corrections(&self) -> &[TicketCorrection] {
@@ -767,6 +782,34 @@ impl Ticket {
         reason: Reason,
         changes: TicketChanges,
     ) -> Result<bool, DomainError> {
+        self.amend(Some(user_id), reason.as_str(), changes, IN_STOCK_CORRECTION)?
+            .ok_or_else(|| {
+                rule(
+                    "ticket_unchanged",
+                    "A correção não altera nenhum campo do ticket.",
+                )
+            })
+    }
+
+    pub fn resend(
+        &mut self,
+        fingerprint: &str,
+        changes: TicketChanges,
+    ) -> Result<Option<bool>, DomainError> {
+        let moves = self.amend(None, SCALE_RESEND_REASON, changes, IN_STOCK_RESEND)?;
+        if moves.is_some() {
+            self.last_sent_fingerprint = Some(fingerprint.to_string());
+        }
+        Ok(moves)
+    }
+
+    fn amend(
+        &mut self,
+        user_id: Option<Uuid>,
+        reason: &str,
+        changes: TicketChanges,
+        in_stock: &str,
+    ) -> Result<Option<bool>, DomainError> {
         let mut next = self.clone();
         let mut fields: Vec<String> = Vec::new();
         let mut moves = false;
@@ -858,13 +901,10 @@ impl Ticket {
         }
 
         if fields.is_empty() {
-            return Err(rule(
-                "ticket_unchanged",
-                "A correção não altera nenhum campo do ticket.",
-            ));
+            return Ok(None);
         }
         if moves && self.stock.status.in_stock() {
-            return Err(rule("ticket_in_stock", IN_STOCK_CORRECTION));
+            return Err(rule("ticket_in_stock", in_stock));
         }
         check_body(
             next.tare_weight_kg,
@@ -883,11 +923,11 @@ impl Ticket {
         next.corrections.push(TicketCorrection {
             corrected_at,
             user_id,
-            reason: reason.as_str().to_string(),
+            reason: reason.to_string(),
             fields,
         });
         *self = next;
-        Ok(moves)
+        Ok(Some(moves))
     }
 
     pub fn restock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
@@ -1221,7 +1261,7 @@ mod tests {
         assert!(!moves);
         assert_eq!(ticket.stock().status(), StockStatus::Posted);
         let correction = &ticket.corrections()[0];
-        assert_eq!(correction.user_id(), user_id);
+        assert_eq!(correction.user_id(), Some(user_id));
         assert_eq!(correction.reason(), "Placa digitada errada");
         assert_eq!(correction.fields(), ["tractor_plate"]);
         assert!(ticket.is_corrected());
@@ -1250,6 +1290,73 @@ mod tests {
         }
         assert!(!ticket.is_corrected());
         assert_eq!(ticket.gross_weight_kg(), 33_000);
+    }
+
+    #[test]
+    fn a_resend_that_changes_the_ticket_is_a_correction_without_a_user() {
+        let mut ticket = ticket_in(StockStatus::Posted);
+
+        let moves = ticket
+            .resend(
+                "e".repeat(64).as_str(),
+                TicketChanges {
+                    scale_code: Some("48214".to_string()),
+                    gross_weight_kg: Some(33_000),
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert_eq!(moves, Some(false));
+        let correction = &ticket.corrections()[0];
+        assert_eq!(correction.user_id(), None);
+        assert_eq!(correction.reason(), "Corrigido pela balança");
+        assert_eq!(correction.fields(), ["scale_code"]);
+        assert!(ticket.was_sent_as(&"e".repeat(64)));
+        assert!(ticket.was_sent_as(&"f".repeat(64)));
+    }
+
+    #[test]
+    fn a_resend_that_moves_the_stock_is_refused_while_the_ticket_is_in_the_stock() {
+        let mut ticket = ticket_in(StockStatus::Posted);
+        let before = ticket.clone();
+
+        match ticket.resend(
+            "e",
+            TicketChanges {
+                gross_weight_kg: Some(34_000),
+                ..TicketChanges::default()
+            },
+        ) {
+            Err(DomainError::Rule { code, message }) => {
+                assert_eq!(code, "ticket_in_stock");
+                assert_eq!(
+                    message,
+                    "Desfaça o lançamento do ticket no estoque antes de reenviá-lo."
+                );
+            }
+            other => panic!("expected ticket_in_stock, got {other:?}"),
+        }
+        assert_eq!(ticket, before);
+    }
+
+    #[test]
+    fn a_resend_that_changes_no_field_leaves_the_ticket_as_it_is() {
+        let mut ticket = Ticket::new(draft()).unwrap();
+        let before = ticket.clone();
+
+        let moves = ticket
+            .resend(
+                "e",
+                TicketChanges {
+                    gross_weight_kg: Some(33_000),
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert_eq!(moves, None);
+        assert_eq!(ticket, before);
     }
 
     #[test]

@@ -29,8 +29,8 @@ macro_rules! select_tickets {
     () => {
         "SELECT t.id, t.company_id, t.scale_id, t.external_id, t.scale_code, t.direction,
                 t.tare_weight_kg, t.gross_weight_kg, t.first_weighing_at, t.second_weighing_at,
-                t.tractor_plate, t.trailer_plates, t.third_party, t.sent_fingerprint, t.version,
-                t.created_at, t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
+                t.tractor_plate, t.trailer_plates, t.third_party, t.sent_fingerprint,
+                t.last_sent_fingerprint, t.version, t.created_at, t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
                 k.harvest_id, k.stock_weight_grams, k.alerted_at
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
@@ -102,6 +102,7 @@ struct TicketRow {
     trailer_plates: Vec<String>,
     third_party: bool,
     sent_fingerprint: String,
+    last_sent_fingerprint: Option<String>,
     version: i32,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -127,7 +128,7 @@ struct DiscountRow {
 struct CorrectionRow {
     ticket_id: Uuid,
     corrected_at: DateTime<Utc>,
-    user_id: Uuid,
+    user_id: Option<Uuid>,
     reason: String,
     fields: Vec<String>,
 }
@@ -176,6 +177,7 @@ impl TicketRow {
             discounts: children.discounts.remove(&self.id).unwrap_or_default(),
             third_party: self.third_party,
             sent_fingerprint: self.sent_fingerprint,
+            last_sent_fingerprint: self.last_sent_fingerprint,
             corrections: children.corrections.remove(&self.id).unwrap_or_default(),
             stock: TicketStock::restore(
                 self.stock_status.parse::<StockStatus>().map_err(corrupt)?,
@@ -461,7 +463,7 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
          SET scale_code = $3, direction = $4, tare_weight_kg = $5, gross_weight_kg = $6,
              discount_weight_grams = $7, first_weighing_at = $8, second_weighing_at = $9,
              tractor_plate = $10, trailer_plates = $11, third_party = $12, deleted_at = $13,
-             version = version + 1
+             last_sent_fingerprint = $15, version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $14",
     )
     .bind(ticket.id())
@@ -478,6 +480,7 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .bind(ticket.third_party())
     .bind(ticket.deleted_at())
     .bind(ticket.version())
+    .bind(ticket.last_sent_fingerprint())
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {
@@ -695,6 +698,20 @@ impl PgTicketRepository {
         Ok(admission.ticket)
     }
 
+    async fn amend(
+        &self,
+        candidates: &TicketAliases,
+        apply: &Admit<'_>,
+    ) -> Result<Ticket, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let resolved = resolve(&mut tx, candidates).await?;
+        let admission = apply(&resolved).map_err(corrupt)?;
+        update_ticket(&mut tx, &admission.ticket).await?;
+        outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
+        tx.commit().await?;
+        Ok(admission.ticket)
+    }
+
     async fn fetch_one(
         &self,
         query: &'static str,
@@ -850,6 +867,16 @@ impl TicketRepository for PgTicketRepository {
         admit: &Admit<'_>,
     ) -> Result<Ticket, RepositoryError> {
         self.admit(candidates, admit)
+            .await
+            .map_err(foreign_key_conflict)
+    }
+
+    async fn resend(
+        &self,
+        candidates: &TicketAliases,
+        apply: &Admit<'_>,
+    ) -> Result<Ticket, RepositoryError> {
+        self.amend(candidates, apply)
             .await
             .map_err(foreign_key_conflict)
     }
@@ -1192,21 +1219,22 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_new_name_renames_the_alias_but_a_conflicting_resend_renames_nothing(pool: PgPool) {
+    async fn a_new_name_renames_the_alias_and_so_does_an_updating_resend(pool: PgPool) {
         let pg = PgWorld::new(pool.clone()).await;
         pg.import(pg.request()).await;
         let mut renamed = pg.request();
         renamed.external_id = "9002".to_string();
         renamed.participants[0].name = "Marco Antônio".to_string();
-        let mut conflicting = pg.request();
-        conflicting.participants[0].name = "Outro Nome".to_string();
+        let mut updating = pg.request();
+        updating.participants[0].name = "Outro Nome".to_string();
 
         pg.import(renamed).await;
-        let refused = RegisterTicketUseCase::new(pg.tickets(), pg.sources())
-            .handle(&owner(pg.company_id()), conflicting)
-            .await;
+        let updated = RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(&owner(pg.company_id()), updating)
+            .await
+            .unwrap();
 
-        assert!(refused.is_err());
+        assert!(!updated.created);
         let names: Vec<(String, String)> = sqlx::query_as(
             "SELECT name, normalized_name FROM weighing.participant_aliases
              WHERE partner_type = 'producer'",
@@ -1216,7 +1244,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             names,
-            [("Marco Antônio".to_string(), "marco antonio".to_string())]
+            [("Outro Nome".to_string(), "outro nome".to_string())]
         );
     }
 
@@ -1828,19 +1856,16 @@ mod race_tests {
             })
             .collect();
         let mut created = 0;
-        let mut conflicts = 0;
         for task in tasks {
-            match task.await.unwrap() {
+            let result = task.await.unwrap();
+            match &result {
                 Ok(response) => created += usize::from(response.created),
-                Err(UseCaseError::Conflict {
-                    code: "ticket_conflict",
-                    ..
-                }) => conflicts += 1,
-                Err(other) => panic!("expected ticket_conflict, got {other:?}"),
+                Err(_) if is_conflict(&result) => {}
+                Err(other) => panic!("expected an update or a conflict, got {other:?}"),
             }
         }
 
-        assert_eq!((created, conflicts), (1, 5));
+        assert_eq!(created, 1);
         let counts: (i64, i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM weighing.tickets),
                     (SELECT count(*) FROM weighing.product_aliases),
@@ -2044,7 +2069,7 @@ mod resend_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_resend_after_corrections_matches_the_first_send_or_the_current_data_only(
+    async fn a_resend_matching_no_version_updates_the_ticket_until_it_is_in_the_stock(
         pool: PgPool,
     ) {
         let pg = PgWorld::new(pool.clone()).await;
@@ -2086,30 +2111,61 @@ mod resend_tests {
         };
         let mut neither = current();
         neither.discounts[0].weight_kg = Decimal::from(451);
-        let mut half = pg.request();
-        half.scale_code = "48299".to_string();
         let before = tables(&pool).await;
 
         let as_first_sent = send(&pg, pg.request()).await.unwrap();
         let as_it_is_now = send(&pg, current()).await.unwrap();
-        let in_between = send(&pg, half).await;
-        let matching_neither = send(&pg, neither).await;
-
         assert_eq!(as_first_sent, (corrected.clone(), false));
         assert_eq!(as_it_is_now, (corrected.clone(), false));
-        for refused in [in_between, matching_neither] {
-            assert!(matches!(
-                refused,
-                Err(UseCaseError::Conflict {
-                    code: "ticket_conflict",
-                    ..
-                })
-            ));
-        }
         assert_eq!(tables(&pool).await, before);
+
+        let half = || {
+            let mut half = pg.request();
+            half.scale_code = "48299".to_string();
+            half
+        };
+        let requested = published::<TicketStockRequested>(&pool).await.len();
+        let refused = send(&pg, neither).await;
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Conflict {
+                code: "ticket_in_stock",
+                ..
+            })
+        ));
         assert_eq!(pg.stored(first.id()).await, corrected);
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'rejected', stock_rejection = 'insufficient_stock'
+             WHERE ticket_id = $1",
+        )
+        .bind(first.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (updated, created) = send(&pg, half()).await.unwrap();
+
+        assert!(!created);
+        let stored = pg.stored(first.id()).await;
+        assert_eq!(stored, updated.with_next_version());
+        assert_eq!(stored.scale_code(), "48299");
+        assert_eq!(stored.tractor_plate().unwrap().as_str(), "ABC1D23");
+        assert_eq!(stored.discounts()[0].weight_kg(), Decimal::from(540));
+        assert_eq!(stored.stock().status(), StockStatus::Rejected);
+        let corrections = stored.corrections();
+        assert_eq!(corrections.len(), 2);
+        assert!(corrections[0].user_id().is_some());
+        assert_eq!(corrections[1].user_id(), None);
+        assert_eq!(corrections[1].reason(), "Corrigido pela balança");
+        assert_eq!(send(&pg, half()).await.unwrap(), (stored.clone(), false));
+        assert_eq!(pg.stored(first.id()).await, stored);
+        assert_eq!(
+            published::<TicketStockRequested>(&pool).await.len(),
+            requested
+        );
         assert_eq!(actions(&pool, "weighing.ticket.register").await.len(), 1);
-        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
+        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 2);
     }
 
     #[sqlx::test(migrations = false)]
