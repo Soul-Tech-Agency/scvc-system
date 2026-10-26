@@ -55,6 +55,17 @@ impl staff::CompanyDirectory for PartyCompanyDirectory {
     }
 }
 
+#[async_trait]
+impl procurement::CompanyDirectory for PartyCompanyDirectory {
+    async fn name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError> {
+        Ok(party::find_companies(&self.pool, &[company_id])
+            .await?
+            .into_iter()
+            .find(|company| company.id == company_id)
+            .map(|company| company.name))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use inventory::CompanyDirectory;
@@ -119,6 +130,34 @@ mod tests {
         );
         assert_eq!(
             staff::CompanyDirectory::find(&directory, Uuid::now_v7())
+                .await
+                .unwrap(),
+            None
+        );
+    }
+
+    #[sqlx::test]
+    async fn procurement_gets_the_name_of_the_company_it_asks_for_while_not_removed(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let removed = company_of(&pool, ana, "11.444.777/0001-61").await;
+        sqlx::query("UPDATE party.companies SET deleted_at = now() WHERE id = $1")
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let directory = PartyCompanyDirectory::new(pool);
+
+        assert_eq!(
+            procurement::CompanyDirectory::name(&directory, company_id)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("Cerealista")
+        );
+        assert_eq!(
+            procurement::CompanyDirectory::name(&directory, removed)
                 .await
                 .unwrap(),
             None

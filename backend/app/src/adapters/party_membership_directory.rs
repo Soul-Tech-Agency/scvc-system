@@ -104,6 +104,45 @@ impl staff::MembershipDirectory for PartyMembershipDirectory {
     }
 }
 
+#[async_trait]
+impl drying::MembershipDirectory for PartyMembershipDirectory {
+    async fn names(
+        &self,
+        company_id: Uuid,
+        user_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        weighing::MembershipDirectory::names(self, company_id, user_ids).await
+    }
+}
+
+#[async_trait]
+impl procurement::MemberDirectory for PartyMembershipDirectory {
+    async fn names(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(party::find_user_contacts(&self.pool, ids)
+            .await?
+            .into_iter()
+            .map(|user| (user.user_id, user.name))
+            .collect())
+    }
+
+    async fn approvers(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
+        let mut approvers = Vec::new();
+        for member in party::find_member_contacts(&self.pool, company_id).await? {
+            if member.owner
+                || self
+                    .allows_in(company_id, member.user_id, "purchase_approval:create")
+                    .await?
+            {
+                approvers.push(member.user_id);
+            }
+        }
+        Ok(approvers)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use inventory::MembershipDirectory;
@@ -264,6 +303,80 @@ mod tests {
         assert_eq!(
             names,
             HashMap::from([(bruno, "Pessoa".to_string()), (carla, "Pessoa".to_string())])
+        );
+    }
+
+    #[sqlx::test]
+    async fn drying_gets_the_names_of_the_active_members_of_the_company_only(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let bruno = sign_up(&pool, "bruno@example.com", "+5514988888888", "39053344705").await;
+        let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        company_of(&pool, carla, "11.444.777/0001-61").await;
+        add_member(&pool, ana, company_id, "bruno@example.com", &[]).await;
+        sqlx::query("UPDATE party.members SET deleted_at = now() WHERE user_id = $1")
+            .bind(bruno)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let directory = PartyMembershipDirectory::new(pool);
+
+        let names =
+            drying::MembershipDirectory::names(&directory, company_id, &[ana, bruno, carla])
+                .await
+                .unwrap();
+
+        assert_eq!(names, HashMap::from([(ana, "Pessoa".to_string())]));
+    }
+
+    #[sqlx::test]
+    async fn procurement_gets_the_owners_and_the_members_who_approve_purchases_as_approvers(
+        pool: PgPool,
+    ) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let bruno = sign_up(&pool, "bruno@example.com", "+5514988888888", "39053344705").await;
+        sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let davi = sign_up(&pool, "davi@example.com", "+5514966666666", "74382693020").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, davi, "11.444.777/0001-61").await;
+        add_member(
+            &pool,
+            ana,
+            company_id,
+            "bruno@example.com",
+            &["purchase_approval:create"],
+        )
+        .await;
+        add_member(
+            &pool,
+            ana,
+            company_id,
+            "carla@example.com",
+            &["purchase_request:read"],
+        )
+        .await;
+        let directory = PartyMembershipDirectory::new(pool);
+
+        let mut approvers = procurement::MemberDirectory::approvers(&directory, company_id)
+            .await
+            .unwrap();
+        approvers.sort_unstable();
+        let mut expected = vec![ana, bruno];
+        expected.sort_unstable();
+        assert_eq!(approvers, expected);
+        assert_eq!(
+            procurement::MemberDirectory::approvers(&directory, other_company)
+                .await
+                .unwrap(),
+            [davi]
+        );
+        assert_eq!(
+            procurement::MemberDirectory::names(&directory, &[bruno, Uuid::now_v7()])
+                .await
+                .unwrap(),
+            HashMap::from([(bruno, "Pessoa".to_string())])
         );
     }
 }

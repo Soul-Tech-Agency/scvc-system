@@ -79,6 +79,44 @@ impl fiscal::ProductCatalog for InventoryProductCatalog {
     }
 }
 
+#[async_trait]
+impl drying::ProductCatalog for InventoryProductCatalog {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<drying::CatalogProduct>, UseCaseError> {
+        Ok(inventory::find_products(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|product| drying::CatalogProduct {
+                id: product.id,
+                name: product.name,
+                category: product.category,
+            })
+            .collect())
+    }
+}
+
+#[async_trait]
+impl procurement::ProductCatalog for InventoryProductCatalog {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<procurement::ProductInfo>, UseCaseError> {
+        Ok(inventory::find_products(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|product| procurement::ProductInfo {
+                id: product.id,
+                name: product.name,
+                category: product.category,
+            })
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +224,52 @@ mod tests {
                 category: "grain".to_string(),
                 subcategory: Some("soybean".to_string()),
                 unit: "kilogram".to_string(),
+            }]
+        );
+    }
+
+    #[sqlx::test]
+    async fn drying_and_procurement_get_the_products_of_the_company_only(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let soy = product_of(
+            &pool,
+            company_id,
+            "Soja",
+            "grain",
+            Some("soybean"),
+            "kilogram",
+        )
+        .await;
+        let other = product_of(
+            &pool,
+            Uuid::now_v7(),
+            "Milho",
+            "grain",
+            Some("corn"),
+            "kilogram",
+        )
+        .await;
+        let catalog = InventoryProductCatalog::new(pool);
+
+        assert_eq!(
+            drying::ProductCatalog::find(&catalog, company_id, &[soy, other])
+                .await
+                .unwrap(),
+            [drying::CatalogProduct {
+                id: soy,
+                name: "Soja".to_string(),
+                category: "grain".to_string(),
+            }]
+        );
+        assert_eq!(
+            procurement::ProductCatalog::find(&catalog, company_id, &[soy, other])
+                .await
+                .unwrap(),
+            [procurement::ProductInfo {
+                id: soy,
+                name: "Soja".to_string(),
+                category: "grain".to_string(),
             }]
         );
     }

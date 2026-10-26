@@ -9,11 +9,13 @@ publish.workspace = true
 audit.workspace = true
 auth.workspace = true
 data_export.workspace = true
+drying.workspace = true
 finance.workspace = true
 fiscal.workspace = true
 inventory.workspace = true
 notification.workspace = true
 party.workspace = true
+procurement.workspace = true
 shared_kernel = { workspace = true, features = ["export", "http", "postgres"] }
 staff.workspace = true
 tasks.workspace = true

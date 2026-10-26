@@ -44,7 +44,7 @@ backend/
 ├── app/                # binary: wiring, middleware, outbox dispatcher, port adapters, jobs
 ├── crates/
 │   ├── shared_kernel/  # Caller and Actor, errors, pagination, events, outbox and inbox SQL, shared value objects
-│   └── <module>/       # party, auth, notification, inventory, weighing, finance, fiscal, audit, data_export; specified, not built yet: tasks, staff, procurement, farming, drying
+│   └── <module>/       # party, auth, notification, inventory, weighing, finance, fiscal, audit, data_export, tasks, staff, procurement, drying; specified, not built yet: farming
 └── docs/               # topic files and the module template
 ```
 

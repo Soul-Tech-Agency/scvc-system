@@ -16,7 +16,7 @@ const FOLDERS: &[(&str, &str)] = &[
     ),
     (
         "balanca",
-        "balanças, tickets, participantes, descontos, correções e códigos de balança.",
+        "balanças, tickets, participantes, descontos, correções e códigos de balança (com a coluna Umidade, que marca os descontos de umidade).",
     ),
     (
         "financeiro",
@@ -25,6 +25,14 @@ const FOLDERS: &[(&str, &str)] = &[
     (
         "fiscal",
         "o perfil fiscal (nunca o certificado digital), os perfis e as regras de tributação, os dados fiscais dos produtos, as notas e as respostas da SEFAZ, e o XML e o PDF de cada nota.",
+    ),
+    (
+        "compras_internas",
+        "os pedidos de compra com a loja escolhida, a aprovação, a compra, o cancelamento e a despesa, as suas cotações e a configuração de aprovação.",
+    ),
+    (
+        "secagem",
+        "os itens do custo da secagem, os secadores, os silos, os turnos e as suas leituras.",
     ),
     ("auditoria", "os registros de alterações da companhia."),
 ];
@@ -182,6 +190,24 @@ mod tests {
                 .text()
                 .contains("balanca/: balanças, tickets")
         );
+    }
+
+    #[test]
+    fn lists_the_purchases_and_the_drying_folders_before_the_audit() {
+        let text = readme(&["auditoria", "secagem", "compras_internas", "fiscal"])
+            .text()
+            .to_string();
+
+        let positions: Vec<usize> = [
+            "fiscal/: ",
+            "compras_internas/: os pedidos de compra",
+            "secagem/: os itens do custo da secagem",
+            "auditoria/: ",
+        ]
+        .iter()
+        .map(|line| text.find(line).unwrap())
+        .collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
     #[test]
