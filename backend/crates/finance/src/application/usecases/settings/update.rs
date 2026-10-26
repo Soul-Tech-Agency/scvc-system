@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{Shareholder, settings_json, shareholders};
@@ -12,6 +12,8 @@ use crate::application::usecases::withdrawal::withdrawal_json;
 use crate::application::usecases::{Ports, Repositories, system_category};
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::value_objects::system_category::SystemCategory;
+
+const MAX_SHAREHOLDERS: usize = 50;
 
 pub struct UpdateSettingsRequest {
     pub withdrawal_markup_per_sack: Option<i64>,
@@ -62,16 +64,29 @@ impl UpdateSettingsUseCase {
         }
         if let Some(ids) = request.shareholder_ids {
             settings.set_shareholders(ids);
-            for &partner_id in settings.shareholder_ids() {
-                if !stored.shareholder_ids().contains(&partner_id)
-                    && !self
-                        .ports
-                        .partners
-                        .exists(actor.company_id(), partner_id)
-                        .await?
-                {
-                    return Err(UseCaseError::NotFound("partner"));
+            if settings.shareholder_ids().len() > MAX_SHAREHOLDERS {
+                return Err(DomainError::Invalid {
+                    field: "shareholder_ids",
+                    message: format!("Informe no máximo {MAX_SHAREHOLDERS} sócios."),
                 }
+                .into());
+            }
+            let new_ids: Vec<Uuid> = settings
+                .shareholder_ids()
+                .iter()
+                .filter(|id| !stored.shareholder_ids().contains(id))
+                .copied()
+                .collect();
+            if !new_ids.is_empty()
+                && self
+                    .ports
+                    .partners
+                    .names(actor.company_id(), &new_ids)
+                    .await?
+                    .len()
+                    != new_ids.len()
+            {
+                return Err(UseCaseError::NotFound("partner"));
             }
         }
         if settings == stored {
@@ -169,8 +184,6 @@ impl UpdateSettingsUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
-
     use super::*;
     use crate::application::usecases::fixtures::{Kit, moment, sacks};
     use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
@@ -306,6 +319,41 @@ mod tests {
 
         let refused = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), shareholders_request(vec![other.producer]))
+            .await;
+
+        assert!(matches!(refused, Err(UseCaseError::NotFound("partner"))));
+        assert!(kit.store.state().settings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn more_than_fifty_shareholders_are_refused() {
+        let kit = Kit::new();
+        let ids = (0..51).map(|_| Uuid::now_v7()).collect();
+
+        let refused = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), shareholders_request(ids))
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "shareholder_ids",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn one_unknown_shareholder_among_several_is_not_found() {
+        let kit = Kit::new();
+        let known = Uuid::now_v7();
+        kit.partners.set(kit.company_id, known, "Marco");
+
+        let refused = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                shareholders_request(vec![known, Uuid::now_v7()]),
+            )
             .await;
 
         assert!(matches!(refused, Err(UseCaseError::NotFound("partner"))));
