@@ -296,6 +296,16 @@ mod tests {
             ),
             (
                 ClientMetadata {
+                    redirect_uris: vec![REDIRECT_URI.to_string()],
+                    ..client_metadata()
+                },
+                StartAuthorizationRequest {
+                    redirect_uri: Some("http://localhost:53682/callback".to_string()),
+                    ..request()
+                },
+            ),
+            (
+                ClientMetadata {
                     token_endpoint_auth_method: Some("client_secret_basic".to_string()),
                     ..client_metadata()
                 },

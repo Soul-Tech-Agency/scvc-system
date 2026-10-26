@@ -216,6 +216,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn never_caches_a_failed_fetch_nor_serves_one_client_document_for_another() {
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = hits.clone();
+        let base = serve(Router::new().route(
+            "/{name}",
+            get(
+                move |axum::extract::Path(name): axum::extract::Path<String>| {
+                    let hit = counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    async move {
+                        if hit == 0 {
+                            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                        }
+                        axum::Json(serde_json::json!({
+                            "client_id": format!("https://claude.ai/{name}"),
+                            "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],
+                        }))
+                        .into_response()
+                    }
+                },
+            ),
+        ))
+        .await;
+        let gateway = gateway();
+
+        assert!(gateway.fetch(&format!("{base}/a")).await.is_err());
+        let a = gateway.fetch(&format!("{base}/a")).await.unwrap();
+        let b = gateway.fetch(&format!("{base}/b")).await.unwrap();
+
+        assert_eq!(a.client_id, "https://claude.ai/a");
+        assert_eq!(b.client_id, "https://claude.ai/b");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
     async fn refuses_a_redirect_an_error_a_large_or_a_malformed_document() {
         let base = serve(
             Router::new()
