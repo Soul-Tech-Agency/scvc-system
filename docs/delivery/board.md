@@ -27,7 +27,7 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Permission label harvest_closing 'Fechamento de safra' (finance) | — | idea | — | #32 merge | frontend Integration |
 | Flaky: one unidentified vitest failure under full-suite load (besides the 2 fiscal) | — | idea | — | — | frontend QA with a full run at low load |
 | Code review of every night delivery | — | done (Changes Required: W1, F1, F2, F3, F4, #35 M1/M2; rest low) | build/first-round | — | fixes below |
-| e2e of every night delivery (weighing, fiscal first) | QA [Integration & E2E] Trilha | in progress | build/first-round | — | failures to their devs |
+| e2e of every night delivery | QA [Integration & E2E] Trilha | done (all areas pass except procurement on phone; real-backend specs not run) | build/first-round | procurement phone crash | rerun procurement-request.spec.ts |
 | PO: #46 reopen (24 h expiry + owner retakes CPF by WhatsApp), national holidays in payment terms, sócios names L-2, #39 planting soft delete, money cap R$ 100 bi | Product Owner Safra | in progress | — | — | devs |
 | #45 scale resend by event id | — | waiting for the user | — | can the scale automation send an event_id? | PO spec |
 | Review W4 moisture switch (second click lost; filtered list stale) | — | ready | — | — | frontend weighing |
@@ -45,3 +45,8 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Drop legacy weighing.tickets.final_weight_kg (approved) | — | ready after review fixes | — | — | backend weighing |
 | Frontend text alignment with the updated specs (settings 'Sócio (nome não disponível)', 50 cap, farm description, holidays text, MoneyInput cap, sign-up claim error under the channel, harvest-closing partial names the product with >1) | — | ready after review fixes | — | — | frontend finance/party/procurement |
 | Fiscal: a 422 on a field not rendered on a note with XML (e.g. 'number') shows no message at all | — | idea (QA observation, unverified) | — | — | frontend fiscal |
+| e2e defects (finance): withholding radios ignore arrow keys; 'Adicionar do laudo' confirm off-screen at 1280x720; broker dialog double announcement | Frontend Developer Pincel | in progress | main checkout | — | frontend QA, e2e rerun |
+| Frontend: tasks media message 'Envie em JPG, PNG ou WEBP.' (src/lib/media.ts:18, media.test.ts:133, screens/tasks/attachments.md:80,112) | — | ready | — | — | frontend Integration |
+| #35 attachments: upload floor per kind (photo 16 KB/s, video 128 KB/s) | — | ready (after the current merge) | — | — | backend tasks |
+| BLOCKER procurement: /comercial/compras/pedidos/novo crashes on phones (_formState null) | Frontend Developer Vitral | in progress | main checkout | — | e2e rerun |
+| Real-backend e2e specs: no documented way to start the backend for them | — | idea | — | — | SRE/DevOps doc |
