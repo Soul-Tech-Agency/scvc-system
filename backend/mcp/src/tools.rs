@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use axum::http::StatusCode;
 use axum::http::request::Parts;
 use rmcp::ErrorData;
 use rmcp::model::{
@@ -13,7 +14,9 @@ use serde_json::{Map, Value, json};
 use crate::api::{Api, Identity, MAX_RESPONSE_BYTES, TOO_LARGE, TOO_MANY, ToolFailure};
 use crate::catalog::Catalog;
 use crate::limits::Limiter;
-use crate::privacy;
+use crate::privacy::{self, Employees};
+
+const EMPLOYEE_PAGES: u64 = 20;
 
 const INSTRUCTIONS: &str = "Ferramentas de leitura do sistema de armazenagem e comercialização de grãos, \
 para a empresa da conexão. Use list_read_operations para ver o que pode ser lido e read para ler. \
@@ -147,9 +150,42 @@ impl Assistant {
         let (path, query) = operation
             .build_request(args("path")?, args("query")?)
             .map_err(ToolFailure::new)?;
+        let employees = self.employees(identity).await?;
+        if employees.mentioned_in(args("path")?) || employees.mentioned_in(args("query")?) {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
+        }
         let mut body = self.state.api.get(identity, &path, &query).await?.json()?;
-        privacy::apply(operation_id, &mut body).map_err(ToolFailure::new)?;
+        privacy::apply(operation_id, &mut body, &employees).map_err(ToolFailure::new)?;
         Ok(body)
+    }
+
+    async fn employees(&self, identity: &Identity) -> Result<Employees, ToolFailure> {
+        let mut employees = Employees::default();
+        for page in 1..=EMPLOYEE_PAGES {
+            let query = [
+                ("type".to_owned(), "employee".to_owned()),
+                ("per_page".to_owned(), "100".to_owned()),
+                ("page".to_owned(), page.to_string()),
+            ];
+            let response = self.state.api.get(identity, "/partners", &query).await?;
+            if response.status == StatusCode::FORBIDDEN {
+                return Err(ToolFailure::new(
+                    "Para ler dados do sistema, o assistente precisa da permissão de ver parceiros.",
+                ));
+            }
+            let body = response.json()?;
+            let partners = body["data"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            employees.add(partners);
+            if partners.is_empty() || page * 100 >= body["meta"]["total"].as_u64().unwrap_or(0) {
+                return Ok(employees);
+            }
+        }
+        Err(ToolFailure::new(
+            "Há funcionários demais para conferir; o assistente não pode fazer esta leitura.",
+        ))
     }
 }
 
@@ -193,7 +229,7 @@ impl rmcp::ServerHandler for Assistant {
             .allow(identity.user_id, identity.company_id)
         {
             Err(ToolFailure {
-                status: Some(axum::http::StatusCode::TOO_MANY_REQUESTS),
+                status: Some(StatusCode::TOO_MANY_REQUESTS),
                 message: TOO_MANY.to_owned(),
             })
         } else {

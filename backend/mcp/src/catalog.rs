@@ -437,4 +437,17 @@ mod tests {
             .unwrap();
         assert_eq!(query, vec![("status".to_owned(), first)]);
     }
+
+    #[test]
+    fn reads_keyed_by_a_partner_are_offered_for_the_employee_check() {
+        let catalog = catalog();
+        for (id, param) in [
+            ("fiscal_partner_tax_profile_get", "partner_id"),
+            ("finance_producer_withholding_get", "producer_id"),
+            ("finance_title_list", "partner_id"),
+        ] {
+            let operation = catalog.get(id).unwrap();
+            assert!(operation.params.iter().any(|p| p.name == param), "{id}");
+        }
+    }
 }

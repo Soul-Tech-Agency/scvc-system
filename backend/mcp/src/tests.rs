@@ -93,6 +93,15 @@ fn fake_api(resource: String) -> Router {
             get(|| async { "x".repeat(crate::api::MAX_RESPONSE_BYTES + 1) }),
         )
         .route(
+            "/commissions",
+            get(|| async {
+                Json(json!({ "data": [
+                    { "id": "c1", "value": "300.00", "broker_id": EMPLOYEE, "broker_name": "Funcionário", "contract_partner_name": "Funcionário" },
+                    { "id": "c2", "value": "100.00", "broker_id": "p1", "broker_name": "Produtor", "contract_partner_name": "Produtor" },
+                ], "meta": { "page": 1, "per_page": 20, "total": 2 } }))
+            }),
+        )
+        .route(
             "/products",
             get(|| async {
                 (StatusCode::FORBIDDEN, Json(json!({ "code": "forbidden", "message": "Você não tem permissão para isso." })))
@@ -398,5 +407,34 @@ fn depends_on_no_database_or_module_crate() {
             !dependencies.lines().any(|line| line.starts_with(forbidden)),
             "{forbidden}"
         );
+    }
+}
+
+#[tokio::test]
+async fn rows_of_an_employee_keep_the_amounts_without_the_partner() {
+    let server = server().await;
+    let (is_error, text) = server
+        .call("read", json!({ "operation_id": "finance_commission_list" }))
+        .await;
+    assert!(!is_error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["data"][0], json!({ "id": "c1", "value": "300.00" }));
+    assert_eq!(body["data"][1]["broker_name"], "Produtor");
+    assert!(!text.contains(EMPLOYEE) && !text.contains("Funcionário"));
+}
+
+#[tokio::test]
+async fn reads_about_an_employee_partner_are_refused() {
+    let server = server().await;
+    let refused = [
+        json!({ "operation_id": "fiscal_partner_tax_profile_get", "path": { "partner_id": EMPLOYEE } }),
+        json!({ "operation_id": "finance_producer_withholding_get", "path": { "producer_id": EMPLOYEE } }),
+        json!({ "operation_id": "finance_title_list", "query": { "partner_id": EMPLOYEE } }),
+        json!({ "operation_id": "finance_commission_list", "query": { "broker_id": EMPLOYEE } }),
+    ];
+    for arguments in refused {
+        let (is_error, text) = server.call("read", arguments.clone()).await;
+        assert!(is_error, "{arguments}");
+        assert_eq!(text, crate::privacy::UNAVAILABLE);
     }
 }
