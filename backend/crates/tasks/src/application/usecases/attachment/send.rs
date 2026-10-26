@@ -667,6 +667,7 @@ mod tests {
         FullMeanwhile,
         StallsBeforeCommit,
         StallsAfterCommit,
+        StallsAndCannotTell,
     }
 
     struct FilledMeanwhile(
@@ -708,6 +709,11 @@ mod tests {
             observation_id: Uuid,
             id: Uuid,
         ) -> Result<bool, shared_kernel::RepositoryError> {
+            if matches!(self.1, Insert::StallsAndCannotTell) {
+                return Err(shared_kernel::RepositoryError::Conflict(
+                    "locked".to_string(),
+                ));
+            }
             self.0.is_saved(company_id, observation_id, id).await
         }
 
@@ -718,7 +724,7 @@ mod tests {
         ) -> Result<bool, shared_kernel::RepositoryError> {
             match self.1 {
                 Insert::FullMeanwhile => Ok(false),
-                Insert::StallsBeforeCommit => {
+                Insert::StallsBeforeCommit | Insert::StallsAndCannotTell => {
                     self.2.notify_one();
                     std::future::pending().await
                 }
@@ -856,6 +862,50 @@ mod tests {
                 .is_some()
         );
         assert!(world.storage.deleted().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_request_dropped_before_saving_keeps_the_objects_when_it_cannot_tell_whether_it_was_saved()
+     {
+        let world = World::new();
+        let mut lookups = world.lookups();
+        let repository = filled_meanwhile(&world, Insert::StallsAndCannotTell);
+        lookups.attachments = repository.clone();
+        let usecase =
+            SendAttachmentUseCase::new(lookups, world.store.clone(), world.storage.clone());
+
+        cut(
+            &world,
+            usecase,
+            chunks(&photo(8, 8, ImageFormat::Png), 7),
+            repository.2.notified(),
+        )
+        .await;
+
+        assert_eq!(world.storage.keys().len(), 2);
+        assert!(world.storage.deleted().is_empty());
+    }
+
+    #[test]
+    fn an_unsaved_guard_dropped_outside_a_runtime_does_nothing() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let upload = AttachmentUpload::new(
+            observation.company_id(),
+            observation.id(),
+            shared_kernel::storage::MediaType::Png,
+            world.ana,
+        );
+        world.storage.insert(&upload.key(), b"PK");
+
+        drop(Unsaved::new(
+            world.storage.clone(),
+            world.store.clone(),
+            &observation,
+            &upload,
+        ));
+
+        assert_eq!(world.storage.keys(), [upload.key()]);
     }
 
     #[tokio::test]

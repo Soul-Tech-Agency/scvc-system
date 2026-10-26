@@ -372,6 +372,71 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn is_saved_waits_for_an_insert_in_flight_and_sees_it_once_committed(pool: PgPool) {
+        migrate(&pool).await;
+        let observation = observation(&pool, Uuid::now_v7()).await;
+        let saved = attachment(&observation, MediaType::Png);
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM tasks.observations WHERE id = $1 FOR UPDATE")
+            .bind(observation.id())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let checking = tokio::spawn({
+            let repository = PgAttachmentRepository::new(pool.clone());
+            let (company_id, observation_id, id) =
+                (observation.company_id(), observation.id(), saved.id());
+            async move { repository.is_saved(company_id, observation_id, id).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        sqlx::query(
+            "INSERT INTO tasks.attachments
+               (id, company_id, observation_id, kind, content_type, size_bytes, sha256,
+                uploaded_by, uploaded_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(saved.id())
+        .bind(saved.company_id())
+        .bind(saved.observation_id())
+        .bind(saved.kind().as_str())
+        .bind(saved.content_type())
+        .bind(saved.size_bytes())
+        .bind(saved.sha256())
+        .bind(saved.uploaded_by())
+        .bind(saved.uploaded_at())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        assert!(!checking.is_finished());
+
+        tx.commit().await.unwrap();
+
+        assert!(checking.await.unwrap().unwrap());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn is_saved_gives_up_with_an_error_when_the_observation_stays_locked(pool: PgPool) {
+        migrate(&pool).await;
+        let observation = observation(&pool, Uuid::now_v7()).await;
+        let repository = PgAttachmentRepository::new(pool.clone());
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM tasks.observations WHERE id = $1 FOR UPDATE")
+            .bind(observation.id())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            repository.is_saved(observation.company_id(), observation.id(), Uuid::now_v7()),
+        )
+        .await;
+
+        assert!(matches!(result, Ok(Err(_))));
+        tx.rollback().await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_removed_attachment_frees_its_place_and_is_removed_once(pool: PgPool) {
         migrate(&pool).await;
         let observation = observation(&pool, Uuid::now_v7()).await;
