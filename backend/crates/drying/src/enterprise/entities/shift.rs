@@ -665,6 +665,63 @@ mod tests {
     }
 
     #[test]
+    fn the_night_shift_takes_the_next_slot_across_midnight_in_brasilia_time() {
+        let shift = shift(ShiftPeriod::Night);
+        let now = at("2026-03-16T00:10:00-03:00");
+        let reading = |time: &str| shift.reading(Uuid::now_v7(), at(time), &values(), now);
+
+        assert!(reading("2026-03-15T23:30:00-03:00").is_ok());
+        assert!(reading("2026-03-16T00:30:00-03:00").is_ok());
+        assert_eq!(
+            message(reading("2026-03-16T01:00:00-03:00")),
+            (
+                "read_at",
+                "O horário ainda não chegou: registre até as 00:30.".to_string()
+            )
+        );
+        let before_start = |time: &str| {
+            shift.reading(
+                Uuid::now_v7(),
+                at(time),
+                &values(),
+                at("2026-03-15T18:40:00-03:00"),
+            )
+        };
+        assert!(before_start("2026-03-15T19:00:00-03:00").is_ok());
+        assert_eq!(
+            message(before_start("2026-03-15T19:30:00-03:00")).1,
+            "O horário ainda não chegou: registre até as 19:00."
+        );
+    }
+
+    #[test]
+    fn an_average_exactly_on_the_half_rounds_up_not_to_even() {
+        let mut shift = shift(ShiftPeriod::Day);
+        for (time, moisture_in, moisture_out) in [
+            ("2026-03-15T07:00:00-03:00", "18.0", "13.2"),
+            ("2026-03-15T07:30:00-03:00", "18.1", "13.3"),
+        ] {
+            let reading = shift
+                .reading(
+                    Uuid::now_v7(),
+                    at(time),
+                    &ReadingValues {
+                        moisture_in: Some(decimal(moisture_in)),
+                        moisture_out: Some(decimal(moisture_out)),
+                        ..ReadingValues::default()
+                    },
+                    at(LATER),
+                )
+                .unwrap();
+            shift.put_reading(reading);
+        }
+
+        assert_eq!(shift.avg_moisture_in(), Some(decimal("18.1")));
+        assert_eq!(shift.avg_moisture_out(), Some(decimal("13.3")));
+        assert_eq!(shift.points_removed().unwrap().to_string(), "4.8");
+    }
+
+    #[test]
     fn a_reading_moves_and_leaves_its_slot_empty() {
         let mut shift = shift(ShiftPeriod::Day);
         let first = shift

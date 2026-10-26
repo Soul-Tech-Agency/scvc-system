@@ -201,6 +201,20 @@ impl FakeStore {
         self.silos.lock().unwrap().push(silo);
     }
 
+    fn check_silos(&self, silo_ids: &[Uuid]) -> Result<(), RepositoryError> {
+        let silos = self.silos.lock().unwrap();
+        let all_active = silo_ids.iter().all(|id| {
+            silos
+                .iter()
+                .any(|silo| silo.id() == *id && !silo.is_removed())
+        });
+        if all_active {
+            Ok(())
+        } else {
+            Err(RepositoryError::Conflict("silo".to_string()))
+        }
+    }
+
     pub fn add_shift(&self, shift: Shift) {
         self.shifts.lock().unwrap().push(shift);
     }
@@ -465,9 +479,29 @@ impl ShiftRepository for FakeStore {
     async fn register(
         &self,
         shift: &Shift,
-        _silo_ids: &[Uuid],
+        silo_ids: &[Uuid],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        let dryer_active = self.dryers.lock().unwrap().iter().any(|dryer| {
+            dryer.id() == shift.dryer_id()
+                && dryer.company_id() == shift.company_id()
+                && !dryer.is_removed()
+        });
+        if !dryer_active {
+            return Err(RepositoryError::Conflict("dryer".to_string()));
+        }
+        self.check_silos(silo_ids)?;
+        let taken = self.shifts.lock().unwrap().iter().any(|existing| {
+            existing.dryer_id() == shift.dryer_id()
+                && existing.date() == shift.date()
+                && existing.period() == shift.period()
+                && !existing.is_removed()
+        });
+        if taken {
+            return Err(RepositoryError::Conflict(
+                "shifts_dryer_date_period_key".to_string(),
+            ));
+        }
         self.add_shift(shift.clone());
         self.record(action);
         Ok(())
@@ -476,15 +510,16 @@ impl ShiftRepository for FakeStore {
     async fn save(
         &self,
         shift: &Shift,
-        _new_silo_ids: &[Uuid],
+        new_silo_ids: &[Uuid],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        self.check_silos(new_silo_ids)?;
         let mut shifts = self.shifts.lock().unwrap();
         let stored = shifts
             .iter_mut()
             .find(|existing| existing.id() == shift.id())
             .ok_or_else(|| RepositoryError::Conflict("shift".to_string()))?;
-        if stored.version() != shift.version() {
+        if stored.version() != shift.version() || stored.is_removed() {
             return Err(RepositoryError::Conflict("shift".to_string()));
         }
         *stored = shift.clone();
