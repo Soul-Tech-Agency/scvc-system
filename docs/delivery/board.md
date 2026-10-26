@@ -31,15 +31,9 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | PO: #46 reopen (24 h expiry + owner retakes CPF by WhatsApp), national holidays in payment terms, sócios names L-2, #39 planting soft delete, money cap R$ 100 bi | Product Owner Safra | in progress | — | — | devs |
 | #45 scale resend by event id | — | waiting for the user | — | can the scale automation send an event_id? | PO spec |
 | Review W4 moisture switch (second click lost; filtered list stale) | — | ready | — | — | frontend weighing |
-| Review finance follow-ups: harvest position gram sums checked (value_objects/harvest_position.rs:13-19,93; usecase :246,:254,:279 and bought/sold sums); sócios save under a per-company lock (DELETE+INSERT race -> 500 or union) | — | ready | — | — | backend finance |
 | Review #35 attachments M1 (MEDIUM): 16 KB/s floor vs 10 min timeout lets slow 60 MB videos be cut; a dropped upload leaves an open S3 multipart / .partial / object without row (abort-on-drop guard in both puts, consistent floor or timeout, S3 lifecycle rule doc); M2: removal deletes objects before marking removed, a half-done removal fails every company export (mark first, or export skips missing files); L1 purge note; L2 preview message mentions WebP | — | ready | — | terminal slot | backend tasks + Integration (S3/local put) |
-| Review #32 L3: products field names beyond 10 and duplicate product_id silently ignored -> 422 | — | ready | — | — | backend finance |
 | Review #32 Q1/Q2 for PO: a refused ticket corrected after the closing changes the repost; the sobra enters the stock at cost 0 while finance values it at the price | — | waiting | — | — | Product Owner |
-| Review #32 L4: rename finance migration 20261027120000 to a real timestamp (user approved) | — | ready | — | — | backend Integration |
 | #46 slice 2: CPF claim by WhatsApp (index on document only for confirmed users — approved) | — | ready after review fixes | — | user rule: e2e + review fixes first | backend party/auth, security |
-| Payment terms skip national + movable holidays (finance 2b) | — | ready after review fixes | — | — | backend finance |
-| Sócios names gated (finance 2c) | — | ready after review fixes | — | — | backend finance + frontend |
-| #39 planting purge soft delete + merge of #39 slice 1 (DB approved) | — | ready after review fixes | — | — | backend farming, Integration |
 | Money cap R$ 100 bi on every typed money input | — | ready after review fixes | — | — | backend every module + Integration |
 | Drop legacy weighing.tickets.final_weight_kg (approved) | — | ready after review fixes | — | — | backend weighing |
 | Frontend text alignment with the updated specs (settings 'Sócio (nome não disponível)', 50 cap, farm description, holidays text, MoneyInput cap, sign-up claim error under the channel, harvest-closing partial names the product with >1) | — | ready after review fixes | — | — | frontend finance/party/procurement |
@@ -55,3 +49,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | procurement PersonFilter offers only the first 20 names (fetchPersonNames("")); switch to server search once OptionCombobox accepts onSearch | — | idea | — | — | frontend procurement + shared |
 | Docs: audit/CLAUDE.md is ~16 KB, over the 8 KB index limit (split into topic files) | — | idea | — | — | PO |
 | #57 MCP S3 add-on: internal endpoint for the MCP with employee partners' ids/names/documents (removed included; MCP secret; not counted in limits); party query with removed partners | — | ready with S3 | — | S2 | backend Integration + party |
+| Finance 2b holidays + 2c sócios names + #32 migration rename + review notes (sums, sócios lock, products 422) | Backend Developer Malha | in progress | `build/finance-2bc` | — | QA, security (permissions) |
+| #39 farming: merge first-round + planting purge soft delete | Backend Developer Talhão | in progress | `build/farming` | — | QA, then Integration (farming wiring) |
