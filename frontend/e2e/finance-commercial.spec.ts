@@ -19,6 +19,7 @@ import {
 } from "@/features/finance/test/factories";
 import { aHarvest, aPartner, aProduct, pageOf } from "@/test/factories";
 
+import { continueTo } from "./finance-brokerage-world";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
@@ -83,10 +84,10 @@ function handlers({ partner, product }: Dataset, extra: Handlers = {}): Handlers
       const kind = query.get("kind");
       return { status: 200, body: pageOf(kind ? contracts.filter((each) => each.kind === kind) : contracts, 20) };
     },
-    "GET /contracts/*": (_request, [id]) => ({
-      status: 200,
-      body: { data: contracts.find((each) => each.id === id) ?? sale },
-    }),
+    "GET /contracts/*": (_request, [id]) =>
+      id === "next-number"
+        ? { status: 200, body: { data: { number: "004/2026" } } }
+        : { status: 200, body: { data: contracts.find((each) => each.id === id) ?? sale } },
     "POST /contracts": () => ({ status: 201, body: { data: purchase } }),
     "GET /fixations": () => ({
       status: 200,
@@ -246,15 +247,19 @@ for (const dataset of DATASETS) {
       await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(`${dataset.product} 2025/26`);
       await page.getByRole("combobox", { name: "Produtor" }).click();
       await page.getByRole("option").first().click();
+      await continueTo(page, "Quantidade e preço");
       await page.getByRole("textbox", { name: "Quantidade" }).fill("500");
       await page.getByRole("radio", { name: "A fixar" }).check();
+      await continueTo(page, "Pagamento");
       await page.getByRole("radio", { name: "Sobre rodas" }).check();
       await expect(
         page.getByText("Cada compra é feita ao preço da lousa do momento mais R$ 0,00 por saca e paga no dia dela.").first(),
       ).toBeVisible();
+      await continueTo(page, "Entrega");
       await page.getByRole("textbox", { name: "Até" }).fill("30/04/2027");
       await expectAccessible(page);
-      await page.getByRole("textbox", { name: "Até" }).press("Enter");
+      await continueTo(page, "Corretor (opcional)");
+      await page.getByRole("button", { name: "Cadastrar contrato" }).click();
       await expect.poll(() => body).not.toBeNull();
       expect(body).toMatchObject({
         kind: "purchase",
@@ -264,6 +269,7 @@ for (const dataset of DATASETS) {
         quantity: sacks(500),
         harvest_id: HARVEST_ID,
       });
+      expect(body).not.toHaveProperty("number");
     });
 
     test("edits a contract with the locked parts explained", async ({ page }) => {

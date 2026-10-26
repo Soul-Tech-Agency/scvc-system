@@ -122,8 +122,9 @@ function PurchasesList() {
   const [pricing, setPricing] = useState<Purchase | null>(null);
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const rows = purchases.data?.data;
+  const chipRow = rows?.find((row) => row.contract_id === list.chipIds.contract);
   const labels = useChipLabels(list.chipIds, {
-    contract: rows?.find((row) => row.contract_id === list.chipIds.contract)?.contract_partner_name,
+    contract: chipRow ? (chipRow.contract_number ?? chipRow.contract_partner_name) : undefined,
   });
 
   if (isForbidden(purchases.error)) return <ForbiddenState />;

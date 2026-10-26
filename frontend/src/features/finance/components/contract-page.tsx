@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -25,11 +26,13 @@ import { todayInBrasilia } from "@/lib/period";
 import { useContractLinks, type ContractLink } from "../api/contract-links";
 import { useContract, type Contract } from "../api/contracts";
 import { useContractFixations, type Fixation } from "../api/fixations";
+import { contractKeys } from "../api/keys";
 import { LATEST_DELIVERIES, usePurchases } from "../api/purchases";
 import { useSales } from "../api/sales";
 import {
   CONTRACT_HAS_DELIVERIES,
   CONTRACT_KIND_TEXTS,
+  NO_NUMBER_TEXT,
   contractPaymentSentence,
   contractTitle,
   kindOfContract,
@@ -40,6 +43,7 @@ import { brasiliaParts } from "../lib/moment";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   COMMERCIAL_PATHS,
+  contractCommissionsPath,
   contractDeliveriesPath,
   contractEditPath,
   contractPurchasePath,
@@ -49,7 +53,11 @@ import {
   productPath,
 } from "../lib/paths";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
+import { BrokerDueDateDialog } from "./broker-due-date-dialog";
+import { BrokerageSection } from "./contract-brokerage-section";
 import { CloseContractDialog, RemoveContractDialog, RemoveFixationDialog, RemoveLinkDialog } from "./contract-dialogs";
+import { ContractNumberDialog } from "./contract-number-dialog";
+import { QualityItemsList } from "./quality-items-list";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import { ProgressBar, SackAbbr, partOfText, sacks } from "./contract-parts";
 import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, linkPartner } from "./contract-sections";
@@ -67,6 +75,15 @@ export const CONTRACT_PAGE_TEXTS = {
   more: "Mais ações",
   history: "Ver o histórico deste contrato",
   deliveryOver: "O prazo de entrega passou.",
+  number: "Número",
+  changeNumber: "Mudar o número",
+  giveNumber: "Dar um número",
+  paperNumber: "Digite o número que ele tem no papel.",
+  quality: "Padrão de classificação",
+  noQuality: "Este contrato não tem padrão de classificação.",
+  defineItems: "Definir os itens",
+  changeItems: "Mudar os itens",
+  commissions: "Ver as comissões deste contrato",
 };
 
 const TRAIL = [{ label: CONTRACT_PAGE_TEXTS.list, href: COMMERCIAL_PATHS.contracts }] as const;
@@ -133,7 +150,59 @@ function ContractPriceValue({ contract }: { contract: Contract }) {
   );
 }
 
-function AboutSection({ contract, today }: { contract: Contract; today: string }) {
+function NumberValue({ contract, onChange }: { contract: Contract; onChange: () => void }) {
+  const canUpdate = useCan("contract:update");
+  if (contract.number) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="tabular-nums">{contract.number}</span>
+        {canUpdate ? (
+          <Button type="button" variant="link" className="h-auto px-0" onClick={onChange}>
+            {CONTRACT_PAGE_TEXTS.changeNumber}
+          </Button>
+        ) : null}
+      </span>
+    );
+  }
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-muted-foreground">{NO_NUMBER_TEXT}</span>
+        {canUpdate ? (
+          <Button type="button" variant="link" className="h-auto px-0" onClick={onChange}>
+            {CONTRACT_PAGE_TEXTS.giveNumber}
+          </Button>
+        ) : null}
+      </span>
+      {canUpdate ? <span className="text-sm text-muted-foreground">{CONTRACT_PAGE_TEXTS.paperNumber}</span> : null}
+    </span>
+  );
+}
+
+function QualitySection({ contract }: { contract: Contract }) {
+  const canUpdate = useCan("contract:update");
+  const editable = canUpdate && contract.status === "open";
+  const empty = contract.quality_items.length === 0;
+  return (
+    <section aria-labelledby="padrao-de-classificacao" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SectionHeading id="padrao-de-classificacao">{CONTRACT_PAGE_TEXTS.quality}</SectionHeading>
+        {editable ? (
+          <TextLink href={contractEditPath(contract.id)}>
+            {empty ? CONTRACT_PAGE_TEXTS.defineItems : CONTRACT_PAGE_TEXTS.changeItems}
+          </TextLink>
+        ) : null}
+      </div>
+      <QualityItemsList
+        items={contract.quality_items}
+        emptyText={CONTRACT_PAGE_TEXTS.noQuality}
+        label={CONTRACT_PAGE_TEXTS.quality}
+      />
+    </section>
+  );
+}
+
+function AboutSection({ contract, today, onNumber }: { contract: Contract; today: string; onNumber: () => void }) {
   const kind = kindOfContract(contract.kind);
   const canPartner = useCan("partner:read");
   const canProduct = useCan("product:read");
@@ -143,6 +212,7 @@ function AboutSection({ contract, today }: { contract: Contract; today: string }
     <section aria-labelledby="o-contrato" className="flex flex-col gap-3">
       <SectionHeading id="o-contrato">{CONTRACT_PAGE_TEXTS.about}</SectionHeading>
       <LabeledValueList>
+        <LabeledValue label={CONTRACT_PAGE_TEXTS.number} value={<NumberValue contract={contract} onChange={onNumber} />} />
         <LabeledValue
           label={CONTRACT_KIND_TEXTS[kind].partner}
           value={
@@ -244,7 +314,9 @@ type Opened =
   | { kind: "close" }
   | { kind: "remove" }
   | { kind: "remove-fixation"; fixation: Fixation }
-  | { kind: "remove-link"; link: ContractLink };
+  | { kind: "remove-link"; link: ContractLink }
+  | { kind: "number" }
+  | { kind: "broker-date" };
 
 function ContractView({ contract }: { contract: Contract }) {
   const router = useRouter();
@@ -268,7 +340,9 @@ function ContractView({ contract }: { contract: Contract }) {
     update: useCan("contract:update"),
     remove: useCan("contract:delete"),
     history: useCan("change_record:read"),
+    commissions: useCan("commission:read"),
   };
+  const queryClient = useQueryClient();
   const fixations = useContractFixations(contract.id, { enabled: saleToBeFixed && can.readFixations });
   const links = useContractLinks(contract, { enabled: can.readLinks });
   const purchases = usePurchases(
@@ -335,6 +409,9 @@ function ContractView({ contract }: { contract: Contract }) {
           },
         ]
       : []),
+    ...(contract.brokerage && can.commissions
+      ? [{ kind: "link" as const, label: CONTRACT_PAGE_TEXTS.commissions, href: contractCommissionsPath(contract.id) }]
+      : []),
     ...(can.history ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("contract", contract.id) }] : []),
     ...(can.remove
       ? [
@@ -364,6 +441,7 @@ function ContractView({ contract }: { contract: Contract }) {
     void links.refetch();
   };
   const leave = () => router.push(COMMERCIAL_PATHS.contracts);
+  const refreshContract = () => void queryClient.invalidateQueries({ queryKey: contractKeys.detail(contract.id) });
 
   const fixationsSection = saleToBeFixed ? (
     <SaleFixationsSection
@@ -435,8 +513,16 @@ function ContractView({ contract }: { contract: Contract }) {
         }
       />
       <Notices contract={contract} today={today} />
-      <AboutSection contract={contract} today={today} />
+      <AboutSection contract={contract} today={today} onNumber={() => show({ kind: "number" })} />
+      {kind === "sale" ? <QualitySection contract={contract} /> : null}
       <ProgressSection contract={contract} />
+      {contract.brokerage ? (
+        <BrokerageSection
+          contract={contract}
+          brokerage={contract.brokerage}
+          onSetDate={() => show({ kind: "broker-date" })}
+        />
+      ) : null}
       {fixationsSection}
       {deliveriesSection}
       <LinksSection
@@ -504,6 +590,18 @@ function ContractView({ contract }: { contract: Contract }) {
         }}
         onGone={refreshAll}
         onCloseAutoFocus={closeAutoFocus}
+      />
+      <ContractNumberDialog
+        open={visible && opened?.kind === "number"}
+        onOpenChange={changeVisible}
+        contract={opened?.kind === "number" ? contract : null}
+        onGone={refreshContract}
+      />
+      <BrokerDueDateDialog
+        open={visible && opened?.kind === "broker-date"}
+        onOpenChange={changeVisible}
+        contractId={opened?.kind === "broker-date" ? contract.id : null}
+        onGone={refreshContract}
       />
       <RemoveLinkDialog
         target={removingLink}

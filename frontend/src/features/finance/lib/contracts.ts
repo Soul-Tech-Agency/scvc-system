@@ -235,7 +235,31 @@ export function contractCountText(count: number): string {
   return count === 1 ? "1 contrato" : `${formatCount(count)} contratos`;
 }
 
-export function contractTitle(contract: { kind: string; partner_name: string | null }): string {
-  const kind = kindOfContract(contract.kind);
-  return `Contrato de ${CONTRACT_KIND_TEXTS[kind].word} · ${contract.partner_name ?? "Parceiro removido"}`;
+export const NO_NUMBER_TEXT = "sem número";
+
+export type NamedContract = { kind: string; number: string | null; partner_name: string | null };
+
+function partnerOfContract(contract: Pick<NamedContract, "partner_name">): string {
+  return contract.partner_name ?? "Parceiro removido";
+}
+
+function kindWithNumber(contract: Pick<NamedContract, "kind" | "number">): string {
+  const word = CONTRACT_KIND_TEXTS[kindOfContract(contract.kind)].word;
+  return contract.number ? `${word} ${contract.number}` : word;
+}
+
+export function contractTitle(contract: NamedContract): string {
+  return `Contrato de ${kindWithNumber(contract)} · ${partnerOfContract(contract)}`;
+}
+
+export function contractInSentence(contract: NamedContract): string {
+  return `o contrato de ${kindWithNumber(contract)} com ${partnerOfContract(contract)}`;
+}
+
+export function contractWithPartner(contract: NamedContract): string {
+  return `Contrato de ${kindWithNumber(contract)} com ${partnerOfContract(contract)}`;
+}
+
+export function contractShortName(contract: Pick<NamedContract, "number" | "partner_name">): string {
+  return contract.number ?? partnerOfContract(contract);
 }

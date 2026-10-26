@@ -1,10 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { FileSignature } from "lucide-react";
+import { FileSignature, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -16,9 +16,12 @@ import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { ProductCombobox } from "@/components/shared/product-combobox";
+import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { useMediaQuery } from "@/lib/use-media-query";
 
@@ -28,6 +31,7 @@ import {
   CONTRACT_HAS_DELIVERIES,
   CONTRACT_KIND_TEXTS,
   MODALITY_TEXTS,
+  NO_NUMBER_TEXT,
   PAYMENT_MODALITIES,
   contractCountText,
   contractPaymentShort,
@@ -80,28 +84,123 @@ export const CONTRACTS_TEXTS = {
   noOpenText: "Os contratos encerrados aparecem em «Situação: Todos».",
   filteredText:
     "Nenhum contrato corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+  searchLabel: "Buscar contratos pelo número",
+  searchPlaceholder: "Buscar pelo número do contrato",
+  searchHelp: "Digite o número inteiro, como 004/2026, e tecle Enter.",
+  broker: "Corretor",
 };
+
+export function numberNotFoundText(number: string): string {
+  return `Nenhum contrato com o número ${number}. Digite o número inteiro, como 004/2026.`;
+}
 
 const SITUATIONS = ["closed", "todos"] as const;
 const KINDS = ["purchase", "sale"] as const;
 
 const contractFilters = {
+  numero: parseAsString,
   situacao: parseAsStringLiteral(SITUATIONS),
   tipo: parseAsStringLiteral(KINDS),
   safra: parseAsString,
   produto: parseAsString,
   parceiro: parseAsString,
+  corretor: parseAsString,
   pagamento: parseAsStringLiteral(PAYMENT_MODALITIES),
 };
 
 type FilterValues = {
+  numero: string | null;
   situacao: (typeof SITUATIONS)[number] | null;
   tipo: (typeof KINDS)[number] | null;
   safra: string | null;
   produto: string | null;
   parceiro: string | null;
+  corretor: string | null;
   pagamento: (typeof PAYMENT_MODALITIES)[number] | null;
 };
+
+function NumberSearch({ value, onSearch }: { value: string; onSearch: (value: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(value);
+  const [synced, setSynced] = useState(value);
+
+  if (value !== synced) {
+    setSynced(value);
+    setText(value);
+  }
+
+  const clear = () => {
+    setText("");
+    onSearch("");
+    input.current?.focus();
+  };
+
+  return (
+    <div role="search" aria-label={CONTRACTS_TEXTS.searchLabel} className="flex w-full flex-col gap-1 md:max-w-sm">
+      <InputGroup>
+        <InputGroupAddon>
+          <Search aria-hidden="true" />
+        </InputGroupAddon>
+        <InputGroupInput
+          ref={input}
+          type="text"
+          enterKeyHint="search"
+          autoComplete="off"
+          maxLength={SEARCH_MAX_LENGTH}
+          aria-label={CONTRACTS_TEXTS.searchLabel}
+          aria-describedby="busca-numero-ajuda"
+          placeholder={CONTRACTS_TEXTS.searchPlaceholder}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            onSearch(cleanSearch(text));
+          }}
+          className="tabular-nums"
+        />
+        {text ? (
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton size="icon-sm" aria-label={CLEAR_SEARCH_LABEL} onClick={clear} className="max-md:size-11">
+              <X aria-hidden="true" />
+            </InputGroupButton>
+          </InputGroupAddon>
+        ) : null}
+      </InputGroup>
+      <p id="busca-numero-ajuda" className="text-sm text-muted-foreground">
+        {CONTRACTS_TEXTS.searchHelp}
+      </p>
+    </div>
+  );
+}
+
+export function contractMenuLabel(contract: Pick<Contract, "number" | "partner_name">): string {
+  return contract.number ? `Ações do contrato ${contract.number}` : `Ações do contrato com ${partnerOf(contract)}`;
+}
+
+function ContractName({ contract, className }: { contract: Contract; className?: string }) {
+  return (
+    <TextLink href={contractPath(contract.id)} className={className}>
+      {contract.number ? (
+        <>
+          <span className="tabular-nums">{contract.number}</span>
+          {` · ${partnerOf(contract)}`}
+        </>
+      ) : (
+        partnerOf(contract)
+      )}
+    </TextLink>
+  );
+}
+
+function BrokerLine({ contract }: { contract: Contract }) {
+  if (!contract.brokerage) return null;
+  return (
+    <span className="text-sm text-muted-foreground wrap-anywhere">
+      {`Corretor ${contract.brokerage.broker_name ?? "removido"}`}
+    </span>
+  );
+}
 
 const SITUATION_OPTIONS = [
   { value: "closed", label: "Encerrados" },
@@ -213,14 +312,17 @@ function ContractsList() {
   const params: ContractListParams = {
     ...pagination.apiParams,
     ...statusParam(filters.situacao),
+    ...(filters.numero ? { number: filters.numero } : {}),
     ...(filters.tipo ? { kind: filters.tipo } : {}),
     ...(filters.safra ? { harvest_id: filters.safra } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
     ...(filters.parceiro ? { partner_id: filters.parceiro } : {}),
+    ...(filters.corretor ? { broker_id: filters.corretor } : {}),
     ...(filters.pagamento ? { payment_modality: filters.pagamento } : {}),
   };
   const contracts = useContracts(params);
   const partnerMissing = useMissingPartner(filters.parceiro);
+  const brokerMissing = useMissingPartner(filters.corretor);
   const productMissing = useMissingProduct(filters.produto);
   const harvestMissing = useMissingHarvest(filters.safra);
 
@@ -260,7 +362,7 @@ function ContractsList() {
       close: () => openDialog({ kind: "close", contract }),
       remove: () => openDialog({ kind: "remove", contract }),
     });
-  const menuLabel = (contract: Contract) => `Ações do contrato com ${partnerOf(contract)}`;
+  const menuLabel = contractMenuLabel;
 
   const helper = createDataTableColumnHelper<Contract>();
   const columns = helper.columns([
@@ -270,16 +372,16 @@ function ContractsList() {
       meta: { className: "whitespace-normal wrap-anywhere" },
       cell: (info) => (
         <span className="flex flex-col items-start gap-1">
-          <TextLink href={contractPath(info.row.original.id)} className="wrap-anywhere">
-            {partnerOf(info.row.original)}
-          </TextLink>
+          <ContractName contract={info.row.original} className="wrap-anywhere" />
           <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
             <ContractKindBadge kind={info.row.original.kind} />
+            {info.row.original.number ? null : <span>{NO_NUMBER_TEXT}</span>}
             <span className="xl:hidden">
               <ContractStatusBadge status={info.row.original.status} />
             </span>
             <span className="wrap-anywhere">{productLine(info.row.original)}</span>
           </span>
+          <BrokerLine contract={info.row.original} />
         </span>
       ),
     }),
@@ -334,7 +436,9 @@ function ContractsList() {
   ]);
 
   let empty: ReactNode;
-  if (otherFilters.length > 0 || filters.situacao === "closed") {
+  if (filters.numero) {
+    empty = <FilteredEmpty description={numberNotFoundText(filters.numero)} onClear={clearFilters} />;
+  } else if (otherFilters.length > 0 || filters.situacao === "closed") {
     empty = <FilteredEmpty description={CONTRACTS_TEXTS.filteredText} onClear={clearFilters} />;
   } else if (emptyDefault && anyContract.isPending) {
     empty = <LoadingState rows={3} mobileRows={3} />;
@@ -359,11 +463,13 @@ function ContractsList() {
   }
 
   const values: FilterValues = {
+    numero: filters.numero,
     situacao: filters.situacao,
     tipo: filters.tipo,
     safra: filters.safra,
     produto: filters.produto,
     parceiro: filters.parceiro,
+    corretor: filters.corretor,
     pagamento: filters.pagamento,
   };
 
@@ -409,6 +515,15 @@ function ContractsList() {
         value={draft.parceiro}
         onChange={(parceiro) => change({ parceiro })}
       />
+      <PartnerCombobox
+        variant="filter"
+        label={CONTRACTS_TEXTS.broker}
+        typeFirst="broker"
+        allLabel={brokerMissing && draft.corretor === filters.corretor ? MISSING_PARTNER_LABEL : undefined}
+        allOptionLabel="Todos os corretores"
+        value={draft.corretor}
+        onChange={(corretor) => change({ corretor })}
+      />
       <FilterSelect
         label="Pagamento"
         options={MODALITY_OPTIONS}
@@ -418,30 +533,44 @@ function ContractsList() {
     </>
   );
 
-  const filterArea = isDesktop ? (
-    <FilterBar<FilterValues>
-      values={values}
-      onChange={setFilters}
-      renderFilters={(draft, change) => (
-        <>
-          {situationControl(draft.situacao, (situacao) => change({ situacao }))}
-          {otherControls(draft, change)}
-        </>
-      )}
-      filterCount={6}
-      activeCount={activeKeys.length}
-      isFiltered={isFiltered}
-      onClear={clearFilters}
+  const search = (
+    <NumberSearch
+      value={filters.numero ?? ""}
+      onSearch={(numero) =>
+        setFilters(
+          numero === "" ? { numero: null } : { numero, situacao: filters.situacao ?? "todos" },
+        )
+      }
     />
+  );
+  const filterArea = isDesktop ? (
+    <div className="flex flex-col gap-3">
+      {search}
+      <FilterBar<FilterValues>
+        values={values}
+        onChange={setFilters}
+        renderFilters={(draft, change) => (
+          <>
+            {situationControl(draft.situacao, (situacao) => change({ situacao }))}
+            {otherControls(draft, change)}
+          </>
+        )}
+        filterCount={7}
+        activeCount={activeKeys.filter((key) => key !== "numero").length}
+        isFiltered={isFiltered}
+        onClear={clearFilters}
+      />
+    </div>
   ) : (
     <div className="flex flex-col gap-3">
+      {search}
       {situationControl(filters.situacao, (situacao) => setFilters({ situacao }))}
       <FilterBar<FilterValues>
         values={values}
         onChange={setFilters}
         renderFilters={otherControls}
-        filterCount={6}
-        activeCount={otherFilters.length}
+        filterCount={7}
+        activeCount={otherFilters.filter((key) => key !== "numero").length}
         isFiltered={isFiltered}
         onClear={clearFilters}
       />
@@ -489,9 +618,7 @@ function ContractsList() {
         mobileRow={(contract) => (
           <div className="flex flex-col gap-1">
             <div className="flex items-start justify-between gap-2">
-              <TextLink href={contractPath(contract.id)} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere">
-                {partnerOf(contract)}
-              </TextLink>
+              <ContractName contract={contract} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere" />
               <div className="flex shrink-0 items-start gap-1">
                 <span className="flex flex-wrap justify-end gap-1 pt-2">
                   <ContractKindBadge kind={contract.kind} />
@@ -500,7 +627,10 @@ function ContractsList() {
                 <RowActions label={menuLabel(contract)} actions={actions(contract)} />
               </div>
             </div>
-            <span className="text-sm text-muted-foreground wrap-anywhere">{productLine(contract)}</span>
+            <span className="text-sm text-muted-foreground wrap-anywhere">
+              {[contract.number ? null : NO_NUMBER_TEXT, productLine(contract)].filter(Boolean).join(" · ")}
+            </span>
+            <BrokerLine contract={contract} />
             <span className="flex flex-wrap items-center gap-1.5 text-sm tabular-nums">
               <span>{`${sacks(contract.quantity)} · `}</span>
               <ContractPrice contract={contract} />

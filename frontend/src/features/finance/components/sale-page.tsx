@@ -48,7 +48,8 @@ import {
   ticketText,
   type FixationReceivable,
 } from "../lib/commercial";
-import { TO_BE_FIXED_LABEL } from "../lib/contracts";
+import { TO_BE_FIXED_LABEL, contractTitle } from "../lib/contracts";
+import { DELIVERY_COMMISSION_LABEL, DeliveryCommissionValue } from "./contract-brokerage-section";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   COMMERCIAL_PATHS,
@@ -165,7 +166,7 @@ export function saleContractText(sale: Sale): string | null {
         ? null
         : `${formatMoney(sale.contract_price_per_sack)} / sc`;
   const details = [quantity, price].filter(Boolean).join(", ");
-  const name = `Contrato de venda · ${sale.contract_partner_name ?? "Parceiro removido"}`;
+  const name = contractTitle({ kind: "sale", number: sale.contract_number, partner_name: sale.contract_partner_name });
   return details ? `${name} (${details})` : name;
 }
 
@@ -676,6 +677,12 @@ function SaleView({
           <LabeledValue label="Quantidade" value={<SackQuantity value={sale.quantity} abbr />} />
           <LabeledValue label="Data" value={<DateTime value={sale.sold_on} format="date" />} />
           {sale.contract_id ? <LabeledValue label="Contrato" value={<ContractValue sale={sale} />} /> : null}
+          {sale.commission ? (
+            <LabeledValue
+              label={DELIVERY_COMMISSION_LABEL}
+              value={<DeliveryCommissionValue commission={sale.commission} contractId={sale.contract_id} />}
+            />
+          ) : null}
           <LabeledValue label="Origem" value={<OriginValue sale={sale} />} />
         </LabeledValueList>
       </DetailSection>

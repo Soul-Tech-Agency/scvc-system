@@ -478,7 +478,7 @@ test.describe("The weighing, finance, commercial, and purge areas against the re
     await expect(page.getByText("Soja E2E").first()).toBeVisible();
 
     await page.goto(`/comercial/contratos/${contract.id}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Contrato de compra · Produtor E2E" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /^Contrato de compra (\d{3,}\/\d{4} )?· Produtor E2E$/ })).toBeVisible();
     await expect(page.getByText("R$ 125,00").first()).toBeVisible();
     await expect(page.getByText("500,00 sc (30.000 kg)").first()).toBeVisible();
   });

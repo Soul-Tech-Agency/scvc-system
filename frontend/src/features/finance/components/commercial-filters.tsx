@@ -21,8 +21,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 
 import { contractQueryOptions } from "../api/contracts";
 import { ticketQueryOptions } from "../api/stock";
-import { COMMERCIAL_STATUSES, type CommercialStatus } from "../lib/contracts";
-import { REMOVED_PARTNER_LABEL } from "../lib/labels";
+import { COMMERCIAL_STATUSES, contractShortName, type CommercialStatus } from "../lib/contracts";
 import {
   MISSING_PARTNER_LABEL,
   MISSING_PRODUCT_LABEL,
@@ -377,7 +376,7 @@ export function useChipLabels(
     enabled: ids.ticket !== null && !listed.ticket && canReadTickets,
     retry: false,
   });
-  const contractName = contract.data ? (contract.data.partner_name ?? REMOVED_PARTNER_LABEL) : null;
+  const contractName = contract.data ? contractShortName(contract.data) : null;
   return {
     contract: listed.contract ?? contractName,
     ticket: listed.ticket ?? ticket.data?.scale_code ?? null,

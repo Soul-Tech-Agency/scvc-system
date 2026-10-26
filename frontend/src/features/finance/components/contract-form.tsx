@@ -5,16 +5,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { Form } from "@/components/shared/form";
-import { FormActions } from "@/components/shared/form-actions";
-import { FormField } from "@/components/shared/form-field";
+import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { Money, Quantity } from "@/components/shared/formatted-values";
 import { HARVEST_PAGE_SIZE, HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
@@ -25,16 +24,18 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
 import { QuantityInput } from "@/components/shared/quantity-input";
+import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
-import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { rateFromHundredths, rateHundredths } from "@/lib/percent";
 import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY, cropLabel } from "@/lib/product-categories";
 import { harvestKeys, harvestListQueryOptions } from "@/lib/records/harvests";
@@ -45,17 +46,22 @@ import { isCalendarDate } from "@/lib/validators";
 import {
   contractQueryOptions,
   useContract,
+  useNextContractNumber,
   useRegisterContract,
   useUpdateContract,
+  type BrokerageBody,
   type Contract,
+  type ContractBrokerage,
   type RegisterContractBody,
   type UpdateContractBody,
 } from "../api/contracts";
+import { isRateKind, rateText, rateTerms, type RateKind, type RateTerms } from "../lib/brokerage";
 import {
   CONTRACT_KINDS,
   CONTRACT_KIND_TEXTS,
   FIXED_DATE_NOTE,
   MODALITY_TEXTS,
+  NO_NUMBER_TEXT,
   PAYMENT_MODALITIES,
   PRICINGS,
   PRICING_TEXTS,
@@ -75,16 +81,23 @@ import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractPath } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
+  NUMBER_MAX_LENGTH,
   QUANTITY_UNITS,
+  brokerageBody,
   contractFormSchema,
   needsDays,
   needsPremium,
   parseDays,
+  type BrokerageValues,
   type ContractFormInput,
   type ContractFormValues,
 } from "../schemas/contract-schema";
+import { qualityItemErrorPath, rowsOf, sameQualityItems } from "../schemas/quality-items-schema";
+import { BROKER_TEXTS, ContractBrokerFields, fixedDateLocked } from "./contract-broker-fields";
+import { CONTRACT_QUALITY_TEXTS, ContractQualityFields } from "./contract-quality-fields";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { ContractPrice, sacks } from "./contract-parts";
+import { QualityItemsList } from "./quality-items-list";
 import { RadioField } from "./radio-field";
 
 export const CONTRACT_FORM_TEXTS = {
@@ -98,10 +111,20 @@ export const CONTRACT_FORM_TEXTS = {
   edit: "Editar",
   back: "Voltar",
   about: "O contrato",
+  quantityAndPrice: "Quantidade e preço",
   price: "Preço",
   payment: "Pagamento",
   delivery: "Entrega",
+  extrasSale: "Corretor e classificação",
+  extrasPurchase: "Corretor",
   kind: "Tipo de contrato",
+  number: "Número do contrato",
+  numberSearching: "Buscando o próximo número…",
+  numberSuggested: "Sugerido pelo sistema. Você pode trocar, por exemplo pelo número do comprador.",
+  numberYouCan: "Você pode trocar, por exemplo pelo número do comprador.",
+  numberFailed: "Não foi possível buscar o próximo número. Deixe em branco: o sistema escolhe ao salvar.",
+  numberEdit: "Pode ser o número do comprador. Não pode ficar em branco depois de definido.",
+  numberPaper: "Digite o número que ele tem no papel.",
   partner: "Parceiro",
   product: "Produto",
   harvest: "Safra",
@@ -129,35 +152,85 @@ export const CONTRACT_FORM_TEXTS = {
   harvestLocked: "Já há entregas, fixações ou ligações neste contrato.",
   termHelp: "Vale para as compras e vendas daqui em diante. As que já existem mantêm o vencimento.",
   lostOnRefresh: "Ao atualizar, o que você digitou se perde.",
+  removeBrokerConfirm: "Tirar o corretor",
+  removeBrokerText: "As comissões já ganhas neste contrato e a conta a pagar do corretor saem junto. Esta ação não pode ser desfeita.",
+  removeBrokerPaid: "O que já foi pago e ganho fica. As entregas daqui em diante não ganham comissão.",
+  removeBrokerUnknown:
+    "As comissões já ganhas neste contrato e a conta a pagar do corretor, se houver, saem junto. Se a conta já tem pagamento, o que foi pago e ganho fica. Esta ação não pode ser desfeita.",
+  noStandard: "Este contrato não tem padrão de classificação.",
 };
 
-const API_ERRORS: ApiErrorOptions<ContractFormInput> = {
-  codes: {
-    harvest_crop_mismatch: "harvest",
-    product_not_grain: "product",
-    contract_quantity_below_used: "quantity",
-    contract_in_use: "none",
-    contract_linked: "none",
-    conflict: "none",
-    not_found: "alert",
-  },
-  fields: {
-    kind: "kind",
-    partner_id: "partner",
-    product_id: "product",
-    harvest_id: "harvest",
-    quantity: "quantity",
-    pricing: "pricing",
-    price_per_sack: "price",
-    premium: "premium",
-    payment_modality: "modality",
-    payment_term_days: "days",
-    payment_due_on: "dueOn",
-    delivery_from: "deliveryFrom",
-    delivery_until: "deliveryUntil",
-    notes: "notes",
-  },
-};
+export const CONTRACT_FORM_ID = "contrato";
+export const CONTRACT_DRAFT_VERSION = 1;
+
+export function registeredText(number: string | null): string {
+  return number ? `Contrato ${number} cadastrado.` : CONTRACT_FORM_TEXTS.done;
+}
+
+export function suggestedNumberText(number: string): string {
+  return `Número sugerido: ${number}.`;
+}
+
+function ratePathOf(kind: RateKind): "ratePerSack" | "ratePercent" | "rateFixed" {
+  if (kind === "percentage") return "ratePercent";
+  return kind === "fixed" ? "rateFixed" : "ratePerSack";
+}
+
+const REMOVAL_KEPT = "broker_removal_kept";
+
+export function contractApiErrors(rateKind: RateKind): ApiErrorOptions<ContractFormInput> {
+  const ratePath = ratePathOf(rateKind);
+  return {
+    codes: {
+      [REMOVAL_KEPT]: "none",
+      harvest_crop_mismatch: "harvest",
+      product_not_grain: "product",
+      contract_quantity_below_used: "quantity",
+      contract_number_in_use: "number",
+      commission_below_paid: "rateFixed",
+      title_has_settlements: "brokerDueOn",
+      contract_in_use: "none",
+      contract_linked: "none",
+      contract_closed: "none",
+      conflict: "none",
+      not_found: "alert",
+    },
+    fields: {
+      kind: "kind",
+      number: "number",
+      partner_id: "partner",
+      product_id: "product",
+      harvest_id: "harvest",
+      quantity: "quantity",
+      pricing: "pricing",
+      price_per_sack: "price",
+      premium: "premium",
+      payment_modality: "modality",
+      payment_term_days: "days",
+      payment_due_on: "dueOn",
+      delivery_from: "deliveryFrom",
+      delivery_until: "deliveryUntil",
+      notes: "notes",
+      brokerage: "broker",
+      broker_id: "broker",
+      "brokerage.broker_id": "broker",
+      rate: ratePath,
+      "rate.value": ratePath,
+      "brokerage.rate": ratePath,
+      "brokerage.rate.value": ratePath,
+      due_on: "brokerDueOn",
+      "brokerage.due_on": "brokerDueOn",
+      quality_items: "qualityItems",
+    },
+  };
+}
+
+function withQualityPath(error: unknown): unknown {
+  if (!isApiError(error)) return error;
+  const path = qualityItemErrorPath(error.field, "quality_items", "qualityItems");
+  if (!path) return error;
+  return new ApiError({ status: error.status, code: error.code, message: error.message, field: path });
+}
 
 type Prefill = { kind: ContractKind | null; partner: string | null; product: string | null; harvest: string | null };
 
@@ -174,10 +247,28 @@ export function locksOf(contract: Pick<Contract, "delivered" | "fixed" | "covere
   };
 }
 
+function rateDefaults(brokerage: ContractBrokerage | null): Pick<ContractFormInput, "rateKind" | "ratePerSack" | "ratePercent" | "rateFixed"> {
+  const terms = brokerage ? rateTerms(brokerage.rate) : null;
+  return {
+    rateKind: terms?.kind ?? "per_sack",
+    ratePerSack: terms?.kind === "per_sack" ? terms.cents : null,
+    ratePercent: terms?.kind === "percentage" ? percentValue(terms.percent) : null,
+    rateFixed: terms?.kind === "fixed" ? terms.cents : null,
+  };
+}
+
+function percentValue(percent: string): string | null {
+  const hundredths = rateHundredths(percent);
+  return hundredths === null ? null : rateFromHundredths(hundredths);
+}
+
 function defaultsOf(mode: Mode, today: string): ContractFormInput {
   if (mode.kind === "create") {
     return {
       kind: mode.prefill.kind,
+      number: "",
+      numberTouched: false,
+      numberSuggestion: "",
       partner: mode.prefill.partner,
       product: mode.prefill.product,
       harvest: mode.prefill.harvest,
@@ -193,11 +284,19 @@ function defaultsOf(mode: Mode, today: string): ContractFormInput {
       deliveryFrom: today,
       deliveryUntil: "",
       notes: "",
+      broker: null,
+      ...rateDefaults(null),
+      brokerDueOn: "",
+      qualityItems: [],
+      qualityTouched: false,
     };
   }
   const { contract } = mode;
   return {
     kind: isContractKind(contract.kind) ? contract.kind : null,
+    number: contract.number ?? "",
+    numberTouched: false,
+    numberSuggestion: "",
     partner: contract.partner_id,
     product: contract.product_id,
     harvest: contract.harvest_id,
@@ -213,12 +312,19 @@ function defaultsOf(mode: Mode, today: string): ContractFormInput {
     deliveryFrom: contract.delivery_from,
     deliveryUntil: contract.delivery_until,
     notes: contract.notes ?? "",
+    broker: contract.brokerage?.broker_id ?? null,
+    ...rateDefaults(contract.brokerage),
+    brokerDueOn: contract.brokerage?.due_on ?? "",
+    qualityItems: rowsOf(contract.quality_items),
+    qualityTouched: false,
   };
 }
 
 export function registerBody(values: ContractFormValues): RegisterContractBody {
+  const sendNumber = values.number !== null && values.number !== values.numberSuggestion;
   return {
     kind: values.kind,
+    ...(sendNumber && values.number !== null ? { number: values.number } : {}),
     partner_id: values.partner_id,
     product_id: values.product_id,
     harvest_id: values.harvest_id,
@@ -232,11 +338,48 @@ export function registerBody(values: ContractFormValues): RegisterContractBody {
     delivery_from: values.delivery_from,
     delivery_until: values.delivery_until,
     ...(values.notes !== null ? { notes: values.notes } : {}),
+    ...(values.brokerage ? { brokerage: brokerageBody(values.brokerage) } : {}),
+    ...(values.kind === "sale" && values.qualityTouched && values.quality_items
+      ? { quality_items: values.quality_items }
+      : {}),
   };
 }
 
-export function contractChanges(contract: Contract, values: ContractFormValues, locks: Locks): UpdateContractBody {
+function sameRate(current: ContractBrokerage["rate"], next: RateTerms): boolean {
+  const terms = rateTerms(current);
+  if (!terms || terms.kind !== next.kind) return false;
+  if (terms.kind === "percentage" && next.kind === "percentage") {
+    return rateHundredths(terms.percent) === rateHundredths(next.percent);
+  }
+  if (terms.kind !== "percentage" && next.kind !== "percentage") return terms.cents === next.cents;
+  return false;
+}
+
+export function brokerageChanges(
+  current: ContractBrokerage | null,
+  next: BrokerageValues | null,
+  { dateLocked = false }: { dateLocked?: boolean } = {},
+): BrokerageBody | null | undefined {
+  if (!current) return next ? brokerageBody(next) : undefined;
+  if (!next) return null;
+  const full = brokerageBody(next);
+  if (next.broker_id !== current.broker_id) {
+    return { ...full, due_on: dateLocked ? current.due_on : next.due_on };
+  }
+  const body: BrokerageBody = {};
+  if (!sameRate(current.rate, next.rate)) body.rate = full.rate;
+  if (!dateLocked && next.due_on !== current.due_on) body.due_on = next.due_on;
+  return Object.keys(body).length > 0 ? body : undefined;
+}
+
+export function contractChanges(
+  contract: Contract,
+  values: ContractFormValues,
+  locks: Locks,
+  { dateLocked = false }: { dateLocked?: boolean } = {},
+): UpdateContractBody {
   const body: UpdateContractBody = {};
+  if (values.number !== null && values.number !== contract.number) body.number = values.number;
   if (values.quantity !== contract.quantity) body.quantity = values.quantity;
   if (!locks.harvest && values.harvest_id !== contract.harvest_id) body.harvest_id = values.harvest_id;
   if (!locks.terms) {
@@ -250,6 +393,15 @@ export function contractChanges(contract: Contract, values: ContractFormValues, 
   if (values.delivery_from !== contract.delivery_from) body.delivery_from = values.delivery_from;
   if (values.delivery_until !== contract.delivery_until) body.delivery_until = values.delivery_until;
   if (values.notes !== contract.notes) body.notes = values.notes;
+  const brokerage = brokerageChanges(contract.brokerage, values.brokerage, { dateLocked });
+  if (brokerage !== undefined) body.brokerage = brokerage;
+  if (
+    values.kind === "sale" &&
+    values.quality_items !== null &&
+    !sameQualityItems(values.quality_items, contract.quality_items)
+  ) {
+    body.quality_items = values.quality_items;
+  }
   return body;
 }
 
@@ -274,24 +426,6 @@ export function formSentence(values: SentenceInput): string | null {
     dueOn: byDate ? dueOn : null,
     premium,
   });
-}
-
-function Heading({ id, children }: { id: string; children: string }) {
-  return (
-    <h2 id={id} className="text-lg font-semibold">
-      {children}
-    </h2>
-  );
-}
-
-function FormSection({ id, title, children, first = false }: { id: string; title: string; children: ReactNode; first?: boolean }) {
-  return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-4">
-      {first ? null : <Separator />}
-      <Heading id={id}>{title}</Heading>
-      {children}
-    </section>
-  );
 }
 
 function Locked({ children, reason }: { children: ReactNode; reason: string }) {
@@ -327,22 +461,99 @@ function inProgress(harvest: { starts_on: string; ends_on: string }, today: stri
   return harvest.starts_on <= today && today <= harvest.ends_on;
 }
 
-function ContractFormBody({ mode, onRefresh }: { mode: Mode; onRefresh?: () => Promise<Contract> }) {
-  const router = useRouter();
-  const queryClient = useQueryClient();
+type ContractForm = UseFormReturn<ContractFormInput, unknown, ContractFormValues>;
+
+function useContractFormModel(mode: Mode) {
   const [today] = useState(() => todayInBrasilia());
-  const [current, setCurrent] = useState<Contract | null>(mode.kind === "edit" ? mode.contract : null);
-  const editing = current !== null;
+  const current = mode.kind === "edit" ? mode.contract : null;
   const locks = useMemo(() => (current ? locksOf(current) : { terms: false, harvest: false, minQuantity: 0 }), [current]);
-  const schema = useMemo(() => contractFormSchema({ minQuantity: locks.minQuantity }), [locks.minQuantity]);
+  const schema = useMemo(
+    () => contractFormSchema({ minQuantity: locks.minQuantity, numberRequired: current?.number != null }),
+    [locks.minQuantity, current?.number],
+  );
   const form = useForm<ContractFormInput, unknown, ContractFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
     defaultValues: defaultsOf(mode, today),
+    shouldUnregister: false,
   });
-  const register = useRegisterContract();
-  const update = useUpdateContract(current?.id ?? "");
-  const canReadPartners = useCan("partner:read");
+  return { form, today, locks, current };
+}
+
+function NumberField({
+  form,
+  current,
+  searching,
+  failed,
+}: {
+  form: ContractForm;
+  current: Contract | null;
+  searching: boolean;
+  failed: boolean;
+}) {
+  const touched = useWatch({ control: form.control, name: "numberTouched" });
+  const number = useWatch({ control: form.control, name: "number" });
+  const suggestion = useWatch({ control: form.control, name: "numberSuggestion" });
+  const help = current
+    ? current.number !== null
+      ? CONTRACT_FORM_TEXTS.numberEdit
+      : CONTRACT_FORM_TEXTS.numberPaper
+    : touched
+      ? CONTRACT_FORM_TEXTS.numberYouCan
+      : failed
+        ? CONTRACT_FORM_TEXTS.numberFailed
+        : suggestion !== "" && number === suggestion
+          ? CONTRACT_FORM_TEXTS.numberSuggested
+          : undefined;
+  return (
+    <FormField
+      control={form.control}
+      name="number"
+      label={CONTRACT_FORM_TEXTS.number}
+      optional={!current || current.number === null}
+      description={help}
+      render={({ field, controlProps }) => (
+        <Input
+          {...controlProps}
+          ref={field.ref}
+          name={field.name}
+          value={field.value}
+          onChange={(event) => {
+            if (!form.getValues("numberTouched")) form.setValue("numberTouched", true, { shouldDirty: true });
+            field.onChange(event.target.value);
+          }}
+          onBlur={field.onBlur}
+          maxLength={NUMBER_MAX_LENGTH}
+          autoComplete="off"
+          placeholder={searching ? CONTRACT_FORM_TEXTS.numberSearching : undefined}
+          className="tabular-nums md:max-w-60 max-md:h-11"
+        />
+      )}
+    />
+  );
+}
+
+function BrokerDateError({ form }: { form: ContractForm }) {
+  const { errors } = useFormState({ control: form.control, name: "brokerDueOn" });
+  const message = errors.brokerDueOn?.message;
+  return message ? <FieldErrorMessage id="erro-data-corretor" message={message} /> : null;
+}
+
+function useContractSteps({
+  form,
+  current,
+  locks,
+  today,
+  onAnnounce,
+}: {
+  form: ContractForm;
+  current: Contract | null;
+  locks: Locks;
+  today: string;
+  onAnnounce: (text: string) => void;
+}): StepDefinition<ContractFormInput>[] {
+  const queryClient = useQueryClient();
+  const editing = current !== null;
   const canReadProducts = useCan("product:read");
   const canReadHarvests = useCan("harvest:read");
   const values = useWatch({ control: form.control });
@@ -363,17 +574,11 @@ function ContractFormBody({ mode, onRefresh }: { mode: Mode; onRefresh?: () => P
   });
   const inProgressHarvests = (harvests.data?.data ?? []).filter((harvest) => inProgress(harvest, today));
   const suggestion = inProgressHarvests.length === 1 ? (inProgressHarvests[0] ?? null) : null;
-  const suggestedFor = useRef<string | null>(mode.kind === "create" && mode.prefill.harvest ? (mode.prefill.product ?? "") : null);
-  const [announcement, setAnnouncement] = useState("");
-  const [blocking, setBlocking] = useState<string | null>(null);
-  const sentence = formSentence(values);
-  const fixedDate = modality === "term" && term === "date" && sentence !== null;
-  const harvestEditable = !editing || !locks.harvest;
-  const blockers = [
-    ...(!editing && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
-    ...(!editing && !canReadProducts ? [PRODUCTS_NO_PERMISSION] : []),
-    ...(harvestEditable && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : []),
-  ];
+  const suggestedFor = useRef<string | null>(
+    !editing && values.harvest ? (values.product ?? "") : null,
+  );
+  const nextNumber = useNextContractNumber(editing ? null : kind);
+  const numberTouched = values.numberTouched ?? false;
 
   const partnerMissing = useMissingPartner(editing ? null : (values.partner ?? null));
   const productMissing = useMissingProduct(editing ? null : product);
@@ -408,20 +613,36 @@ function ContractFormBody({ mode, onRefresh }: { mode: Mode; onRefresh?: () => P
     if (form.getValues("deliveryUntil") === "") form.setValue("deliveryUntil", suggestion.ends_on);
   }, [editing, suggestion, product, harvests.isPending, form]);
 
+  useEffect(() => {
+    const next = nextNumber.data;
+    if (editing || kind === null || next === undefined || form.getValues("numberTouched")) return;
+    if (form.getValues("number") === next && form.getValues("numberSuggestion") === next) return;
+    form.setValue("number", next);
+    form.setValue("numberSuggestion", next);
+    onAnnounce(suggestedNumberText(next));
+  }, [editing, kind, nextNumber.data, form, onAnnounce]);
+
   const changeKind = (next: string) => {
     if (!isContractKind(next)) return;
+    const before = form.getValues("kind");
     form.setValue("partner", null);
     form.setValue("premium", 0);
-    if (needsPremium(next, form.getValues("pricing"))) setAnnouncement(CONTRACT_FORM_TEXTS.premiumShown);
+    if (!form.getValues("numberTouched")) {
+      form.setValue("number", "");
+      form.setValue("numberSuggestion", "");
+    }
+    if (needsPremium(next, form.getValues("pricing"))) onAnnounce(CONTRACT_FORM_TEXTS.premiumShown);
+    if (before === "sale" && next === "purchase") onAnnounce(CONTRACT_QUALITY_TEXTS.hidden);
+    if (before === "purchase" && next === "sale") onAnnounce(CONTRACT_QUALITY_TEXTS.shown);
   };
 
   const changePricing = (next: string) => {
     if (!isPricing(next)) return;
     if (next === "fixed" && form.getValues("modality") === "on_fixation") {
       form.setValue("modality", null);
-      setAnnouncement(CONTRACT_FORM_TEXTS.modalityCleared);
+      onAnnounce(CONTRACT_FORM_TEXTS.modalityCleared);
     } else if (needsPremium(form.getValues("kind"), next)) {
-      setAnnouncement(CONTRACT_FORM_TEXTS.premiumShown);
+      onAnnounce(CONTRACT_FORM_TEXTS.premiumShown);
     }
   };
 
@@ -440,122 +661,37 @@ function ContractFormBody({ mode, onRefresh }: { mode: Mode; onRefresh?: () => P
     if (next === "date") form.setValue("days", "");
   };
 
-  const refreshPickers = () => {
-    void queryClient.invalidateQueries({ queryKey: partnerKeys.all });
-    void queryClient.invalidateQueries({ queryKey: productKeys.all });
-    void queryClient.invalidateQueries({ queryKey: harvestKeys.all });
-  };
-
-  const refresh = async () => {
-    setBlocking(null);
-    if (!onRefresh) return;
-    const fresh = await onRefresh();
-    setCurrent(fresh);
-    form.reset(defaultsOf({ kind: "edit", contract: fresh }, today));
-  };
-
-  const handleError = (error: unknown) => {
-    if (!isApiError(error)) return;
-    if (error.status === 404 || error.code === "harvest_crop_mismatch" || error.code === "product_not_grain") {
-      refreshPickers();
-    }
-    if (error.code === "contract_in_use" || error.code === "contract_linked" || error.code === "conflict") {
-      setBlocking(error.message);
-    }
-  };
-
-  const onSubmit = async (valid: ContractFormValues) => {
-    setBlocking(null);
-    if (blockers.length > 0) return;
-    if (current) {
-      const body = contractChanges(current, valid, locks);
-      if (Object.keys(body).length > 0) {
-        try {
-          await update.mutateAsync(body);
-        } catch (error) {
-          handleError(error);
-          throw error;
-        }
-      }
-      notify.success(CONTRACT_FORM_TEXTS.saved);
-      router.push(contractPath(current.id));
-      return;
-    }
-    let created: Contract;
-    try {
-      created = await register.mutateAsync(registerBody(valid));
-    } catch (error) {
-      handleError(error);
-      throw error;
-    }
-    notify.success(CONTRACT_FORM_TEXTS.done);
-    router.push(contractPath(created.id));
-  };
-
   const partnerLabel = kind ? CONTRACT_KIND_TEXTS[kind].partner : CONTRACT_FORM_TEXTS.partner;
   const operationWord =
     kind === "sale" && pricing === "to_be_fixed" ? "fixação" : kind ? CONTRACT_KIND_TEXTS[kind].operation : "operação";
   const showDays = needsDays(modality, term);
   const showDueOn = modality === "term" && term === "date";
+  const sentence = formSentence(values);
+  const fixedDate = modality === "term" && term === "date" && sentence !== null;
+  const harvestEditable = !editing || !locks.harvest;
   const harvestHint = (type: string) =>
     type === "harvest_crop_mismatch" && crop ? `Escolha uma safra de ${cropLabel(crop)}.` : null;
+  const dateLocked = fixedDateLocked(current, { broker: values.broker ?? null, rateKind: values.rateKind ?? "per_sack" });
 
-  const kindField = editing && current ? (
+  const numberField = (
+    <NumberField
+      form={form}
+      current={current}
+      searching={!editing && kind !== null && !numberTouched && nextNumber.isFetching && (values.number ?? "") === ""}
+      failed={!editing && nextNumber.isError}
+    />
+  );
+
+  const kindPartnerProduct = current ? (
     <Locked reason={CONTRACT_FORM_TEXTS.neverChanges}>
       <LabeledValue label={CONTRACT_FORM_TEXTS.kind} value={CONTRACT_KIND_TEXTS[kindOfContract(current.kind)].badge} />
-      <LabeledValue label={CONTRACT_KIND_TEXTS[kindOfContract(current.kind)].partner} value={current.partner_name ?? REMOVED_PARTNER_LABEL} />
+      <LabeledValue
+        label={CONTRACT_KIND_TEXTS[kindOfContract(current.kind)].partner}
+        value={current.partner_name ?? REMOVED_PARTNER_LABEL}
+      />
       <LabeledValue label={CONTRACT_FORM_TEXTS.product} value={current.product_name ?? REMOVED_PRODUCT_LABEL} />
     </Locked>
-  ) : (
-    <>
-      <RadioField
-        control={form.control}
-        name="kind"
-        legend={CONTRACT_FORM_TEXTS.kind}
-        options={CONTRACT_KINDS.map((each) => ({
-          value: each,
-          label: CONTRACT_KIND_TEXTS[each].badge,
-          description: CONTRACT_KIND_TEXTS[each].explanation,
-        }))}
-        onValueChange={changeKind}
-      />
-      <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
-        <FormField
-          control={form.control}
-          name="partner"
-          label={partnerLabel}
-          render={({ field, controlProps }) => (
-            <PartnerCombobox
-              {...controlProps}
-              ref={field.ref}
-              value={field.value}
-              onChange={(next) => field.onChange(next)}
-              onBlur={field.onBlur}
-            />
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="product"
-          label={CONTRACT_FORM_TEXTS.product}
-          render={({ field, controlProps }) => (
-            <ProductCombobox
-              {...controlProps}
-              ref={field.ref}
-              category={GRAIN_CATEGORY}
-              value={field.value}
-              onChange={(next, record) => {
-                if (record) queryClient.setQueryData(productKeys.detail(record.id), record);
-                if (next !== field.value) form.setValue("harvest", null);
-                field.onChange(next);
-              }}
-              onBlur={field.onBlur}
-            />
-          )}
-        />
-      </div>
-    </>
-  );
+  ) : null;
 
   const harvestField = harvestEditable ? (
     <FormField
@@ -593,6 +729,69 @@ function ContractFormBody({ mode, onRefresh }: { mode: Mode; onRefresh?: () => P
     </Locked>
   ) : null;
 
+  const aboutStep = (
+    <>
+      {current ? (
+        <>
+          {kindPartnerProduct}
+          {numberField}
+          <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">{harvestField}</div>
+        </>
+      ) : (
+        <>
+          <RadioField
+            control={form.control}
+            name="kind"
+            legend={CONTRACT_FORM_TEXTS.kind}
+            options={CONTRACT_KINDS.map((each) => ({
+              value: each,
+              label: CONTRACT_KIND_TEXTS[each].badge,
+              description: CONTRACT_KIND_TEXTS[each].explanation,
+            }))}
+            onValueChange={changeKind}
+          />
+          {numberField}
+          <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
+            <FormField
+              control={form.control}
+              name="partner"
+              label={partnerLabel}
+              render={({ field, controlProps }) => (
+                <PartnerCombobox
+                  {...controlProps}
+                  ref={field.ref}
+                  value={field.value}
+                  onChange={(next) => field.onChange(next)}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="product"
+              label={CONTRACT_FORM_TEXTS.product}
+              render={({ field, controlProps }) => (
+                <ProductCombobox
+                  {...controlProps}
+                  ref={field.ref}
+                  category={GRAIN_CATEGORY}
+                  value={field.value}
+                  onChange={(next, record) => {
+                    if (record) queryClient.setQueryData(productKeys.detail(record.id), record);
+                    if (next !== field.value) form.setValue("harvest", null);
+                    field.onChange(next);
+                  }}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
+            {harvestField}
+          </div>
+        </>
+      )}
+    </>
+  );
+
   const quantityField = (
     <FormField
       control={form.control}
@@ -616,7 +815,7 @@ function ContractFormBody({ mode, onRefresh }: { mode: Mode; onRefresh?: () => P
   );
 
   const priceSection =
-    editing && current && locks.terms ? (
+    current && locks.terms ? (
       <Locked reason={CONTRACT_FORM_TEXTS.termsLocked}>
         <LabeledValue label={CONTRACT_FORM_TEXTS.price} value={<ContractPrice contract={current} />} />
       </Locked>
@@ -682,11 +881,15 @@ function ContractFormBody({ mode, onRefresh }: { mode: Mode; onRefresh?: () => P
     );
 
   const modalityField =
-    editing && current && locks.terms ? (
+    current && locks.terms ? (
       <Locked reason={CONTRACT_FORM_TEXTS.termsLocked}>
         <LabeledValue
           label={CONTRACT_FORM_TEXTS.modality}
-          value={isPaymentModality(current.payment_modality) ? MODALITY_TEXTS[current.payment_modality].label : current.payment_modality}
+          value={
+            isPaymentModality(current.payment_modality)
+              ? MODALITY_TEXTS[current.payment_modality].label
+              : current.payment_modality
+          }
         />
       </Locked>
     ) : (
@@ -708,153 +911,358 @@ function ContractFormBody({ mode, onRefresh }: { mode: Mode; onRefresh?: () => P
       />
     );
 
-  const daysField = showDays ? (
-    <FormField
-      control={form.control}
-      name="days"
-      label={CONTRACT_FORM_TEXTS.days}
-      description={editing ? CONTRACT_FORM_TEXTS.termHelp : undefined}
-      render={({ field, controlProps }) => (
-        <InputGroup className="md:max-w-40">
-          <InputGroupInput
-            {...controlProps}
-            ref={field.ref}
-            name={field.name}
-            value={field.value}
-            onChange={(event) => field.onChange(event.target.value.replace(/[^\d,.-]/g, ""))}
-            onBlur={field.onBlur}
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            className="text-right tabular-nums max-md:h-11"
-          />
-          <InputGroupAddon align="inline-end">
-            <InputGroupText>{CONTRACT_FORM_TEXTS.daysUnit}</InputGroupText>
-          </InputGroupAddon>
-        </InputGroup>
-      )}
-    />
-  ) : null;
-
-  const dueOnField = showDueOn ? (
-    <FormField
-      control={form.control}
-      name="dueOn"
-      label={CONTRACT_FORM_TEXTS.dueOn}
-      description={editing ? CONTRACT_FORM_TEXTS.termHelp : undefined}
-      render={({ field, controlProps }) => (
-        <DateInput
-          {...controlProps}
-          ref={field.ref}
-          name={field.name}
-          value={field.value}
-          onChange={field.onChange}
-          onBlur={field.onBlur}
-          className="md:max-w-60"
-        />
-      )}
-    />
-  ) : null;
-
-  return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} errorSummary className="gap-6">
-      <p aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
-      {blocking ? (
-        <RefreshAlert
-          message={editing ? `${blocking} ${CONTRACT_FORM_TEXTS.lostOnRefresh}` : blocking}
-          onRefresh={() => void refresh()}
+  const paymentStep = (
+    <>
+      {modalityField}
+      {modality === "term" ? (
+        <RadioField
+          control={form.control}
+          name="term"
+          legend={CONTRACT_FORM_TEXTS.term}
+          options={[
+            { value: "days", label: `Dias depois de cada ${operationWord}` },
+            { value: "date", label: CONTRACT_FORM_TEXTS.dateOption },
+          ]}
+          onValueChange={changeTerm}
+          className="sm:grid-cols-2"
         />
       ) : null}
-      <InfoNotice messages={blockers} />
-      <FormSection id="secao-contrato" title={CONTRACT_FORM_TEXTS.about} first>
-        {kindField}
-        <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
-          {harvestField}
-          {quantityField}
-        </div>
-      </FormSection>
-      <FormSection id="secao-preco" title={CONTRACT_FORM_TEXTS.price}>
-        {priceSection}
-      </FormSection>
-      <FormSection id="secao-pagamento" title={CONTRACT_FORM_TEXTS.payment}>
-        {modalityField}
-        {modality === "term" ? (
-          <RadioField
-            control={form.control}
-            name="term"
-            legend={CONTRACT_FORM_TEXTS.term}
-            options={[
-              { value: "days", label: `Dias depois de cada ${operationWord}` },
-              { value: "date", label: CONTRACT_FORM_TEXTS.dateOption },
-            ]}
-            onValueChange={changeTerm}
-            className="sm:grid-cols-2"
-          />
-        ) : null}
-        {daysField}
-        {dueOnField}
-      </FormSection>
-      <FormSection id="secao-entrega" title={CONTRACT_FORM_TEXTS.delivery}>
-        <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
-          <FormField
-            control={form.control}
-            name="deliveryFrom"
-            label={CONTRACT_FORM_TEXTS.from}
-            render={({ field, controlProps }) => (
-              <DateInput
-                {...controlProps}
-                ref={field.ref}
-                name={field.name}
-                value={field.value}
-                onChange={field.onChange}
-                onBlur={field.onBlur}
-              />
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="deliveryUntil"
-            label={CONTRACT_FORM_TEXTS.until}
-            render={({ field, controlProps }) => (
-              <DateInput
-                {...controlProps}
-                ref={field.ref}
-                name={field.name}
-                value={field.value}
-                onChange={field.onChange}
-                onBlur={field.onBlur}
-              />
-            )}
-          />
-        </div>
+      {showDays ? (
         <FormField
           control={form.control}
-          name="notes"
-          label={CONTRACT_FORM_TEXTS.notes}
-          optional
+          name="days"
+          label={CONTRACT_FORM_TEXTS.days}
+          description={editing ? CONTRACT_FORM_TEXTS.termHelp : undefined}
           render={({ field, controlProps }) => (
-            <Textarea
+            <InputGroup className="md:max-w-40">
+              <InputGroupInput
+                {...controlProps}
+                ref={field.ref}
+                name={field.name}
+                value={field.value}
+                onChange={(event) => field.onChange(event.target.value.replace(/[^\d,.-]/g, ""))}
+                onBlur={field.onBlur}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                className="text-right tabular-nums max-md:h-11"
+              />
+              <InputGroupAddon align="inline-end">
+                <InputGroupText>{CONTRACT_FORM_TEXTS.daysUnit}</InputGroupText>
+              </InputGroupAddon>
+            </InputGroup>
+          )}
+        />
+      ) : null}
+      {showDueOn ? (
+        <FormField
+          control={form.control}
+          name="dueOn"
+          label={CONTRACT_FORM_TEXTS.dueOn}
+          description={editing ? CONTRACT_FORM_TEXTS.termHelp : undefined}
+          render={({ field, controlProps }) => (
+            <DateInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
               value={field.value}
               onChange={field.onChange}
               onBlur={field.onBlur}
-              rows={3}
+              className="md:max-w-60"
             />
           )}
         />
-      </FormSection>
+      ) : null}
       <PaymentSentence sentence={sentence} fixedDate={fixedDate} />
-      <FormActions
-        submitLabel={editing ? CONTRACT_FORM_TEXTS.save : CONTRACT_FORM_TEXTS.submit}
-        pendingLabel={editing ? CONTRACT_FORM_TEXTS.saving : CONTRACT_FORM_TEXTS.submitting}
-        onCancel={() => router.push(current ? contractPath(current.id) : COMMERCIAL_PATHS.contracts)}
-        submitDisabled={blockers.length > 0}
+    </>
+  );
+
+  const deliveryStep = (
+    <>
+      <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
+        <FormField
+          control={form.control}
+          name="deliveryFrom"
+          label={CONTRACT_FORM_TEXTS.from}
+          render={({ field, controlProps }) => (
+            <DateInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="deliveryUntil"
+          label={CONTRACT_FORM_TEXTS.until}
+          render={({ field, controlProps }) => (
+            <DateInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+      </div>
+      <FormField
+        control={form.control}
+        name="notes"
+        label={CONTRACT_FORM_TEXTS.notes}
+        optional
+        render={({ field, controlProps }) => (
+          <Textarea
+            {...controlProps}
+            ref={field.ref}
+            name={field.name}
+            value={field.value}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            rows={3}
+          />
+        )}
       />
-    </Form>
+    </>
+  );
+
+  const extrasStep = (
+    <>
+      <ContractBrokerFields form={form} current={current} onAnnounce={onAnnounce} />
+      {dateLocked ? <BrokerDateError form={form} /> : null}
+      {kind === "sale" ? <ContractQualityFields form={form} editing={editing} onAnnounce={onAnnounce} /> : null}
+    </>
+  );
+
+  return [
+    {
+      id: "contrato",
+      title: CONTRACT_FORM_TEXTS.about,
+      fields: editing ? ["number", "harvest"] : ["kind", "number", "partner", "product", "harvest"],
+      render: () => aboutStep,
+    },
+    {
+      id: "quantidade-e-preco",
+      title: CONTRACT_FORM_TEXTS.quantityAndPrice,
+      fields: ["quantity", "pricing", "price", "premium"],
+      render: () => (
+        <>
+          <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">{quantityField}</div>
+          {priceSection}
+        </>
+      ),
+    },
+    {
+      id: "pagamento",
+      title: CONTRACT_FORM_TEXTS.payment,
+      fields: ["modality", "term", "days", "dueOn"],
+      render: () => paymentStep,
+    },
+    {
+      id: "entrega",
+      title: CONTRACT_FORM_TEXTS.delivery,
+      fields: ["deliveryFrom", "deliveryUntil", "notes"],
+      render: () => deliveryStep,
+    },
+    {
+      id: "corretor",
+      title: kind === "purchase" ? CONTRACT_FORM_TEXTS.extrasPurchase : CONTRACT_FORM_TEXTS.extrasSale,
+      optional: true,
+      fields: ["broker", "rateKind", "ratePerSack", "ratePercent", "rateFixed", "brokerDueOn", "qualityItems"],
+      render: () => extrasStep,
+    },
+  ];
+}
+
+function useRefreshPickers() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: partnerKeys.all });
+    void queryClient.invalidateQueries({ queryKey: productKeys.all });
+    void queryClient.invalidateQueries({ queryKey: harvestKeys.all });
+  };
+}
+
+function needsPickerRefresh(error: unknown): boolean {
+  return (
+    isApiError(error) &&
+    (error.status === 404 || error.code === "harvest_crop_mismatch" || error.code === "product_not_grain")
+  );
+}
+
+function Announcer({ text }: { text: string }) {
+  return (
+    <p aria-live="polite" className="sr-only">
+      {text}
+    </p>
+  );
+}
+
+function useAnnouncer() {
+  const [announcement, setAnnouncement] = useState("");
+  const announce = useCallback(
+    (text: string) => setAnnouncement((previous) => (previous === text ? `${text} ` : text)),
+    [],
+  );
+  return { announcement, announce };
+}
+
+function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPreset: boolean }) {
+  const router = useRouter();
+  const { form, today, locks } = useContractFormModel({ kind: "create", prefill });
+  const register = useRegisterContract();
+  const refreshPickers = useRefreshPickers();
+  const canReadPartners = useCan("partner:read");
+  const canReadProducts = useCan("product:read");
+  const canReadHarvests = useCan("harvest:read");
+  const { announcement, announce } = useAnnouncer();
+  const rateKind = useWatch({ control: form.control, name: "rateKind" });
+  const steps = useContractSteps({ form, current: null, locks, today, onAnnounce: announce });
+  const blockers = [
+    ...(!canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
+    ...(!canReadProducts ? [PRODUCTS_NO_PERMISSION] : []),
+    ...(!canReadHarvests ? [HARVESTS_NO_PERMISSION] : []),
+  ];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Announcer text={announcement} />
+      <InfoNotice messages={blockers} />
+      <StepForm
+        form={form}
+        steps={steps}
+        mode="steps"
+        formId={CONTRACT_FORM_ID}
+        draftVersion={CONTRACT_DRAFT_VERSION}
+        hasPreset={hasPreset}
+        submitLabel={CONTRACT_FORM_TEXTS.submit}
+        pendingLabel={CONTRACT_FORM_TEXTS.submitting}
+        apiErrors={contractApiErrors(isRateKind(rateKind) ? rateKind : "per_sack")}
+        submitDisabled={blockers.length > 0}
+        onCancel={() => router.push(COMMERCIAL_PATHS.contracts)}
+        onSubmit={async (values) => {
+          let created: Contract;
+          try {
+            created = await register.mutateAsync(registerBody(values));
+          } catch (error) {
+            if (needsPickerRefresh(error)) refreshPickers();
+            throw withQualityPath(error);
+          }
+          notify.success(registeredText(created.number));
+          router.push(contractPath(created.id));
+        }}
+      />
+    </div>
+  );
+}
+
+const BLOCKING_CODES = ["contract_in_use", "contract_linked", "conflict", "contract_closed"];
+
+function removalText(brokerage: ContractBrokerage, canReadCommissions: boolean): string {
+  if (!canReadCommissions) return CONTRACT_FORM_TEXTS.removeBrokerUnknown;
+  if (brokerage.title_has_settlements) return CONTRACT_FORM_TEXTS.removeBrokerPaid;
+  return CONTRACT_FORM_TEXTS.removeBrokerText;
+}
+
+function asksRemoval(brokerage: ContractBrokerage, canReadCommissions: boolean): boolean {
+  return !canReadCommissions || (brokerage.commissions_total ?? 0) > 0;
+}
+
+function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefresh: () => Promise<Contract> }) {
+  const router = useRouter();
+  const [current, setCurrent] = useState(contract);
+  const { form, today, locks } = useContractFormModel({ kind: "edit", contract: current });
+  const update = useUpdateContract(current.id);
+  const refreshPickers = useRefreshPickers();
+  const canReadHarvests = useCan("harvest:read");
+  const canReadCommissions = useCan("commission:read");
+  const { announcement, announce } = useAnnouncer();
+  const rateKind = useWatch({ control: form.control, name: "rateKind" });
+  const steps = useContractSteps({ form, current, locks, today, onAnnounce: announce });
+  const [blocking, setBlocking] = useState<string | null>(null);
+  const [removal, setRemoval] = useState<{ resolve: (confirmed: boolean) => void } | null>(null);
+  const blockers = !locks.harvest && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : [];
+
+  const refresh = async () => {
+    setBlocking(null);
+    const fresh = await onRefresh();
+    setCurrent(fresh);
+    form.reset(defaultsOf({ kind: "edit", contract: fresh }, today));
+  };
+
+  const confirmRemoval = () => new Promise<boolean>((resolve) => setRemoval({ resolve }));
+
+  const onSubmit = async (valid: ContractFormValues) => {
+    setBlocking(null);
+    const dateLocked = fixedDateLocked(current, {
+      broker: valid.brokerage?.broker_id ?? null,
+      rateKind: valid.brokerage?.rate.kind ?? "per_sack",
+    });
+    const body = contractChanges(current, valid, locks, { dateLocked });
+    if (body.brokerage === null && current.brokerage && asksRemoval(current.brokerage, canReadCommissions)) {
+      if (!(await confirmRemoval())) {
+        throw new ApiError({ status: 0, code: REMOVAL_KEPT, message: "" });
+      }
+    }
+    if (Object.keys(body).length > 0) {
+      try {
+        await update.mutateAsync(body);
+      } catch (error) {
+        if (needsPickerRefresh(error)) refreshPickers();
+        if (isApiError(error) && BLOCKING_CODES.includes(error.code)) setBlocking(error.message);
+        throw withQualityPath(error);
+      }
+    }
+    notify.success(CONTRACT_FORM_TEXTS.saved);
+    router.push(contractPath(current.id));
+  };
+
+  const brokerName = current.brokerage?.broker_name ?? REMOVED_PARTNER_LABEL;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Announcer text={announcement} />
+      {blocking ? (
+        <RefreshAlert message={`${blocking} ${CONTRACT_FORM_TEXTS.lostOnRefresh}`} onRefresh={() => void refresh()} />
+      ) : null}
+      <InfoNotice messages={blockers} />
+      <StepForm
+        form={form}
+        steps={steps}
+        mode="page"
+        formId={`${CONTRACT_FORM_ID}:${current.id}`}
+        draftVersion={CONTRACT_DRAFT_VERSION}
+        submitLabel={CONTRACT_FORM_TEXTS.save}
+        pendingLabel={CONTRACT_FORM_TEXTS.saving}
+        apiErrors={contractApiErrors(isRateKind(rateKind) ? rateKind : "per_sack")}
+        submitDisabled={blockers.length > 0}
+        className="flex flex-col gap-6"
+        onCancel={() => router.push(contractPath(current.id))}
+        onSubmit={onSubmit}
+      />
+      {current.brokerage ? (
+        <ConfirmDialog
+          open={removal !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              removal?.resolve(false);
+              setRemoval(null);
+            }
+          }}
+          title={`Tirar o corretor ${brokerName}?`}
+          description={removalText(current.brokerage, canReadCommissions)}
+          confirmLabel={CONTRACT_FORM_TEXTS.removeBrokerConfirm}
+          onConfirm={() => {
+            removal?.resolve(true);
+          }}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -873,6 +1281,10 @@ function ContractReadOnly({ contract }: { contract: Contract }) {
       </Alert>
       <LabeledValueList>
         <LabeledValue label={CONTRACT_FORM_TEXTS.kind} value={CONTRACT_KIND_TEXTS[kind].badge} />
+        <LabeledValue
+          label={CONTRACT_FORM_TEXTS.number}
+          value={contract.number ?? <span className="text-muted-foreground">{NO_NUMBER_TEXT}</span>}
+        />
         <LabeledValue label={CONTRACT_KIND_TEXTS[kind].partner} value={contract.partner_name ?? REMOVED_PARTNER_LABEL} />
         <LabeledValue label={CONTRACT_FORM_TEXTS.product} value={contract.product_name ?? REMOVED_PRODUCT_LABEL} />
         <LabeledValue label={CONTRACT_FORM_TEXTS.harvest} value={contract.harvest_name} />
@@ -893,6 +1305,22 @@ function ContractReadOnly({ contract }: { contract: Contract }) {
           label={CONTRACT_FORM_TEXTS.notes}
           value={contract.notes ? <span className="whitespace-pre-line wrap-anywhere">{contract.notes}</span> : null}
         />
+        {contract.brokerage ? (
+          <>
+            <LabeledValue label={BROKER_TEXTS.broker} value={contract.brokerage.broker_name ?? REMOVED_PARTNER_LABEL} />
+            <LabeledValue label="Comissão" value={rateText(contract.brokerage.rate, contract.kind)} />
+            <LabeledValue
+              label={BROKER_TEXTS.dueOn}
+              value={contract.brokerage.due_on ? formatCalendarDate(contract.brokerage.due_on) : null}
+            />
+          </>
+        ) : null}
+        {kind === "sale" ? (
+          <LabeledValue
+            label={CONTRACT_QUALITY_TEXTS.legend}
+            value={<QualityItemsList items={contract.quality_items} emptyText={CONTRACT_FORM_TEXTS.noStandard} />}
+          />
+        ) : null}
       </LabeledValueList>
       <div className="flex md:justify-end">
         <Button
@@ -931,7 +1359,10 @@ function ContractEdit({ id }: { id: string }) {
   if (!contract.data) {
     return (
       <div className="mx-auto w-full max-w-2xl">
-        <PageHeader title={CONTRACT_FORM_TEXTS.edit} breadcrumb={<PageBreadcrumb trail={[LIST_STEP]} current={CONTRACT_FORM_TEXTS.edit} />} />
+        <PageHeader
+          title={CONTRACT_FORM_TEXTS.edit}
+          breadcrumb={<PageBreadcrumb trail={[LIST_STEP]} current={CONTRACT_FORM_TEXTS.edit} />}
+        />
         <ErrorAlert message={errorMessage(contract.error)} onRetry={() => void contract.refetch()} />
       </div>
     );
@@ -946,16 +1377,13 @@ function ContractEdit({ id }: { id: string }) {
       <PageHeader
         title={title}
         breadcrumb={
-          <PageBreadcrumb
-            trail={[LIST_STEP, { label: partner, href: contractPath(data.id) }]}
-            current={CONTRACT_FORM_TEXTS.edit}
-          />
+          <PageBreadcrumb trail={[LIST_STEP, { label: partner, href: contractPath(data.id) }]} current={CONTRACT_FORM_TEXTS.edit} />
         }
       />
       {editable ? (
-        <ContractFormBody
+        <ContractEditForm
           key={data.id}
-          mode={{ kind: "edit", contract: data }}
+          contract={data}
           onRefresh={() => queryClient.fetchQuery({ ...contractQueryOptions(data.id), staleTime: 0 })}
         />
       ) : (
@@ -974,19 +1402,20 @@ const prefillParsers = {
 
 function ContractCreate() {
   const [url] = useQueryStates(prefillParsers);
-  const prefill: Prefill = {
+  const [prefill] = useState<Prefill>(() => ({
     kind: url.tipo,
     partner: url.parceiro,
     product: url.produto,
     harvest: url.produto ? url.safra : null,
-  };
+  }));
+  const hasPreset = Boolean(prefill.kind || prefill.partner || prefill.product || prefill.harvest);
   return (
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader
         title={CONTRACT_FORM_TEXTS.newTitle}
         breadcrumb={<PageBreadcrumb trail={[LIST_STEP]} current={CONTRACT_FORM_TEXTS.newTitle} />}
       />
-      <ContractFormBody mode={{ kind: "create", prefill }} />
+      <ContractCreateForm prefill={prefill} hasPreset={hasPreset} />
     </div>
   );
 }
@@ -1000,4 +1429,3 @@ export function ContractEditPage({ id }: { id: string }) {
   const canRead = useCan("contract:read");
   return canRead ? <ContractEdit id={id} /> : <ForbiddenState />;
 }
-

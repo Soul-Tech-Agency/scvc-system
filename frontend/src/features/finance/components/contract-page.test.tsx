@@ -50,6 +50,8 @@ const saleContract = aSaleContract({
   uncovered: sacks(9_500),
   margin_per_sack: 500,
   margin_total: 250_000,
+  margin_after_commission_per_sack: 500,
+  margin_after_commission_total: 250_000,
   margin_partial: true,
   average_linked_price: 6_000,
 });
@@ -154,7 +156,10 @@ describe("ContractPage", () => {
       "href",
       `/comercial/contratos/${CONTRACT_ID}`,
     );
-    expect(plain(links)).toContain("A margem é bruta: sem frete, secagem, impostos nem o custo do prazo.");
+    expect(plain(links)).toContain(
+      "A margem é bruta: sem frete, secagem, impostos, comissões nem o custo do prazo. Quando há corretor, a margem depois da comissão aparece ao lado.",
+    );
+    expect(plain(links)).not.toContain("Margem por saca após a comissão");
 
     expect(lastQuery(served.fixations).get("contract_id")).toBe(SALE_CONTRACT_ID);
     expect(lastQuery(served.links).get("sale_contract_id")).toBe(SALE_CONTRACT_ID);

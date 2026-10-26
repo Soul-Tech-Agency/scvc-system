@@ -68,6 +68,18 @@ describe("ContractSelect", () => {
     expect(screen.getByRole("combobox", { name: "Contrato" })).toHaveTextContent("Contrato de compra · Ana");
   });
 
+  it("names each contract by its number and finds it by a part of the number", async () => {
+    serveContracts(() => [aContract({ number: "004/2026" }), { ...ana, number: "CT-7781" }]);
+    renderPage(<Harness />);
+    await userEvent.click(screen.getByRole("combobox", { name: "Contrato" }));
+    const options = await screen.findAllByRole("option");
+    expect(plain(options[0]?.textContent)).toMatch(/^Contrato de compra 004\/2026 · Produtor A/);
+    await userEvent.type(screen.getByRole("combobox", { name: "Buscar contrato" }), "004");
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    await userEvent.click(screen.getByRole("option", { name: /004\/2026/ }));
+    expect(screen.getByRole("combobox", { name: "Contrato" })).toHaveTextContent("Contrato de compra 004/2026 · Produtor A");
+  });
+
   it("says when there is no open contract and offers to register one", async () => {
     serveContracts(() => []);
     renderPage(<Harness />);

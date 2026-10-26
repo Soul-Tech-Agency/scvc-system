@@ -39,7 +39,8 @@ import {
   sacksText,
   REMOVED_PRODUCER_LABEL,
 } from "../lib/commercial";
-import { TO_BE_FIXED_LABEL } from "../lib/contracts";
+import { TO_BE_FIXED_LABEL, contractTitle } from "../lib/contracts";
+import { DELIVERY_COMMISSION_LABEL, DeliveryCommissionValue } from "./contract-brokerage-section";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   COMMERCIAL_PATHS,
@@ -148,7 +149,11 @@ export function contractText(purchase: Purchase): string | null {
         ? null
         : `${formatMoney(purchase.contract_price_per_sack)} / sc`;
   const details = [quantity, price].filter(Boolean).join(", ");
-  const name = `Contrato de compra · ${purchase.contract_partner_name ?? "Parceiro removido"}`;
+  const name = contractTitle({
+    kind: "purchase",
+    number: purchase.contract_number,
+    partner_name: purchase.contract_partner_name,
+  });
   return details ? `${name} (${details})` : name;
 }
 
@@ -670,6 +675,12 @@ function PurchaseView({
           <LabeledValue label="Quantidade" value={<SackQuantity value={purchase.quantity} abbr />} />
           <LabeledValue label="Data" value={<DateTime value={purchase.purchased_on} format="date" />} />
           {purchase.contract_id ? <LabeledValue label="Contrato" value={<ContractValue purchase={purchase} />} /> : null}
+          {purchase.commission ? (
+            <LabeledValue
+              label={DELIVERY_COMMISSION_LABEL}
+              value={<DeliveryCommissionValue commission={purchase.commission} contractId={purchase.contract_id} />}
+            />
+          ) : null}
         </LabeledValueList>
       </DetailSection>
       <ValuesSection purchase={purchase} />

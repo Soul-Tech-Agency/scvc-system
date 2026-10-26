@@ -42,6 +42,7 @@ describe("Cancelar in the forms of the comercial", () => {
   it("leaves the new contract at once when nothing was typed", async () => {
     serveCommon();
     renderPage(<ContractCreatePage />);
+    await screen.findByRole("heading", { level: 2, name: "O contrato" });
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     expect(router.push).toHaveBeenCalledWith("/comercial/contratos");
   });
@@ -49,12 +50,13 @@ describe("Cancelar in the forms of the comercial", () => {
   it("asks before dropping what was typed in the new contract", async () => {
     serveCommon();
     renderPage(<ContractCreatePage />);
-    await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), "100");
+    await screen.findByRole("heading", { level: 2, name: "O contrato" });
+    await userEvent.type(screen.getByRole("textbox", { name: /Número do contrato/ }), "CT-1");
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     const confirm = await screen.findByRole("alertdialog", { name: "Descartar as alterações?" });
     expect(router.push).not.toHaveBeenCalled();
     await userEvent.click(within(confirm).getByRole("button", { name: "Continuar editando" }));
-    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("100");
+    expect(screen.getByRole("textbox", { name: /Número do contrato/ })).toHaveValue("CT-1");
     await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Descartar" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/comercial/contratos"));

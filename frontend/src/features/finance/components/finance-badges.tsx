@@ -83,6 +83,14 @@ export function TitleStatusBadge({ status, kind }: { status: string; kind: Title
   return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
 }
 
+export function CommissionStatusBadge({ status }: { status: string }) {
+  if (status === "pending") return <StatusBadge variant="warning" icon={Clock} label="Aguardando preço" />;
+  if (status === "earned") return <StatusBadge variant="success" icon={CircleCheck} label="Ganha" />;
+  if (status === "canceled") return <StatusBadge variant="outline" icon={Ban} label="Cancelada" />;
+  if (status === "reverted") return <StatusBadge variant="secondary" icon={Undo2} label="Revertida" />;
+  return <StatusBadge variant="outline" icon={CircleHelp} label={status} />;
+}
+
 export function OverdueBadge() {
   return <StatusBadge variant="destructive" icon={CalendarX2} label="Vencida" />;
 }

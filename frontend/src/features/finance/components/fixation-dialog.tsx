@@ -34,9 +34,8 @@ import { isCalendarDate } from "@/lib/validators";
 import type { Contract } from "../api/contracts";
 import { useRegisterFixation } from "../api/fixations";
 import { contractKeys } from "../api/keys";
-import { fixationDue, fixationDueText, termsOf } from "../lib/contracts";
+import { contractWithPartner, fixationDue, fixationDueText, termsOf } from "../lib/contracts";
 import { smallerOf, valueOf } from "../lib/grain-value";
-import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { usePoliteText } from "../lib/use-polite-text";
 import { QUANTITY_UNITS } from "../schemas/contract-schema";
 import { fixationFormSchema, type FixationFormInput, type FixationFormValues } from "../schemas/fixation-schema";
@@ -64,6 +63,7 @@ export type FixationContract = Pick<
   Contract,
   | "id"
   | "kind"
+  | "number"
   | "partner_name"
   | "product_name"
   | "harvest_name"
@@ -98,8 +98,10 @@ export function remainingToFix(contract: Pick<Contract, "quantity" | "fixed">): 
   return Math.max(0, contract.quantity - contract.fixed);
 }
 
-export function fixationDialogDescription(contract: Pick<Contract, "partner_name" | "harvest_name">): string {
-  const parts = [`Contrato de venda com ${contract.partner_name ?? REMOVED_PARTNER_LABEL}`, contract.harvest_name];
+export function fixationDialogDescription(
+  contract: Pick<Contract, "number" | "partner_name" | "harvest_name">,
+): string {
+  const parts = [contractWithPartner({ kind: "sale", ...contract }), contract.harvest_name];
   return parts.filter(Boolean).join(" · ");
 }
 

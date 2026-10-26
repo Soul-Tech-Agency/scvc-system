@@ -82,7 +82,23 @@ export const COMMERCIAL_PATHS = {
   newPurchase: "/comercial/compras/nova",
   sales: "/comercial/vendas",
   withdrawals: "/comercial/retiradas",
+  qualityStandards: "/comercial/padroes-de-classificacao",
+  newQualityStandard: "/comercial/padroes-de-classificacao/novo",
 } as const;
+
+export const COMMISSIONS_PATH = "/financeiro/comissoes";
+
+export function contractCommissionsPath(contractId: string): string {
+  return `${COMMISSIONS_PATH}?contrato=${contractId}&periodo=todos`;
+}
+
+export function brokerageCommissionsPath(brokerageId: string): string {
+  return `${COMMISSIONS_PATH}?corretagem=${brokerageId}&periodo=todos`;
+}
+
+export function qualityStandardPath(productId: string): string {
+  return `${COMMERCIAL_PATHS.qualityStandards}/${productId}`;
+}
 
 export function contractPath(id: string): string {
   return `${COMMERCIAL_PATHS.contracts}/${id}`;
@@ -205,9 +221,11 @@ export const ORIGIN_READ_PERMISSIONS: Readonly<Record<string, string>> = {
   freight: "freight:read",
   input_purchase: "input_purchase:read",
   fixation: "fixation:read",
+  brokerage: "commission:read",
 };
 
 export function originPath(origin: string, originId: string | null): string | null {
+  if (origin === "brokerage") return originId ? brokerageCommissionsPath(originId) : null;
   const route = ORIGIN_ROUTES[origin];
   return route && originId ? `${route}/${originId}` : null;
 }

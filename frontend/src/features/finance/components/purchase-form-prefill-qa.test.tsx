@@ -9,7 +9,15 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 
 import { HARVEST_ID, PRODUCER_ID, SOY_ID, aBoardPrice, aPurchase } from "../test/factories";
-import { renderPage, serveBoardPrices, serveContracts, serveHarvests, servePartners, serveProducts } from "../test/helpers";
+import {
+  renderPage,
+  serveBoardPrices,
+  serveContracts,
+  serveHarvests,
+  serveNextNumbers,
+  servePartners,
+  serveProducts,
+} from "../test/helpers";
 import { PurchaseFormPage } from "./purchase-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -102,15 +110,23 @@ describe("Novo contrato opened with an id that does not exist", () => {
         return response.untyped(Response.json(errorBody("not_found", "Registro não encontrado."), { status: 404 }));
       }),
     );
+    serveNextNumbers({ purchase: "012/2026" });
     renderPage(<ContractCreatePage />, { searchParams: `?tipo=purchase&parceiro=not-a-partner&produto=${SOY_ID}&safra=${HARVEST_ID}` });
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2026/27"));
-    await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), "100");
-    await userEvent.type(screen.getByRole("textbox", { name: "Preço por saca" }), "6000");
-    await userEvent.click(screen.getByRole("radio", { name: "Sobre rodas" }));
-    const until = screen.getByRole("textbox", { name: "Até" });
-    await userEvent.clear(until);
-    await userEvent.type(until, "30042099");
-    await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
+    const opened = await screen.findByRole("heading", { level: 2, name: /^(O contrato|Quantidade e preço)$/ });
+    if (opened.textContent === "Quantidade e preço") {
+      await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), "100");
+      await userEvent.type(screen.getByRole("textbox", { name: "Preço por saca" }), "6000");
+      await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+      await userEvent.click(await screen.findByRole("radio", { name: "Sobre rodas" }));
+      await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+      const until = await screen.findByRole("textbox", { name: "Até" });
+      await userEvent.clear(until);
+      await userEvent.type(until, "30042099");
+      await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Cadastrar contrato" }));
+      await screen.findByRole("heading", { level: 2, name: "O contrato" });
+    }
+    expect(await screen.findByRole("combobox", { name: "Produtor" })).not.toHaveTextContent("João da Silva");
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(bodies).toEqual([]);
   });

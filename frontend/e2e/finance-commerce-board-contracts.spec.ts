@@ -14,6 +14,7 @@ import {
   open,
   pageOf,
 } from "./finance-commerce-world";
+import { continueTo, nextNumberReads } from "./finance-brokerage-world";
 import { wcagViolations } from "./support/axe";
 
 for (const dataset of DATASETS) {
@@ -273,7 +274,7 @@ for (const dataset of DATASETS) {
     });
 
     test("keeps the new contract form inside the screen with the sentence of the payment", async ({ page }) => {
-      await open(page, "/comercial/contratos/novo?tipo=sale", dataset);
+      await open(page, "/comercial/contratos/novo?tipo=sale", dataset, nextNumberReads);
       await expect(page.getByRole("heading", { level: 1, name: "Novo contrato" })).toBeVisible();
       await expectAccessible(page);
       await page.getByRole("combobox", { name: "Comprador" }).click();
@@ -281,11 +282,14 @@ for (const dataset of DATASETS) {
       await page.getByRole("combobox", { name: "Produto", exact: true }).click();
       await page.getByRole("option").first().click();
       await expect(page.getByRole("combobox", { name: "Safra" })).toContainText(`${dataset.product} 2025/26`);
+      await continueTo(page, "Quantidade e preço");
+      await page.getByRole("textbox", { name: "Quantidade" }).fill("500");
       await page.getByRole("radio", { name: "A fixar" }).check();
+      await expectAccessible(page);
+      await continueTo(page, "Pagamento");
       await page.getByRole("radio", { name: "Por fixação" }).check();
       await page.getByRole("textbox", { name: "Dias" }).fill("10");
       await expect(page.getByText("Cada fixação gera uma cobrança, 10 dias depois dela.").first()).toBeVisible();
-      await page.getByRole("textbox", { name: /Observações/ }).fill(dataset.notes);
       await expectAccessible(page);
       await page.getByRole("radio", { name: "A prazo" }).check();
       await page.getByRole("radio", { name: "Numa data fixa" }).check();
@@ -293,6 +297,9 @@ for (const dataset of DATASETS) {
       await expect(
         page.getByText("Se a data já tiver passado quando a entrega acontecer, a conta vence no dia da entrega."),
       ).toBeVisible();
+      await expectAccessible(page);
+      await continueTo(page, "Entrega");
+      await page.getByRole("textbox", { name: /Observações/ }).fill(dataset.notes);
       await expectAccessible(page);
     });
 

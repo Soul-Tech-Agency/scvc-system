@@ -46,9 +46,22 @@ export const SECTION_TEXTS = {
   fixationUsed: "Uma venda usa esta fixação.",
   register: "Registrar fixação",
   planning: "A ligação é só de planejamento: não muda estoque, compras, vendas nem contas.",
-  gross: "A margem é bruta: sem frete, secagem, impostos nem o custo do prazo.",
+  gross:
+    "A margem é bruta: sem frete, secagem, impostos, comissões nem o custo do prazo. Quando há corretor, a margem depois da comissão aparece ao lado.",
   averageHelp: "dos contratos ligados, pesado pela quantidade de cada ligação",
+  commissionPerSack: "Comissão por saca",
+  commissionHelp: "A comissão do corretor deste contrato, por saca.",
+  marginAfterPerSack: "Margem por saca após a comissão",
+  marginAfterTotal: "Margem total após a comissão",
 };
+
+export function showsCommissionMargin(
+  contract: Pick<Contract, "commission_per_sack" | "margin_per_sack" | "margin_after_commission_per_sack">,
+): boolean {
+  return (
+    contract.commission_per_sack !== null || contract.margin_after_commission_per_sack !== contract.margin_per_sack
+  );
+}
 
 export function SectionHeading({
   id,
@@ -507,7 +520,8 @@ function LinkedPrice({ link, kind }: { link: ContractLink; kind: "purchase" | "s
 
 function LinkedContract({ link, kind, canOpen }: { link: ContractLink; kind: "purchase" | "sale"; canOpen: boolean }) {
   const other = kind === "sale" ? link.purchase_contract : link.sale_contract;
-  const name = other.partner_name ?? REMOVED_PARTNER_LABEL;
+  const partner = other.partner_name ?? REMOVED_PARTNER_LABEL;
+  const name = other.number ? `${other.number} · ${partner}` : partner;
   return (
     <span className="flex flex-col items-start gap-1">
       {canOpen ? (
@@ -532,6 +546,7 @@ export function linkPartner(link: ContractLink, kind: "purchase" | "sale"): stri
 function MarginSummary({ contract }: { contract: Contract }) {
   const kind = kindOfContract(contract.kind);
   const unpriced = contract.margin_per_sack === null;
+  const afterUnpriced = contract.margin_after_commission_per_sack === null;
   const lines: string[] = [];
   if (unpriced) lines.push(MARGIN_TEXTS.unpriced);
   else if (contract.margin_partial) {
@@ -561,6 +576,40 @@ function MarginSummary({ contract }: { contract: Contract }) {
             <span className="text-sm text-muted-foreground">{SECTION_TEXTS.averageHelp}</span>
           </dd>
         </div>
+        {showsCommissionMargin(contract) ? (
+          <>
+            {contract.commission_per_sack !== null ? (
+              <div className="flex flex-col gap-1 sm:grid sm:grid-cols-[14rem_1fr] sm:items-center sm:gap-4">
+                <dt className="text-sm text-muted-foreground">{SECTION_TEXTS.commissionPerSack}</dt>
+                <dd className="flex flex-col">
+                  <Money value={contract.commission_per_sack} per="sc" />
+                  <span className="text-sm text-muted-foreground">{SECTION_TEXTS.commissionHelp}</span>
+                </dd>
+              </div>
+            ) : null}
+            <div className="flex flex-col gap-1 sm:grid sm:grid-cols-[14rem_1fr] sm:items-center sm:gap-4">
+              <dt className="text-sm text-muted-foreground">{SECTION_TEXTS.marginAfterPerSack}</dt>
+              <dd className="flex flex-wrap items-center gap-2">
+                {afterUnpriced ? (
+                  <UnpricedMarginBadge />
+                ) : (
+                  <Money value={contract.margin_after_commission_per_sack} per="sc" />
+                )}
+                {!afterUnpriced && contract.margin_partial ? <PartialMarginBadge /> : null}
+              </dd>
+            </div>
+            <div className="flex flex-col gap-1 sm:grid sm:grid-cols-[14rem_1fr] sm:items-center sm:gap-4">
+              <dt className="text-sm text-muted-foreground">{SECTION_TEXTS.marginAfterTotal}</dt>
+              <dd>
+                {afterUnpriced ? (
+                  <EmptyValue />
+                ) : (
+                  <MarginTotal contract={{ margin_total: contract.margin_after_commission_total }} />
+                )}
+              </dd>
+            </div>
+          </>
+        ) : null}
       </dl>
       {lines.map((line) => (
         <p key={line} className="text-sm text-muted-foreground">

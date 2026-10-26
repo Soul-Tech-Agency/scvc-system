@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   contractCountText,
+  contractInSentence,
+  contractShortName,
   contractTitle,
   fixationDue,
   fixationDueText,
@@ -116,8 +118,21 @@ describe("grain values and moments", () => {
   });
 
   it("names the contracts and their paths", () => {
-    expect(contractTitle({ kind: "sale", partner_name: "Empresa B" })).toBe("Contrato de venda · Empresa B");
-    expect(contractTitle({ kind: "purchase", partner_name: null })).toBe("Contrato de compra · Parceiro removido");
+    expect(contractTitle({ kind: "sale", number: null, partner_name: "Empresa B" })).toBe("Contrato de venda · Empresa B");
+    expect(contractTitle({ kind: "sale", number: "004/2026", partner_name: "Empresa B" })).toBe(
+      "Contrato de venda 004/2026 · Empresa B",
+    );
+    expect(contractTitle({ kind: "purchase", number: null, partner_name: null })).toBe(
+      "Contrato de compra · Parceiro removido",
+    );
+    expect(contractInSentence({ kind: "sale", number: "004/2026", partner_name: "Empresa B" })).toBe(
+      "o contrato de venda 004/2026 com Empresa B",
+    );
+    expect(contractInSentence({ kind: "sale", number: null, partner_name: "Empresa B" })).toBe(
+      "o contrato de venda com Empresa B",
+    );
+    expect(contractShortName({ number: "004/2026", partner_name: "Empresa B" })).toBe("004/2026");
+    expect(contractShortName({ number: null, partner_name: "Empresa B" })).toBe("Empresa B");
     expect(contractCountText(1)).toBe("1 contrato");
     expect(contractCountText(1400)).toBe("1.400 contratos");
     expect(newContractPath({ kind: "purchase", product: "p", harvest: "h" })).toBe(

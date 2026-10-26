@@ -20,6 +20,81 @@ type LinkedContractData = components["schemas"]["LinkedContractData"];
 type PurchaseData = components["schemas"]["PurchaseData"];
 type SaleData = components["schemas"]["SaleData"];
 type WithdrawalData = components["schemas"]["WithdrawalData"];
+type ContractBrokerageData = components["schemas"]["ContractBrokerageData"];
+type CommissionData = components["schemas"]["CommissionData"];
+type QualityStandardData = components["schemas"]["QualityStandardData"];
+type QualityItemData = components["schemas"]["QualityItemData"];
+
+export const BROKER_ID = "01960000-0000-7000-8000-0000000000b9";
+export const BROKERAGE_ID = "01960000-0000-7000-8000-0000000004a1";
+export const COMMISSION_ID = "01960000-0000-7000-8000-0000000004b1";
+export const BROKER_TITLE_ID = "01960000-0000-7000-8000-0000000004c1";
+
+export function aBrokerage(overrides: Partial<ContractBrokerageData> = {}): ContractBrokerageData {
+  return {
+    id: BROKERAGE_ID,
+    broker_id: BROKER_ID,
+    broker_name: "Vinicius",
+    rate: { kind: "per_sack", value: 10 },
+    due_on: "2026-06-30",
+    commissions_total: 9_575,
+    title_id: BROKER_TITLE_ID,
+    title_status: "open",
+    title_amount: 9_575,
+    title_has_settlements: false,
+    ...overrides,
+  };
+}
+
+export function aQualityItem(overrides: Partial<QualityItemData> = {}): QualityItemData {
+  return {
+    position: 1,
+    name: "Umidade",
+    limit: { kind: "maximum", value: "14", unit: "percent", allowed: null, text: null },
+    ...overrides,
+  };
+}
+
+export function aQualityStandard(overrides: Partial<QualityStandardData> = {}): QualityStandardData {
+  return {
+    product_id: "01960000-0000-7000-8000-0000000000d1",
+    product_name: "Soja",
+    items: [
+      aQualityItem(),
+      aQualityItem({
+        position: 2,
+        name: "Insetos vivos",
+        limit: { kind: "yes_no", value: null, unit: null, allowed: false, text: null },
+      }),
+    ],
+    ...overrides,
+  };
+}
+
+export function aCommission(overrides: Partial<CommissionData> = {}): CommissionData {
+  return {
+    id: COMMISSION_ID,
+    brokerage_id: BROKERAGE_ID,
+    contract_id: "01960000-0000-7000-8000-0000000002a2",
+    contract_number: "004/2026",
+    contract_kind: "sale",
+    contract_partner_name: "Empresa B",
+    product_name: "Soja",
+    harvest_name: "Soja 2025/26",
+    broker_id: BROKER_ID,
+    broker_name: "Vinicius",
+    origin: "sale",
+    origin_id: "01960000-0000-7000-8000-0000000002f1",
+    earned_on: "2026-03-12",
+    rate: { kind: "per_sack", value: 10 },
+    value: 5_000,
+    status: "earned",
+    due_on: "2026-06-30",
+    title_id: BROKER_TITLE_ID,
+    title_status: "open",
+    ...overrides,
+  };
+}
 
 export const ACCOUNT_ID = "01960000-0000-7000-8000-0000000000f1";
 export const CASH_ID = "01960000-0000-7000-8000-0000000000f2";
@@ -379,6 +454,12 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
     margin_per_sack: null,
     margin_total: null,
     margin_partial: false,
+    number: null,
+    brokerage: null,
+    commission_per_sack: null,
+    margin_after_commission_per_sack: null,
+    margin_after_commission_total: null,
+    quality_items: [],
     ...overrides,
   };
 }
@@ -430,6 +511,7 @@ export function aLinkedContract(overrides: Partial<LinkedContractData> = {}): Li
     covered: sacks(500),
     uncovered: 0,
     status: "open",
+    number: null,
     ...overrides,
   };
 }
@@ -464,6 +546,7 @@ export function aContractLink(overrides: Partial<ContractLinkData> = {}): Contra
 const NO_CONTRACT = {
   contract_id: null,
   contract_kind: null,
+  contract_number: null,
   contract_partner_name: null,
   contract_payment_modality: null,
   contract_premium: null,
@@ -476,6 +559,7 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
   return {
     ...NO_CONTRACT,
     ...NO_TITLE,
+    commission: null,
     contract_id: CONTRACT_ID,
     contract_kind: "purchase",
     contract_partner_name: "Produtor A",
@@ -520,6 +604,7 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
   return {
     ...NO_CONTRACT,
     ...NO_TITLE,
+    commission: null,
     contract_id: SALE_CONTRACT_ID,
     contract_kind: "sale",
     contract_partner_name: "Empresa B",

@@ -40,7 +40,7 @@ import {
 } from "../api/contract-links";
 import { useContractCandidates, type Contract } from "../api/contracts";
 import { contractKeys, contractLinkKeys } from "../api/keys";
-import { CONTRACT_KIND_TEXTS, kindOfContract, otherKind, type ContractKind } from "../lib/contracts";
+import { CONTRACT_KIND_TEXTS, contractWithPartner, kindOfContract, otherKind, type ContractKind } from "../lib/contracts";
 import { smallerOf, valueOf } from "../lib/grain-value";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { newContractPath } from "../lib/paths";
@@ -75,6 +75,7 @@ export type LinkSource = Pick<
   Contract,
   | "id"
   | "kind"
+  | "number"
   | "partner_name"
   | "product_id"
   | "product_name"
@@ -113,14 +114,13 @@ export function linkDialogTitle(kind: ContractKind): string {
   return `Ligar a contrato de ${CONTRACT_KIND_TEXTS[otherKind(kind)].word}`;
 }
 
-export function linkDescription(contract: Pick<Contract, "kind" | "partner_name" | "harvest_name">): string {
-  const kind = kindOfContract(contract.kind);
-  return [
-    `Contrato de ${CONTRACT_KIND_TEXTS[kind].word} com ${contract.partner_name ?? REMOVED_PARTNER_LABEL}`,
-    contract.harvest_name,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+export function linkDescription(contract: Pick<Contract, "kind" | "number" | "partner_name" | "harvest_name">): string {
+  return [contractWithPartner(contract), contract.harvest_name].filter(Boolean).join(" · ");
+}
+
+function shortName(contract: { number: string | null; partner_name: string | null }): string {
+  const partner = contract.partner_name ?? REMOVED_PARTNER_LABEL;
+  return contract.number ? `${contract.number} · ${partner}` : partner;
 }
 
 export function noCandidateText(contract: Pick<Contract, "product_name" | "harvest_name">): string {
@@ -305,8 +305,8 @@ function LinkForm({
 
   let contractField;
   if (link && linkedOther) {
-    const otherName = linkedOther.partner_name ?? REMOVED_PARTNER_LABEL;
-    const ownName = contract.partner_name ?? REMOVED_PARTNER_LABEL;
+    const otherName = shortName(linkedOther);
+    const ownName = shortName(contract);
     contractField = (
       <LabeledValueList>
         <LabeledValue label="Contrato de venda" value={kind === "sale" ? ownName : otherName} />

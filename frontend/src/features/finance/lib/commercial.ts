@@ -83,7 +83,11 @@ export function purchasePriceSource(purchase: Purchase): string | null {
   if (purchase.spot_price) {
     return `Lousa ${formatMoney(purchase.spot_price.board_price)} + ${formatMoney(purchase.spot_price.premium)}`;
   }
-  if (purchase.contract_pricing === "fixed") return `Contrato de ${purchase.contract_partner_name ?? "Parceiro removido"}`;
+  if (purchase.contract_pricing === "fixed") {
+    return purchase.contract_number
+      ? `Contrato ${purchase.contract_number}`
+      : `Contrato de ${purchase.contract_partner_name ?? "Parceiro removido"}`;
+  }
   const board = purchase.items[0]?.board_price ?? null;
   if (purchase.contract_id && board !== null) {
     return `Lousa ${formatMoney(board)} + ${formatMoney(purchase.contract_premium ?? 0)} (contrato)`;

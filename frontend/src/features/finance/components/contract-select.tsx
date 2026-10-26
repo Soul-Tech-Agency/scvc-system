@@ -12,8 +12,7 @@ import { normalizeSearch } from "@/lib/normalize-search";
 import { formatQuantity } from "@/lib/units";
 
 import { contractQueryOptions, useContractCandidates, type CandidateFilters, type Contract } from "../api/contracts";
-import { CONTRACT_KIND_TEXTS, TO_BE_FIXED_LABEL, contractCountText, kindOfContract } from "../lib/contracts";
-import { REMOVED_PARTNER_LABEL } from "../lib/labels";
+import { TO_BE_FIXED_LABEL, contractCountText, contractTitle } from "../lib/contracts";
 import { newContractPath } from "../lib/paths";
 import { LINK_CLASS } from "./text-link";
 import type { PickerAriaProps } from "./picker-select";
@@ -26,8 +25,17 @@ export const CONTRACT_SELECT_TEXTS = {
   noPermission: "Você não tem permissão para ver os contratos.",
 };
 
-export function contractOptionLabel(contract: Pick<Contract, "kind" | "partner_name">): string {
-  return `Contrato de ${CONTRACT_KIND_TEXTS[kindOfContract(contract.kind)].word} · ${contract.partner_name ?? REMOVED_PARTNER_LABEL}`;
+export function contractOptionLabel(contract: Pick<Contract, "kind" | "number" | "partner_name">): string {
+  return contractTitle(contract);
+}
+
+export function matchesContract(contract: Pick<Contract, "number" | "partner_name">, search: string): boolean {
+  const query = normalizeSearch(search);
+  if (!query) return true;
+  return (
+    normalizeSearch(contract.partner_name ?? "").includes(query) ||
+    normalizeSearch(contract.number ?? "").includes(query)
+  );
 }
 
 export function contractPriceText(contract: Pick<Contract, "pricing" | "price_per_sack">): string {
@@ -122,10 +130,7 @@ export function ContractSelect({
   if (!canRead) return <NoPermissionText id={id} text={CONTRACT_SELECT_TEXTS.noPermission} />;
 
   const known = listed ?? detail.data ?? null;
-  const query = normalizeSearch(search);
-  const shown = query
-    ? contracts.filter((contract) => normalizeSearch(contract.partner_name ?? "").includes(query))
-    : contracts;
+  const shown = contracts.filter((contract) => matchesContract(contract, search));
   const name = value === null ? null : known ? contractOptionLabel(known) : null;
   const loadingName = value !== null && name === null && (list.isPending || detail.isPending);
 

@@ -11,14 +11,38 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import { contractKeys, contractLinkKeys, type ContractListParams } from "./keys";
+import {
+  commissionKeys,
+  contractKeys,
+  contractLinkKeys,
+  contractNumberKeys,
+  titleKeys,
+  type ContractListParams,
+} from "./keys";
 
 export type Contract = components["schemas"]["ContractData"];
+export type ContractBrokerage = components["schemas"]["ContractBrokerageData"];
 export type ContractPage = components["schemas"]["ContractListBody"];
 export type RegisterContractBody = components["schemas"]["RegisterContractBody"];
 export type UpdateContractBody = components["schemas"]["UpdateContractBody"];
+export type BrokerageBody = components["schemas"]["BrokerageBody"];
+export type QualityItemBody = components["schemas"]["QualityItemBody"];
 
 export const CANDIDATES_PAGE_SIZE = 100;
+
+export async function fetchNextContractNumber(kind: string, signal?: AbortSignal): Promise<string> {
+  return dataOf(await api.GET("/contracts/next-number", { params: { query: { kind } }, signal })).data.number;
+}
+
+export function useNextContractNumber(kind: string | null, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: contractNumberKeys.next(kind ?? ""),
+    queryFn: ({ signal }) => fetchNextContractNumber(kind ?? "", signal),
+    enabled: enabled && kind !== null,
+    staleTime: 0,
+    retry: false,
+  });
+}
 
 export async function fetchContracts(params: ContractListParams, signal?: AbortSignal): Promise<ContractPage> {
   return dataOf(await api.GET("/contracts", { params: { query: params }, signal }));
@@ -92,13 +116,24 @@ function refreshContracts(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: contractKeys.all });
 }
 
+function refreshBrokerages(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
+    queryClient.invalidateQueries({ queryKey: titleKeys.all }),
+    queryClient.invalidateQueries({ queryKey: contractNumberKeys.all }),
+  ]);
+}
+
 export function useRegisterContract() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: registerContract,
     onSuccess: (contract) => {
       queryClient.setQueryData(contractKeys.detail(contract.id), contract);
-      return queryClient.invalidateQueries({ queryKey: contractKeys.lists() });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: contractKeys.lists() }),
+        refreshBrokerages(queryClient),
+      ]);
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
@@ -113,6 +148,7 @@ export function useUpdateContract(id: string) {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: contractKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
+        refreshBrokerages(queryClient),
       ]);
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
@@ -144,6 +180,7 @@ export function useRemoveContract() {
           predicate: (query) => query.queryKey[3] !== id,
         }),
         queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
+        refreshBrokerages(queryClient),
       ]),
   });
 }

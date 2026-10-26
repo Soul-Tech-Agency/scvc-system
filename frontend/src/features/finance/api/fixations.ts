@@ -4,7 +4,15 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import { categoryReportKeys, contractKeys, fixationKeys, saleKeys, titleKeys, type FixationListParams } from "./keys";
+import {
+  categoryReportKeys,
+  commissionKeys,
+  contractKeys,
+  fixationKeys,
+  saleKeys,
+  titleKeys,
+  type FixationListParams,
+} from "./keys";
 
 export type Fixation = components["schemas"]["FixationData"];
 export type FixationPage = components["schemas"]["FixationListBody"];
@@ -57,6 +65,7 @@ function refreshFixations(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: fixationKeys.all }),
     queryClient.invalidateQueries({ queryKey: contractKeys.all }),
+    queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
     queryClient.invalidateQueries({ queryKey: saleKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
     queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),

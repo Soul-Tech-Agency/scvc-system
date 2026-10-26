@@ -29,6 +29,9 @@ type ContractLinkData = components["schemas"]["ContractLinkData"];
 type PurchaseData = components["schemas"]["PurchaseData"];
 type SaleData = components["schemas"]["SaleData"];
 type WithdrawalData = components["schemas"]["WithdrawalData"];
+type QualityStandardData = components["schemas"]["QualityStandardData"];
+type CommissionData = components["schemas"]["CommissionData"];
+type CommissionTotalsData = components["schemas"]["CommissionTotalsData"];
 
 export type Served = { queries: URLSearchParams[]; bodies: unknown[] };
 
@@ -430,6 +433,54 @@ export function serveWithdrawal(read: () => WithdrawalData): Served {
     http.get("/withdrawals/{id}", ({ response }) => {
       record.queries.push(new URLSearchParams());
       return response(200).json({ data: read() });
+    }),
+  );
+  return record;
+}
+
+export function serveNextNumbers(numbers: Partial<Record<"sale" | "purchase", string>> = {}): Served {
+  const record = served();
+  server.use(
+    http.get("/contracts/next-number", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      const kind = query.get("kind") === "sale" ? "sale" : "purchase";
+      const number = numbers[kind];
+      return number
+        ? response(200).json({ data: { number } })
+        : response(500).json({ error: { code: "internal", message: "Erro interno. Tente novamente.", field: null } });
+    }),
+  );
+  return record;
+}
+
+export function serveQualityStandards(rows: QualityStandardData[]): Served {
+  const record = served();
+  server.use(
+    http.get("/quality-standards", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      return response(200).json({ data: rows, meta: meta(query, rows.length) });
+    }),
+    http.get("/quality-standards/{product_id}", ({ params, response }) => {
+      const standard = rows.find((row) => row.product_id === params.product_id);
+      return standard ? response(200).json({ data: standard }) : response(404).json(NOT_FOUND);
+    }),
+  );
+  return record;
+}
+
+export function serveCommissions(
+  read: (query: URLSearchParams) => CommissionData[],
+  totals: CommissionTotalsData = { earned: 0, without_due_date: 0, open: 0, settled: 0 },
+): Served {
+  const record = served();
+  server.use(
+    http.get("/commissions", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      const rows = read(query);
+      return response(200).json({ data: rows, meta: { ...meta(query, rows.length), totals } });
     }),
   );
   return record;

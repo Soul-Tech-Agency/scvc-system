@@ -42,6 +42,8 @@ import {
   type UpdateTitleBody,
 } from "../api/titles";
 import {
+  BROKERAGE_DATE_NOTICE,
+  BROKERAGE_ORIGIN,
   CATEGORIES_NO_PERMISSION,
   REMOVED_PARTNER_LABEL,
   TITLE_KIND_TEXTS,
@@ -157,7 +159,8 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const [current, setCurrent] = useState<TitleDetail | null>(mode.kind === "edit" ? mode.title : null);
   const editing = current !== null;
   const generated = current !== null && current.origin !== "manual";
-  const locked = current?.has_settlements === true;
+  const fromBrokerage = current?.origin === BROKERAGE_ORIGIN;
+  const locked = current?.has_settlements === true || fromBrokerage;
   const fixedTotal = generated && current ? current.amount : null;
   const schema = useMemo(
     () =>
@@ -404,12 +407,16 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
             </LabeledValueList>
             <Alert variant="info" role="status">
               <Info aria-hidden="true" />
-              <AlertDescription className="flex flex-col items-start gap-1">
-                <p>{TITLE_FORM_TEXTS.hasSettlements}</p>
-                <Link href={titleHref(current.id, kind)} className="font-medium">
-                  {TITLE_FORM_TEXTS.seeTitle}
-                </Link>
-              </AlertDescription>
+              {fromBrokerage ? (
+                <AlertDescription>{BROKERAGE_DATE_NOTICE}</AlertDescription>
+              ) : (
+                <AlertDescription className="flex flex-col items-start gap-1">
+                  <p>{TITLE_FORM_TEXTS.hasSettlements}</p>
+                  <Link href={titleHref(current.id, kind)} className="font-medium">
+                    {TITLE_FORM_TEXTS.seeTitle}
+                  </Link>
+                </AlertDescription>
+              )}
             </Alert>
             <InstallmentsTable installments={current.installments} />
           </div>

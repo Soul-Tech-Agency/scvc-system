@@ -1,10 +1,19 @@
 import { z } from "zod";
 
-import { DATE_MESSAGES, QUANTITY_MESSAGES, isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
+import {
+  DATE_MESSAGES,
+  QUANTITY_MESSAGES,
+  isInvalidNumber,
+  type NumberFieldValue,
+  type PercentFieldValue,
+} from "@/lib/form-schemas";
+import { PERCENT_MESSAGES, isRateInRange, rateFromHundredths, rateHundredths } from "@/lib/percent";
 import { PERIOD_RANGE_ERROR } from "@/lib/period";
 import { formatQuantity } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
+import type { BrokerageBody, QualityItemBody } from "../api/contracts";
+import { RATE_KINDS, type RateKind, type RateTerms } from "../lib/brokerage";
 import {
   CONTRACT_KINDS,
   CONTRACT_KIND_TEXTS,
@@ -15,6 +24,33 @@ import {
   type Pricing,
 } from "../lib/contracts";
 import { priceIssue } from "./board-price-schema";
+import { qualityItemsBody, qualityRowSchema, qualityRowsIssues, type QualityRowInput } from "./quality-items-schema";
+
+export const NUMBER_MAX_LENGTH = 30;
+
+export const CONTRACT_NUMBER_MESSAGES = {
+  required: "Informe o número do contrato.",
+  tooLong: "Use no máximo 30 caracteres.",
+  invalid: "O número tem caracteres inválidos.",
+};
+
+export const BROKER_MESSAGES = {
+  broker: "Escolha o corretor.",
+  rateKind: "Escolha como a comissão é calculada.",
+  rate: "Informe a comissão do corretor.",
+  positive: "Informe um valor maior que zero.",
+  percent: PERCENT_MESSAGES.range,
+};
+
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+
+export function contractNumberIssue(text: string, { required }: { required: boolean }): string | null {
+  const trimmed = text.trim();
+  if (trimmed === "") return required ? CONTRACT_NUMBER_MESSAGES.required : null;
+  if (trimmed.length > NUMBER_MAX_LENGTH) return CONTRACT_NUMBER_MESSAGES.tooLong;
+  if (CONTROL_CHARACTER.test(trimmed)) return CONTRACT_NUMBER_MESSAGES.invalid;
+  return null;
+}
 
 export const CONTRACT_MESSAGES = {
   kind: "Escolha o tipo de contrato.",
@@ -44,6 +80,9 @@ const MAX_DAYS = 2_147_483_647;
 
 export type ContractFormInput = {
   kind: ContractKind | null;
+  number: string;
+  numberTouched: boolean;
+  numberSuggestion: string;
   partner: string | null;
   product: string | null;
   harvest: string | null;
@@ -59,10 +98,23 @@ export type ContractFormInput = {
   deliveryFrom: string;
   deliveryUntil: string;
   notes: string;
+  broker: string | null;
+  rateKind: RateKind;
+  ratePerSack: NumberFieldValue;
+  ratePercent: PercentFieldValue;
+  rateFixed: NumberFieldValue;
+  brokerDueOn: string;
+  qualityItems: QualityRowInput[];
+  qualityTouched: boolean;
 };
+
+export type BrokerageValues = { broker_id: string; rate: RateTerms; due_on: string | null };
 
 export type ContractFormValues = {
   kind: ContractKind;
+  number: string | null;
+  numberTouched: boolean;
+  numberSuggestion: string;
   partner_id: string;
   product_id: string;
   harvest_id: string;
@@ -76,7 +128,59 @@ export type ContractFormValues = {
   delivery_from: string;
   delivery_until: string;
   notes: string | null;
+  brokerage: BrokerageValues | null;
+  quality_items: QualityItemBody[] | null;
+  qualityTouched: boolean;
 };
+
+export function brokerageBody(values: BrokerageValues): BrokerageBody {
+  const rate = values.rate;
+  const value = rate.kind === "percentage" ? rate.percent : rate.cents;
+  return {
+    broker_id: values.broker_id,
+    rate: { kind: rate.kind, value },
+    ...(values.due_on ? { due_on: values.due_on } : {}),
+  };
+}
+
+function rateIssue(
+  values: Pick<ContractFormInput, "rateKind" | "ratePerSack" | "ratePercent" | "rateFixed">,
+): { path: "ratePerSack" | "ratePercent" | "rateFixed"; message: string } | null {
+  if (values.rateKind === "percentage") {
+    const percent = values.ratePercent;
+    if (percent === null) return { path: "ratePercent", message: BROKER_MESSAGES.rate };
+    if (isInvalidNumber(percent)) return { path: "ratePercent", message: BROKER_MESSAGES.percent };
+    const hundredths = rateHundredths(percent);
+    if (hundredths === null || !isRateInRange(hundredths)) return { path: "ratePercent", message: BROKER_MESSAGES.percent };
+    return null;
+  }
+  const path = values.rateKind === "fixed" ? "rateFixed" : "ratePerSack";
+  const issue = priceIssue(values[path], BROKER_MESSAGES.rate, BROKER_MESSAGES.positive);
+  return issue ? { path, message: issue } : null;
+}
+
+function rateOf(values: Pick<ContractFormInput, "rateKind" | "ratePerSack" | "ratePercent" | "rateFixed">): RateTerms | null {
+  if (values.rateKind === "percentage") {
+    const hundredths = typeof values.ratePercent === "string" ? rateHundredths(values.ratePercent) : null;
+    return hundredths === null ? null : { kind: "percentage", percent: rateFromHundredths(hundredths) };
+  }
+  const cents = values.rateKind === "fixed" ? values.rateFixed : values.ratePerSack;
+  if (typeof cents !== "number") return null;
+  return values.rateKind === "fixed" ? { kind: "fixed", cents } : { kind: "per_sack", cents };
+}
+
+export function rateTermsOfForm(
+  values: Partial<Pick<ContractFormInput, "rateKind" | "ratePerSack" | "ratePercent" | "rateFixed">>,
+): RateTerms | null {
+  if (!values.rateKind) return null;
+  const input = {
+    rateKind: values.rateKind,
+    ratePerSack: values.ratePerSack ?? null,
+    ratePercent: values.ratePercent ?? null,
+    rateFixed: values.rateFixed ?? null,
+  };
+  return rateIssue(input) ? null : rateOf(input);
+}
 
 export function minimumQuantityMessage(grams: number): string {
   return `Use pelo menos ${formatQuantity(grams, "sc")}: é o que já foi entregue, fixado ou ligado.`;
@@ -98,10 +202,16 @@ export function needsPremium(kind: ContractKind | null, pricing: Pricing | null)
   return kind === "purchase" && pricing === "to_be_fixed";
 }
 
-export function contractFormSchema({ minQuantity = 0 }: { minQuantity?: number } = {}) {
+export function contractFormSchema({
+  minQuantity = 0,
+  numberRequired = false,
+}: { minQuantity?: number; numberRequired?: boolean } = {}) {
   return z
     .object({
       kind: z.enum(CONTRACT_KINDS).nullable(),
+      number: z.string(),
+      numberTouched: z.boolean(),
+      numberSuggestion: z.string(),
       partner: z.string().nullable(),
       product: z.string().nullable(),
       harvest: z.string().nullable(),
@@ -117,6 +227,14 @@ export function contractFormSchema({ minQuantity = 0 }: { minQuantity?: number }
       deliveryFrom: z.string(),
       deliveryUntil: z.string(),
       notes: z.string(),
+      broker: z.string().nullable(),
+      rateKind: z.enum(RATE_KINDS),
+      ratePerSack: z.custom<NumberFieldValue>(),
+      ratePercent: z.custom<PercentFieldValue>(),
+      rateFixed: z.custom<NumberFieldValue>(),
+      brokerDueOn: z.string(),
+      qualityItems: z.array(qualityRowSchema),
+      qualityTouched: z.boolean(),
     })
     .transform((values, context): ContractFormValues => {
       let failed = false;
@@ -126,6 +244,8 @@ export function contractFormSchema({ minQuantity = 0 }: { minQuantity?: number }
       };
       const { kind, pricing, modality, term } = values;
       if (kind === null) add("kind", CONTRACT_MESSAGES.kind);
+      const numberIssue = contractNumberIssue(values.number, { required: numberRequired });
+      if (numberIssue) add("number", numberIssue);
       if (values.partner === null) {
         add("partner", kind ? CONTRACT_KIND_TEXTS[kind].partnerChoice : CONTRACT_MESSAGES.partner);
       }
@@ -168,12 +288,41 @@ export function contractFormSchema({ minQuantity = 0 }: { minQuantity?: number }
       if (until === "") add("deliveryUntil", CONTRACT_MESSAGES.deliveryUntil);
       else if (!isCalendarDate(until)) add("deliveryUntil", DATE_MESSAGES.invalid);
       else if (isCalendarDate(from) && until < from) add("deliveryUntil", PERIOD_RANGE_ERROR);
+      const brokerDueOn = values.brokerDueOn.trim();
+      const rateTyped =
+        values.ratePerSack !== null || values.ratePercent !== null || values.rateFixed !== null || brokerDueOn !== "";
+      let brokerage: BrokerageValues | null = null;
+      if (values.broker === null) {
+        if (rateTyped) add("broker", BROKER_MESSAGES.broker);
+      } else {
+        const issue = rateIssue(values);
+        if (issue) add(issue.path, issue.message);
+        if (brokerDueOn !== "" && !isCalendarDate(brokerDueOn)) add("brokerDueOn", DATE_MESSAGES.invalid);
+        const rate = rateOf(values);
+        if (rate) brokerage = { broker_id: values.broker, rate, due_on: brokerDueOn === "" ? null : brokerDueOn };
+      }
+      const sale = kind === "sale";
+      if (sale) {
+        for (const issue of qualityRowsIssues(values.qualityItems)) {
+          failed = true;
+          context.addIssue({
+            code: "custom",
+            message: issue.message,
+            path: ["qualityItems", ...issue.path],
+            input: values.qualityItems,
+          });
+        }
+      }
       if (failed || kind === null || pricing === null || modality === null || typeof quantity !== "number") {
         return z.NEVER;
       }
       const notes = values.notes.trim();
+      const number = values.number.trim();
       return {
         kind,
+        number: number === "" ? null : number,
+        numberTouched: values.numberTouched,
+        numberSuggestion: values.numberSuggestion,
         partner_id: values.partner ?? "",
         product_id: values.product ?? "",
         harvest_id: values.harvest ?? "",
@@ -187,6 +336,9 @@ export function contractFormSchema({ minQuantity = 0 }: { minQuantity?: number }
         delivery_from: from,
         delivery_until: until,
         notes: notes === "" ? null : notes,
+        brokerage,
+        quality_items: sale ? qualityItemsBody(values.qualityItems) : null,
+        qualityTouched: values.qualityTouched,
       };
     });
 }

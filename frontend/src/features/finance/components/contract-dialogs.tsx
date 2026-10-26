@@ -8,10 +8,10 @@ import { notify } from "@/lib/notify";
 import { useRemoveContractLink } from "../api/contract-links";
 import { useCloseContract, useRemoveContract, type Contract } from "../api/contracts";
 import { useRemoveFixation, type Fixation } from "../api/fixations";
-import { CONTRACT_KIND_TEXTS, kindOfContract } from "../lib/contracts";
+import { contractInSentence } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
-import { contractDeliveriesPath } from "../lib/paths";
+import { contractDeliveriesPath, titleHref } from "../lib/paths";
 import { sacks } from "./contract-parts";
 import { TextLink } from "./text-link";
 
@@ -24,6 +24,9 @@ export const CONTRACT_DIALOG_TEXTS = {
   removeText:
     "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita.",
   removed: "Contrato removido.",
+  removeBroker: "O corretor, as comissões e a conta a pagar dele também saem.",
+  brokerPaid: "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato.",
+  seePayable: "Ver a conta a pagar",
   fixationText:
     "Ela sai do contrato, e a conta a receber dela também. Só é possível enquanto nenhuma venda usa esta fixação. Esta ação não pode ser desfeita.",
   fixationInUse: "Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda.",
@@ -34,18 +37,29 @@ export const CONTRACT_DIALOG_TEXTS = {
   linkRemoved: "Ligação removida.",
 };
 
-type ContractTarget = Pick<Contract, "id" | "kind" | "partner_name">;
-
-function withWhom(contract: ContractTarget): string {
-  return `${CONTRACT_KIND_TEXTS[kindOfContract(contract.kind)].word} com ${contract.partner_name ?? REMOVED_PARTNER_LABEL}`;
-}
+type ContractTarget = Pick<Contract, "id" | "kind" | "number" | "partner_name"> &
+  Partial<Pick<Contract, "brokerage">>;
 
 export function closeContractTitle(contract: ContractTarget): string {
-  return `Encerrar o contrato de ${withWhom(contract)}?`;
+  return `Encerrar ${contractInSentence(contract)}?`;
 }
 
 export function removeContractTitle(contract: ContractTarget): string {
-  return `Remover o contrato de ${withWhom(contract)}?`;
+  return `Remover ${contractInSentence(contract)}?`;
+}
+
+function RemoveBrokerageHint({ titleId }: { titleId: string | null }) {
+  const canSeeTitles = useCan("title:read");
+  return (
+    <>
+      <span className="block">{CONTRACT_DIALOG_TEXTS.brokerPaid}</span>
+      {canSeeTitles && titleId ? (
+        <TextLink href={titleHref(titleId, "payable")} className="mt-1 inline-block">
+          {CONTRACT_DIALOG_TEXTS.seePayable}
+        </TextLink>
+      ) : null}
+    </>
+  );
 }
 
 export function removeFixationTitle(fixation: Pick<Fixation, "quantity" | "price_per_sack">): string {
@@ -113,10 +127,17 @@ export function RemoveContractDialog({
       open={open && target !== null}
       onOpenChange={onOpenChange}
       title={target ? removeContractTitle(target) : ""}
-      description={CONTRACT_DIALOG_TEXTS.removeText}
+      description={
+        target?.brokerage
+          ? `${CONTRACT_DIALOG_TEXTS.removeText} ${CONTRACT_DIALOG_TEXTS.removeBroker}`
+          : CONTRACT_DIALOG_TEXTS.removeText
+      }
       confirmLabel="Remover"
       pendingLabel="Removendo…"
-      codes={["contract_in_use"]}
+      codes={["contract_in_use", "title_has_settlements"]}
+      codeHints={{
+        title_has_settlements: <RemoveBrokerageHint titleId={target?.brokerage?.title_id ?? null} />,
+      }}
       onConfirm={async () => {
         if (!target) return;
         try {

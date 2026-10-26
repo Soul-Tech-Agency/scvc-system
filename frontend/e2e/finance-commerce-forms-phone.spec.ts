@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { nextNumberReads, walkToPayment } from "./finance-brokerage-world";
 import { LONG, SHORT, id, onPhone, open } from "./finance-commerce-world";
 
 async function obscuredStops(page: Page, stops: number): Promise<string[]> {
@@ -40,10 +41,10 @@ test.describe("The forms of the comercial on a phone", () => {
     });
   }
 
-  test("keeps the sentence of the payment and the summary above the sticky bar once scrolled to the end", async ({ page }) => {
+  test("keeps the sentence of the payment above the sticky bar once scrolled to the end", async ({ page }) => {
     test.skip(!onPhone(page), "the bar is sticky only on phones");
-    await open(page, "/comercial/contratos/novo?tipo=sale", LONG);
-    await page.getByRole("radio", { name: "A fixar" }).check();
+    const { world } = await open(page, "/comercial/contratos/novo?tipo=sale", LONG, nextNumberReads);
+    await walkToPayment(page, world.harvest.name);
     await page.getByRole("radio", { name: "Por fixação" }).check();
     await page.getByRole("textbox", { name: "Dias" }).fill("10");
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));

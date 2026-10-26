@@ -167,8 +167,9 @@ function SalesList() {
   const [open, setOpen] = useState(false);
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const rows = sales.data?.data;
+  const chipRow = rows?.find((row) => row.contract_id === list.chipIds.contract);
   const labels = useChipLabels(list.chipIds, {
-    contract: rows?.find((row) => row.contract_id === list.chipIds.contract)?.contract_partner_name,
+    contract: chipRow ? (chipRow.contract_number ?? chipRow.contract_partner_name) : undefined,
     ticket: rows?.find((row) => row.ticket_id === list.chipIds.ticket)?.ticket_scale_code,
   });
 

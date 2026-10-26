@@ -51,7 +51,7 @@ const STATUSES = ["open", "overdue", "settled", "todas"] as const;
 type StatusFilter = (typeof STATUSES)[number];
 
 const ORIGINS: Readonly<Record<TitleKind, readonly string[]>> = {
-  payable: ["manual", "purchase", "freight", "input_purchase", "monthly_withholding"],
+  payable: ["manual", "purchase", "freight", "input_purchase", "brokerage", "monthly_withholding"],
   receivable: ["manual", "sale", "fixation", "withdrawal"],
 };
 
@@ -160,12 +160,14 @@ function useTitleActions(kind: TitleKind) {
   const canReadWithdrawal = useCan("withdrawal:read");
   const canReadFreight = useCan("freight:read");
   const canReadInputPurchase = useCan("input_purchase:read");
+  const canReadCommissions = useCan("commission:read");
   const canReadOrigin: Readonly<Record<string, boolean>> = {
     purchase: canReadPurchase,
     sale: canReadSale,
     withdrawal: canReadWithdrawal,
     freight: canReadFreight,
     input_purchase: canReadInputPurchase,
+    brokerage: canReadCommissions,
   };
   return (title: Title, handlers: { settle: () => void; remove: () => void }): RowAction[] => {
     const origin = originPath(title.origin, title.origin_id);

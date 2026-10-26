@@ -46,6 +46,9 @@ describe("board price schema", () => {
 function contractInput(overrides: Partial<ContractFormInput> = {}): ContractFormInput {
   return {
     kind: "purchase",
+    number: "",
+    numberTouched: false,
+    numberSuggestion: "",
     partner: "partner",
     product: "product",
     harvest: "harvest",
@@ -61,6 +64,14 @@ function contractInput(overrides: Partial<ContractFormInput> = {}): ContractForm
     deliveryFrom: "2026-03-01",
     deliveryUntil: "2026-04-30",
     notes: "",
+    broker: null,
+    rateKind: "per_sack",
+    ratePerSack: null,
+    ratePercent: null,
+    rateFixed: null,
+    brokerDueOn: "",
+    qualityItems: [],
+    qualityTouched: false,
     ...overrides,
   };
 }

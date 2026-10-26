@@ -23,6 +23,7 @@ import {
   serveBoardPrices,
   serveContracts,
   serveHarvests,
+  serveNextNumbers,
   serveNoInvoices,
   servePartners,
   serveProducts,
@@ -119,7 +120,14 @@ describe("Cadastrar contrato: the days", () => {
     servePartners([aPartner({ id: PRODUCER_ID, name: "Produtor A" })]);
     serveProducts([aProduct({ id: SOY_ID })]);
     serveHarvests([aHarvest({ id: HARVEST_ID })]);
-    renderPage(<ContractCreatePage />, { searchParams: "?tipo=purchase" });
+    serveNextNumbers({ purchase: "012/2026" });
+    renderPage(<ContractCreatePage />, {
+      searchParams: `?tipo=purchase&parceiro=${PRODUCER_ID}&produto=${SOY_ID}&safra=${HARVEST_ID}`,
+    });
+    await screen.findByRole("heading", { level: 2, name: "Quantidade e preço" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), "100");
+    await userEvent.type(screen.getByRole("textbox", { name: "Preço por saca" }), "6000");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     await userEvent.click(await screen.findByRole("radio", { name: "A prazo" }));
     const days = screen.getByRole("textbox", { name: "Dias" });
     await userEvent.type(days, "-1");

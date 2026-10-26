@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import type { Settlement } from "../api/settlements";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import {
+  BROKERAGE_ORIGIN,
   REMOVED_ACCOUNT_LABEL,
   REMOVED_CATEGORY_LABEL,
   REMOVED_PARTNER_LABEL,
@@ -41,6 +42,7 @@ import {
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   WITHHOLDING_PATHS,
+  brokerageCommissionsPath,
   historyPath,
   newPartnerPaymentAccountPath,
   partnerPath,
@@ -74,6 +76,9 @@ export const TITLE_PAGE_TEXTS = {
     "Esta conta soma o imposto retido nas compras do mês. Ela cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve.",
   seeWithholdings: "Ver os impostos retidos",
   withheldTaxDue: "O vencimento pode ser mudado à mão enquanto não houver baixa.",
+  brokerage:
+    "Esta conta soma as comissões do corretor neste contrato. Ela cresce a cada entrega do contrato e diminui se uma entrega for desfeita.",
+  seeCommissions: "Ver as comissões",
   howToPay: "Como pagar",
   noPaymentAccount: "ainda não tem conta para pagamento.",
   newPaymentAccount: "Cadastrar conta para pagamento",
@@ -155,10 +160,28 @@ function WithheldTaxNotice() {
   );
 }
 
+function BrokerageNotice({ brokerageId }: { brokerageId: string | null }) {
+  const canReadCommissions = useCan("commission:read");
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-1">
+        <p>{TITLE_PAGE_TEXTS.brokerage}</p>
+        {canReadCommissions && brokerageId ? (
+          <Link href={brokerageCommissionsPath(brokerageId)} className="font-medium">
+            {TITLE_PAGE_TEXTS.seeCommissions}
+          </Link>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function OriginNotices({ title }: { title: TitleDetail }) {
   return (
     <>
       <OperationNotice title={title} />
+      {title.origin === BROKERAGE_ORIGIN ? <BrokerageNotice brokerageId={title.origin_id} /> : null}
       {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice /> : null}
     </>
   );

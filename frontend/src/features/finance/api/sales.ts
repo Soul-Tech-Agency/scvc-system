@@ -12,6 +12,7 @@ import type { components } from "@/lib/api/schema";
 
 import {
   categoryReportKeys,
+  commissionKeys,
   contractKeys,
   fixationKeys,
   saleKeys,
@@ -73,6 +74,7 @@ function refreshAfterSale(queryClient: ReturnType<typeof useQueryClient>) {
     queryClient.invalidateQueries({ queryKey: saleKeys.all }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
     queryClient.invalidateQueries({ queryKey: contractKeys.all }),
+    queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
     queryClient.invalidateQueries({ queryKey: fixationKeys.all }),
     queryClient.invalidateQueries({ queryKey: categoryReportKeys.all }),
   ]);

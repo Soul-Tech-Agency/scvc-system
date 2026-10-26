@@ -135,6 +135,6 @@ describe("Novo contrato for a member who cannot read the pickers", () => {
     expect(await screen.findAllByText("Você não tem permissão para ver os parceiros.")).not.toHaveLength(0);
     expect(screen.getAllByText("Você não tem permissão para ver os produtos.").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Você não tem permissão para ver as safras.").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Cadastrar contrato" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Continuar" })).toBeDisabled();
   });
 });
