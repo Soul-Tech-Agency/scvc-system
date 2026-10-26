@@ -15,7 +15,7 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Frontend Integration: navigation (tasks + staff), permission labels, employee-link typed api, print:hidden in the shell | Frontend Developer Vitral | in progress | main checkout | — | frontend-dev Integration |
 | Frontend deps: pnpm override fast-uri>=3.1.9 (security INFO-1, unreachable) | — | idea | — | — | frontend Integration |
 | Frontend tech debt: move local copies of actions-menu, text-link, list-parts, radio-field into components/shared | — | idea | — | — | frontend Integration |
-| #37 + #21 slice 1 finance screens (employee pay, harvest position) | QA [Frontend] Lupa | implemented (1341 finance tests) | main checkout, uncommitted | — | frontend QA, commit |
+| Finance screens follow-ups: harvest position labelled pairs on phone; 'Data do pagamento' default today (spec) | — | ready | — | — | frontend-dev finance |
 | #21 slice 2 + #31 receiving capacity (backend; inventory find_grain_balances) | Backend Developer Malha | in progress | `build/grain-balances` | — | backend QA |
 | Design doc: employee-access-dialog.md needs time_punch:update for linking actions | — | not started | — | — | Product Designer |
 | Follow-up: nobody consumes PurchaseApprovalRequested/Decided (notification) and finance doesn't publish PurchaseRequestExpenseChanged | — | idea | — | — | #40 slice 2 |
