@@ -42,8 +42,8 @@ pub use inventory::{
     TicketStockReversalRejected, TicketStockReversed,
 };
 pub use party::{
-    CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested, CompanyPurgeScheduled,
-    CompanyPurged, CompanyRemoved, ContactChangeRequested, MemberAdded,
+    CompanyAssistantDisabled, CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested,
+    CompanyPurgeScheduled, CompanyPurged, CompanyRemoved, ContactChangeRequested, MemberAdded,
     PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered, UserRemoved,
 };
 pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
@@ -440,6 +440,12 @@ mod tests {
         assert_event(
             &CompanyPurged { company_id: id() },
             "CompanyPurged",
+            false,
+            &["company_id"],
+        );
+        assert_event(
+            &CompanyAssistantDisabled { company_id: id() },
+            "CompanyAssistantDisabled",
             false,
             &["company_id"],
         );

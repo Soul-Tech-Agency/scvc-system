@@ -4,17 +4,47 @@ use shared_kernel::{Caller, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::application::usecases::assistant::clean_up::{
+    CleanUpAssistantRequest, CleanUpAssistantUseCase,
+};
+use crate::application::usecases::assistant::revoke_of::{
+    RevokeConnectionRequest, RevokeConnectionUseCase,
+};
 use crate::application::usecases::clean_up::{CleanUpRequest, CleanUpUseCase};
+use crate::infra::database::assistant_repository::PgAssistantRepository;
 use crate::infra::database::credential_repository::PgCredentialRepository;
 
 pub async fn clean_up(pool: PgPool, request_id: Option<Uuid>) -> Result<usize, UseCaseError> {
-    let usecase = CleanUpUseCase::new(Arc::new(PgCredentialRepository::new(pool)));
+    let usecase = CleanUpUseCase::new(Arc::new(PgCredentialRepository::new(pool.clone())));
     let response = usecase
         .handle(&Caller::system(request_id), CleanUpRequest)
         .await?;
-    let deleted =
-        response.data.sessions + response.data.login_codes + response.data.login_code_attempts;
+    let assistant = CleanUpAssistantUseCase::new(Arc::new(PgAssistantRepository::new(pool)))
+        .handle(&Caller::system(request_id), CleanUpAssistantRequest)
+        .await?;
+    let deleted = response.data.sessions
+        + response.data.login_codes
+        + response.data.login_code_attempts
+        + assistant.data;
     Ok(usize::try_from(deleted).unwrap_or(usize::MAX))
+}
+
+pub async fn revoke_assistant_connection(
+    pool: PgPool,
+    request_id: Option<Uuid>,
+    company_id: Uuid,
+    connection_id: Uuid,
+) -> Result<bool, UseCaseError> {
+    let response = RevokeConnectionUseCase::new(Arc::new(PgAssistantRepository::new(pool)))
+        .handle(
+            &Caller::system(request_id),
+            RevokeConnectionRequest {
+                connection_id,
+                company_id,
+            },
+        )
+        .await?;
+    Ok(response.data)
 }
 
 #[cfg(test)]

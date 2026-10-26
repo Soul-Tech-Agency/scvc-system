@@ -8,7 +8,7 @@ mod user;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
@@ -26,6 +26,7 @@ use crate::application::usecases::company::register::RegisterCompanyUseCase;
 use crate::application::usecases::company::remove::RemoveCompanyUseCase;
 use crate::application::usecases::company::request_purge::RequestCompanyPurgeUseCase;
 use crate::application::usecases::company::update::UpdateCompanyUseCase;
+use crate::application::usecases::company::update_assistant::UpdateCompanyAssistantUseCase;
 use crate::application::usecases::member::get::GetMemberUseCase;
 use crate::application::usecases::member::list::ListMembersUseCase;
 use crate::application::usecases::member::purge::PurgeMemberUseCase;
@@ -67,6 +68,7 @@ struct UseCases {
     list_companies: ListCompaniesUseCase,
     get_company: GetCompanyUseCase,
     update_company: UpdateCompanyUseCase,
+    update_company_assistant: UpdateCompanyAssistantUseCase,
     remove_company: RemoveCompanyUseCase,
     request_company_purge: RequestCompanyPurgeUseCase,
     cancel_company_purge: CancelCompanyPurgeUseCase,
@@ -112,6 +114,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         list_companies: ListCompaniesUseCase::new(companies.clone()),
         get_company: GetCompanyUseCase::new(companies.clone()),
         update_company: UpdateCompanyUseCase::new(companies.clone()),
+        update_company_assistant: UpdateCompanyAssistantUseCase::new(companies.clone()),
         remove_company: RemoveCompanyUseCase::new(companies.clone()),
         request_company_purge: RequestCompanyPurgeUseCase::new(users.clone(), companies.clone()),
         cancel_company_purge: CancelCompanyPurgeUseCase::new(companies.clone()),
@@ -175,6 +178,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
                 .patch(company::update)
                 .delete(company::remove),
         )
+        .route("/company/assistant", put(company::update_assistant))
         .route("/company/purge", post(company::request_purge))
         .route("/company/purge/cancel", post(company::cancel_purge))
         .route("/members", post(member::register).get(member::list))
@@ -219,6 +223,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         company::list,
         company::get,
         company::update,
+        company::update_assistant,
         company::remove,
         company::request_purge,
         company::cancel_purge,
@@ -258,6 +263,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         user::ContactChangeBody,
         company::RegisterCompanyBody,
         company::UpdateCompanyBody,
+        company::UpdateCompanyAssistantBody,
         company::MembershipData,
         company::CompanyData,
         company::CompanyBody,
@@ -303,8 +309,9 @@ pub struct ApiDoc;
 
 const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
 
-const COMPANY_PATHS: [&str; 11] = [
+const COMPANY_PATHS: [&str; 12] = [
     "/company",
+    "/company/assistant",
     "/company/purge",
     "/company/purge/cancel",
     "/members",
@@ -2179,7 +2186,7 @@ mod tests {
     async fn every_documented_operation_is_routed() {
         let operations = documented_operations();
 
-        assert_eq!(operations.len(), 32);
+        assert_eq!(operations.len(), 33);
         for (method, path) in operations {
             let status = status_without_credentials(&method, &path).await;
             assert!(
@@ -4319,5 +4326,92 @@ mod tests {
                 "{field} is not nullable"
             );
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_owner_enables_and_disables_the_assistant(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let who = || As::Owner(owner.id(), company.id());
+
+        let (_, before) = send(&pool, who(), Method::GET, "/company", None).await;
+        let (enabled, body) = send(
+            &pool,
+            who(),
+            Method::PUT,
+            "/company/assistant",
+            Some(json!({ "enabled": true })),
+        )
+        .await;
+        let (_, list) = send(&pool, As::User(owner.id()), Method::GET, "/companies", None).await;
+        assert!(
+            outbox_payloads(&pool, "CompanyAssistantDisabled")
+                .await
+                .is_empty()
+        );
+        let (disabled, after) = send(
+            &pool,
+            who(),
+            Method::PUT,
+            "/company/assistant",
+            Some(json!({ "enabled": false })),
+        )
+        .await;
+
+        assert_eq!(before["data"]["assistant_enabled"], false);
+        assert_eq!(enabled, StatusCode::OK);
+        assert_eq!(body["data"]["assistant_enabled"], true);
+        assert_eq!(list["data"][0]["assistant_enabled"], true);
+        assert_eq!(disabled, StatusCode::OK);
+        assert_eq!(after["data"]["assistant_enabled"], false);
+        let events = outbox_payloads(&pool, "CompanyAssistantDisabled").await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["payload"], json!({ "company_id": company.id() }));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_an_owner_changes_the_assistant(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, ana, company) = seed(&pool).await;
+        let body = || Some(json!({ "enabled": true }));
+
+        let (member, member_body) = send(
+            &pool,
+            As::Member(ana.id(), company.id(), &["company:update"]),
+            Method::PUT,
+            "/company/assistant",
+            body(),
+        )
+        .await;
+        let (key, _) = send(
+            &pool,
+            As::Key(Uuid::now_v7(), company.id(), &["company:update"]),
+            Method::PUT,
+            "/company/assistant",
+            body(),
+        )
+        .await;
+
+        assert_eq!(member, StatusCode::FORBIDDEN);
+        assert_eq!(member_body["error"]["code"], "forbidden");
+        assert_eq!(key, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_assistant_body_rejects_an_unknown_field(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+
+        let (status, body) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::PUT,
+            "/company/assistant",
+            Some(json!({ "enabled": true, "name": "Nova" })),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["code"], "bad_request");
     }
 }

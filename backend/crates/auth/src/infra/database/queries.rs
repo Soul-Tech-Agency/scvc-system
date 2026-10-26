@@ -1,11 +1,15 @@
+use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
+use crate::application::queries::assistant::AssistantTokenIdentity;
 use crate::application::queries::integration_key::{IntegrationKeySummary, KeyIdentity};
 use crate::application::queries::session::SessionIdentity;
+use crate::enterprise::entities::assistant_connection::TokenKind;
 use crate::enterprise::entities::integration_key::IntegrationKey;
+use crate::enterprise::value_objects::assistant_scope::AssistantScope;
 use crate::enterprise::value_objects::secret::{SecretHash, same};
 
 pub async fn authenticate_session(
@@ -52,6 +56,65 @@ pub async fn authenticate_key(
         key_id,
         company_id,
         permissions: permissions.into_iter().collect(),
+    }))
+}
+
+#[derive(sqlx::FromRow)]
+struct AssistantTokenRow {
+    id: Uuid,
+    user_id: Uuid,
+    company_id: Uuid,
+    client_id: String,
+    scope: String,
+    resource: String,
+    expires_at: DateTime<Utc>,
+    token_hash: String,
+}
+
+pub async fn authenticate_assistant_token(
+    pool: &PgPool,
+    token: &str,
+) -> Result<Option<AssistantTokenIdentity>, RepositoryError> {
+    if !token.starts_with(TokenKind::Access.prefix()) {
+        return Ok(None);
+    }
+    let hash = SecretHash::of(token);
+    let row: Option<AssistantTokenRow> = sqlx::query_as(
+        "WITH found AS (
+               SELECT c.id, c.user_id, c.company_id, c.client_id, c.scope, c.resource,
+                      t.expires_at, t.token_hash
+               FROM auth.assistant_tokens t
+               JOIN auth.assistant_connections c ON c.id = t.connection_id
+               WHERE t.token_hash = $1 AND t.kind = 'access' AND t.spent_at IS NULL
+                 AND t.expires_at > now() AND c.revoked_at IS NULL
+             ), touched AS (
+               UPDATE auth.assistant_connections SET last_used_at = now()
+               WHERE id IN (SELECT id FROM found)
+                 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')
+             )
+             SELECT id, user_id, company_id, client_id, scope, resource, expires_at, token_hash
+             FROM found",
+    )
+    .bind(hash.as_str())
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row.filter(|row| same(&row.token_hash, hash.as_str())) else {
+        return Ok(None);
+    };
+    let scope = AssistantScope::parse(&row.scope).map_err(corrupt)?;
+    Ok(Some(AssistantTokenIdentity {
+        connection_id: row.id,
+        user_id: row.user_id,
+        company_id: row.company_id,
+        client_id: row.client_id,
+        scope: scope.as_str().to_string(),
+        permissions: scope
+            .permissions()
+            .iter()
+            .map(|value| value.to_string())
+            .collect(),
+        resource: row.resource,
+        expires_at: row.expires_at,
     }))
 }
 
@@ -284,5 +347,122 @@ mod tests {
                 },
             ]
         );
+    }
+
+    async fn assistant_connection(pool: &PgPool, revoked: bool) -> (Uuid, String, String) {
+        use crate::application::repositories::traits::assistant_repository::AssistantRepository;
+        use crate::application::usecases::fixtures::{allowed_authorization, connection, token};
+        use crate::enterprise::entities::assistant_connection::TokenKind;
+        use crate::infra::database::assistant_repository::PgAssistantRepository;
+
+        let repository = PgAssistantRepository::new(pool.clone());
+        let action = ActionPerformed::new(
+            &Caller::system(None),
+            "auth.assistant.test",
+            "assistant_connection",
+            Uuid::now_v7(),
+        );
+        let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut authorization =
+            allowed_authorization(user_id, company_id, &Uuid::now_v7().to_string());
+        repository
+            .register_authorization(&authorization, &action)
+            .await
+            .unwrap();
+        repository
+            .decide_authorization(&authorization, &action)
+            .await
+            .unwrap();
+        let connection = connection(user_id, company_id);
+        authorization.redeem(connection.id, Utc::now()).unwrap();
+        let (access, access_token) = token(&connection, TokenKind::Access);
+        let (refresh, refresh_token) = token(&connection, TokenKind::Refresh);
+        repository
+            .redeem_code(
+                &authorization,
+                &connection,
+                &[access_token, refresh_token],
+                &action,
+            )
+            .await
+            .unwrap();
+        if revoked {
+            repository
+                .revoke_connection(connection.id, Utc::now(), &action)
+                .await
+                .unwrap();
+        }
+        (connection.id, access, refresh)
+    }
+
+    async fn last_used(pool: &PgPool, id: Uuid) -> Option<chrono::DateTime<Utc>> {
+        sqlx::query_scalar("SELECT last_used_at FROM auth.assistant_connections WHERE id = $1")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_access_token_authenticates_its_member_company_and_scope(pool: PgPool) {
+        migrate(&pool).await;
+        let (connection_id, access, _) = assistant_connection(&pool, false).await;
+
+        let identity = authenticate_assistant_token(&pool, &access)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(identity.connection_id, connection_id);
+        assert_eq!(identity.scope, "read");
+        assert_eq!(identity.resource, "https://mcp.example.com/mcp");
+        assert!(identity.permissions.contains("partner:read"));
+        assert!(!identity.permissions.contains("employee:read"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_last_use_is_written_at_most_once_a_minute(pool: PgPool) {
+        migrate(&pool).await;
+        let (connection_id, access, _) = assistant_connection(&pool, false).await;
+
+        authenticate_assistant_token(&pool, &access).await.unwrap();
+        let first = last_used(&pool, connection_id).await.unwrap();
+        authenticate_assistant_token(&pool, &access).await.unwrap();
+        assert_eq!(last_used(&pool, connection_id).await, Some(first));
+
+        sqlx::query(
+            "UPDATE auth.assistant_connections SET last_used_at = now() - interval '2 minutes'
+             WHERE id = $1",
+        )
+        .bind(connection_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        authenticate_assistant_token(&pool, &access).await.unwrap();
+        assert!(last_used(&pool, connection_id).await.unwrap() > first);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_refresh_token_a_revoked_connection_or_another_text_does_not_authenticate(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (_, _, refresh) = assistant_connection(&pool, false).await;
+        let (revoked_id, revoked, _) = assistant_connection(&pool, true).await;
+
+        for token in [
+            refresh.as_str(),
+            revoked.as_str(),
+            "sca_unknown",
+            "",
+            &revoked[4..],
+        ] {
+            assert_eq!(
+                authenticate_assistant_token(&pool, token).await.unwrap(),
+                None,
+                "{token}"
+            );
+        }
+        assert_eq!(last_used(&pool, revoked_id).await, None);
     }
 }

@@ -1,3 +1,4 @@
+mod assistant;
 mod integration_key;
 mod login_code;
 mod session;
@@ -10,16 +11,28 @@ use axum::http::HeaderName;
 use axum::http::header::{CACHE_CONTROL, PRAGMA};
 use axum::routing::{delete, get, post};
 use serde::Deserialize;
+use shared_kernel::DomainError;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{IntoParams, Modify, OpenApi};
 use uuid::Uuid;
 
-use super::Settings;
+use super::{AssistantSettings, Settings};
+use crate::application::gateways::client_metadata::ClientMetadataGateway;
+use crate::application::ports::assistant_companies::AssistantCompanyDirectory;
 use crate::application::ports::user_directory::UserDirectory;
+use crate::application::repositories::traits::assistant_repository::AssistantRepository;
 use crate::application::repositories::traits::integration_key_repository::IntegrationKeyRepository;
 use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
 use crate::application::repositories::traits::session_repository::SessionRepository;
+use crate::application::usecases::assistant::AssistantPolicy;
+use crate::application::usecases::assistant::decide::DecideAuthorizationUseCase;
+use crate::application::usecases::assistant::get_authorization::GetAuthorizationUseCase;
+use crate::application::usecases::assistant::list_connections::ListConnectionsUseCase;
+use crate::application::usecases::assistant::remove_connection::RemoveConnectionUseCase;
+use crate::application::usecases::assistant::revoke_token::RevokeTokenUseCase;
+use crate::application::usecases::assistant::start_authorization::StartAuthorizationUseCase;
+use crate::application::usecases::assistant::token::TokenUseCase;
 use crate::application::usecases::integration_key::get::GetIntegrationKeyUseCase;
 use crate::application::usecases::integration_key::list::ListIntegrationKeysUseCase;
 use crate::application::usecases::integration_key::register::RegisterIntegrationKeyUseCase;
@@ -32,6 +45,9 @@ use crate::application::usecases::session::list::ListSessionsUseCase;
 use crate::application::usecases::session::register::RegisterSessionUseCase;
 use crate::application::usecases::session::remove::RemoveSessionUseCase;
 use crate::application::usecases::session::remove_all::RemoveAllSessionsUseCase;
+use crate::enterprise::value_objects::redirect_allow_list::RedirectAllowList;
+use crate::enterprise::value_objects::secret::SecretHash;
+use crate::infra::database::assistant_repository::PgAssistantRepository;
 use crate::infra::database::integration_key_repository::PgIntegrationKeyRepository;
 use crate::infra::database::login_code_repository::PgLoginCodeRepository;
 use crate::infra::database::session_repository::PgSessionRepository;
@@ -150,6 +166,79 @@ pub fn router(
         .with_state(Arc::new(usecases))
 }
 
+const MIN_INTROSPECTION_SECRET: usize = 32;
+
+pub fn assistant_router(
+    pool: PgPool,
+    settings: AssistantSettings,
+    companies: Arc<dyn AssistantCompanyDirectory>,
+    client_metadata: Arc<dyn ClientMetadataGateway>,
+) -> Result<Router, DomainError> {
+    if settings.introspection_secret.len() < MIN_INTROSPECTION_SECRET {
+        return Err(DomainError::Invalid {
+            field: "introspection_secret",
+            message: "O segredo de introspecção precisa de ao menos 32 caracteres.".to_string(),
+        });
+    }
+    let policy = AssistantPolicy {
+        issuer: settings.issuer.trim_end_matches('/').to_string(),
+        app_url: settings.app_url.trim_end_matches('/').to_string(),
+        resource: settings.resource,
+        redirects: RedirectAllowList::new(&settings.redirect_uris)?,
+    };
+    let repository: Arc<dyn AssistantRepository> =
+        Arc::new(PgAssistantRepository::new(pool.clone()));
+
+    let usecases = assistant::AssistantUseCases {
+        introspection_secret: SecretHash::of(&settings.introspection_secret),
+        pool,
+        start_authorization: StartAuthorizationUseCase::new(
+            repository.clone(),
+            client_metadata,
+            policy.clone(),
+        ),
+        get_authorization: GetAuthorizationUseCase::new(repository.clone(), companies.clone()),
+        decide_authorization: DecideAuthorizationUseCase::new(
+            repository.clone(),
+            companies.clone(),
+            policy.clone(),
+        ),
+        token: TokenUseCase::new(repository.clone(), companies),
+        revoke_token: RevokeTokenUseCase::new(repository.clone()),
+        list_connections: ListConnectionsUseCase::new(repository.clone()),
+        remove_connection: RemoveConnectionUseCase::new(repository),
+        policy,
+    };
+
+    Ok(Router::new()
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(assistant::metadata),
+        )
+        .route("/oauth/authorize", get(assistant::authorize))
+        .route("/oauth/token", post(assistant::token))
+        .route("/oauth/revoke", post(assistant::revoke))
+        .route("/oauth/introspect", post(assistant::introspect))
+        .route(
+            "/auth/assistant/authorizations/{id}",
+            get(assistant::get_authorization),
+        )
+        .route(
+            "/auth/assistant/authorizations/{id}/consent",
+            post(assistant::consent),
+        )
+        .route(
+            "/auth/assistant/authorizations/{id}/deny",
+            post(assistant::deny),
+        )
+        .route("/assistant-connections", get(assistant::list_connections))
+        .route(
+            "/assistant-connections/{id}",
+            delete(assistant::remove_connection),
+        )
+        .with_state(Arc::new(usecases)))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -166,6 +255,16 @@ pub fn router(
         integration_key::get,
         integration_key::update,
         integration_key::remove,
+        assistant::metadata,
+        assistant::authorize,
+        assistant::token,
+        assistant::revoke,
+        assistant::introspect,
+        assistant::get_authorization,
+        assistant::consent,
+        assistant::deny,
+        assistant::list_connections,
+        assistant::remove_connection,
     ),
     components(schemas(
         login_code::RegisterLoginCodeBody,
@@ -191,15 +290,37 @@ pub fn router(
         integration_key::IntegrationKeyBody,
         integration_key::NewIntegrationKeyBody,
         integration_key::IntegrationKeyListBody,
+        assistant::AuthorizationServerMetadata,
+        assistant::OAuthError,
+        assistant::TokenForm,
+        assistant::TokenBody,
+        assistant::RevokeForm,
+        assistant::IntrospectForm,
+        assistant::IntrospectionBody,
+        assistant::AuthorizationClient,
+        assistant::AuthorizationCompany,
+        assistant::AuthorizationData,
+        assistant::AuthorizationBody,
+        assistant::ConsentBody,
+        assistant::RedirectData,
+        assistant::RedirectBody,
+        assistant::ConnectionData,
+        assistant::ConnectionListBody,
+        assistant::ConnectionBody,
     )),
     modifiers(&ActiveCompanyHeader),
-    tags((name = "auth", description = "Access codes, sessions, and integration keys"))
+    tags((name = "auth", description = "Access codes, sessions, integration keys, and the AI assistant's authorization server"))
 )]
 pub struct ApiDoc;
 
 const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
 
-const COMPANY_PATHS: [&str; 2] = ["/integration-keys", "/integration-keys/{id}"];
+const COMPANY_PATHS: [&str; 4] = [
+    "/integration-keys",
+    "/integration-keys/{id}",
+    "/assistant-connections",
+    "/assistant-connections/{id}",
+];
 
 struct ActiveCompanyHeader;
 
