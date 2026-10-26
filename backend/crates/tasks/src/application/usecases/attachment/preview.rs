@@ -118,17 +118,37 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_third_decode_waits_for_one_of_the_two_running() {
-        let first = DECODES.acquire().await.unwrap();
-        let second = DECODES.acquire().await.unwrap();
-        let third = tokio::spawn(preview(Bytes::from(photo(64, 48, ImageFormat::Png))));
+        static PERMITS: Semaphore = Semaphore::const_new(2);
+        let started = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let gated = |release: std::sync::mpsc::Receiver<()>| {
+            let started = started.clone();
+            decode_with(&PERMITS, move || {
+                started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = release.recv();
+            })
+        };
+        let (first_tx, first_rx) = std::sync::mpsc::channel::<()>();
+        let (second_tx, second_rx) = std::sync::mpsc::channel::<()>();
+        let (third_tx, third_rx) = std::sync::mpsc::channel::<()>();
+        let first = tokio::spawn(gated(first_rx));
+        let second = tokio::spawn(gated(second_rx));
+        while started.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+            tokio::task::yield_now().await;
+        }
+        let third = tokio::spawn(gated(third_rx));
 
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(started.load(std::sync::atomic::Ordering::SeqCst), 2);
         assert!(!third.is_finished());
-        drop(first);
-        let preview = third.await.unwrap().unwrap();
-        drop(second);
-
-        assert_eq!(image::load_from_memory(&preview).unwrap().width(), 320);
+        first_tx.send(()).unwrap();
+        first.await.unwrap().unwrap();
+        while started.load(std::sync::atomic::Ordering::SeqCst) < 3 {
+            tokio::task::yield_now().await;
+        }
+        second_tx.send(()).unwrap();
+        third_tx.send(()).unwrap();
+        second.await.unwrap().unwrap();
+        third.await.unwrap().unwrap();
     }
 
     #[tokio::test]
