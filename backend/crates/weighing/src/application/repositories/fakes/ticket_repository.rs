@@ -278,7 +278,10 @@ impl TicketRepository for FakeStore {
             *self.participant_aliases.lock().unwrap() = snapshot.1.clone();
             *self.discount_aliases.lock().unwrap() = snapshot.2.clone();
         };
-        let resolved = self.resolve(candidates);
+        let mut resolved = self.resolve(candidates);
+        if let Some(change) = self.aliases_on_write.lock().unwrap().take() {
+            change(&mut resolved);
+        }
         let admission = match admit(&resolved) {
             Ok(admission) => admission,
             Err(error) => {
@@ -319,7 +322,10 @@ impl TicketRepository for FakeStore {
             *self.participant_aliases.lock().unwrap() = snapshot.1.clone();
             *self.discount_aliases.lock().unwrap() = snapshot.2.clone();
         };
-        let resolved = self.resolve(candidates);
+        let mut resolved = self.resolve(candidates);
+        if let Some(change) = self.aliases_on_write.lock().unwrap().take() {
+            change(&mut resolved);
+        }
         let admission = match apply(&resolved) {
             Ok(admission) => admission,
             Err(error) => {

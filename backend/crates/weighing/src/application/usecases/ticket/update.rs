@@ -969,6 +969,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_posted_ticket_takes_a_new_analysis_with_the_same_discount_weight() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+
+        let corrected = correct(&world, discounts_of(&ticket, "540"))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            corrected.discounts()[0].discount_percentage(),
+            Some(decimal("2.5"))
+        );
+        assert_eq!(corrected.corrections()[0].fields(), ["discounts"]);
+        assert_eq!(corrected.stock(), ticket.stock());
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_reverted_ticket_takes_discounts_with_grams_and_keeps_its_status() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Reverted).await;

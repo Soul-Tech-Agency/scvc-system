@@ -4,11 +4,14 @@ use std::sync::Mutex;
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::ticket_repository::TicketAliases;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::ticket::Ticket;
+
+type AliasesOnWrite = Box<dyn FnOnce(&mut TicketAliases) + Send>;
 
 #[derive(Default)]
 pub struct FakeStore {
@@ -17,6 +20,7 @@ pub struct FakeStore {
     pub(super) participant_aliases: Mutex<Vec<ParticipantAlias>>,
     pub(super) product_aliases: Mutex<Vec<ProductAlias>>,
     pub(super) discount_aliases: Mutex<Vec<DiscountAlias>>,
+    pub(super) aliases_on_write: Mutex<Option<AliasesOnWrite>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
@@ -36,6 +40,13 @@ impl FakeStore {
     pub fn with_product_alias(self, alias: ProductAlias) -> Self {
         self.product_aliases.lock().unwrap().push(alias);
         self
+    }
+
+    pub fn change_aliases_on_write(
+        &self,
+        change: impl FnOnce(&mut TicketAliases) + Send + 'static,
+    ) {
+        *self.aliases_on_write.lock().unwrap() = Some(Box::new(change));
     }
 
     pub fn scale(&self, id: Uuid) -> Option<Scale> {

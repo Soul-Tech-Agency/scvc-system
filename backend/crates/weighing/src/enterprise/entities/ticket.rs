@@ -870,28 +870,41 @@ impl Ticket {
         if let Some(product) = changes.product
             && product != next.product
         {
+            let stock = product.as_ref().map(TicketProduct::alias_id)
+                != next.product.as_ref().map(TicketProduct::alias_id);
             next.product = product;
-            changed("product", true);
+            changed("product", stock);
         }
         let mut participant_changes = changes.participants;
         participant_changes.sort_by_key(|change| rank(change.partner_type));
         for change in participant_changes {
-            if next.participant(change.partner_type) == change.participant.as_ref() {
+            let current = next.participant(change.partner_type);
+            if current == change.participant.as_ref() {
                 continue;
             }
+            let stock = moves_stock(change.partner_type)
+                && current.map(Participant::alias_id)
+                    != change.participant.as_ref().map(Participant::alias_id);
             next.participants
                 .retain(|participant| participant.partner_type != change.partner_type);
             next.participants.extend(change.participant);
             changed(
                 &format!("participants.{}", change.partner_type.as_str()),
-                moves_stock(change.partner_type),
+                stock,
             );
         }
         if let Some(discounts) = changes.discounts
             && discounts != next.discounts
         {
+            let weights = |discounts: &[Discount]| {
+                discounts
+                    .iter()
+                    .map(|discount| (discount.alias_id, discount.weight_grams()))
+                    .collect::<Vec<_>>()
+            };
+            let stock = weights(&discounts) != weights(&next.discounts);
             next.discounts = discounts;
-            changed("discounts", true);
+            changed("discounts", stock);
         }
         if let Some(third_party) = changes.third_party
             && third_party != next.third_party
@@ -1317,6 +1330,54 @@ mod tests {
     }
 
     #[test]
+    fn a_resend_that_only_renames_or_changes_the_percentage_does_not_move_the_stock() {
+        let mut ticket = ticket_in(StockStatus::Posted);
+        let producer = ticket.participant(PartnerType::Producer).unwrap().clone();
+        let product = ticket.product().unwrap().clone();
+        let discount = ticket.discounts()[0].clone();
+
+        let moves = ticket
+            .resend(
+                "e",
+                TicketChanges {
+                    product: Some(Some(
+                        TicketProduct::new(Some("Soja nova"), product.alias_id()).unwrap(),
+                    )),
+                    participants: vec![ParticipantChange {
+                        partner_type: PartnerType::Producer,
+                        participant: Some(
+                            Participant::new(
+                                PartnerType::Producer,
+                                Some("Marco Renomeado"),
+                                producer.alias_id(),
+                            )
+                            .unwrap(),
+                        ),
+                    }],
+                    discounts: Some(vec![
+                        Discount::new(
+                            Some("Umidade (%)"),
+                            discount.alias_id(),
+                            Some(Decimal::from_str("19").unwrap()),
+                            Some(Decimal::from_str("4").unwrap()),
+                            weight("540"),
+                        )
+                        .unwrap(),
+                    ]),
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert_eq!(moves, Some(false));
+        assert_eq!(
+            ticket.corrections()[0].fields(),
+            ["product", "participants.producer", "discounts"]
+        );
+        assert_eq!(ticket.stock().status(), StockStatus::Posted);
+    }
+
+    #[test]
     fn a_resend_that_moves_the_stock_is_refused_while_the_ticket_is_in_the_stock() {
         let mut ticket = ticket_in(StockStatus::Posted);
         let before = ticket.clone();
@@ -1338,6 +1399,135 @@ mod tests {
             other => panic!("expected ticket_in_stock, got {other:?}"),
         }
         assert_eq!(ticket, before);
+    }
+
+    #[test]
+    fn another_alias_or_discount_weight_under_the_same_names_moves_the_stock() {
+        type ChangeOf = fn(&Ticket) -> TicketChanges;
+        let changes: Vec<(&str, ChangeOf)> = vec![
+            ("product alias", |ticket| TicketChanges {
+                product: Some(Some(
+                    TicketProduct::new(ticket.product().unwrap().name(), Uuid::now_v7()).unwrap(),
+                )),
+                ..TicketChanges::default()
+            }),
+            ("producer alias", |ticket| TicketChanges {
+                participants: vec![ParticipantChange {
+                    partner_type: PartnerType::Producer,
+                    participant: Some(
+                        Participant::new(
+                            PartnerType::Producer,
+                            ticket.participant(PartnerType::Producer).unwrap().name(),
+                            Uuid::now_v7(),
+                        )
+                        .unwrap(),
+                    ),
+                }],
+                ..TicketChanges::default()
+            }),
+            ("discount weight", |ticket| {
+                let current = &ticket.discounts()[0];
+                TicketChanges {
+                    discounts: Some(vec![
+                        Discount::new(
+                            current.name(),
+                            current.alias_id(),
+                            current.measured_value(),
+                            current.discount_percentage(),
+                            weight("540.001"),
+                        )
+                        .unwrap(),
+                    ]),
+                    ..TicketChanges::default()
+                }
+            }),
+            ("discount alias", |ticket| {
+                let current = &ticket.discounts()[0];
+                TicketChanges {
+                    discounts: Some(vec![
+                        Discount::new(
+                            current.name(),
+                            Uuid::now_v7(),
+                            current.measured_value(),
+                            current.discount_percentage(),
+                            weight("540"),
+                        )
+                        .unwrap(),
+                    ]),
+                    ..TicketChanges::default()
+                }
+            }),
+        ];
+
+        for (field, change) in changes {
+            let mut ticket = ticket_in(StockStatus::Posted);
+            let before = ticket.clone();
+            let resent = ticket.resend("e", change(&before));
+            assert!(
+                matches!(
+                    resent,
+                    Err(DomainError::Rule {
+                        code: "ticket_in_stock",
+                        ..
+                    })
+                ),
+                "{field} resent: {resent:?}"
+            );
+            let corrected = ticket.correct(Uuid::now_v7(), reason(), change(&before));
+            assert!(
+                matches!(
+                    corrected,
+                    Err(DomainError::Rule {
+                        code: "ticket_in_stock",
+                        ..
+                    })
+                ),
+                "{field} corrected: {corrected:?}"
+            );
+            assert_eq!(ticket, before, "{field}");
+
+            let mut ticket = ticket_in(StockStatus::Reverted);
+            let change = change(&ticket);
+            assert!(
+                ticket.correct(Uuid::now_v7(), reason(), change).unwrap(),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_correction_that_only_renames_or_changes_the_analysis_does_not_move_a_requested_ticket() {
+        let mut ticket = ticket_in(StockStatus::Requested);
+        let stock = ticket.stock().clone();
+        let product = ticket.product().unwrap().clone();
+        let discount = ticket.discounts()[0].clone();
+
+        let moves = ticket
+            .correct(
+                Uuid::now_v7(),
+                reason(),
+                TicketChanges {
+                    product: Some(Some(
+                        TicketProduct::new(Some("Soja nova"), product.alias_id()).unwrap(),
+                    )),
+                    discounts: Some(vec![
+                        Discount::new(
+                            discount.name(),
+                            discount.alias_id(),
+                            Some(Decimal::from_str("17").unwrap()),
+                            Some(Decimal::from_str("2").unwrap()),
+                            weight("540"),
+                        )
+                        .unwrap(),
+                    ]),
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert!(!moves);
+        assert_eq!(ticket.corrections()[0].fields(), ["product", "discounts"]);
+        assert_eq!(ticket.stock(), &stock);
     }
 
     #[test]
