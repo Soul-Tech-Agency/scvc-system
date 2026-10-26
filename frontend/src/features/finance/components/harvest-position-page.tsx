@@ -62,6 +62,11 @@ export const HARVEST_POSITION_TEXTS = {
 
 const MINUS = "−";
 
+const STACKED = "max-sm:block max-sm:[&_tbody]:block max-sm:[&_thead]:sr-only";
+const ROW = "max-sm:flex max-sm:flex-col";
+const PAIR =
+  "max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:gap-3 max-sm:py-1 max-sm:text-right before:max-sm:content-[attr(data-label)] before:max-sm:text-left before:max-sm:text-muted-foreground";
+
 function sacks(grams: number): string {
   return formatQuantity(grams, "sc");
 }
@@ -153,10 +158,10 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
       <div className="flex flex-col gap-2">
         <h3 className="sr-only">Resultado</h3>
         <div className="rounded-lg border">
-          <Table>
+          <Table className={STACKED}>
             <caption className="sr-only">{`Resultado de ${name} na safra ${harvestName}`}</caption>
             <TableHeader>
-              <TableRow className="hover:bg-transparent">
+              <TableRow className={cn("hover:bg-transparent", ROW)}>
                 <TableHead scope="col" className={cn(head, "rounded-tl-lg")}>
                   <span className="sr-only">Figura</span>
                 </TableHead>
@@ -169,14 +174,14 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
               </TableRow>
             </TableHeader>
             <TableBody>
-              <TableRow className="hover:bg-transparent">
-                <TableHead scope="row" className="px-3 align-top font-normal">
+              <TableRow className={cn("hover:bg-transparent", ROW)}>
+                <TableHead scope="row" className="px-3 align-top font-normal max-sm:block max-sm:h-auto max-sm:pt-2 max-sm:font-semibold">
                   Comprado
                 </TableHead>
-                <TableCell className="px-3 align-top whitespace-normal">
+                <TableCell data-label="Quantidade" className={cn("px-3 align-top whitespace-normal", PAIR)}>
                   <Quantity value={product.bought} unit="sc" also="kg" abbr />
                 </TableCell>
-                <TableCell className="px-3 text-right align-top whitespace-normal">
+                <TableCell data-label="Preço médio" className={cn("px-3 text-right align-top whitespace-normal", PAIR)}>
                   {product.average_purchase_price === null ? (
                     HARVEST_POSITION_TEXTS.noPurchasePrice
                   ) : (
@@ -185,8 +190,8 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
                 </TableCell>
               </TableRow>
               {product.bought_unpriced > 0 ? (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={3} className="px-3 whitespace-normal">
+                <TableRow className={cn("hover:bg-transparent", ROW)}>
+                  <TableCell colSpan={3} className="px-3 whitespace-normal max-sm:block">
                     <UnpricedNote
                       grams={product.bought_unpriced}
                       label="Ver compras sem preço"
@@ -195,14 +200,14 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
                   </TableCell>
                 </TableRow>
               ) : null}
-              <TableRow className="hover:bg-transparent">
-                <TableHead scope="row" className="px-3 align-top font-normal">
+              <TableRow className={cn("hover:bg-transparent", ROW)}>
+                <TableHead scope="row" className="px-3 align-top font-normal max-sm:block max-sm:h-auto max-sm:pt-2 max-sm:font-semibold">
                   Vendido
                 </TableHead>
-                <TableCell className="px-3 align-top whitespace-normal">
+                <TableCell data-label="Quantidade" className={cn("px-3 align-top whitespace-normal", PAIR)}>
                   <Quantity value={product.sold} unit="sc" also="kg" />
                 </TableCell>
-                <TableCell className="px-3 text-right align-top whitespace-normal">
+                <TableCell data-label="Preço médio" className={cn("px-3 text-right align-top whitespace-normal", PAIR)}>
                   {product.average_sale_price === null ? (
                     HARVEST_POSITION_TEXTS.noSalePrice
                   ) : (
@@ -211,8 +216,8 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
                 </TableCell>
               </TableRow>
               {product.sold_unpriced > 0 ? (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={3} className="px-3 whitespace-normal">
+                <TableRow className={cn("hover:bg-transparent", ROW)}>
+                  <TableCell colSpan={3} className="px-3 whitespace-normal max-sm:block">
                     <UnpricedNote
                       grams={product.sold_unpriced}
                       label="Ver vendas sem preço"
@@ -221,20 +226,20 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
                   </TableCell>
                 </TableRow>
               ) : null}
-              <TableRow className="border-t-2 hover:bg-transparent">
-                <TableHead scope="row" className="px-3 font-normal">
+              <TableRow className={cn("border-t-2 hover:bg-transparent", ROW)}>
+                <TableHead scope="row" className="px-3 font-normal max-sm:block max-sm:h-auto max-sm:pt-2 max-sm:font-semibold">
                   Ganho por saca
                 </TableHead>
-                <TableCell className="px-3" />
-                <TableCell className="px-3 text-right whitespace-normal">
+                <TableCell className="px-3 max-sm:hidden" />
+                <TableCell className={cn("px-3 text-right whitespace-normal", PAIR)} data-label="Valor">
                   {pricesKnown && product.gain_per_sack !== null ? <Money value={product.gain_per_sack} per="sc" /> : missing}
                 </TableCell>
               </TableRow>
-              <TableRow className="hover:bg-transparent">
-                <TableHead scope="row" className="px-3 font-semibold">
+              <TableRow className={cn("hover:bg-transparent", ROW)}>
+                <TableHead scope="row" className="px-3 font-semibold max-sm:block max-sm:h-auto max-sm:pt-2">
                   Resultado bruto
                 </TableHead>
-                <TableCell colSpan={2} className="px-3 text-right text-base font-semibold whitespace-normal">
+                <TableCell colSpan={2} className="px-3 text-right text-base font-semibold whitespace-normal max-sm:block max-sm:pb-2 max-sm:text-left">
                   <span className="inline-flex flex-wrap items-center justify-end gap-2">
                     {!pricesKnown ? (
                       <span className="font-normal">{missing}</span>
@@ -259,36 +264,36 @@ function ProductFigures({ product, harvestId, harvestName }: { product: ProductP
       <div className="flex flex-col gap-2">
         <h3 className="font-semibold">{HARVEST_POSITION_TEXTS.coverage}</h3>
         <div className="rounded-lg border">
-          <Table>
+          <Table className={STACKED}>
             <caption className="sr-only">{`Cobertura das vendas de ${name}`}</caption>
             <TableBody>
-              <TableRow className="hover:bg-transparent">
-                <TableHead scope="row" className="px-3 font-normal whitespace-normal">
+              <TableRow className={cn("hover:bg-transparent", ROW)}>
+                <TableHead scope="row" className="px-3 font-normal whitespace-normal max-sm:block max-sm:h-auto max-sm:pt-2">
                   <MaybeLink href={canReadContracts ? contractsPath("sale", harvestId, id) : null}>
                     A entregar em contratos de venda
                   </MaybeLink>
                 </TableHead>
-                <TableCell className="px-3 text-right">
+                <TableCell className={cn("px-3 text-right", "max-sm:block max-sm:px-3 max-sm:pb-2 max-sm:text-left")}>
                   <Quantity value={product.to_deliver} unit="sc" />
                 </TableCell>
               </TableRow>
-              <TableRow className="hover:bg-transparent">
-                <TableHead scope="row" className="px-3 font-normal whitespace-normal">
+              <TableRow className={cn("hover:bg-transparent", ROW)}>
+                <TableHead scope="row" className="px-3 font-normal whitespace-normal max-sm:block max-sm:h-auto max-sm:pt-2">
                   <MaybeLink href={canReadBalances ? balancePath(harvestId, id) : null}>
                     Estoque da companhia na safra
                   </MaybeLink>
                 </TableHead>
-                <TableCell className="px-3 text-right">
+                <TableCell className={cn("px-3 text-right", "max-sm:block max-sm:px-3 max-sm:pb-2 max-sm:text-left")}>
                   <Quantity value={product.company_stock} unit="sc" />
                 </TableCell>
               </TableRow>
-              <TableRow className="hover:bg-transparent">
-                <TableHead scope="row" className="px-3 font-normal whitespace-normal">
+              <TableRow className={cn("hover:bg-transparent", ROW)}>
+                <TableHead scope="row" className="px-3 font-normal whitespace-normal max-sm:block max-sm:h-auto max-sm:pt-2">
                   <MaybeLink href={canReadContracts ? contractsPath("purchase", harvestId, id) : null}>
                     A receber em contratos de compra
                   </MaybeLink>
                 </TableHead>
-                <TableCell className="px-3 text-right">
+                <TableCell className={cn("px-3 text-right", "max-sm:block max-sm:px-3 max-sm:pb-2 max-sm:text-left")}>
                   <Quantity value={product.to_receive} unit="sc" />
                 </TableCell>
               </TableRow>

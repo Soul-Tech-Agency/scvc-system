@@ -137,6 +137,21 @@ describe("EmployeePaymentFormPage", () => {
     expect(bodies[0]).not.toHaveProperty("due_on");
   });
 
+  it("keeps the payment date at today when the due date is changed", async () => {
+    setup();
+    renderPage(<EmployeePaymentFormPage />);
+    await choose("Funcionário", "Antônio Lima");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor" }), "45000");
+    await userEvent.type(screen.getByRole("textbox", { name: "Dias pagos" }), "4");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    const due = await screen.findByRole("textbox", { name: "Vencimento" });
+    await userEvent.clear(due);
+    await userEvent.type(due, "01/01/2031");
+    await userEvent.click(screen.getByRole("radio", { name: "Já foi pago" }));
+    const [year, month, day] = todayInBrasilia().split("-");
+    expect(await screen.findByRole("textbox", { name: "Data do pagamento" })).toHaveValue(`${day}/${month}/${year}`);
+  });
+
   it("puts partner_not_employee under the employee, back on the first step", async () => {
     setup(() =>
       Response.json(

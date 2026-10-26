@@ -81,6 +81,20 @@ describe("HarvestPositionPage", () => {
     expect(screen.getByRole("heading", { name: "Total da safra" })).toBeInTheDocument();
   });
 
+  it("stacks the tables into labelled pairs on a phone", async () => {
+    serveHarvests([aHarvest()]);
+    serveHarvestPosition(() => aHarvestPosition({ products: [aProductPosition()] }));
+    renderPage(<HarvestPositionPage />);
+    const table = await screen.findByRole("table", { name: "Resultado de Soja na safra Soja 2025/26" });
+    expect(table).toHaveClass("max-sm:block");
+    const bought = within(table).getByRole("rowheader", { name: "Comprado" }).closest("tr");
+    expect(bought).toHaveClass("max-sm:flex");
+    expect(bought?.querySelector('[data-label="Quantidade"]')).not.toBeNull();
+    expect(bought?.querySelector('[data-label="Preço médio"]')).not.toBeNull();
+    const coverage = screen.getByRole("table", { name: "Cobertura das vendas de Soja" });
+    expect(coverage).toHaveClass("max-sm:block");
+  });
+
   it("says who sees the silo's owners without stock_balance:read", async () => {
     serveHarvests([aHarvest()]);
     serveHarvestPosition(() => aHarvestPosition());

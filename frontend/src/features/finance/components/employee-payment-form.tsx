@@ -334,7 +334,7 @@ function PaymentStep({
   );
 }
 
-function TitleStep({ form, onPaidOnChange }: { form: PaymentForm; onPaidOnChange: () => void }) {
+function TitleStep({ form }: { form: PaymentForm }) {
   const canReadAccounts = useCan("account:read");
   const values = useWatch({ control: form.control });
   const paid = values.payment === "paid";
@@ -388,10 +388,7 @@ function TitleStep({ form, onPaidOnChange }: { form: PaymentForm; onPaidOnChange
                   ref={field.ref}
                   name={field.name}
                   value={field.value}
-                  onChange={(next) => {
-                    onPaidOnChange();
-                    field.onChange(next);
-                  }}
+                  onChange={(next) => field.onChange(next)}
                   onBlur={field.onBlur}
                 />
               )}
@@ -476,12 +473,10 @@ function EmployeePaymentForm() {
   );
   const kindTouched = useRef(false);
   const categoryDefaulted = useRef(false);
-  const paidOnTouched = useRef(false);
   const [employeeName, setEmployeeName] = useState<string | null>(null);
   const [suggested, setSuggested] = useState(false);
   const salaries =
     categories.data?.data.find((category) => category.name === EMPLOYEE_PAYMENT_FORM_TEXTS.salaryCategory) ?? null;
-  const dueOn = useWatch({ control: form.control, name: "dueOn" });
 
   useEffect(() => {
     if (kindTouched.current || employee === null || employment.isPending) return;
@@ -495,11 +490,6 @@ function EmployeePaymentForm() {
     categoryDefaulted.current = true;
     if (form.getValues("category") === null) form.setValue("category", salaries.id);
   }, [salaries, form]);
-
-  useEffect(() => {
-    if (paidOnTouched.current || !isCalendarDate(dueOn)) return;
-    if (form.getValues("paidOn") !== dueOn) form.setValue("paidOn", dueOn);
-  }, [dueOn, form]);
 
   const blockers = [
     ...(canReadPartners ? [] : [PARTNERS_NO_PERMISSION]),
@@ -576,12 +566,7 @@ function EmployeePaymentForm() {
       title: EMPLOYEE_PAYMENT_FORM_TEXTS.stepTitle,
       fields: ["payment", "dueOn", "paidAccount", "paidOn", "category", "notes"],
       render: () => (
-        <TitleStep
-          form={form}
-          onPaidOnChange={() => {
-            paidOnTouched.current = true;
-          }}
-        />
+        <TitleStep form={form} />
       ),
     },
   ];
