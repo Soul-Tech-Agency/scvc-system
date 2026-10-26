@@ -593,6 +593,166 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        patch: operations["weighing_discount_alias_update"];
+        trace?: never;
+    };
+    "/dryers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["drying_dryer_list"];
+        put?: never;
+        post: operations["drying_dryer_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dryers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["drying_dryer_get"];
+        put?: never;
+        post?: never;
+        delete: operations["drying_dryer_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["drying_dryer_update"];
+        trace?: never;
+    };
+    "/dryers/{id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["drying_dryer_purge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drying-shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["drying_shift_list"];
+        put?: never;
+        post: operations["drying_shift_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drying-shifts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["drying_shift_get"];
+        put?: never;
+        post?: never;
+        delete: operations["drying_shift_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["drying_shift_update"];
+        trace?: never;
+    };
+    "/drying-shifts/{id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["drying_shift_purge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drying-shifts/{id}/readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["drying_reading_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drying-shifts/{id}/readings/{reading_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["drying_reading_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["drying_reading_update"];
+        trace?: never;
+    };
+    "/drying/cost-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["drying_cost_items_get"];
+        put: operations["drying_cost_items_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drying/reports/cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["drying_cost_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -1604,6 +1764,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/procurement/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["procurement_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["procurement_settings_update"];
+        trace?: never;
+    };
     "/producer-withholdings/{producer_id}": {
         parameters: {
             query?: never;
@@ -1726,6 +1902,214 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["inventory_product_purge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["procurement_purchase_request_list"];
+        put?: never;
+        post: operations["procurement_purchase_request_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/person-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["procurement_purchase_request_person_names"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/store-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["procurement_quote_store_names"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["procurement_purchase_request_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["procurement_purchase_request_update"];
+        trace?: never;
+    };
+    "/purchase-requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/buy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_buy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_choose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_quote_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/quotes/{quote_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["procurement_quote_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["procurement_quote_update"];
+        trace?: never;
+    };
+    "/purchase-requests/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/undo-buy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_undo_buy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-requests/{id}/undo-choice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["procurement_purchase_request_undo_choice"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1999,6 +2383,54 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["finance_settlement_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/silos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["drying_silo_list"];
+        put?: never;
+        post: operations["drying_silo_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/silos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["drying_silo_get"];
+        put?: never;
+        post?: never;
+        delete: operations["drying_silo_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["drying_silo_update"];
+        trace?: never;
+    };
+    "/silos/{id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["drying_silo_purge"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2573,6 +3005,27 @@ export interface components {
         AdjustmentDirectionData: "increase" | "decrease";
         /** @enum {string} */
         AdjustmentKindData: "add" | "change" | "disregard";
+        ApprovalData: {
+            /**
+             * Format: int64
+             * @example 44500
+             */
+            amount: number;
+            /** Format: date-time */
+            decided_at: string;
+            /** Format: uuid */
+            decided_by: string;
+            /** @example Marco */
+            decided_by_name: string | null;
+            /** @example rejected */
+            decision: string;
+            /** @example Compre na Loja B */
+            note: string | null;
+            /** Format: uuid */
+            quote_id: string | null;
+            /** @example Loja C */
+            store_name: string;
+        };
         AreaBody: {
             data: components["schemas"]["AreaData"];
         };
@@ -2659,6 +3112,12 @@ export interface components {
             data: components["schemas"]["BoardPriceData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        BoughtData: {
+            /** @example Marquinho */
+            bought_by: string;
+            /** Format: date */
+            bought_on: string;
+        };
         BrokerageBody: {
             /** Format: uuid */
             broker_id?: string | null;
@@ -2668,6 +3127,39 @@ export interface components {
              */
             due_on?: string | null;
             rate?: components["schemas"]["RateBody"] | null;
+        };
+        BuyBody: {
+            /**
+             * Format: int64
+             * @example 38000
+             */
+            amount?: number | null;
+            /** @example Marquinho */
+            bought_by?: string | null;
+            /**
+             * Format: date
+             * @example 2026-10-15
+             */
+            bought_on?: string | null;
+            /** Format: uuid */
+            quote_id?: string | null;
+            reason?: string | null;
+            /** @example Agropecuária São José */
+            store_name?: string | null;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            version?: number | null;
+        };
+        CancelBody: {
+            /** @example Não precisa mais */
+            reason?: string | null;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            version?: number | null;
         };
         CancelInvoiceBody: {
             /** @example Venda desfeita a pedido do comprador */
@@ -2780,6 +3272,44 @@ export interface components {
         Channel: "email" | "whatsapp";
         /** @enum {string} */
         CheckReasonData: "long_pair" | "incomplete";
+        ChoiceData: {
+            /**
+             * Format: int64
+             * @example 41000
+             */
+            amount: number;
+            /** Format: date-time */
+            chosen_at: string;
+            /** Format: uuid */
+            chosen_by: string | null;
+            /** @example Ana */
+            chosen_by_name: string | null;
+            lowest: boolean | null;
+            /** Format: uuid */
+            quote_id: string | null;
+            /** @example Entrega no mesmo dia */
+            reason: string | null;
+            /** @example Loja B */
+            store_name: string;
+        };
+        ChooseBody: {
+            /**
+             * Format: int64
+             * @example 38000
+             */
+            amount?: number | null;
+            /** Format: uuid */
+            quote_id?: string | null;
+            /** @example Entrega no mesmo dia */
+            reason?: string | null;
+            /** @example Agropecuária São José */
+            store_name?: string | null;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            version?: number | null;
+        };
         CloseTimeSheetBody: {
             /**
              * Format: date
@@ -3203,6 +3733,88 @@ export interface components {
             /** Format: int64 */
             contract_quantity: number | null;
         };
+        CostItemData: {
+            /** Format: uuid */
+            category_id: string;
+            /** @example Energia */
+            category_name: string | null;
+            /**
+             * Format: int32
+             * @example 80
+             */
+            share: number;
+        };
+        CostItemInput: {
+            /** Format: uuid */
+            category_id: string;
+            /**
+             * Format: int32
+             * @example 80
+             */
+            share: number;
+        };
+        CostItemsBody: {
+            data: components["schemas"]["CostItemsData"];
+        };
+        CostItemsData: {
+            items: components["schemas"]["CostItemData"][];
+        };
+        CostReportBody: {
+            data: components["schemas"]["CostReportData"];
+        };
+        CostReportData: {
+            /**
+             * Format: int64
+             * @example 10000000
+             */
+            cost: number;
+            /**
+             * Format: int64
+             * @example 80
+             */
+            cost_per_dried_sack: number | null;
+            /**
+             * Format: int64
+             * @example 50
+             */
+            cost_per_received_sack: number | null;
+            /**
+             * Format: int64
+             * @example 70
+             */
+            difference_per_sack: number | null;
+            /**
+             * Format: int64
+             * @example 7500000
+             */
+            dried_kg: number;
+            /**
+             * Format: int64
+             * @example 12500000
+             */
+            dried_sacks: number;
+            /**
+             * Format: int64
+             * @example 120
+             */
+            fee_per_sack: number | null;
+            /** Format: date */
+            from: string;
+            items: components["schemas"]["ReportItemData"][];
+            products: components["schemas"]["ReportProductData"][];
+            /**
+             * Format: int64
+             * @example 12000000
+             */
+            received_kg: number;
+            /**
+             * Format: int64
+             * @example 20000000
+             */
+            received_sacks: number;
+            /** Format: date */
+            to: string;
+        };
         DailyReportBody: {
             data: components["schemas"]["DailyReportData"];
         };
@@ -3232,6 +3844,15 @@ export interface components {
             employee_name: string | null;
             reasons: components["schemas"]["CheckReasonData"][];
         };
+        DecisionBody: {
+            /** @example Compre na Loja B */
+            note?: string | null;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            version?: number | null;
+        };
         DeliveryCommissionData: {
             /** Format: uuid */
             id: string;
@@ -3255,6 +3876,7 @@ export interface components {
             external_id: string;
             /** Format: uuid */
             id: string;
+            moisture: boolean;
             /** @example Umidade */
             name: string | null;
             /** Format: uuid */
@@ -3285,6 +3907,31 @@ export interface components {
             at: string;
             /** Format: uuid */
             punch_id: string;
+        };
+        DryerBody: {
+            data: components["schemas"]["DryerData"];
+        };
+        DryerData: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @example Secador 1 */
+            name: string;
+            /**
+             * @example [
+             *       "Temperatura 1",
+             *       "Temperatura 2",
+             *       "Temperatura 3"
+             *     ]
+             */
+            temperature_names: string[];
+        };
+        DryerListBody: {
+            data: components["schemas"]["DryerData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         EmployeeBody: {
             data: components["schemas"]["EmployeeData"];
@@ -3415,6 +4062,18 @@ export interface components {
             code: string;
             field?: string | null;
             message: string;
+        };
+        ExpenseData: {
+            /**
+             * Format: int64
+             * @example 41000
+             */
+            amount: number;
+            /** @example title */
+            origin: string;
+            /** Format: uuid */
+            origin_id: string;
+            recorded: boolean;
         };
         FiguresData: {
             /** Format: int64 */
@@ -3974,6 +4633,9 @@ export interface components {
         };
         /** @enum {string} */
         MovementOriginData: "manual" | "ticket" | "purchase" | "input_purchase" | "reversal";
+        NamesBody: {
+            data: string[];
+        };
         NewEmailBody: {
             /** @example nova@example.com */
             email: string;
@@ -4545,6 +5207,92 @@ export interface components {
             data: components["schemas"]["PurchaseData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        PurchaseRequestBody: {
+            data: components["schemas"]["PurchaseRequestData"];
+        };
+        PurchaseRequestData: {
+            approval: components["schemas"]["ApprovalData"] | null;
+            bought: components["schemas"]["BoughtData"] | null;
+            cancellation: components["schemas"]["CancellationData"] | null;
+            choice: components["schemas"]["ChoiceData"] | null;
+            /** Format: date-time */
+            created_at: string;
+            expense: components["schemas"]["ExpenseData"] | null;
+            /** Format: uuid */
+            id: string;
+            /** @example Cimento CP-II 50 kg */
+            item: string;
+            /**
+             * Format: int64
+             * @example 41000
+             */
+            lowest_total: number | null;
+            notes: string | null;
+            /** @example 012/2026 */
+            number: string;
+            pending_expense: boolean;
+            /** Format: uuid */
+            product_id: string | null;
+            /** @example Óleo 15W40 */
+            product_name: string | null;
+            /** @example 10 */
+            quantity: string;
+            quotes: components["schemas"]["QuoteData"][] | null;
+            /** @example Zé (oficina) */
+            requested_by: string;
+            /** Format: date */
+            requested_on: string;
+            /** @example quoting */
+            status: string;
+            /** @example bag */
+            unit: string;
+            /** Format: int64 */
+            version: number;
+        };
+        PurchaseRequestListBody: {
+            data: components["schemas"]["PurchaseRequestListItemData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        PurchaseRequestListItemData: {
+            approval: components["schemas"]["ApprovalData"] | null;
+            bought: components["schemas"]["BoughtData"] | null;
+            cancellation: components["schemas"]["CancellationData"] | null;
+            choice: components["schemas"]["ChoiceData"] | null;
+            /** Format: date-time */
+            created_at: string;
+            expense: components["schemas"]["ExpenseData"] | null;
+            /** Format: uuid */
+            id: string;
+            /** @example Cimento CP-II 50 kg */
+            item: string;
+            /**
+             * Format: int64
+             * @example 41000
+             */
+            lowest_total: number | null;
+            notes: string | null;
+            /** @example 012/2026 */
+            number: string;
+            pending_expense: boolean;
+            /** Format: uuid */
+            product_id: string | null;
+            /** @example Óleo 15W40 */
+            product_name: string | null;
+            /** @example 10 */
+            quantity: string;
+            /** @example 3 */
+            quotes_count: number | null;
+            /** @example Zé (oficina) */
+            requested_by: string;
+            /** Format: date */
+            requested_on: string;
+            /** @example quoting */
+            status: string;
+            /** @example bag */
+            unit: string;
+            /** Format: int64 */
+            version: number;
+        };
         PurchaseWithholdingData: {
             /**
              * Format: int64
@@ -4609,6 +5357,28 @@ export interface components {
             data: components["schemas"]["QualityStandardData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        QuoteData: {
+            /** Format: uuid */
+            id: string;
+            lowest: boolean;
+            /**
+             * Format: int64
+             * @example 3800
+             */
+            product_unit_price: number;
+            /**
+             * Format: int64
+             * @example 500
+             */
+            service_unit_price: number;
+            /** @example Casa do Construtor */
+            store_name: string;
+            /**
+             * Format: int64
+             * @example 43000
+             */
+            total: number;
+        };
         RateBody: {
             /** @example per_sack */
             kind: string;
@@ -4620,6 +5390,49 @@ export interface components {
             value: components["schemas"]["RateValueData"];
         };
         RateValueData: number | string;
+        ReadingBody: {
+            /** @example 18.5 */
+            moisture_in?: string | null;
+            /** @example 13.5 */
+            moisture_out?: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-03-15T07:30:00-03:00
+             */
+            read_at: string;
+            /** Format: uuid */
+            silo_id?: string | null;
+            /**
+             * @example [
+             *       "85.0",
+             *       "42.0",
+             *       "38.0"
+             *     ]
+             */
+            temperatures?: (string | null)[] | null;
+        };
+        ReadingData: {
+            /** Format: uuid */
+            id: string;
+            /** @example 18.5 */
+            moisture_in: string | null;
+            /** @example 13.5 */
+            moisture_out: string | null;
+            /** Format: date-time */
+            read_at: string;
+            /** Format: uuid */
+            silo_id: string | null;
+            /** @example Silo 3 */
+            silo_name: string | null;
+            /**
+             * @example [
+             *       "85",
+             *       "42",
+             *       "38"
+             *     ]
+             */
+            temperatures: (string | null)[];
+        };
         /** @enum {string} */
         RecordKindData: "inspection" | "task";
         RecordOfData: {
@@ -4742,6 +5555,18 @@ export interface components {
             quantity: number;
             /** Format: uuid */
             sale_contract_id: string;
+        };
+        RegisterDryerBody: {
+            /** @example Secador 1 */
+            name: string;
+            /**
+             * @example [
+             *       "Temperatura 1",
+             *       "Temperatura 2",
+             *       "Temperatura 3"
+             *     ]
+             */
+            temperature_names?: string[] | null;
         };
         RegisterEmployeeBody: {
             /**
@@ -4958,6 +5783,43 @@ export interface components {
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             withholding_tax_ids?: string[] | null;
         };
+        RegisterPurchaseRequestBody: {
+            /** @example Cimento CP-II 50 kg */
+            item?: string | null;
+            notes?: string | null;
+            /** Format: uuid */
+            product_id?: string | null;
+            /** @example 10 */
+            quantity?: string | null;
+            /** @example Zé (oficina) */
+            requested_by?: string | null;
+            /**
+             * Format: date
+             * @example 2026-10-14
+             */
+            requested_on?: string | null;
+            /** @example bag */
+            unit?: string | null;
+        };
+        RegisterQuoteBody: {
+            /**
+             * Format: int64
+             * @example 3800
+             */
+            product_unit_price: number;
+            /**
+             * Format: int64
+             * @example 500
+             */
+            service_unit_price: number;
+            /** @example Casa do Construtor */
+            store_name?: string | null;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            version?: number | null;
+        };
         RegisterScaleBody: {
             /** @example Balança da matriz */
             name: string;
@@ -5019,6 +5881,28 @@ export interface components {
              * @example 0
              */
             version?: number | null;
+        };
+        RegisterShiftBody: {
+            /**
+             * Format: date
+             * @example 2026-03-15
+             */
+            date: string;
+            /** Format: uuid */
+            dryer_id: string;
+            /** @example João */
+            helper_name?: string | null;
+            notes?: string | null;
+            /** Format: uuid */
+            operator_user_id?: string | null;
+            period: components["schemas"]["ShiftPeriodData"];
+            /** Format: uuid */
+            product_id?: string | null;
+            readings?: components["schemas"]["ReadingBody"][];
+        };
+        RegisterSiloBody: {
+            /** @example Silo 3 */
+            name: string;
         };
         RegisterTaskBody: {
             /** Format: uuid */
@@ -5187,6 +6071,27 @@ export interface components {
             name: string;
             sectors: components["schemas"]["ReportSectorData"][];
         };
+        ReportItemData: {
+            /** Format: uuid */
+            category_id: string;
+            /** @example Energia */
+            category_name: string | null;
+            /**
+             * Format: int64
+             * @example 2400000
+             */
+            counted: number;
+            /**
+             * Format: int32
+             * @example 80
+             */
+            share: number;
+            /**
+             * Format: int64
+             * @example 3000000
+             */
+            total: number;
+        };
         ReportObservationData: {
             author: components["schemas"]["PersonData"];
             /** Format: date-time */
@@ -5202,6 +6107,16 @@ export interface components {
             observations: components["schemas"]["ReportObservationData"][];
             /** @example telhado */
             point: string | null;
+        };
+        ReportProductData: {
+            /** Format: int64 */
+            dried_kg: number;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string;
+            /** Format: int64 */
+            received_kg: number;
         };
         ReportRecordData: {
             /** Format: uuid */
@@ -5529,6 +6444,87 @@ export interface components {
             /** Format: int64 */
             minutes: number;
             pairs: components["schemas"]["PairData"][];
+        };
+        ShiftBody: {
+            data: components["schemas"]["ShiftData"];
+        };
+        ShiftData: components["schemas"]["ShiftSummaryData"] & {
+            readings: components["schemas"]["ReadingData"][];
+            /**
+             * @example [
+             *       "Temperatura 1",
+             *       "Temperatura 2",
+             *       "Temperatura 3"
+             *     ]
+             */
+            temperature_names: string[] | null;
+        };
+        ShiftListBody: {
+            data: components["schemas"]["ShiftSummaryData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        /** @enum {string} */
+        ShiftPeriodData: "day" | "night";
+        ShiftSummaryData: {
+            /** @example 18.6 */
+            avg_moisture_in: string | null;
+            /** @example 13.4 */
+            avg_moisture_out: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date
+             * @example 2026-03-15
+             */
+            date: string;
+            /** Format: uuid */
+            dryer_id: string;
+            /** @example Secador 1 */
+            dryer_name: string | null;
+            /** Format: date-time */
+            ends_at: string;
+            /** @example João */
+            helper_name: string | null;
+            /** Format: uuid */
+            id: string;
+            notes: string | null;
+            /** @example Carlos */
+            operator_name: string | null;
+            /** Format: uuid */
+            operator_user_id: string;
+            period: components["schemas"]["ShiftPeriodData"];
+            /** @example 5.2 */
+            points_removed: string | null;
+            /** Format: uuid */
+            product_id: string | null;
+            /** @example Soja */
+            product_name: string | null;
+            /**
+             * Format: int64
+             * @example 12
+             */
+            reading_count: number;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: int64 */
+            version: number;
+        };
+        SiloBody: {
+            data: components["schemas"]["SiloData"];
+        };
+        SiloData: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @example Silo 3 */
+            name: string;
+        };
+        SiloListBody: {
+            data: components["schemas"]["SiloData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         SpotPriceBody: {
             /** Format: uuid */
@@ -6145,6 +7141,16 @@ export interface components {
             /** Format: int64 */
             quantity?: number | null;
         };
+        UpdateCostItemsBody: {
+            items: components["schemas"]["CostItemInput"][];
+        };
+        UpdateDiscountAliasBody: {
+            moisture?: boolean | null;
+        };
+        UpdateDryerBody: {
+            name?: string | null;
+            temperature_names?: string[] | null;
+        };
         UpdateEmployeeBody: {
             /** Format: date */
             admitted_on?: string | null;
@@ -6281,8 +7287,64 @@ export interface components {
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             withholding_tax_ids?: string[] | null;
         };
+        UpdatePurchaseRequestBody: {
+            bought_by?: string | null;
+            /** Format: date */
+            bought_on?: string | null;
+            item?: string | null;
+            notes?: string | null;
+            /** Format: uuid */
+            product_id?: string | null;
+            /** @example 12 */
+            quantity?: string | null;
+            requested_by?: string | null;
+            /** Format: date */
+            requested_on?: string | null;
+            unit?: string | null;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            version?: number | null;
+        };
         UpdateQualityStandardBody: {
             items: components["schemas"]["QualityItemBody"][];
+        };
+        UpdateQuoteBody: {
+            /**
+             * Format: int64
+             * @example 3700
+             */
+            product_unit_price?: number | null;
+            /** Format: int64 */
+            service_unit_price?: number | null;
+            store_name?: string | null;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            version?: number | null;
+        };
+        UpdateReadingBody: {
+            /** @example 18.5 */
+            moisture_in?: string | null;
+            /** @example 13.5 */
+            moisture_out?: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-03-15T08:00:00-03:00
+             */
+            read_at?: string | null;
+            /** Format: uuid */
+            silo_id?: string | null;
+            /**
+             * @example [
+             *       "85",
+             *       "42",
+             *       "38"
+             *     ]
+             */
+            temperatures?: (string | null)[] | null;
         };
         UpdateSaleBody: {
             /** Format: uuid */
@@ -6320,6 +7382,17 @@ export interface components {
              * @example 1000
              */
             withdrawal_markup_per_sack?: number | null;
+        };
+        UpdateShiftBody: {
+            helper_name?: string | null;
+            notes?: string | null;
+            /** Format: uuid */
+            operator_user_id?: string | null;
+            /** Format: uuid */
+            product_id?: string | null;
+        };
+        UpdateSiloBody: {
+            name?: string | null;
         };
         UpdateTaskBody: {
             /** Format: uuid */
@@ -6425,6 +7498,13 @@ export interface components {
             name: string;
             /** @example +5514999999999 */
             phone: string;
+        };
+        VersionBody: {
+            /**
+             * Format: int64
+             * @example 3
+             */
+            version?: number | null;
         };
         WithdrawalBody: {
             data: components["schemas"]["WithdrawalData"];
@@ -11258,6 +12338,7 @@ export interface operations {
                 scale_id?: string;
                 /** @example umidade */
                 search?: string;
+                moisture?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -11378,6 +12459,1625 @@ export interface operations {
             };
             /** @description No such discount kind in the company (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_discount_alias_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The discount alias's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. Nothing else changes */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDiscountAliasBody"];
+            };
+        };
+        responses: {
+            /** @description The discount kind with its mark */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscountAliasBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `discount_alias:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such discount kind in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The code was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_dryer_list: {
+        parameters: {
+            query?: {
+                /** @example secador */
+                search?: string;
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The dryers not removed, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryerListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `dryer:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A bad page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_dryer_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `temperature_names` absent is "Temperatura 1", "Temperatura 2", "Temperatura 3" */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterDryerBody"];
+            };
+        };
+        responses: {
+            /** @description The dryer registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryerBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `dryer:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A dryer with this name (`dryer_name_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A name missing, too long, or with a control character (`invalid`, with `field` as `name` or `temperature_names.<index>`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_dryer_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The dryer's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The dryer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryerBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `dryer:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such dryer not removed in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_dryer_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The dryer's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The dryer removed: it leaves the lists and takes no new shift; its shifts keep it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryerBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `dryer:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such dryer not removed in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_dryer_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The dryer's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change; any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDryerBody"];
+            };
+        };
+        responses: {
+            /** @description The dryer as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryerBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `dryer:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such dryer not removed in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A dryer with this name (`dryer_name_in_use`), or a change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A name missing, too long, or with a control character (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_dryer_purge: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The dryer's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The dryer as it was before it was deleted for good */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DryerBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such dryer in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A shift used the dryer (`dryer_in_use`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_shift_list: {
+        parameters: {
+            query?: {
+                dryer_id?: string;
+                /** @example 2026-03-01 */
+                from?: string;
+                /** @example 2026-03-31 */
+                to?: string;
+                period?: components["schemas"]["ShiftPeriodData"];
+                operator_user_id?: string;
+                product_id?: string;
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shifts not removed, without their readings, by date descending, night before day, then the dryer's name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftListBody"];
+                };
+            };
+            /** @description A malformed filter (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_shift:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A bad page or period, or `from` after `to` (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_shift_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `operator_user_id` absent is the user who opens the shift; `readings` optional, each on a slot of the shift's half-hour grid */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterShiftBody"];
+            };
+        };
+        responses: {
+            /** @description The shift opened, with its readings in time order */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_shift:create`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such dryer, member, product, or silo in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The shift already open (`shift_exists`), two readings on one slot (`reading_exists`), or a change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A date in the future, a removed dryer or silo, a product not grain, a reading off the grid, outside the shift, beyond the next slot, with a bad value or none (`invalid`, with `field`, `readings.<index>.<field>` for a reading) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_shift_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The shift's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shift with its readings in time order and its dryer's temperature names; the screen derives the half-hour slots from `starts_at` to `ends_at` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_shift:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such shift not removed in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_shift_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The shift's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shift removed, with its readings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_shift:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such shift not removed in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_shift_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The shift's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change: `operator_user_id`, `helper_name`, `product_id`, and `notes` (`null` clears the last three); the dryer, date, and period never change, and any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateShiftBody"];
+            };
+        };
+        responses: {
+            /** @description The shift as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_shift:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such shift, member, or product in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A product not grain, or a bad text (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_shift_purge: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The shift's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shift as it was before it was deleted for good with its readings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such shift in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_reading_add: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The shift's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description A slot of the shift's half-hour grid, not beyond the next slot after now, and at least one value */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadingBody"];
+            };
+        };
+        responses: {
+            /** @description The shift with the reading in its place */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_shift:create`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such shift or silo in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A reading on that slot (`reading_exists`), or a change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A time off the grid, outside the shift, or beyond the next slot, a bad value or none, or a removed silo (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_reading_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                id: string;
+                reading_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The shift without the reading; its slot is empty again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_shift:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such shift or reading in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_reading_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                id: string;
+                reading_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change; `read_at` moves the reading to a free slot; `null` clears a value; any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateReadingBody"];
+            };
+        };
+        responses: {
+            /** @description The shift with the reading changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_shift:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such shift, reading, or silo in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A reading on that slot (`reading_exists`), or a change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A time off the grid, outside the shift, or beyond the next slot, a bad value or none, or a removed silo (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_cost_items_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The expense categories that count in the drying cost, in order, each with its percentage; a category `finance` no longer finds has `category_name` null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostItemsBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_cost:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_cost_items_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The whole list, in order, at most 50 items; `[]` clears it. A category new to the list must be an expense category of the company in `finance` */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCostItemsBody"];
+            };
+        };
+        responses: {
+            /** @description The list as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostItemsBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_cost:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such category in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A percentage outside 1 to 100, an income category, a category twice, or more than 50 items (`invalid`, with `field` as `items.<index>.share` or `items.<index>.category_id`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_cost_report: {
+        parameters: {
+            query: {
+                /** @example 2026-02-01 */
+                from: string;
+                /** @example 2026-04-30 */
+                to: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The drying and cleaning cost of the period, computed on each read: money in cents, weights in kg, sacas in hundredths; the figures per saca are null without grain, and the fee and the difference null while the fee is not set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostReportBody"];
+                };
+            };
+            /** @description A missing or malformed date (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `drying_cost:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `from` after `to` (`invalid`, with `field`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19839,6 +22539,131 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    procurement_settings_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's purchase settings, or the default (`approval_required` false) while the owner never changed them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member of the company (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_settings_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `approval_required`: while true, every request is approved before it is bought. Requests already awaiting approval or approved keep their status when it changes */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettingsBody"];
+            };
+        };
+        responses: {
+            /** @description The settings with the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the owner (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_producer_withholding_get: {
         parameters: {
             query?: never;
@@ -21001,6 +23826,1429 @@ export interface operations {
                 };
             };
             /** @description The product is in a movement line (`product_in_use`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /** @example waiting,quoting */
+                status?: string;
+                pending_expense?: boolean;
+                /** @example 2026-10-01 */
+                from?: string;
+                /** @example 2026-10-31 */
+                to?: string;
+                /** @example Zé (oficina) */
+                requested_by?: string;
+                product_id?: string;
+                /** @example 12/2026 */
+                search?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's requests, the newest number first (`year`, then `sequence`, both descending). `status` takes one or more statuses separated by commas; `pending_expense=true` keeps the bought requests without an expense recorded ("Falta lançar"); `from` and `to` are dates on `requested_on`, both included; `requested_by` is the exact name; `search` finds the requests whose item contains the term, compared without case or accents, or whose number is the term (`12/2026` or `012/2026`). Each item is the request as in `procurement_purchase_request_get` without `quotes`, with `quotes_count` (`null`, as the prices, for a caller without `quote:read`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase_request:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An invalid page or status (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One item or service: `item` (what is needed), `product_id` (optional: a stock product of the company outside grain), `quantity` (a decimal string greater than 0 with up to 3 places), `unit` (`unit`, `piece`, `pair`, `set`, `box`, `pack`, `bale`, `bag`, `roll`, `bar`, `can`, `gallon`, `bucket`, `meter`, `square_meter`, `cubic_meter`, `liter`, `kilogram`, `ton`, `hour`, `day`, or `service`), `requested_by` (who asked, typed), `requested_on` (defaults to today in Brasília time, never in the future), and `notes` (optional) */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterPurchaseRequestBody"];
+            };
+        };
+        responses: {
+            /** @description The request, `Aguardando` (`waiting`), with the company's next number of the year of the registration in Brasília time (`012/2026`). The whole request as in `procurement_purchase_request_get` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase_request:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The product doesn't exist in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The next number was taken at the same time too often (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A grain product (`product_is_grain`), or invalid data (`invalid`, with `field`): no item, a quantity of 0 or less or with more than 3 places, a unit outside the list, no one who asked, a date in the future, or a text with a control character or above 200 characters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_person_names: {
+        parameters: {
+            query?: {
+                /** @example constru */
+                search?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The distinct names typed as who asked and who bought in the company's requests that contain `search`, compared without case or accents, at most 20, in alphabetical order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamesBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase_request:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_quote_store_names: {
+        parameters: {
+            query?: {
+                /** @example constru */
+                search?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The distinct store names of the company's quotes and of its purchases without a quote that contain `search`, compared without case or accents, at most 20, in alphabetical order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamesBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quote:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole request: `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `total`, the quantity times both unit prices rounded half up to the cent, and `lowest` for the lowest total, every tie marked), `lowest_total` (`null` without quotes), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense`. For a caller without `quote:read`, `quotes`, `lowest_total`, `choice`, `approval`, and `expense` come `null`. `product_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase_request:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change; `null` clears `product_id` and `notes`. `requested_on`, `requested_by`, and `notes` change in any status but `canceled`; `item`, `product_id`, `quantity`, and `unit` only in `waiting`, `quoting`, or `rejected`; `bought_on` and `bought_by` only in `bought`. `version` is the request's version the client read. An update that changes nothing writes nothing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePurchaseRequestBody"];
+            };
+        };
+        responses: {
+            /** @description The whole request, as in `procurement_purchase_request_get` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase_request:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request or product in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), it isn't bought (`purchase_request_not_bought`), a grain product (`product_is_grain`), or invalid data (`invalid`, with `field`; on `quantity` also when a quote's total would round to R$ 0,00 or not fit in cents) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_approve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional: a `note` and the request's `version` the client read. Whoever chose is told (`PurchaseApprovalDecided`) unless he is the one deciding */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DecisionBody"] | null;
+            };
+        };
+        responses: {
+            /** @description The request, `Aprovado` (`approved`), with its `approval` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase_approval:create`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request isn't awaiting approval (`purchase_request_not_awaiting_approval`), it is canceled (`purchase_request_canceled`), or an invalid note (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_buy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description From `waiting`, `quoting`, or `rejected` while the company doesn't require approval: the store as in `procurement_purchase_request_choose` (`quote_id`, or `store_name` and `amount` without quotes) and `reason`. From `approved`: no store, it buys the approved choice. Always `bought_by` (who bought, typed) and `bought_on` (defaults to today in Brasília time, never in the future) */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuyBody"];
+            };
+        };
+        responses: {
+            /** @description The request, `Comprado` (`bought`), with `pending_expense` true until its expense is recorded in finance */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quote:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company, or a `quote_id` that isn't one of its quotes (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company requires approval (`approval_required`), the request awaits approval (`purchase_request_awaiting_approval`), another store or value than the approved one (`choice_not_approved`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id`, `store_name`, `amount`, `reason`, `bought_on`, or `bought_by`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_cancel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The `reason` (required) and the request's `version` the client read. A request is never removed: it is canceled, and keeps its quotes, choice, and approval */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelBody"];
+            };
+        };
+        responses: {
+            /** @description The request, `Cancelado` (`canceled`), with its `cancellation` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase_request:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It was bought (`purchase_request_bought`), it is already canceled (`purchase_request_canceled`), or no reason (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_choose: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`) */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseBody"];
+            };
+        };
+        responses: {
+            /** @description The request, `Aguardando aprovação` (`awaiting_approval`), as in `procurement_purchase_request_get` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quote:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company, or a `quote_id` that isn't one of its quotes (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company doesn't require approval (`approval_not_required`), the store is already chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: `quote_id` for a store typed on a request with quotes, `store_name`, `amount`, or `reason`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_quote_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description One store's prices for the request, in cents per unit of the request: `product_unit_price` and `service_unit_price` (the labor), both 0 or more and not both 0. Any number of stores; the first quote moves `waiting` to `quoting` */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterQuoteBody"];
+            };
+        };
+        responses: {
+            /** @description The whole request with the new quote, as in `procurement_purchase_request_get` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quote:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: no store, a negative price or one of R$ 100.000.000,00 or more, or on `product_unit_price` both prices at 0 or a total that rounds to R$ 0,00 or doesn't fit in cents) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_quote_remove: {
+        parameters: {
+            query?: {
+                /** @example 3 */
+                version?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+                /** @description The quote's id */
+                quote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole request without the quote; removing the last quote of a `quoting` request moves it back to `waiting`. The quote is deleted, and its audit record keeps it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quote:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company, or no such quote in it (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), or it is canceled (`purchase_request_canceled`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_quote_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+                /** @description The quote's id */
+                quote_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change, while no store is chosen (`quoting` or `rejected`) */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateQuoteBody"];
+            };
+        };
+        responses: {
+            /** @description The whole request, as in `procurement_purchase_request_get` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quote:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company, or no such quote in it (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The store is chosen (`purchase_request_choice_made`), it was bought (`purchase_request_bought`), it is canceled (`purchase_request_canceled`), or invalid data (`invalid`, with `field`: as in `procurement_quote_register`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_reject: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional: a `note` and the request's `version` the client read. Whoever chose is told (`PurchaseApprovalDecided`) unless he is the one deciding */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DecisionBody"] | null;
+            };
+        };
+        responses: {
+            /** @description The request, `Não aprovado` (`rejected`), without its choice, with the decision in `approval` (the store and value refused) until a new choice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase_approval:create`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request isn't awaiting approval (`purchase_request_not_awaiting_approval`), it is canceled (`purchase_request_canceled`), or an invalid note (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_undo_buy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional: the request's `version` the client read */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["VersionBody"] | null;
+            };
+        };
+        responses: {
+            /** @description The request back to `approved` when it was approved; otherwise without its choice, `quoting`, or `waiting` without quotes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quote:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Its expense is recorded (`purchase_request_has_expense`), it isn't bought (`purchase_request_not_bought`), or it is canceled (`purchase_request_canceled`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    procurement_purchase_request_undo_choice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The request's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional: the request's `version` the client read */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["VersionBody"] | null;
+            };
+        };
+        responses: {
+            /** @description The request without its choice nor its approval, `Em cotação` (`quoting`), or `Aguardando` (`waiting`) without quotes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `quote:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such request in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request changed since `version` was read, or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No store is chosen (`purchase_request_no_choice`), it was bought (`purchase_request_bought`), or it is canceled (`purchase_request_canceled`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -23377,6 +27625,520 @@ export interface operations {
             };
             /** @description The title changed at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_silo_list: {
+        parameters: {
+            query?: {
+                /** @example secador */
+                search?: string;
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The silos not removed, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiloListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `dryer:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A bad page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_silo_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterSiloBody"];
+            };
+        };
+        responses: {
+            /** @description The silo registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiloBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `dryer:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A silo with this name (`silo_name_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A name missing, too long, or with a control character (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_silo_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The silo's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The silo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiloBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `dryer:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such silo not removed in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_silo_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The silo's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The silo removed: it leaves the lists and takes no new reading; its readings keep it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiloBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `dryer:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such silo not removed in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_silo_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The silo's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change; any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSiloBody"];
+            };
+        };
+        responses: {
+            /** @description The silo as saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiloBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `dryer:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such silo not removed in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A silo with this name (`silo_name_in_use`), or a change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A name missing, too long, or with a control character (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    drying_silo_purge: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The silo's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The silo as it was before it was deleted for good */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiloBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such silo in the company, or the company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A reading used the silo (`silo_in_use`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

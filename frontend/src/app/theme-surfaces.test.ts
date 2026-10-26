@@ -9,7 +9,7 @@ const css = readFileSync(join(import.meta.dirname, "globals.css"), "utf8");
 
 const lightTokens = parseTokens(blockAfter(css, ":root {"));
 const darkTokens = parseTokens(
-  blockAfter(blockAfter(css, "@media (prefers-color-scheme: dark) {"), ":root"),
+  blockAfter(blockAfter(css, "@media screen and (prefers-color-scheme: dark) {"), ":root"),
 );
 
 type Rgb = [number, number, number];

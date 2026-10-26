@@ -1,11 +1,11 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
-import { dataOf } from "@/lib/api/client";
-import { pendingApi, type OwnEmployeeData } from "@/lib/api/pending";
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
 
 import { SHELL_ENTRY_STALE_TIME } from "./queries";
 
-export type OwnEmployee = OwnEmployeeData;
+export type OwnEmployee = components["schemas"]["EmployeeData"];
 
 export const ownEmployeeKeys = {
   all: ["employees", "me"] as const,
@@ -13,7 +13,7 @@ export const ownEmployeeKeys = {
 };
 
 export async function fetchOwnEmployee(signal?: AbortSignal): Promise<OwnEmployee> {
-  return dataOf(await pendingApi.GET("/employees/me", { signal })).data;
+  return dataOf(await api.GET("/employees/me", { signal })).data;
 }
 
 export function ownEmployeeOptions(companyId: string | null) {

@@ -44,29 +44,34 @@ function serveOwnEmployee(status: 200 | 404) {
 }
 
 describe("HomeRedirect", () => {
-  it("goes to the first menu item the member sees", () => {
+  it("goes to the first menu item the member sees", async () => {
     replace.mockClear();
+    serveOwnEmployee(404);
     renderWithProviders(
       <HomeRedirect kind="farm" membership={{ role: "restricted", permissions: ["partner:read"] }} />,
     );
 
-    expect(replace).toHaveBeenCalledWith("/parceiros");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/parceiros"));
   });
 
-  it("goes to Dados da companhia when nothing else is visible", () => {
+  it("goes to Minhas tarefas when nothing else is visible", async () => {
     replace.mockClear();
+    serveOwnEmployee(404);
     renderWithProviders(<HomeRedirect kind="farm" membership={{ role: "restricted", permissions: [] }} />);
 
-    expect(replace).toHaveBeenCalledWith("/companhia");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/tarefas/minhas"));
   });
 
-  it("never asks whether the member is an employee while no menu entry needs it", () => {
+  it("waits for the employee's link before redirecting, and keeps an owner who is an employee on Saldos", async () => {
     replace.mockClear();
     const seen = serveOwnEmployee(200);
-    renderWithProviders(<HomeRedirect kind="farm" membership={{ role: "owner", permissions: [] }} />);
+    renderWithProviders(
+      <HomeRedirect kind="farm" membership={{ role: "owner", permissions: [] }} />,
+    );
 
-    expect(replace).toHaveBeenCalledWith("/estoque/saldos");
-    expect(seen).toEqual([]);
+    expect(replace).not.toHaveBeenCalled();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/estoque/saldos"));
+    expect(seen).toHaveLength(1);
   });
 
   it("sends an employee with nothing else to read to Início, once the shell knows he is one", async () => {
@@ -107,8 +112,9 @@ describe("HomeRedirect", () => {
 });
 
 describe("ActiveCompanyHome", () => {
-  it("redirects by the active company's kind and membership", () => {
+  it("redirects by the active company's kind and membership", async () => {
     replace.mockClear();
+    serveOwnEmployee(404);
     renderWithProviders(
       <ActiveCompanyProvider
         value={{
@@ -120,7 +126,7 @@ describe("ActiveCompanyHome", () => {
       </ActiveCompanyProvider>,
     );
 
-    expect(replace).toHaveBeenCalledWith("/companhia");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/tarefas/minhas"));
   });
 
   it("does nothing without an active company", () => {

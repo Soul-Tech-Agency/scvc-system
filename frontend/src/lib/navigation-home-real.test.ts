@@ -20,15 +20,15 @@ describe("the home rule on the real menu (Q144)", () => {
     expect(homeHref("farm", restricted("member:read"))).toBe("/membros");
   });
 
-  it("lands a member who reads nothing on Dados da companhia, employee or not, while the menu has no employee page", () => {
-    expect(homeHref("farm", restricted())).toBe("/companhia");
-    expect(homeHref("farm", restricted(), undefined, { isEmployee: true })).toBe("/companhia");
+  it("lands a member who reads nothing on Minhas tarefas, and an employee on Início", () => {
+    expect(homeHref("farm", restricted())).toBe("/tarefas/minhas");
+    expect(homeHref("farm", restricted(), undefined, { isEmployee: true })).toBe("/inicio");
   });
 
-  it("draws no Meu trabalho row yet, even for a linked employee", () => {
+  it("draws Meu trabalho first for a linked employee", () => {
     const sections = visibleNavigation("farm", restricted("partner:read"), undefined, { isEmployee: true });
 
-    expect(sections.map((section) => section.label)).toEqual(["Cadastros", "Companhia"]);
+    expect(sections.map((section) => section.label)).toEqual(["Meu trabalho", "Tarefas", "Cadastros", "Companhia"]);
   });
 
   it("shows Compras to a member who reads only the purchase requests", () => {

@@ -61,6 +61,19 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   tax_profile: "Perfis fiscais de cliente",
   partner_tax_profile: "Perfis fiscais dos parceiros",
   product_tax: "Dados fiscais dos produtos",
+  employee_payment: "Pagamentos a funcionários",
+  sector: "Áreas e setores",
+  task: "Tarefas",
+  observation: "Vistoria e observações",
+  routine: "Rotinas",
+  employee: "Funcionários",
+  time_punch: "Ponto",
+  purchase_request: "Pedidos de compra",
+  quote: "Cotações e compra",
+  purchase_approval: "Aprovação de compras",
+  drying_cost: "Custo da secagem",
+  dryer: "Secadores e silos",
+  drying_shift: "Turnos de secagem",
 };
 
 const ACTION_LABELS: Record<PermissionAction, string> = {
@@ -197,6 +210,19 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   tax_profile: "fiscal",
   partner_tax_profile: "fiscal",
   product_tax: "fiscal",
+  employee_payment: "finance",
+  sector: "tasks",
+  task: "tasks",
+  observation: "tasks",
+  routine: "tasks",
+  employee: "staff",
+  time_punch: "staff",
+  purchase_request: "procurement",
+  quote: "procurement",
+  purchase_approval: "procurement",
+  drying_cost: "drying",
+  dryer: "drying",
+  drying_shift: "drying",
 };
 
 export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = {};

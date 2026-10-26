@@ -46,10 +46,10 @@ function renderSidebar(items?: readonly NavItem[]) {
 describe("AppSidebar and the employee's link", () => {
   beforeEach(() => resetNavigation());
 
-  it("does not ask who the employee is while the menu has no row for employees", async () => {
+  it("does not ask who the employee is when the menu has no row for employees", async () => {
     const calls = countOwnEmployeeCalls(() => HttpResponse.json({ data: { id: "e1", name: "Ana" } }));
 
-    renderSidebar();
+    renderSidebar(WITH_EMPLOYEE_ROWS.filter((item) => item.requires !== EMPLOYEE_ONLY));
 
     expect(await screen.findByRole("link", { name: "Saldos" })).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 50));

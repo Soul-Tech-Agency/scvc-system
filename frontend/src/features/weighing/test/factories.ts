@@ -143,6 +143,7 @@ export function aDiscountAlias(overrides: Partial<DiscountAliasData> = {}): Disc
     scale_name: "Balança da matriz",
     external_id: "1",
     name: "Umidade",
+    moisture: true,
     created_at: "2026-10-14T12:13:00Z",
     ...overrides,
   };

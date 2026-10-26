@@ -89,7 +89,7 @@ describe("the groups of the sidebar (4)", () => {
     ]);
     expect(needsEmployeeLink([inicio, hoje])).toBe(true);
     expect(needsEmployeeLink([hoje])).toBe(false);
-    expect(needsEmployeeLink()).toBe(false);
+    expect(needsEmployeeLink()).toBe(true);
   });
 });
 

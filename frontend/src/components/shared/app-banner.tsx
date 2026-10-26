@@ -12,7 +12,7 @@ export function AppBanner({ children }: { children?: ReactNode }) {
   if (isOnline && !children) return null;
 
   return (
-    <div className="flex flex-col gap-2 px-4 pt-4 empty:hidden md:px-6">
+    <div className="flex flex-col gap-2 px-4 pt-4 empty:hidden md:px-6 print:hidden">
       {isOnline ? null : (
         <Alert variant="warning" role="status">
           <WifiOff aria-hidden="true" className="size-5" />

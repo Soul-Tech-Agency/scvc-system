@@ -232,4 +232,31 @@ describe("PartnerCombobox", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByText("Você não tem permissão para ver os parceiros.")).toBeInTheDocument();
   });
+
+  it("speaks of employees and links to registering one for employee:create when the type is employee", async () => {
+    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([], 20))));
+    renderInCompany(<Picker type="employee" />, {
+      membership: restrictedTo("partner:read", "employee:create"),
+    });
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Dono" }));
+
+    expect(await screen.findByText("Nenhum funcionário encontrado.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cadastrar funcionário" })).toHaveAttribute(
+      "href",
+      "/funcionarios/novo",
+    );
+  });
+
+  it("hides the employee link from who may create partners but not employees", async () => {
+    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([], 20))));
+    renderInCompany(<Picker type="employee" />, {
+      membership: restrictedTo("partner:read", "partner:create"),
+    });
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Dono" }));
+
+    expect(await screen.findByText("Nenhum funcionário encontrado.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Cadastrar/ })).toBeNull();
+  });
 });

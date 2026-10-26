@@ -23,15 +23,6 @@ export type MemberNameListBody = {
   meta: PageMeta;
 };
 
-export type OwnEmployeeData = {
-  id: string;
-  name: string;
-};
-
-export type OwnEmployeeBody = {
-  data: OwnEmployeeData;
-};
-
 type NoPathParameters = {
   query?: never;
   header?: never;
@@ -65,24 +56,6 @@ export type PendingPaths = {
         400: JsonResponse<ErrorBody>;
         401: JsonResponse<ErrorBody>;
         403: JsonResponse<ErrorBody>;
-      };
-    };
-  };
-  "/employees/me": UnusedMethods & {
-    parameters: NoPathParameters;
-    get: {
-      parameters: {
-        query?: never;
-        header?: CompanyHeader;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        200: JsonResponse<OwnEmployeeBody>;
-        400: JsonResponse<ErrorBody>;
-        401: JsonResponse<ErrorBody>;
-        404: JsonResponse<ErrorBody>;
       };
     };
   };

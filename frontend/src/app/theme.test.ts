@@ -19,7 +19,7 @@ const packageJson = readFileSync(
 
 const lightTokens = parseTokens(blockAfter(css, ":root {"));
 const darkTokens = parseTokens(
-  blockAfter(blockAfter(css, "@media (prefers-color-scheme: dark) {"), ":root"),
+  blockAfter(blockAfter(css, "@media screen and (prefers-color-scheme: dark) {"), ":root"),
 );
 
 type Pair = readonly [foreground: string, background: string, minimum: number];
@@ -73,11 +73,12 @@ function token(tokens: Record<string, Oklch>, name: string): Oklch {
 }
 
 describe("theme wiring", () => {
-  it("answers to the system color scheme only", () => {
+  it("answers to the system color scheme on screen only, and prints light", () => {
     expect(css).toContain(
-      "@custom-variant dark (@media (prefers-color-scheme: dark));",
+      "@custom-variant dark (@media screen and (prefers-color-scheme: dark));",
     );
     expect(css).toMatch(/color-scheme:\s*light dark;/);
+    expect(css).toMatch(/@media print \{\s*:root \{\s*color-scheme: light;/);
     expect(css).not.toMatch(/\.dark\b/);
   });
 
