@@ -10,12 +10,53 @@ pub struct PaymentTerms {
     pub risk: bool,
 }
 
+const FIXED_HOLIDAYS: [(u32, u32); 9] = [
+    (1, 1),
+    (4, 21),
+    (5, 1),
+    (9, 7),
+    (10, 12),
+    (11, 2),
+    (11, 15),
+    (11, 20),
+    (12, 25),
+];
+
+const EASTER_OFFSETS: [i64; 4] = [-48, -47, -2, 60];
+
+pub fn easter_sunday(year: i32) -> NaiveDate {
+    let a = year % 19;
+    let b = year / 100;
+    let c = year % 100;
+    let d = b / 4;
+    let e = b % 4;
+    let f = (b + 8) / 25;
+    let g = (b - f + 1) / 3;
+    let h = (19 * a + b - d - g + 15) % 30;
+    let i = c / 4;
+    let k = c % 4;
+    let l = (32 + 2 * e + 2 * i - h - k) % 7;
+    let m = (a + 11 * h + 22 * l) / 451;
+    let month = (h + l - 7 * m + 114) / 31;
+    let day = (h + l - 7 * m + 114) % 31 + 1;
+    NaiveDate::from_ymd_opt(year, month as u32, day as u32).unwrap_or_default()
+}
+
+pub fn is_national_holiday(date: NaiveDate) -> bool {
+    FIXED_HOLIDAYS.contains(&(date.month(), date.day()))
+        || EASTER_OFFSETS
+            .iter()
+            .any(|&offset| easter_sunday(date.year()) + Duration::days(offset) == date)
+}
+
 pub fn add_business_days(date: NaiveDate, days: i32) -> NaiveDate {
     let mut current = date;
     let mut left = days;
     while left > 0 {
         current += Duration::days(1);
-        if !matches!(current.weekday(), Weekday::Sat | Weekday::Sun) {
+        if !matches!(current.weekday(), Weekday::Sat | Weekday::Sun)
+            && !is_national_holiday(current)
+        {
             left -= 1;
         }
     }
@@ -53,6 +94,59 @@ mod tests {
         assert_eq!(add_business_days(friday, 2), date("2026-10-20"));
         assert_eq!(add_business_days(friday, 3), date("2026-10-21"));
         assert_eq!(add_business_days(date("2026-10-17"), 1), date("2026-10-19"));
+    }
+
+    #[test]
+    fn computes_easter_sunday_for_several_years() {
+        for (year, easter) in [
+            (2000, "2000-04-23"),
+            (2019, "2019-04-21"),
+            (2024, "2024-03-31"),
+            (2025, "2025-04-20"),
+            (2026, "2026-04-05"),
+            (2027, "2027-03-28"),
+            (2028, "2028-04-16"),
+            (2038, "2038-04-25"),
+            (2285, "2285-03-22"),
+        ] {
+            assert_eq!(easter_sunday(year), date(easter), "{year}");
+        }
+    }
+
+    #[test]
+    fn the_national_holidays_include_the_fixed_and_the_movable_ones() {
+        for holiday in [
+            "2026-01-01",
+            "2026-04-21",
+            "2026-05-01",
+            "2026-09-07",
+            "2026-10-12",
+            "2026-11-02",
+            "2026-11-15",
+            "2026-11-20",
+            "2026-12-25",
+            "2026-02-16",
+            "2026-02-17",
+            "2026-04-03",
+            "2026-06-04",
+            "2027-02-08",
+            "2027-02-09",
+            "2027-03-26",
+            "2027-05-27",
+        ] {
+            assert!(is_national_holiday(date(holiday)), "{holiday}");
+        }
+        for business_day in ["2026-02-18", "2027-02-10", "2026-04-06", "2026-10-16"] {
+            assert!(!is_national_holiday(date(business_day)), "{business_day}");
+        }
+    }
+
+    #[test]
+    fn business_days_skip_the_national_holidays() {
+        assert_eq!(add_business_days(date("2026-10-30"), 2), date("2026-11-04"));
+        assert_eq!(add_business_days(date("2027-02-05"), 1), date("2027-02-10"));
+        assert_eq!(add_business_days(date("2026-04-02"), 1), date("2026-04-06"));
+        assert_eq!(add_business_days(date("2026-12-24"), 1), date("2026-12-28"));
     }
 
     #[test]

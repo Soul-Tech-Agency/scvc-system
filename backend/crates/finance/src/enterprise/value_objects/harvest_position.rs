@@ -1,4 +1,20 @@
+use shared_kernel::DomainError;
+
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, round_div};
+
+pub fn checked_sum(values: impl IntoIterator<Item = i64>) -> Result<i64, DomainError> {
+    values
+        .into_iter()
+        .try_fold(0_i64, |total, value| total.checked_add(value))
+        .ok_or_else(too_large)
+}
+
+fn too_large() -> DomainError {
+    DomainError::Invalid {
+        field: "quantity",
+        message: "Quantidade grande demais.".to_string(),
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Traded {
@@ -9,15 +25,16 @@ pub struct Traded {
 }
 
 impl Traded {
-    pub fn add(&mut self, quantity: i64, value: Option<i64>) {
-        self.quantity += quantity;
+    pub fn add(&mut self, quantity: i64, value: Option<i64>) -> Result<(), DomainError> {
+        self.quantity = checked_sum([self.quantity, quantity])?;
         match value {
             Some(value) => {
                 self.priced_quantity += i128::from(quantity);
                 self.priced_value += i128::from(value);
             }
-            None => self.unpriced += quantity,
+            None => self.unpriced = checked_sum([self.unpriced, quantity])?,
         }
+        Ok(())
     }
 
     pub fn quantity(&self) -> i64 {
@@ -89,8 +106,9 @@ impl HarvestPosition {
         i64::try_from(round_div(numerator.checked_mul(matched)?, denominator)).ok()
     }
 
-    pub fn uncovered(&self) -> i64 {
-        self.to_deliver - (self.company_stock + self.to_receive)
+    pub fn uncovered(&self) -> Result<i64, DomainError> {
+        checked_sum([self.company_stock, self.to_receive])
+            .and_then(|covered| self.to_deliver.checked_sub(covered).ok_or_else(too_large))
     }
 }
 
@@ -103,7 +121,9 @@ mod tests {
     fn traded(lines: &[(i64, Option<i64>)]) -> Traded {
         let mut traded = Traded::default();
         for (sacks, price) in lines {
-            traded.add(sacks * SACK, price.map(|price| sacks * price));
+            traded
+                .add(sacks * SACK, price.map(|price| sacks * price))
+                .unwrap();
         }
         traded
     }
@@ -127,7 +147,7 @@ mod tests {
         assert_eq!(position.sold.average_price(), Some(12_000));
         assert_eq!(position.gain_per_sack(), Some(450));
         assert_eq!(position.gross_result(), Some(1_350_000));
-        assert_eq!(position.uncovered(), 500 * SACK);
+        assert_eq!(position.uncovered().unwrap(), 500 * SACK);
     }
 
     #[test]
@@ -194,18 +214,18 @@ mod tests {
             ..example()
         };
 
-        assert_eq!(short.uncovered(), 500 * SACK);
-        assert_eq!(extra.uncovered(), -500 * SACK);
-        assert_eq!(covered.uncovered(), 0);
+        assert_eq!(short.uncovered().unwrap(), 500 * SACK);
+        assert_eq!(extra.uncovered().unwrap(), -500 * SACK);
+        assert_eq!(covered.uncovered().unwrap(), 0);
     }
 
     #[test]
     fn a_result_too_large_is_none() {
         let mut bought = Traded::default();
-        bought.add(2_000_000_000_000_000, Some(0));
+        bought.add(2_000_000_000_000_000, Some(0)).unwrap();
         let mut sold = Traded::default();
-        sold.add(1_000_000_000_000_000, Some(i64::MAX));
-        sold.add(1_000_000_000_000_000, Some(i64::MAX));
+        sold.add(1_000_000_000_000_000, Some(i64::MAX)).unwrap();
+        sold.add(1_000_000_000_000_000, Some(i64::MAX)).unwrap();
         let position = HarvestPosition {
             bought,
             sold,
@@ -213,5 +233,27 @@ mod tests {
         };
 
         assert_eq!(position.gross_result(), None);
+    }
+
+    #[test]
+    fn a_quantity_too_large_to_sum_is_invalid() {
+        let mut traded = Traded::default();
+        traded.add(i64::MAX, None).unwrap();
+
+        assert!(matches!(
+            traded.add(1, Some(0)),
+            Err(DomainError::Invalid {
+                field: "quantity",
+                ..
+            })
+        ));
+        let position = HarvestPosition {
+            to_deliver: -2,
+            company_stock: i64::MAX,
+            ..example()
+        };
+        assert!(position.uncovered().is_err());
+        assert!(checked_sum([i64::MAX, 1]).is_err());
+        assert_eq!(checked_sum([1, 2, 3]).unwrap(), 6);
     }
 }

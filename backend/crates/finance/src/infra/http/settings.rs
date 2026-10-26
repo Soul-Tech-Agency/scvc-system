@@ -83,7 +83,7 @@ pub struct SettingsBody {
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, and no payment terms); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him", body = SettingsBody),
+        (status = 200, description = "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, and no payment terms); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him; `partner_name` comes only for the owner or a caller with `partner:read` or `receiving_capacity:read`, otherwise every sócio has `partner_name` `null` and they are ordered by id", body = SettingsBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a member of the company (`forbidden`)", body = ErrorBody),

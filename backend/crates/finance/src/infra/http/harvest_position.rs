@@ -3,7 +3,7 @@ use axum::extract::State;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiQuery, ErrorBody};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -76,11 +76,13 @@ pub struct ProductPositionData {
     silo_total: Option<i64>,
 }
 
-impl From<ProductPosition> for ProductPositionData {
-    fn from(line: ProductPosition) -> Self {
+impl TryFrom<ProductPosition> for ProductPositionData {
+    type Error = DomainError;
+
+    fn try_from(line: ProductPosition) -> Result<Self, DomainError> {
         let position = line.position;
         let balances = line.balances;
-        Self {
+        Ok(Self {
             product_id: line.product_id,
             product_name: line.product_name,
             bought: position.bought.quantity(),
@@ -94,12 +96,12 @@ impl From<ProductPosition> for ProductPositionData {
             to_deliver: position.to_deliver,
             to_receive: position.to_receive,
             company_stock: position.company_stock,
-            uncovered: position.uncovered(),
+            uncovered: position.uncovered()?,
             house_total: balances.as_ref().map(|balances| balances.house_total),
             third_party_total: balances.as_ref().map(|balances| balances.third_party_total),
             silo_total: balances.as_ref().map(|balances| balances.silo_total),
             owners: balances.map(|balances| balances.owners.into_iter().map(Into::into).collect()),
-        }
+        })
     }
 }
 
@@ -147,7 +149,7 @@ pub struct HarvestPositionBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such harvest in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "No `harvest_id` (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "No `harvest_id`, or quantities too large to sum (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -173,7 +175,11 @@ pub async fn position(
                 closed_at: closing.closed_at(),
                 partial: closing.partial(),
             }),
-            products: response.products.into_iter().map(Into::into).collect(),
+            products: response
+                .products
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
             totals: HarvestPositionTotals {
                 bought: response.bought,
                 sold: response.sold,

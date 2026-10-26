@@ -258,7 +258,7 @@ impl ReceivingCapacityUseCase {
                 producer_payable_titles,
                 pending_purchases_value,
                 producer_payables,
-                shareholders: shareholders(&self.ports, &settings).await?,
+                shareholders: shareholders(&self.ports, actor, &settings).await?,
                 third_party,
                 no_cash: capacity.map(|capacity| capacity < 0),
                 capacity,

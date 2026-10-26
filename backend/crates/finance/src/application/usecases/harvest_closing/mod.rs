@@ -6,6 +6,7 @@ pub mod preview;
 pub mod reopen;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
@@ -23,55 +24,47 @@ use crate::enterprise::entities::harvest_closing::{
 use crate::enterprise::value_objects::calendar::{date_of, format_date, start_of};
 use crate::enterprise::value_objects::surplus_status::SurplusStatus;
 
-const PRODUCT_FIELDS: [(&str, &str); 10] = [
-    (
-        "products.0.surplus_price_per_sack",
-        "products.0.excluded_ticket_ids",
-    ),
-    (
-        "products.1.surplus_price_per_sack",
-        "products.1.excluded_ticket_ids",
-    ),
-    (
-        "products.2.surplus_price_per_sack",
-        "products.2.excluded_ticket_ids",
-    ),
-    (
-        "products.3.surplus_price_per_sack",
-        "products.3.excluded_ticket_ids",
-    ),
-    (
-        "products.4.surplus_price_per_sack",
-        "products.4.excluded_ticket_ids",
-    ),
-    (
-        "products.5.surplus_price_per_sack",
-        "products.5.excluded_ticket_ids",
-    ),
-    (
-        "products.6.surplus_price_per_sack",
-        "products.6.excluded_ticket_ids",
-    ),
-    (
-        "products.7.surplus_price_per_sack",
-        "products.7.excluded_ticket_ids",
-    ),
-    (
-        "products.8.surplus_price_per_sack",
-        "products.8.excluded_ticket_ids",
-    ),
-    (
-        "products.9.surplus_price_per_sack",
-        "products.9.excluded_ticket_ids",
-    ),
-];
+pub const MAX_PRODUCTS: usize = 100;
 
-fn product_field(index: Option<usize>, price: bool) -> &'static str {
-    match index.and_then(|index| PRODUCT_FIELDS.get(index)) {
-        Some((price_field, _)) if price => price_field,
-        Some((_, excluded_field)) => excluded_field,
-        None => "products",
+const PRICE: usize = 0;
+const EXCLUDED: usize = 1;
+const PRODUCT: usize = 2;
+
+fn check_products(inputs: &[ClosingInput]) -> Result<(), DomainError> {
+    if inputs.len() > MAX_PRODUCTS {
+        return Err(DomainError::Invalid {
+            field: "products",
+            message: format!("Informe no máximo {MAX_PRODUCTS} produtos."),
+        });
     }
+    let mut seen = HashSet::new();
+    match inputs
+        .iter()
+        .position(|input| !seen.insert(input.product_id))
+    {
+        Some(index) => Err(DomainError::Invalid {
+            field: product_field(Some(index), PRODUCT),
+            message: "Produto repetido no fechamento.".to_string(),
+        }),
+        None => Ok(()),
+    }
+}
+
+fn product_field(index: Option<usize>, field: usize) -> &'static str {
+    static FIELDS: LazyLock<Vec<[&'static str; 3]>> = LazyLock::new(|| {
+        (0..MAX_PRODUCTS)
+            .map(|index| {
+                [
+                    &*format!("products.{index}.surplus_price_per_sack").leak(),
+                    &*format!("products.{index}.excluded_ticket_ids").leak(),
+                    &*format!("products.{index}.product_id").leak(),
+                ]
+            })
+            .collect()
+    });
+    index
+        .and_then(|index| FIELDS.get(index))
+        .map_or("products", |fields| fields[field])
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -281,7 +274,7 @@ pub async fn prepare(
             });
             if !known {
                 return Err(UseCaseError::Domain(DomainError::Invalid {
-                    field: product_field(Some(index), false),
+                    field: product_field(Some(index), EXCLUDED),
                     message: "Um dos tickets deixados de fora não está entre os propostos."
                         .to_string(),
                 }));
@@ -317,7 +310,7 @@ pub async fn prepare(
             )
             .map_err(|error| match error {
                 DomainError::Invalid { message, .. } => DomainError::Invalid {
-                    field: product_field(input.map(|(index, _)| index), true),
+                    field: product_field(input.map(|(index, _)| index), PRICE),
                     message,
                 },
                 other => other,
@@ -344,7 +337,7 @@ pub async fn prepare(
             carried.get(&product_id).copied().unwrap_or_default();
         products.push(ClosingProduct {
             product_id,
-            figures: ClosingFigures::of(&line.position),
+            figures: ClosingFigures::of(&line.position)?,
             carried_surplus_quantity: carried_quantity,
             carried_surplus_value: carried_value,
             surplus,

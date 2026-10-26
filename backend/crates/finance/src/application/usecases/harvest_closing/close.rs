@@ -5,7 +5,9 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, HarvestClosed, Harve
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{ClosingInput, ClosingView, Known, closing_json, prepare, subject_ids, view};
+use super::{
+    ClosingInput, ClosingView, Known, check_products, closing_json, prepare, subject_ids, view,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Ports, Repositories, invalid};
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
@@ -73,6 +75,7 @@ impl CloseHarvestUseCase {
         let harvest_id = request
             .harvest_id
             .ok_or_else(|| invalid("harvest_id", "Informe a safra."))?;
+        check_products(&request.products)?;
         let prepared = prepare(
             &self.repositories,
             &self.ports,
