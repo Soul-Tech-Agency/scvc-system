@@ -123,6 +123,7 @@ A `Collapsible`, closed; its trigger is the `h2` "Dados completos (para o suport
 - `h1` is the action in words (`<title>` "Alteração de parceiro · {APP_NAME}"); the sections are `h2`. The diff is a real `table` with a hidden `caption` "O que mudou" and `th scope`; "Antes" and "Depois" are columns, so a screen reader reads "Telefone, Antes, (14) 99999-1111".
 - A difference is never shown by color alone: the changed rows keep the word "Antes" and "Depois" as column headers; no red and green fills.
 - The checkbox is labelled and its effect (rows appear) is announced politely ("12 campos mostrados").
+- An anonymized or restricted value is words ("Dado anonimizado", "Dado restrito"), never a blank; its icon (`EyeOff`, `Lock`) is hidden from screen readers and is the second signal.
 
 ## Acceptance criteria covered
 

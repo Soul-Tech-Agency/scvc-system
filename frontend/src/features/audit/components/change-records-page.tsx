@@ -42,7 +42,7 @@ import {
 } from "../lib/audit-params";
 import { ActorFilter } from "./actor-filter";
 import { ActorName } from "./actor-name";
-import { AnonymizedData } from "./anonymized";
+import { RecordNameValue } from "./field-value";
 import { FilterChip, FilteredEmpty, RecordCount, openPeriod } from "./list-parts";
 import { TextLink } from "./text-link";
 
@@ -59,7 +59,7 @@ function RecordCell({ record }: { record: ChangeRecord }) {
       <span>{entityLabel(record.entity)}</span>
       {name ? (
         <span className="text-sm text-muted-foreground">
-          {name.type === "anonymized" ? <AnonymizedData /> : name.text}
+          <RecordNameValue name={name} />
         </span>
       ) : null}
     </span>

@@ -89,8 +89,14 @@ mod tests {
     use shared_kernel::events::TicketStockRequested;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, member, owner};
-    use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
+    use shared_kernel::events::TicketStockReversalRequested;
+
+    use crate::application::usecases::fixtures::{World, decimal, member, owner};
+    use crate::application::usecases::ticket::revert::{RevertTicketRequest, RevertTicketUseCase};
+    use crate::application::usecases::ticket::update::{
+        DiscountChoice, UpdateTicketRequest, UpdateTicketUseCase,
+    };
+
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> RepostTicketUseCase {
@@ -133,7 +139,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_reverted_and_corrected_ticket_is_reposted_with_the_new_net_weight() {
+    async fn a_reverted_and_corrected_ticket_is_reposted_with_the_new_final_weight() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Reverted).await;
         UpdateTicketUseCase::new(world.store.clone(), world.sources())
@@ -160,7 +166,93 @@ mod tests {
 
         let requested = world.store.published::<TicketStockRequested>();
         assert_eq!(requested.len(), 1);
-        assert_eq!(requested[0].quantity_grams, 19_000_000);
+        assert_eq!(requested[0].quantity_grams, 18_460_000);
+    }
+
+    #[tokio::test]
+    async fn a_reverted_ticket_with_corrected_discounts_is_reposted_at_its_new_final_weight() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+        UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &clerk(&world),
+                UpdateTicketRequest {
+                    discounts: Some(vec![DiscountChoice {
+                        alias_id: ticket.discounts()[0].alias_id(),
+                        measured_value: None,
+                        discount_percentage: Some(decimal("2.125")),
+                        weight_kg: decimal("382.5"),
+                    }]),
+                    ..UpdateTicketRequest::new(ticket.id(), "Desconto digitado errado")
+                },
+            )
+            .await
+            .unwrap();
+
+        let reposted = usecase(&world)
+            .handle(
+                &clerk(&world),
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        let requested = world.store.published::<TicketStockRequested>();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].quantity_grams, 17_617_500);
+        assert_eq!(reposted.data.stock().weight_grams(), Some(17_617_500));
+        let action = world.store.actions().pop().unwrap();
+        assert_eq!(action.after.unwrap()["stock_weight_kg"], "17617.5");
+    }
+
+    #[tokio::test]
+    async fn a_ticket_posted_before_at_its_net_weight_is_reverted_by_its_movement_and_reposted_at_its_final_weight()
+     {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        world
+            .store
+            .update_ticket(ticket.id(), Ticket::sent_before_the_final_weight);
+        let movement_id = ticket.stock().movement_id().unwrap();
+        world.store.forget_writes();
+
+        RevertTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(&clerk(&world), RevertTicketRequest { id: ticket.id() })
+            .await
+            .unwrap();
+        let reversal = world.store.published::<TicketStockReversalRequested>();
+        world.store.update_ticket(ticket.id(), |ticket| {
+            assert!(ticket.record_reversed());
+        });
+        assert_eq!(
+            world
+                .store
+                .ticket(ticket.id())
+                .unwrap()
+                .stock()
+                .weight_grams(),
+            None
+        );
+        let reposted = usecase(&world)
+            .handle(
+                &clerk(&world),
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(reversal.len(), 1);
+        assert_eq!(reversal[0].movement_id, movement_id);
+        let requested = world.store.published::<TicketStockRequested>();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].quantity_grams, 17_460_000);
+        assert_eq!(reposted.data.stock().weight_grams(), Some(17_460_000));
     }
 
     #[tokio::test]

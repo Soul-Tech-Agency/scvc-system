@@ -230,6 +230,7 @@ impl ParticipantAliasRepository for PgParticipantAliasRepository {
 
 #[cfg(test)]
 mod tests {
+    use rust_decimal::Decimal;
     use sqlx::PgPool;
 
     use super::*;
@@ -421,7 +422,7 @@ mod tests {
             name: "Grãos ardidos".to_string(),
             measured_value: None,
             discount_percentage: None,
-            weight_kg: 10,
+            weight_kg: Decimal::from(10),
         }];
         pg.import(request).await;
         pg.link().await;
@@ -597,7 +598,7 @@ mod tests {
             name: String::new(),
             measured_value: None,
             discount_percentage: None,
-            weight_kg: 10,
+            weight_kg: Decimal::from(10),
         }];
         pg.import(request).await;
         let participants = PgParticipantAliasRepository::new(pool.clone());
@@ -681,7 +682,7 @@ mod tests {
             name: "Ardidos 1".to_string(),
             measured_value: None,
             discount_percentage: None,
-            weight_kg: 10,
+            weight_kg: Decimal::from(10),
         }];
         pg.import(request).await;
         pg.link().await;

@@ -107,7 +107,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, moment, owner, system_caller};
+    use crate::application::usecases::fixtures::{World, decimal, moment, owner, system_caller};
     use crate::enterprise::value_objects::participant_link::ParticipantLink;
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
@@ -159,6 +159,42 @@ mod tests {
             world.store.ticket(later.id()).unwrap().stock().status(),
             StockStatus::Requested
         );
+    }
+
+    #[tokio::test]
+    async fn a_ticket_waiting_for_links_goes_to_the_stock_at_its_final_weight() {
+        let world = World::new();
+        let mut request = world.request();
+        request.tare_weight_kg = 15_000;
+        request.gross_weight_kg = 49_300;
+        request.discounts[0].weight_kg = decimal("857.5");
+        let waiting = world.import_request(request).await;
+        assert_eq!(waiting.stock().weight_grams(), None);
+        world
+            .store
+            .update_product_alias(world.product_alias_of("3").id(), |alias| {
+                alias.relink(Some(world.soybean))
+            });
+        world
+            .store
+            .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
+                alias.relink(ParticipantLink::OwnStock).unwrap()
+            });
+        world.store.forget_writes();
+
+        usecase(&world)
+            .handle(&system_caller(), RequestTicketStockRequest)
+            .await
+            .unwrap();
+
+        let events = world.store.published::<TicketStockRequested>();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].quantity_grams, 33_442_500);
+        let stored = world.store.ticket(waiting.id()).unwrap();
+        assert_eq!(stored.stock().weight_grams(), Some(33_442_500));
+        let action = &world.store.actions()[0];
+        assert!(action.before.as_ref().unwrap()["stock_weight_kg"].is_null());
+        assert_eq!(action.after.as_ref().unwrap()["stock_weight_kg"], "33442.5");
     }
 
     #[tokio::test]

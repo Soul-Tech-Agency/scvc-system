@@ -1,12 +1,73 @@
 use rust_decimal::Decimal;
 use shared_kernel::DomainError;
 
+use crate::enterprise::value_objects::weights::{discounts_above_net_weight, kilograms};
+
 const MAX_SCALE: u32 = 3;
+
+macro_rules! weight_fields {
+    ($($index:literal)*) => {
+        [$(concat!("discounts.", $index, ".weight_kg")),*]
+    };
+}
+
+const WEIGHT_FIELDS: [&str; 32] = weight_fields!(
+    0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31
+);
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
     DomainError::Invalid {
         field,
         message: message.to_string(),
+    }
+}
+
+pub fn weight_field(index: usize) -> &'static str {
+    WEIGHT_FIELDS
+        .get(index)
+        .copied()
+        .unwrap_or("discounts.weight_kg")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DiscountWeight(i64);
+
+impl DiscountWeight {
+    pub fn from_kg(value: Decimal, field: &'static str) -> Result<Self, DomainError> {
+        let value = value.normalize();
+        if value.is_sign_negative() && !value.is_zero() {
+            return Err(invalid(field, "O peso descontado não pode ser negativo."));
+        }
+        if value.scale() > MAX_SCALE {
+            return Err(invalid(
+                field,
+                "O peso descontado deve ter no máximo 3 casas decimais.",
+            ));
+        }
+        if value > Decimal::from(i32::MAX) {
+            return Err(discounts_above_net_weight());
+        }
+        let grams = i64::try_from(value.abs() * Decimal::ONE_THOUSAND)
+            .map_err(|_| discounts_above_net_weight())?;
+        Ok(Self(grams))
+    }
+
+    pub fn from_grams(grams: i64) -> Result<Self, DomainError> {
+        if grams < 0 {
+            return Err(invalid(
+                "discounts.weight_kg",
+                "O peso descontado não pode ser negativo.",
+            ));
+        }
+        Ok(Self(grams))
+    }
+
+    pub fn grams(&self) -> i64 {
+        self.0
+    }
+
+    pub fn kg(&self) -> Decimal {
+        kilograms(self.0)
     }
 }
 
@@ -110,6 +171,74 @@ mod tests {
                 "{value}"
             );
         }
+    }
+
+    #[test]
+    fn a_discount_weight_keeps_its_grams_exactly() {
+        let half = DiscountWeight::from_kg(decimal("857.5"), weight_field(0)).unwrap();
+        let grams = DiscountWeight::from_kg(decimal("728.875"), weight_field(0)).unwrap();
+
+        assert_eq!(half.grams(), 857_500);
+        assert_eq!(half.kg().to_string(), "857.5");
+        assert_eq!(grams.grams(), 728_875);
+        assert_eq!(grams.kg().to_string(), "728.875");
+    }
+
+    #[test]
+    fn a_whole_discount_weight_is_kept_without_a_decimal_point() {
+        for text in ["857", "857.000", "857.0"] {
+            let weight = DiscountWeight::from_kg(decimal(text), weight_field(0)).unwrap();
+
+            assert_eq!(weight.grams(), 857_000, "{text}");
+            assert_eq!(weight.kg().to_string(), "857", "{text}");
+        }
+        assert_eq!(
+            DiscountWeight::from_kg(decimal("-0.000"), weight_field(0))
+                .unwrap()
+                .kg()
+                .to_string(),
+            "0"
+        );
+    }
+
+    #[test]
+    fn a_discount_weight_with_more_than_three_decimals_or_negative_is_invalid_on_its_index() {
+        for (text, index, field) in [
+            ("857.55555", 0, "discounts.0.weight_kg"),
+            ("857.0001", 2, "discounts.2.weight_kg"),
+            ("-1", 0, "discounts.0.weight_kg"),
+            ("-0.001", 31, "discounts.31.weight_kg"),
+            ("-1", 32, "discounts.weight_kg"),
+        ] {
+            assert!(
+                matches!(
+                    DiscountWeight::from_kg(decimal(text), weight_field(index)),
+                    Err(DomainError::Invalid { field: actual, .. }) if actual == field
+                ),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_discount_weight_beyond_any_net_weight_is_refused_as_discounts_above_the_net_weight() {
+        assert!(DiscountWeight::from_kg(Decimal::from(i32::MAX), weight_field(0)).is_ok());
+        assert!(matches!(
+            DiscountWeight::from_kg(Decimal::MAX, weight_field(0)),
+            Err(DomainError::Invalid {
+                field: "discounts",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_stored_weight_in_grams_is_never_negative() {
+        assert_eq!(
+            DiscountWeight::from_grams(857_500).unwrap().grams(),
+            857_500
+        );
+        assert!(DiscountWeight::from_grams(-1).is_err());
     }
 
     #[test]

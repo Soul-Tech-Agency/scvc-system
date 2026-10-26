@@ -7,7 +7,9 @@ use shared_kernel::value_objects::{PartnerType, TicketStockKind};
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::direction::Direction;
-use crate::enterprise::value_objects::discount_values::{DiscountPercentage, MeasuredValue};
+use crate::enterprise::value_objects::discount_values::{
+    DiscountPercentage, DiscountWeight, MeasuredValue,
+};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::reason::Reason;
@@ -16,8 +18,8 @@ use crate::enterprise::value_objects::text::{
     DISCOUNT_NAME, EXTERNAL_ID, PARTICIPANT_NAME, PRODUCT_NAME, SCALE_CODE,
 };
 use crate::enterprise::value_objects::weights::{
-    check_discount_total, check_discount_weight, check_weighings, check_weights, moment,
-    repeated_discount, repeated_participant,
+    check_discount_total, check_weighings, check_weights, kilograms, moment, repeated_discount,
+    repeated_participant,
 };
 
 pub const PARTNER_TYPES: [PartnerType; 5] = [
@@ -112,7 +114,7 @@ pub struct Discount {
     alias_id: Uuid,
     measured_value: Option<MeasuredValue>,
     discount_percentage: Option<DiscountPercentage>,
-    weight_kg: i32,
+    weight: DiscountWeight,
 }
 
 impl Discount {
@@ -121,9 +123,8 @@ impl Discount {
         alias_id: Uuid,
         measured_value: Option<Decimal>,
         discount_percentage: Option<Decimal>,
-        weight_kg: i32,
+        weight: DiscountWeight,
     ) -> Result<Self, DomainError> {
-        check_discount_weight(weight_kg)?;
         Ok(Self {
             name: DISCOUNT_NAME.optional(name)?,
             alias_id,
@@ -131,7 +132,7 @@ impl Discount {
             discount_percentage: discount_percentage
                 .map(DiscountPercentage::new)
                 .transpose()?,
-            weight_kg,
+            weight,
         })
     }
 
@@ -151,8 +152,12 @@ impl Discount {
         self.discount_percentage.map(|value| value.value())
     }
 
-    pub fn weight_kg(&self) -> i32 {
-        self.weight_kg
+    pub fn weight_grams(&self) -> i64 {
+        self.weight.grams()
+    }
+
+    pub fn weight_kg(&self) -> Decimal {
+        self.weight.kg()
     }
 }
 
@@ -208,6 +213,7 @@ pub struct TicketStock {
     movement_id: Option<Uuid>,
     rejection: Option<String>,
     harvest_id: Option<Uuid>,
+    weight_grams: Option<i64>,
     alerted_at: Option<DateTime<Utc>>,
 }
 
@@ -218,6 +224,7 @@ impl TicketStock {
             movement_id: None,
             rejection: None,
             harvest_id: None,
+            weight_grams: None,
             alerted_at: None,
         }
     }
@@ -227,6 +234,7 @@ impl TicketStock {
         movement_id: Option<Uuid>,
         rejection: Option<String>,
         harvest_id: Option<Uuid>,
+        weight_grams: Option<i64>,
         alerted_at: Option<DateTime<Utc>>,
     ) -> Result<Self, DomainError> {
         let corrupt = |message: &str| DomainError::Invalid {
@@ -241,11 +249,17 @@ impl TicketStock {
         {
             return Err(corrupt("A recusa do ticket não combina com a situação."));
         }
+        if weight_grams.is_some_and(|grams| grams <= 0) {
+            return Err(corrupt(
+                "O peso lançado no estoque deve ser maior que zero.",
+            ));
+        }
         Ok(Self {
             status,
             movement_id,
             rejection,
             harvest_id,
+            weight_grams,
             alerted_at,
         })
     }
@@ -264,6 +278,14 @@ impl TicketStock {
 
     pub fn harvest_id(&self) -> Option<Uuid> {
         self.harvest_id
+    }
+
+    pub fn weight_grams(&self) -> Option<i64> {
+        self.weight_grams
+    }
+
+    pub fn weight_kg(&self) -> Option<Decimal> {
+        self.weight_grams.map(kilograms)
     }
 
     pub fn alerted_at(&self) -> Option<DateTime<Utc>> {
@@ -404,13 +426,13 @@ fn check_body(
     {
         return Err(repeated_discount());
     }
-    check_discount_total(
-        gross_weight_kg - tare_weight_kg,
-        discounts
-            .iter()
-            .map(|discount| i64::from(discount.weight_kg))
-            .sum(),
-    )
+    check_discount_total(gross_weight_kg - tare_weight_kg, total_grams(discounts))
+}
+
+fn total_grams(discounts: &[Discount]) -> i64 {
+    discounts.iter().fold(0, |total, discount| {
+        total.saturating_add(discount.weight_grams())
+    })
 }
 
 fn sorted(mut participants: Vec<Participant>) -> Vec<Participant> {
@@ -527,15 +549,20 @@ impl Ticket {
         self.gross_weight_kg - self.tare_weight_kg
     }
 
-    pub fn discount_weight_kg(&self) -> i32 {
-        self.discounts
-            .iter()
-            .map(|discount| discount.weight_kg)
-            .sum()
+    pub fn discount_weight_grams(&self) -> i64 {
+        total_grams(&self.discounts)
     }
 
-    pub fn final_weight_kg(&self) -> i32 {
-        self.net_weight_kg() - self.discount_weight_kg()
+    pub fn discount_weight_kg(&self) -> Decimal {
+        kilograms(self.discount_weight_grams())
+    }
+
+    pub fn final_weight_grams(&self) -> i64 {
+        i64::from(self.net_weight_kg()) * 1000 - self.discount_weight_grams()
+    }
+
+    pub fn final_weight_kg(&self) -> Decimal {
+        kilograms(self.final_weight_grams())
     }
 
     pub fn first_weighing_at(&self) -> DateTime<Utc> {
@@ -610,7 +637,8 @@ impl Ticket {
 
     fn send_to_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
         self.stock.rejection = None;
-        if self.third_party || self.product.is_none() || self.net_weight_kg() == 0 {
+        let quantity_grams = self.final_weight_grams();
+        if self.third_party || self.product.is_none() || quantity_grams <= 0 {
             self.stock.status = StockStatus::Skipped;
             return None;
         }
@@ -621,6 +649,7 @@ impl Ticket {
             return None;
         };
         self.stock.status = StockStatus::Requested;
+        self.stock.weight_grams = Some(quantity_grams);
         Some(StockRequest {
             kind: self.direction.stock_kind(),
             product_id,
@@ -630,7 +659,7 @@ impl Ticket {
                 Direction::Inbound => None,
             },
             harvest_id: self.stock.harvest_id,
-            quantity_grams: i64::from(self.net_weight_kg()) * 1000,
+            quantity_grams,
             occurred_at: self.second_weighing_at,
         })
     }
@@ -819,7 +848,7 @@ impl Ticket {
             && discounts != next.discounts
         {
             next.discounts = discounts;
-            changed("discounts", false);
+            changed("discounts", true);
         }
         if let Some(third_party) = changes.third_party
             && third_party != next.third_party
@@ -879,6 +908,11 @@ impl Ticket {
     }
 
     #[cfg(test)]
+    pub fn sent_before_the_final_weight(&mut self) {
+        self.stock.weight_grams = None;
+    }
+
+    #[cfg(test)]
     pub fn with_next_version(&self) -> Self {
         Self {
             version: self.version + 1,
@@ -906,6 +940,14 @@ mod tests {
         Participant::new(PartnerType::Producer, Some("Marco"), Uuid::now_v7()).unwrap()
     }
 
+    fn weight(kg: &str) -> DiscountWeight {
+        DiscountWeight::from_kg(Decimal::from_str(kg).unwrap(), "discounts.0.weight_kg").unwrap()
+    }
+
+    fn discount(kg: &str) -> Discount {
+        Discount::new(Some("Umidade"), Uuid::now_v7(), None, None, weight(kg)).unwrap()
+    }
+
     fn draft() -> TicketDraft {
         TicketDraft {
             company_id: Uuid::now_v7(),
@@ -930,7 +972,7 @@ mod tests {
                     Uuid::now_v7(),
                     Some(Decimal::from_str("18").unwrap()),
                     Some(Decimal::from_str("3").unwrap()),
-                    540,
+                    weight("540"),
                 )
                 .unwrap(),
             ],
@@ -959,6 +1001,7 @@ mod tests {
             (status == StockStatus::Rejected).then(|| "insufficient_stock".to_string()),
             None,
             None,
+            None,
         )
         .unwrap();
         ticket
@@ -969,8 +1012,9 @@ mod tests {
         let ticket = Ticket::new(draft()).unwrap();
 
         assert_eq!(ticket.net_weight_kg(), 18_000);
-        assert_eq!(ticket.discount_weight_kg(), 540);
-        assert_eq!(ticket.final_weight_kg(), 17_460);
+        assert_eq!(ticket.discount_weight_kg().to_string(), "540");
+        assert_eq!(ticket.final_weight_kg().to_string(), "17460");
+        assert_eq!(ticket.final_weight_grams(), 17_460_000);
         assert_eq!(
             ticket.participants()[0].partner_type(),
             PartnerType::Producer
@@ -978,7 +1022,7 @@ mod tests {
     }
 
     #[test]
-    fn a_ticket_with_the_links_goes_to_the_stock_with_its_net_weight_in_grams() {
+    fn a_ticket_with_the_links_goes_to_the_stock_with_its_final_weight_in_grams() {
         let mut ticket = Ticket::new(draft()).unwrap();
         let links = linked();
 
@@ -986,7 +1030,8 @@ mod tests {
 
         assert_eq!(ticket.stock().status(), StockStatus::Requested);
         assert_eq!(request.kind, TicketStockKind::Entry);
-        assert_eq!(request.quantity_grams, 18_000_000);
+        assert_eq!(request.quantity_grams, 17_460_000);
+        assert_eq!(ticket.stock().weight_grams(), Some(17_460_000));
         assert_eq!(request.owner_id, links.producer.partner_id());
         assert_eq!(request.counterparty_id, None);
         assert_eq!(request.occurred_at, ticket.second_weighing_at());
@@ -1292,7 +1337,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .quantity_grams,
-            19_000_000
+            18_460_000
         );
     }
 
@@ -1411,23 +1456,25 @@ mod tests {
 
     #[test]
     fn the_stock_state_ties_the_movement_and_the_rejection_to_the_status() {
-        assert!(TicketStock::restore(StockStatus::Posted, None, None, None, None).is_err());
+        assert!(TicketStock::restore(StockStatus::Posted, None, None, None, None, None).is_err());
         assert!(
             TicketStock::restore(
                 StockStatus::Requested,
                 Some(Uuid::now_v7()),
                 None,
                 None,
+                None,
                 None
             )
             .is_err()
         );
-        assert!(TicketStock::restore(StockStatus::Rejected, None, None, None, None).is_err());
+        assert!(TicketStock::restore(StockStatus::Rejected, None, None, None, None, None).is_err());
         assert!(
             TicketStock::restore(
                 StockStatus::AwaitingLinks,
                 None,
                 Some("insufficient_stock".to_string()),
+                None,
                 None,
                 None
             )
@@ -1439,10 +1486,246 @@ mod tests {
                 Some(Uuid::now_v7()),
                 Some("insufficient_stock".to_string()),
                 None,
+                None,
                 None
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn a_stock_weight_is_absent_for_a_ticket_sent_before_and_positive_otherwise() {
+        let posted = |weight_grams| {
+            TicketStock::restore(
+                StockStatus::Posted,
+                Some(Uuid::now_v7()),
+                None,
+                None,
+                weight_grams,
+                None,
+            )
+        };
+
+        assert_eq!(posted(None).unwrap().weight_kg(), None);
+        assert_eq!(
+            posted(Some(33_442_500))
+                .unwrap()
+                .weight_kg()
+                .map(|kg| kg.to_string()),
+            Some("33442.5".to_string())
+        );
+        assert!(posted(Some(0)).is_err());
+        assert!(posted(Some(-1)).is_err());
+    }
+
+    fn ticket_250_draft() -> TicketDraft {
+        TicketDraft {
+            tare_weight_kg: 15_000,
+            gross_weight_kg: 49_300,
+            discounts: vec![discount("857.5")],
+            ..draft()
+        }
+    }
+
+    fn ticket_250() -> Ticket {
+        Ticket::new(ticket_250_draft()).unwrap()
+    }
+
+    #[test]
+    fn the_stock_takes_the_final_weight_exact_to_the_gram() {
+        let mut ticket = ticket_250();
+
+        let request = ticket.admit(&linked()).unwrap();
+
+        assert_eq!(ticket.net_weight_kg(), 34_300);
+        assert_eq!(ticket.discount_weight_grams(), 857_500);
+        assert_eq!(ticket.discount_weight_kg().to_string(), "857.5");
+        assert_eq!(ticket.final_weight_grams(), 33_442_500);
+        assert_eq!(ticket.final_weight_kg().to_string(), "33442.5");
+        assert_eq!(request.quantity_grams, 33_442_500);
+        assert_eq!(ticket.stock().weight_grams(), Some(33_442_500));
+    }
+
+    #[test]
+    fn an_exit_without_discounts_takes_its_net_weight() {
+        let mut ticket = Ticket::new(TicketDraft {
+            direction: Direction::Outbound,
+            tare_weight_kg: 15_000,
+            gross_weight_kg: 45_000,
+            discounts: Vec::new(),
+            ..draft()
+        })
+        .unwrap();
+
+        let request = ticket.admit(&linked()).unwrap();
+
+        assert_eq!(request.kind, TicketStockKind::Exit);
+        assert_eq!(request.quantity_grams, 30_000_000);
+        assert_eq!(ticket.stock().weight_grams(), Some(30_000_000));
+    }
+
+    #[test]
+    fn discounts_equal_to_the_net_weight_leave_a_final_weight_of_zero_out_of_the_stock() {
+        let mut ticket = Ticket::new(TicketDraft {
+            tare_weight_kg: 15_000,
+            gross_weight_kg: 15_001,
+            discounts: vec![discount("0.5"), discount("0.500")],
+            ..draft()
+        })
+        .unwrap();
+
+        assert!(ticket.admit(&linked()).is_none());
+
+        assert_eq!(ticket.final_weight_grams(), 0);
+        assert_eq!(ticket.stock().status(), StockStatus::Skipped);
+        assert_eq!(ticket.stock().weight_grams(), None);
+    }
+
+    #[test]
+    fn discounts_may_not_pass_the_net_weight_by_a_single_gram() {
+        let above = Ticket::new(TicketDraft {
+            tare_weight_kg: 15_000,
+            gross_weight_kg: 15_001,
+            discounts: vec![discount("1.001")],
+            ..draft()
+        });
+
+        assert!(matches!(
+            above,
+            Err(DomainError::Invalid {
+                field: "discounts",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_third_party_weighing_with_discounts_never_goes_to_the_stock() {
+        let mut ticket = Ticket::new(TicketDraft {
+            third_party: true,
+            ..ticket_250_draft()
+        })
+        .unwrap();
+
+        assert!(ticket.admit(&linked()).is_none());
+
+        assert_eq!(ticket.stock().status(), StockStatus::Skipped);
+        assert_eq!(ticket.stock().weight_grams(), None);
+    }
+
+    #[test]
+    fn a_ticket_sent_before_at_its_net_weight_takes_its_final_weight_when_reposted() {
+        let mut ticket = ticket_250();
+        ticket.stock = TicketStock::restore(
+            StockStatus::Posted,
+            Some(Uuid::now_v7()),
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+
+        ticket.revert().unwrap();
+        assert!(ticket.record_reversed());
+        assert_eq!(ticket.stock().weight_grams(), None);
+        let request = ticket.repost(None, &linked()).unwrap().unwrap();
+
+        assert_eq!(request.quantity_grams, 33_442_500);
+        assert_eq!(ticket.stock().weight_grams(), Some(33_442_500));
+    }
+
+    #[test]
+    fn an_exit_with_discounts_takes_its_final_weight_as_the_rule_holds_in_both_directions() {
+        let mut ticket = Ticket::new(TicketDraft {
+            direction: Direction::Outbound,
+            ..ticket_250_draft()
+        })
+        .unwrap();
+
+        let request = ticket.admit(&linked()).unwrap();
+
+        assert_eq!(request.kind, TicketStockKind::Exit);
+        assert_eq!(request.quantity_grams, 33_442_500);
+        assert_eq!(ticket.stock().weight_grams(), Some(33_442_500));
+    }
+
+    #[test]
+    fn a_ticket_keeps_the_weight_it_sent_through_a_posting_and_its_reversal() {
+        let mut ticket = ticket_250();
+        ticket.admit(&linked()).unwrap();
+
+        assert!(ticket.record_posted(Uuid::now_v7()));
+        assert_eq!(ticket.stock().weight_grams(), Some(33_442_500));
+        ticket.revert().unwrap();
+        assert!(ticket.record_reversed());
+
+        assert_eq!(ticket.stock().status(), StockStatus::Reverted);
+        assert_eq!(ticket.stock().weight_grams(), Some(33_442_500));
+        assert_eq!(
+            ticket.stock().weight_kg().map(|kg| kg.to_string()),
+            Some("33442.5".to_string())
+        );
+    }
+
+    #[test]
+    fn a_ticket_not_yet_sent_has_no_stock_weight_while_it_waits_for_links() {
+        let mut ticket = ticket_250();
+
+        assert!(ticket.admit(&TicketLinks::default()).is_none());
+
+        assert_eq!(ticket.stock().status(), StockStatus::AwaitingLinks);
+        assert_eq!(ticket.stock().weight_grams(), None);
+        assert_eq!(ticket.final_weight_grams(), 33_442_500);
+    }
+
+    #[test]
+    fn a_correction_of_the_discounts_with_grams_is_reposted_at_the_new_final_weight() {
+        let mut ticket = ticket_in(StockStatus::Reverted);
+
+        let moves = ticket
+            .correct(
+                Uuid::now_v7(),
+                reason(),
+                TicketChanges {
+                    discounts: Some(vec![discount("728.875")]),
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert!(moves);
+        assert_eq!(ticket.corrections()[0].fields(), ["discounts"]);
+        assert_eq!(
+            ticket
+                .repost(None, &linked())
+                .unwrap()
+                .unwrap()
+                .quantity_grams,
+            17_271_125
+        );
+    }
+
+    #[test]
+    fn a_ticket_out_of_the_stock_corrected_to_discounts_equal_to_its_net_weight_is_skipped() {
+        for status in [StockStatus::AwaitingLinks, StockStatus::Skipped] {
+            let mut ticket = ticket_in(status);
+
+            let moves = ticket
+                .correct(
+                    Uuid::now_v7(),
+                    reason(),
+                    TicketChanges {
+                        discounts: Some(vec![discount("18000")]),
+                        ..TicketChanges::default()
+                    },
+                )
+                .unwrap();
+
+            assert!(moves, "{status:?}");
+            assert!(ticket.restock(&linked()).is_none(), "{status:?}");
+            assert_eq!(ticket.stock().status(), StockStatus::Skipped, "{status:?}");
+        }
     }
 
     type Change = fn() -> TicketChanges;
@@ -1520,6 +1803,10 @@ mod tests {
                 third_party: Some(true),
                 ..TicketChanges::default()
             }),
+            ("discounts", || TicketChanges {
+                discounts: Some(Vec::new()),
+                ..TicketChanges::default()
+            }),
         ];
         let staying: Vec<(&str, Change)> = vec![
             ("scale_code", || TicketChanges {
@@ -1538,10 +1825,6 @@ mod tests {
                 trailer_plates: Some(vec![
                     Plate::parse("trailer_plates", "DEF4G56").unwrap().unwrap(),
                 ]),
-                ..TicketChanges::default()
-            }),
-            ("discounts", || TicketChanges {
-                discounts: Some(Vec::new()),
                 ..TicketChanges::default()
             }),
             ("carrier", || TicketChanges {

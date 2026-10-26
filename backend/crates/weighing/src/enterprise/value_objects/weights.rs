@@ -1,4 +1,5 @@
 use chrono::{DateTime, SubsecRound, Utc};
+use rust_decimal::Decimal;
 use shared_kernel::DomainError;
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -38,22 +39,20 @@ pub fn check_weighings(
     Ok(())
 }
 
-pub fn check_discount_weight(weight_kg: i32) -> Result<(), DomainError> {
-    if weight_kg < 0 {
-        return Err(invalid(
-            "discounts.weight_kg",
-            "O peso descontado não pode ser negativo.",
-        ));
-    }
-    Ok(())
+pub fn kilograms(grams: i64) -> Decimal {
+    Decimal::new(grams, 3).normalize()
 }
 
-pub fn check_discount_total(net_weight_kg: i32, total_kg: i64) -> Result<(), DomainError> {
-    if total_kg > i64::from(net_weight_kg) {
-        return Err(invalid(
-            "discounts",
-            "Os descontos somam mais que o peso líquido. Confira os pesos.",
-        ));
+pub fn discounts_above_net_weight() -> DomainError {
+    invalid(
+        "discounts",
+        "Os descontos somam mais que o peso líquido. Confira os pesos.",
+    )
+}
+
+pub fn check_discount_total(net_weight_kg: i32, total_grams: i64) -> Result<(), DomainError> {
+    if total_grams > i64::from(net_weight_kg) * 1000 {
+        return Err(discounts_above_net_weight());
     }
     Ok(())
 }
@@ -112,16 +111,23 @@ mod tests {
     }
 
     #[test]
-    fn the_discounts_may_reach_the_net_weight_but_not_pass_it() {
-        assert!(check_discount_total(100, 100).is_ok());
+    fn the_discounts_may_reach_the_net_weight_but_not_pass_it_by_a_gram() {
+        assert!(check_discount_total(100, 100_000).is_ok());
         assert!(matches!(
-            check_discount_total(100, 101),
+            check_discount_total(100, 100_001),
             Err(DomainError::Invalid {
                 field: "discounts",
                 ..
             })
         ));
-        assert!(check_discount_weight(-1).is_err());
+    }
+
+    #[test]
+    fn grams_read_as_kilograms_without_trailing_zeros() {
+        assert_eq!(kilograms(33_442_500).to_string(), "33442.5");
+        assert_eq!(kilograms(857_000).to_string(), "857");
+        assert_eq!(kilograms(728_875).to_string(), "728.875");
+        assert_eq!(kilograms(0).to_string(), "0");
     }
 
     #[test]

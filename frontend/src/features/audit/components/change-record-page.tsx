@@ -21,8 +21,8 @@ import { recordName } from "../lib/audit-fields";
 import { actionLabel, entityLabel } from "../lib/audit-labels";
 import { CHANGE_RECORDS_PATH, CHANGE_RECORDS_TITLE, changeRecordsHref } from "../lib/audit-params";
 import { ActorName } from "./actor-name";
-import { AnonymizedData } from "./anonymized";
 import { ChangeDiff } from "./change-diff";
+import { RecordNameValue } from "./field-value";
 import { SupportData } from "./support-data";
 import { TextLink } from "./text-link";
 
@@ -36,7 +36,7 @@ function RecordValue({ record }: { record: ChangeRecord }) {
     <>
       {entityLabel(record.entity)}
       {" · "}
-      {name.type === "anonymized" ? <AnonymizedData /> : name.text}
+      <RecordNameValue name={name} />
     </>
   );
 }

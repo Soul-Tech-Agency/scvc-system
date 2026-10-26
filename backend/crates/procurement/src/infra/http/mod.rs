@@ -1,0 +1,164 @@
+mod common;
+mod purchase_request;
+mod quote;
+mod settings;
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::routing::{get, patch, post};
+use sqlx::PgPool;
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{Modify, OpenApi};
+
+use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::member_directory::MemberDirectory;
+use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::usecases::Ports;
+use crate::infra::database::repositories;
+use common::Procurement;
+
+pub fn router(
+    pool: PgPool,
+    products: Arc<dyn ProductCatalog>,
+    members: Arc<dyn MemberDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
+) -> Router {
+    let procurement = Procurement {
+        repositories: repositories(&pool),
+        ports: Ports {
+            products,
+            members,
+            companies,
+        },
+    };
+
+    Router::new()
+        .route(
+            "/purchase-requests",
+            post(purchase_request::register).get(purchase_request::list),
+        )
+        .route("/purchase-requests/store-names", get(quote::store_names))
+        .route(
+            "/purchase-requests/person-names",
+            get(purchase_request::person_names),
+        )
+        .route(
+            "/purchase-requests/{id}",
+            get(purchase_request::get).patch(purchase_request::update),
+        )
+        .route("/purchase-requests/{id}/quotes", post(quote::register))
+        .route(
+            "/purchase-requests/{id}/quotes/{quote_id}",
+            patch(quote::update).delete(quote::remove),
+        )
+        .route(
+            "/purchase-requests/{id}/choose",
+            post(purchase_request::choose),
+        )
+        .route(
+            "/purchase-requests/{id}/undo-choice",
+            post(purchase_request::undo_choice),
+        )
+        .route(
+            "/purchase-requests/{id}/approve",
+            post(purchase_request::approve),
+        )
+        .route(
+            "/purchase-requests/{id}/reject",
+            post(purchase_request::reject),
+        )
+        .route("/purchase-requests/{id}/buy", post(purchase_request::buy))
+        .route(
+            "/purchase-requests/{id}/undo-buy",
+            post(purchase_request::undo_buy),
+        )
+        .route(
+            "/purchase-requests/{id}/cancel",
+            post(purchase_request::cancel),
+        )
+        .route(
+            "/procurement/settings",
+            get(settings::get).patch(settings::update),
+        )
+        .with_state(Arc::new(procurement))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        purchase_request::register,
+        purchase_request::list,
+        purchase_request::person_names,
+        purchase_request::get,
+        purchase_request::update,
+        purchase_request::choose,
+        purchase_request::undo_choice,
+        purchase_request::approve,
+        purchase_request::reject,
+        purchase_request::buy,
+        purchase_request::undo_buy,
+        purchase_request::cancel,
+        quote::register,
+        quote::update,
+        quote::remove,
+        quote::store_names,
+        settings::get,
+        settings::update,
+    ),
+    components(schemas(
+        common::QuoteData,
+        common::ChoiceData,
+        common::ApprovalData,
+        common::BoughtData,
+        common::CancellationData,
+        common::ExpenseData,
+        common::PurchaseRequestData,
+        common::PurchaseRequestListItemData,
+        common::PurchaseRequestBody,
+        common::PurchaseRequestListBody,
+        common::NamesBody,
+        purchase_request::RegisterPurchaseRequestBody,
+        purchase_request::UpdatePurchaseRequestBody,
+        purchase_request::VersionBody,
+        purchase_request::ChooseBody,
+        purchase_request::DecisionBody,
+        purchase_request::BuyBody,
+        purchase_request::CancelBody,
+        quote::RegisterQuoteBody,
+        quote::UpdateQuoteBody,
+        settings::UpdateSettingsBody,
+        settings::SettingsData,
+        settings::SettingsBody,
+    )),
+    modifiers(&ActiveCompanyHeader),
+    tags((name = "procurement", description = "The company's internal purchases: purchase requests, the stores' quotes, the store chosen, its approval, the purchase, and the approval setting"))
+)]
+pub struct ApiDoc;
+
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

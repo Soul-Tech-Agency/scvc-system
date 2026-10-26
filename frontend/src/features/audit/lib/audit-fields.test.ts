@@ -107,7 +107,33 @@ describe("audit fields", () => {
     expect(recordName({ name: "Antes" }, { name: "Depois" })).toEqual({ type: "name", text: "Depois" });
     expect(recordName({ name: "Antes" }, null)).toEqual({ type: "name", text: "Antes" });
     expect(recordName(null, { name: "[anonymized]" })).toEqual({ type: "anonymized" });
+    expect(recordName({ name: "[restricted]" }, { name: "[restricted]" })).toEqual({ type: "restricted" });
     expect(recordName(null, { quantity: 1 })).toBeNull();
+  });
+
+  it("shows a restricted value as such, alone, in a list, and in a nested field", () => {
+    expect(fieldDisplay(["pix_key"], "[restricted]")).toEqual({ type: "restricted" });
+    expect(fieldDisplay(["document"], "[restricted]")).toEqual({ type: "restricted" });
+    expect(fieldDisplay(["holder", "document"], "[restricted]")).toEqual({ type: "restricted" });
+    expect(fieldDisplay(["documents"], ["[restricted]", "52998224725"])).toEqual({
+      type: "text",
+      text: "Dado restrito, 52998224725",
+    });
+  });
+
+  it("always lists a restricted field among the changed ones", () => {
+    const rows = diffRows(
+      { name: "Conta", pix_key: "[restricted]", holder: { document: "[restricted]" }, keys: ["[restricted]"] },
+      { name: "Conta", pix_key: "[restricted]", holder: { document: "[restricted]" }, keys: ["[restricted]"] },
+    );
+    expect(rows.map((row) => [row.path.join("."), row.changed])).toEqual([
+      ["name", false],
+      ["pix_key", true],
+      ["holder.document", true],
+      ["keys", true],
+    ]);
+    expect(diffRows({ pix_key: "abc" }, { pix_key: "[restricted]" })[0].changed).toBe(true);
+    expect(diffRows({ pix_key: "[restricted]" }, { pix_key: null })[0].changed).toBe(true);
   });
 
   it("counts the fields shown", () => {

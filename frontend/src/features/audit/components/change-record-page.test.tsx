@@ -171,6 +171,51 @@ describe("ChangeRecordPage", () => {
     expect(table).toHaveTextContent("Tipo—não informadoproducer");
   });
 
+  it("shows restricted values as text with a lock, always among the changed fields", async () => {
+    serveChangeRecord(
+      aChangeRecord({
+        before: {
+          name: "[restricted]",
+          pix_key: "[restricted]",
+          holder: { document: "[restricted]", city: "Bauru" },
+          documents: ["[restricted]"],
+          bank: "001",
+        },
+        after: {
+          name: "[restricted]",
+          pix_key: "[restricted]",
+          holder: { document: "[restricted]", city: "Bauru" },
+          documents: ["[restricted]"],
+          bank: "001",
+        },
+      }),
+    );
+    renderPage(<ChangeRecordPage id="cr1" />);
+
+    const who = await screen.findByRole("region", { name: "Quem e quando" });
+    expect(who).toHaveTextContent("RegistroParceiro · Dado restrito");
+    expect(screen.queryByText("Nenhum campo mudou.")).toBeNull();
+    const table = screen.getByRole("table", { name: "O que mudou" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "NomeDado restritoDado restrito",
+      "pix_keyDado restritoDado restrito",
+      "holder · DocumentoDado restritoDado restrito",
+      "documentsDado restritoDado restrito",
+    ]);
+    rows.forEach((row) => expect(row).not.toHaveClass("text-muted-foreground"));
+    const restricted = within(rows[1]).getAllByText("Dado restrito")[0];
+    expect(restricted).toHaveAttribute("title", "Você não tem permissão para ver este dado.");
+    expect(restricted).toHaveClass("italic");
+    expect(restricted.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(within(rows[2]).getAllByText("Dado restrito")[0]).toHaveAttribute(
+      "title",
+      "Você não tem permissão para ver este dado.",
+    );
+    expect(table).not.toHaveTextContent("[restricted]");
+    expect(table).not.toHaveTextContent("Bauru");
+  });
+
   it("keeps the ids and the raw data closed for support, with copy buttons", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

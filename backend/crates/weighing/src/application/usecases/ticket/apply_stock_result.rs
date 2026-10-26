@@ -139,6 +139,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_request_waiting_since_before_the_final_weight_is_posted_without_a_stock_weight() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+        world
+            .store
+            .update_ticket(ticket.id(), Ticket::sent_before_the_final_weight);
+        let waiting = world.store.ticket(ticket.id()).unwrap();
+
+        let posted = apply(
+            &world,
+            &waiting,
+            StockResult::Posted {
+                movement_id: Uuid::now_v7(),
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(posted.stock().status(), StockStatus::Posted);
+        assert_eq!(posted.stock().weight_grams(), None);
+        assert!(world.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_posted_answer_keeps_the_weight_the_ticket_sent() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+
+        let posted = apply(
+            &world,
+            &ticket,
+            StockResult::Posted {
+                movement_id: Uuid::now_v7(),
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(posted.stock().weight_grams(), Some(17_460_000));
+        assert_eq!(
+            world.store.actions()[0].after.as_ref().unwrap()["stock_weight_kg"],
+            "17460"
+        );
+    }
+
+    #[tokio::test]
     async fn a_rejection_keeps_any_code_inventory_sends() {
         for code in ["insufficient_stock", "invalid"] {
             let world = World::new().linked();

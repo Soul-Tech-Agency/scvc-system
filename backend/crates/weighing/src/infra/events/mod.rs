@@ -398,7 +398,7 @@ mod tests {
                     .iter()
                     .map(|event| event.quantity_grams)
                     .collect::<Vec<_>>(),
-                [18_000_000, 19_000_000]
+                [17_460_000, 18_460_000]
             );
             assert_eq!(requested[1].harvest_id, Some(delivery.pg.world.harvest));
             assert_eq!(requested[1].owner_id, Some(delivery.pg.world.marco));
