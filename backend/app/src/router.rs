@@ -5212,6 +5212,80 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_assistant_reads_only_its_connection_s_company_and_each_read_is_recorded_via_the_assistant(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool).await;
+        let (status, _, other) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&session),
+                None,
+                Some(json!({
+                    "name": "Cerealista Outra Safra",
+                    "document": "11.444.777/0001-61",
+                    "kind": "grain_merchant"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{other}");
+        let other = other["data"]["id"].as_str().unwrap().to_string();
+        let (status, _, partner) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&other),
+                Some(json!({
+                    "name": "João da Silva",
+                    "phone": "(14) 98888-7777",
+                    "document": "529.982.247-25",
+                    "types": ["producer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+
+        let response = api
+            .router
+            .clone()
+            .oneshot(
+                Request::get("/partners")
+                    .header("authorization", format!("Bearer {access}"))
+                    .header("x-mcp-secret", MCP_SECRET)
+                    .header("x-company-id", &other)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let partners: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(partners["data"], json!([]), "{partners}");
+
+        api.dispatcher.deliver_pending().await;
+        let request_id: Uuid = headers["x-request-id"].to_str().unwrap().parse().unwrap();
+        let (recorded_company, connection): (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+            "SELECT company_id, assistant_connection_id FROM audit.request_records
+             WHERE request_id = $1",
+        )
+        .bind(request_id)
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(recorded_company, Some(company.parse().unwrap()));
+        assert!(connection.is_some());
+    }
+
+    #[sqlx::test]
     async fn an_assistant_token_needs_the_mcp_secret_and_the_mcp_audience(pool: PgPool) {
         let Connected { api, access, .. } = connect_assistant(pool).await;
 
