@@ -19162,16 +19162,6 @@
               }
             }
           },
-          "502": {
-            "description": "The file storage failed; nothing changed (`gateway`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
           "503": {
             "$ref": "#/components/responses/Timeout"
           }

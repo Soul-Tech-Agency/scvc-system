@@ -394,7 +394,6 @@ pub async fn preview(
         (status = 403, description = "Not its sender nor holding `observation:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "With `observation:update`, no such attachment on the observation, or already removed (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
-        (status = 502, description = "The file storage failed; nothing changed (`gateway`)", body = ErrorBody),
     )
 )]
 pub async fn remove(

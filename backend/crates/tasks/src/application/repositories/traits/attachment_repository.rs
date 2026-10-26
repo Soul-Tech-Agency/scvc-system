@@ -20,6 +20,13 @@ pub trait AttachmentRepository: Send + Sync {
         observation_ids: &[Uuid],
     ) -> Result<Vec<Attachment>, RepositoryError>;
 
+    async fn is_saved(
+        &self,
+        company_id: Uuid,
+        observation_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, RepositoryError>;
+
     async fn add(
         &self,
         attachment: &Attachment,

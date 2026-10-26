@@ -654,6 +654,19 @@ impl AttachmentRepository for FakeStore {
         Ok(found)
     }
 
+    async fn is_saved(
+        &self,
+        company_id: Uuid,
+        observation_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(
+            AttachmentRepository::find(self, company_id, observation_id, id)
+                .await?
+                .is_some(),
+        )
+    }
+
     async fn add(
         &self,
         attachment: &Attachment,

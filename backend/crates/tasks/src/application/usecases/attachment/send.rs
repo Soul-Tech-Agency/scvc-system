@@ -46,15 +46,26 @@ fn single(bytes: Bytes) -> ByteStream {
 
 struct Unsaved {
     file_storage: Arc<dyn FileStorage>,
+    attachments: Arc<dyn AttachmentRepository>,
+    company_id: Uuid,
+    observation_id: Uuid,
     attachment_id: Uuid,
     keys: Vec<String>,
     saved: bool,
 }
 
 impl Unsaved {
-    fn new(file_storage: Arc<dyn FileStorage>, upload: &AttachmentUpload) -> Self {
+    fn new(
+        file_storage: Arc<dyn FileStorage>,
+        attachments: Arc<dyn AttachmentRepository>,
+        observation: &Observation,
+        upload: &AttachmentUpload,
+    ) -> Self {
         Self {
             file_storage,
+            attachments,
+            company_id: observation.company_id(),
+            observation_id: observation.id(),
             attachment_id: upload.id(),
             keys: std::iter::once(upload.key())
                 .chain(upload.preview_key())
@@ -79,10 +90,24 @@ impl Drop for Unsaved {
             return;
         }
         let file_storage = self.file_storage.clone();
-        let attachment_id = self.attachment_id;
+        let attachments = self.attachments.clone();
+        let (company_id, observation_id, attachment_id) =
+            (self.company_id, self.observation_id, self.attachment_id);
         let keys = std::mem::take(&mut self.keys);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move { delete_all(&*file_storage, attachment_id, &keys).await });
+            runtime.spawn(async move {
+                match attachments
+                    .is_saved(company_id, observation_id, attachment_id)
+                    .await
+                {
+                    Ok(false) => delete_all(&*file_storage, attachment_id, &keys).await,
+                    Ok(true) => {}
+                    Err(_) => tracing::warn!(
+                        %attachment_id,
+                        "could not tell whether a dropped attachment was saved; its objects are kept"
+                    ),
+                }
+            });
         }
     }
 }
@@ -205,7 +230,12 @@ impl SendAttachmentUseCase {
             return Err(upload.kind().limit_reached().into());
         }
 
-        let unsaved = Unsaved::new(self.file_storage.clone(), &upload);
+        let unsaved = Unsaved::new(
+            self.file_storage.clone(),
+            self.lookups.attachments.clone(),
+            &observation,
+            &upload,
+        );
         let meter = Meter::new(media);
         let body = single(head.freeze()).chain(body).boxed();
         if let Err(error) = self.store(&upload, &meter, body).await {
@@ -632,10 +662,26 @@ mod tests {
         assert!(result.is_ok());
     }
 
+    #[derive(Clone, Copy)]
+    enum Insert {
+        FullMeanwhile,
+        StallsBeforeCommit,
+        StallsAfterCommit,
+    }
+
     struct FilledMeanwhile(
         Arc<crate::application::repositories::fakes::store::FakeStore>,
-        bool,
+        Insert,
+        Arc<tokio::sync::Notify>,
     );
+
+    fn filled_meanwhile(world: &World, insert: Insert) -> Arc<FilledMeanwhile> {
+        Arc::new(FilledMeanwhile(
+            world.store.clone(),
+            insert,
+            Arc::new(tokio::sync::Notify::new()),
+        ))
+    }
 
     #[async_trait::async_trait]
     impl AttachmentRepository for FilledMeanwhile {
@@ -656,15 +702,32 @@ mod tests {
             self.0.of_observations(company_id, observation_ids).await
         }
 
+        async fn is_saved(
+            &self,
+            company_id: Uuid,
+            observation_id: Uuid,
+            id: Uuid,
+        ) -> Result<bool, shared_kernel::RepositoryError> {
+            self.0.is_saved(company_id, observation_id, id).await
+        }
+
         async fn add(
             &self,
-            _: &Attachment,
-            _: ActionPerformed,
+            attachment: &Attachment,
+            action: ActionPerformed,
         ) -> Result<bool, shared_kernel::RepositoryError> {
-            if self.1 {
-                std::future::pending::<()>().await;
+            match self.1 {
+                Insert::FullMeanwhile => Ok(false),
+                Insert::StallsBeforeCommit => {
+                    self.2.notify_one();
+                    std::future::pending().await
+                }
+                Insert::StallsAfterCommit => {
+                    self.0.add(attachment, action).await?;
+                    self.2.notify_one();
+                    std::future::pending().await
+                }
             }
-            Ok(false)
         }
 
         async fn mark_removed(
@@ -681,7 +744,7 @@ mod tests {
         let world = World::new();
         let observation = inspection(&world);
         let mut lookups = world.lookups();
-        lookups.attachments = Arc::new(FilledMeanwhile(world.store.clone(), false));
+        lookups.attachments = filled_meanwhile(&world, Insert::FullMeanwhile);
         let usecase =
             SendAttachmentUseCase::new(lookups, world.store.clone(), world.storage.clone());
         let owner = world.owner();
@@ -702,20 +765,24 @@ mod tests {
         assert_eq!(world.storage.deleted().len(), 2);
     }
 
-    async fn cut(world: &World, usecase: SendAttachmentUseCase, body: ByteStream) {
+    async fn cut(
+        world: &World,
+        usecase: SendAttachmentUseCase,
+        body: ByteStream,
+        reached: impl std::future::Future<Output = ()>,
+    ) {
         let owner = world.owner();
         let permit = usecase
             .authorize(&owner, inspection(world).id())
             .await
             .unwrap();
 
-        let cut = tokio::time::timeout(
-            std::time::Duration::from_millis(100),
-            usecase.handle(&owner, SendAttachmentRequest { permit, body }),
-        )
-        .await;
-
-        assert!(cut.is_err());
+        tokio::select! {
+            _ = usecase.handle(&owner, SendAttachmentRequest { permit, body }) => {
+                panic!("the request should still be running")
+            }
+            () = reached => {}
+        }
         for _ in 0..100 {
             tokio::task::yield_now().await;
         }
@@ -728,7 +795,13 @@ mod tests {
             .chain(futures_util::stream::pending())
             .boxed();
 
-        cut(&world, usecase(&world), stalled).await;
+        cut(
+            &world,
+            usecase(&world),
+            stalled,
+            tokio::time::sleep(std::time::Duration::from_millis(100)),
+        )
+        .await;
 
         assert!(world.storage.keys().is_empty());
         assert!(world.store.attachments().is_empty());
@@ -738,15 +811,51 @@ mod tests {
     async fn a_request_dropped_after_storing_and_before_saving_deletes_the_objects() {
         let world = World::new();
         let mut lookups = world.lookups();
-        lookups.attachments = Arc::new(FilledMeanwhile(world.store.clone(), true));
+        let repository = filled_meanwhile(&world, Insert::StallsBeforeCommit);
+        lookups.attachments = repository.clone();
         let usecase =
             SendAttachmentUseCase::new(lookups, world.store.clone(), world.storage.clone());
 
-        cut(&world, usecase, chunks(&photo(8, 8, ImageFormat::Png), 7)).await;
+        cut(
+            &world,
+            usecase,
+            chunks(&photo(8, 8, ImageFormat::Png), 7),
+            repository.2.notified(),
+        )
+        .await;
 
         assert!(world.storage.keys().is_empty());
         assert_eq!(world.storage.deleted().len(), 2);
         assert!(world.store.attachments().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_request_dropped_after_the_commit_never_deletes_the_objects() {
+        let world = World::new();
+        let mut lookups = world.lookups();
+        let repository = filled_meanwhile(&world, Insert::StallsAfterCommit);
+        lookups.attachments = repository.clone();
+        let usecase =
+            SendAttachmentUseCase::new(lookups, world.store.clone(), world.storage.clone());
+
+        cut(
+            &world,
+            usecase,
+            chunks(&photo(8, 8, ImageFormat::Png), 7),
+            repository.2.notified(),
+        )
+        .await;
+
+        let saved = world.store.attachments();
+        assert_eq!(saved.len(), 1);
+        assert!(world.storage.object(&saved[0].key()).is_some());
+        assert!(
+            world
+                .storage
+                .object(&saved[0].preview_key().unwrap())
+                .is_some()
+        );
+        assert!(world.storage.deleted().is_empty());
     }
 
     #[tokio::test]

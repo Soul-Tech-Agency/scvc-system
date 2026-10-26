@@ -104,6 +104,36 @@ impl AttachmentRepository for PgAttachmentRepository {
             .collect()
     }
 
+    async fn is_saved(
+        &self,
+        company_id: Uuid,
+        observation_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "SELECT id FROM tasks.observations WHERE company_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(company_id)
+        .bind(observation_id)
+        .execute(&mut *tx)
+        .await?;
+        let saved: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM tasks.attachments
+             WHERE company_id = $1 AND observation_id = $2 AND id = $3)",
+        )
+        .bind(company_id)
+        .bind(observation_id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(saved)
+    }
+
     async fn add(
         &self,
         attachment: &Attachment,
@@ -293,6 +323,52 @@ mod tests {
         assert_eq!(read[3].sha256(), SHA);
         assert!(elsewhere.is_none());
         assert_eq!(actions(&pool).await.len(), 4);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn is_saved_waits_for_an_insert_in_flight_and_sees_its_outcome(pool: PgPool) {
+        migrate(&pool).await;
+        let observation = observation(&pool, Uuid::now_v7()).await;
+        let repository = PgAttachmentRepository::new(pool.clone());
+        let saved = attachment(&observation, MediaType::Png);
+        let unsaved = attachment(&observation, MediaType::Png);
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM tasks.observations WHERE id = $1 FOR UPDATE")
+            .bind(observation.id())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let checking = tokio::spawn({
+            let repository = PgAttachmentRepository::new(pool.clone());
+            let (company_id, observation_id, id) =
+                (observation.company_id(), observation.id(), saved.id());
+            async move { repository.is_saved(company_id, observation_id, id).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!checking.is_finished());
+        tx.rollback().await.unwrap();
+        assert!(!checking.await.unwrap().unwrap());
+
+        repository.add(&saved, action(&saved)).await.unwrap();
+
+        assert!(
+            repository
+                .is_saved(observation.company_id(), observation.id(), saved.id())
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repository
+                .is_saved(observation.company_id(), observation.id(), unsaved.id())
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repository
+                .is_saved(Uuid::now_v7(), observation.id(), saved.id())
+                .await
+                .unwrap()
+        );
     }
 
     #[sqlx::test(migrations = false)]
