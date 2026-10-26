@@ -536,6 +536,98 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn find_category_expenses_counts_the_installment_amount_even_when_partially_paid(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let firewood = category(&pool, company_id, "Lenha", "expense").await;
+        payable(&pool, company_id, firewood, &[("2026-03-10", 1_000)], false).await;
+        sqlx::query("UPDATE finance.installments SET settled = 400")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let found = find_category_expenses(
+            &pool,
+            company_id,
+            &[firewood],
+            date("2026-03-10"),
+            date("2026-03-10"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(found[0].amount, 1_000);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_category_expenses_ignores_titles_and_transactions_of_another_company_in_the_category(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let other_company = Uuid::now_v7();
+        let firewood = category(&pool, company_id, "Lenha", "expense").await;
+        payable(
+            &pool,
+            other_company,
+            firewood,
+            &[("2026-03-10", 9_000)],
+            false,
+        )
+        .await;
+        transaction(
+            &pool,
+            other_company,
+            firewood,
+            "out",
+            "2026-03-10",
+            8_000,
+            false,
+        )
+        .await;
+
+        let found = find_category_expenses(
+            &pool,
+            company_id,
+            &[firewood],
+            date("2026-03-10"),
+            date("2026-03-10"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(found[0].amount, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_category_expenses_fails_instead_of_wrapping_when_the_sum_overflows(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let firewood = category(&pool, company_id, "Lenha", "expense").await;
+        payable(
+            &pool,
+            company_id,
+            firewood,
+            &[("2026-03-10", i64::MAX), ("2026-03-11", i64::MAX)],
+            false,
+        )
+        .await;
+
+        let result = find_category_expenses(
+            &pool,
+            company_id,
+            &[firewood],
+            date("2026-03-01"),
+            date("2026-03-31"),
+        )
+        .await;
+
+        assert!(result.is_err());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn find_settings_answers_the_company_fee_and_none_while_not_set(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
