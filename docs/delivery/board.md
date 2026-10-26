@@ -48,6 +48,8 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Frontend: tasks media message 'Envie em JPG, PNG ou WEBP.' (src/lib/media.ts:18, media.test.ts:133, screens/tasks/attachments.md:80,112) | — | ready | — | — | frontend Integration |
 | #35 attachments: upload floor per kind (photo 16 KB/s, video 128 KB/s) | — | ready (after the current merge) | — | — | backend tasks |
 | Real-backend e2e specs: no documented way to start the backend for them | — | idea | — | — | SRE/DevOps doc |
-| #57 MCP S1: Caller.assistant_connection_id in shared_kernel + app | QA [Backend] Sonda | implemented (6891 tests) | `build/mcp-s1` @ 08d751a | — | backend QA, then S2/S4/S6/S9 in parallel |
+| #57 MCP S2 OAuth authorization server (auth) | Backend Developer Ancora | in progress | `build/mcp-s2` | — | QA, security |
+| #57 MCP S4 audit 'via assistente' | Backend Developer Malha | in progress | `build/mcp-s4` | — | QA |
+| #57 MCP S6+S9 mcp binary, read tools, employee data deny-list | Backend Developer Forja | in progress | `build/mcp-s6` | — | QA, security |
 | #57 MCP S5 frontend: consent, connections, owner enablement (screens designed) | — | waiting for S2 (API) | — | S2 | frontend-dev auth/party |
 | #57 MCP S10: deploy guide for the user (the user publishes manually) | — | after slice 1 | — | — | DevOps doc |
