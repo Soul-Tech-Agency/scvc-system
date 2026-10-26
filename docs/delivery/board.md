@@ -49,8 +49,9 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #35 attachments: upload floor per kind (photo 16 KB/s, video 128 KB/s) | — | ready (after the current merge) | — | — | backend tasks |
 | Real-backend e2e specs: no documented way to start the backend for them | — | idea | — | — | SRE/DevOps doc |
 | #57 MCP S2 OAuth authorization server (auth) | Backend Developer Ancora | in progress | `build/mcp-s2` | — | QA, security |
-| #57 MCP S4 audit 'via assistente' | Backend Developer Malha | in progress | `build/mcp-s4` | — | QA |
+| #57 MCP S4 audit 'via assistente' | QA [Backend] Prumo | implemented (audit 251 tests) | `build/mcp-s4` @ 232a5513 | — | QA |
 | #57 MCP S6+S9 mcp binary, read tools, employee data deny-list | Backend Developer Forja | in progress | `build/mcp-s6` | — | QA, security |
 | #57 MCP S5 frontend: consent, connections, owner enablement (screens designed) | — | waiting for S2 (API) | — | S2 | frontend-dev auth/party |
 | #57 MCP S10: deploy guide for the user (the user publishes manually) | — | after slice 1 | — | — | DevOps doc |
 | procurement PersonFilter offers only the first 20 names (fetchPersonNames("")); switch to server search once OptionCombobox accepts onSearch | — | idea | — | — | frontend procurement + shared |
+| Docs: audit/CLAUDE.md is ~16 KB, over the 8 KB index limit (split into topic files) | — | idea | — | — | PO |
