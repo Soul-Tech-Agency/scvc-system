@@ -1,0 +1,402 @@
+use std::net::SocketAddr;
+
+use axum::Router;
+use axum::extract::{Form, Path};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Json};
+use axum::routing::{get, post};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+
+use crate::config::Config;
+
+const SECRET: &str = "introspection-secret";
+const TOKEN: &str = "sca_valid";
+const USER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000001";
+const COMPANY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000002";
+const CONNECTION: &str = "0190a8a8-7b1c-7c3e-8f00-000000000003";
+const EMPLOYEE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000004";
+
+async fn listen(router: Router) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    address
+}
+
+fn authorized(headers: &HeaderMap) -> bool {
+    headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(&format!("Bearer {TOKEN}"))
+}
+
+fn fake_api(resource: String) -> Router {
+    Router::new()
+        .route(
+            "/oauth/introspect",
+            post(move |headers: HeaderMap, Form(form): Form<Vec<(String, String)>>| {
+                let resource = resource.clone();
+                async move {
+                    if headers.get("authorization").and_then(|v| v.to_str().ok())
+                        != Some(&format!("Bearer {SECRET}"))
+                    {
+                        return StatusCode::UNAUTHORIZED.into_response();
+                    }
+                    let token = form.iter().find(|(k, _)| k == "token").map(|(_, v)| v.as_str());
+                    let aud = match token {
+                        Some(TOKEN) => resource,
+                        Some("sca_other") => "https://other.example.com/mcp".to_owned(),
+                        _ => return Json(json!({ "active": false })).into_response(),
+                    };
+                    Json(json!({
+                        "active": true, "sub": USER, "company_id": COMPANY,
+                        "connection_id": CONNECTION, "scope": "read", "aud": aud,
+                    }))
+                    .into_response()
+                }
+            }),
+        )
+        .route(
+            "/me",
+            get(|| async { Json(json!({ "data": { "name": "Ana", "email": "ana@example.com" } })) }),
+        )
+        .route(
+            "/company",
+            get(|headers: HeaderMap| async move {
+                if !authorized(&headers) {
+                    return StatusCode::UNAUTHORIZED.into_response();
+                }
+                Json(json!({ "data": {
+                    "name": "Fazenda Boa", "kind": "farm", "document": "11222333000181",
+                    "membership": { "role": "restricted", "permissions": ["partner:read"] },
+                }}))
+                .into_response()
+            }),
+        )
+        .route(
+            "/partners",
+            get(|| async {
+                Json(json!({ "data": [
+                    { "id": "p1", "name": "Produtor", "document": "52998224725", "phone": "+5514988887777", "types": ["producer"] },
+                    { "id": EMPLOYEE, "name": "Funcionário", "document": "11144477735", "types": ["employee"] },
+                ], "meta": { "page": 1, "per_page": 20, "total": 2 } }))
+            }),
+        )
+        .route(
+            "/partners/{id}",
+            get(|Path(id): Path<String>| async move {
+                let types = if id == EMPLOYEE { json!(["employee"]) } else { json!(["producer"]) };
+                Json(json!({ "data": { "id": id, "name": "X", "document": "52998224725", "types": types } }))
+            }),
+        )
+        .route(
+            "/titles",
+            get(|| async { "x".repeat(crate::api::MAX_RESPONSE_BYTES + 1) }),
+        )
+        .route(
+            "/products",
+            get(|| async {
+                (StatusCode::FORBIDDEN, Json(json!({ "code": "forbidden", "message": "Você não tem permissão para isso." })))
+            }),
+        )
+}
+
+struct Server {
+    url: String,
+    client: reqwest::Client,
+}
+
+async fn server() -> Server {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let public_url = format!("http://127.0.0.1:{}/mcp", address.port());
+    let api = listen(fake_api(public_url.clone())).await;
+    let config = Config::from_lookup(|name| {
+        Some(match name {
+            "BIND_ADDRESS" => address.to_string(),
+            "MCP_PUBLIC_URL" => public_url.clone(),
+            "API_INTERNAL_URL" => format!("http://{api}"),
+            "API_PUBLIC_URL" => "https://api.example.com".to_owned(),
+            "MCP_INTROSPECTION_SECRET" => SECRET.to_owned(),
+            _ => return None,
+        })
+    })
+    .unwrap();
+    let state = crate::state(&config).unwrap();
+    let router = crate::http::router(config, state, CancellationToken::new());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    Server {
+        url: public_url,
+        client: reqwest::Client::new(),
+    }
+}
+
+impl Server {
+    async fn rpc(&self, token: Option<&str>, method: &str, params: Value) -> reqwest::Response {
+        let mut request = self
+            .client
+            .post(&self.url)
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-06-18")
+            .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }));
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        request.send().await.unwrap()
+    }
+
+    async fn call(&self, tool: &str, arguments: Value) -> (bool, String) {
+        let response = self
+            .rpc(
+                Some(TOKEN),
+                "tools/call",
+                json!({ "name": tool, "arguments": arguments }),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value = response.json().await.unwrap();
+        let result = &body["result"];
+        (
+            result["isError"].as_bool().unwrap_or(false),
+            result["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        )
+    }
+}
+
+#[tokio::test]
+async fn a_call_without_a_token_gets_401_with_the_resource_metadata() {
+    let server = server().await;
+    let response = server.rpc(None, "tools/list", json!({})).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let challenge = response.headers()["www-authenticate"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let metadata_url = server
+        .url
+        .replace("/mcp", "/.well-known/oauth-protected-resource/mcp");
+    assert_eq!(
+        challenge,
+        format!("Bearer resource_metadata=\"{metadata_url}\"")
+    );
+
+    let metadata: Value = server
+        .client
+        .get(&metadata_url)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(metadata["resource"], server.url);
+    assert_eq!(
+        metadata["authorization_servers"],
+        json!(["https://api.example.com"])
+    );
+}
+
+#[tokio::test]
+async fn an_inactive_token_or_another_audience_gets_401_invalid_token() {
+    let server = server().await;
+    for token in [
+        "sca_revoked",
+        "sca_other",
+        "0190a8a8-7b1c-7c3e-8f00-000000000000.secret",
+    ] {
+        let response = server.rpc(Some(token), "tools/list", json!({})).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{token}");
+        let challenge = response.headers()["www-authenticate"].to_str().unwrap();
+        assert!(challenge.contains("error=\"invalid_token\""), "{token}");
+    }
+}
+
+#[tokio::test]
+async fn lists_the_three_read_only_tools() {
+    let server = server().await;
+    let body: Value = server
+        .rpc(Some(TOKEN), "tools/list", json!({}))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let tools = body["result"]["tools"].as_array().unwrap();
+    let names: Vec<_> = tools
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["whoami", "list_read_operations", "read"]);
+    assert!(
+        tools
+            .iter()
+            .all(|tool| tool["annotations"]["readOnlyHint"] == true)
+    );
+}
+
+#[tokio::test]
+async fn whoami_names_the_member_company_and_connection_without_personal_data() {
+    let server = server().await;
+    let (is_error, text) = server.call("whoami", json!({})).await;
+    assert!(!is_error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["member"], json!({ "id": USER, "name": "Ana" }));
+    assert_eq!(body["company"]["name"], "Fazenda Boa");
+    assert_eq!(
+        body["connection"],
+        json!({ "id": CONNECTION, "scope": "read" })
+    );
+    assert!(!text.contains("ana@example.com") && !text.contains("11222333000181"));
+}
+
+#[tokio::test]
+async fn list_read_operations_follows_the_permissions_and_company_kind() {
+    let server = server().await;
+    let (is_error, text) = server.call("list_read_operations", json!({})).await;
+    assert!(!is_error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    let ids: Vec<_> = body["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|op| op["operation_id"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(ids.contains(&"party_partner_list".to_owned()));
+    assert!(!ids.contains(&"finance_title_list".to_owned()));
+    assert!(
+        !ids.iter()
+            .any(|id| id.starts_with("weighing_") || id.starts_with("staff_"))
+    );
+}
+
+#[tokio::test]
+async fn read_drops_employees_and_personal_fields_from_lists() {
+    let server = server().await;
+    let (is_error, text) = server
+        .call(
+            "read",
+            json!({ "operation_id": "party_partner_list", "query": { "per_page": 20 } }),
+        )
+        .await;
+    assert!(!is_error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        body["data"],
+        json!([{ "id": "p1", "name": "Produtor", "types": ["producer"] }])
+    );
+}
+
+#[tokio::test]
+async fn read_refuses_employee_partners_and_staff() {
+    let server = server().await;
+    let refused = [
+        json!({ "operation_id": "party_partner_get", "path": { "id": EMPLOYEE } }),
+        json!({ "operation_id": "party_partner_list", "query": { "type": "employee" } }),
+        json!({ "operation_id": "staff_employee_list" }),
+        json!({ "operation_id": "finance_employee_payment_list" }),
+    ];
+    for arguments in refused {
+        let (is_error, _) = server.call("read", arguments.clone()).await;
+        assert!(is_error, "{arguments}");
+    }
+}
+
+#[tokio::test]
+async fn read_of_one_record_keeps_what_the_screen_shows() {
+    let server = server().await;
+    let (is_error, text) = server
+        .call("read", json!({ "operation_id": "party_partner_get", "path": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000009" } }))
+        .await;
+    assert!(!is_error, "{text}");
+    assert!(text.contains("52998224725"));
+}
+
+#[tokio::test]
+async fn read_refuses_an_answer_over_one_megabyte() {
+    let server = server().await;
+    let (is_error, text) = server
+        .call("read", json!({ "operation_id": "finance_title_list" }))
+        .await;
+    assert!(is_error);
+    assert_eq!(text, "Peça uma página menor.");
+}
+
+#[tokio::test]
+async fn read_passes_the_api_error_message() {
+    let server = server().await;
+    let (is_error, text) = server
+        .call("read", json!({ "operation_id": "inventory_product_list" }))
+        .await;
+    assert!(is_error);
+    assert_eq!(text, "Você não tem permissão para isso.");
+}
+
+#[tokio::test]
+async fn calls_above_the_limit_get_the_pt_br_message() {
+    let server = server().await;
+    for _ in 0..crate::limits::CALLS_PER_MINUTE {
+        let (is_error, text) = server.call("whoami", json!({})).await;
+        assert!(!is_error, "{text}");
+    }
+    let (is_error, text) = server.call("whoami", json!({})).await;
+    assert!(is_error);
+    assert_eq!(
+        text,
+        "Muitas solicitações do assistente. Tente novamente em instantes."
+    );
+}
+
+#[tokio::test]
+async fn initialize_advertises_tools() {
+    let server = server().await;
+    let params = json!({
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": { "name": "claude", "version": "1" },
+    });
+    let body: Value = server
+        .rpc(Some(TOKEN), "initialize", params)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        body["result"]["capabilities"]["tools"].is_object(),
+        "{body}"
+    );
+}
+
+#[test]
+fn depends_on_no_database_or_module_crate() {
+    let manifest = include_str!("../Cargo.toml");
+    let dependencies = manifest
+        .split("[dependencies]")
+        .nth(1)
+        .unwrap()
+        .split("\n[")
+        .next()
+        .unwrap();
+    for forbidden in [
+        "sqlx",
+        "shared_kernel",
+        "audit",
+        "auth",
+        "data_export",
+        "drying",
+        "finance",
+        "fiscal",
+        "inventory",
+        "notification",
+        "party",
+        "procurement",
+        "staff",
+        "tasks",
+        "weighing",
+    ] {
+        assert!(
+            !dependencies.lines().any(|line| line.starts_with(forbidden)),
+            "{forbidden}"
+        );
+    }
+}
