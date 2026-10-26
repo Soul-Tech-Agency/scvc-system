@@ -85,3 +85,12 @@ Append-only log of user decisions.
 - Restrict on the screens only for now; the PO records that the permission matrix must also be enforced in the API later.
 - **PROVISÓRIA (Maestro): the farm's harvest position** sums every page of GET /contracts in the frontend (a backend total only if it gets slow), and "Vendido em contrato" counts every sale contract not removed, closed ones included.
 - **PROVISÓRIA (Maestro): #58 slice 2 (the farm's harvest position) waits for #39 slice 4** (harvest records and GET /farming/reports/harvest, which exist only in the docs); no partial page without "Produzido".
+
+## 2026-10-26 — #46 slice 2 security findings (PROVISÓRIA, Maestro recommendation under the user's standing approval of 2026-10-25)
+- M-1 (a claim confirmed by an e-mail code, skipping the WhatsApp proof): fix it. A sign-up code for an unconfirmed user goes only through the channel chosen at registration; any other contact gets the usual 202 and nothing is sent. Rejected: refusing or dropping the e-mail on a claim (changes the sign-up form the user approved).
+- L-2 (a claim inserted while another confirms survives beside the owner): fix it with a transaction advisory lock on the document in both register and confirm.
+- L-1 (a race loser keeps a session until the purge reaches auth): accepted and documented; reach is limited (no company can be opened by an unconfirmed user) and it closes with the purge.
+- I-1 (the decided claim message tells that a CPF has a pending sign-up): accepted; wording decided by the user, bounded by the per-IP budget.
+- I-2 (pre-existing: an unproven e-mail on a WhatsApp sign-up becomes a login channel): open question to the user, proposed backlog item "an e-mail logs in only after a code to it has been confirmed".
+- **User decision (2026-10-26): approved I-2.** An e-mail is a login channel only after a code sent to it has been confirmed. Owner: Product Owner writes the rule and the criteria; built together with the M-1 fix.
+- **User decisions (2026-10-26), #46 slice 3 questions (spec 805d241e):** Q1 (a): production accounts that signed up by WhatsApp with an e-mail never changed count as unproven (only the new information is filled; the migration is approved by the user before it runs). Q2 (a): the same rule for the phone of an e-mail sign-up, in a later slice. Q3 (a): an unproven e-mail stays unique (email_in_use), no index change. Q4 (a): the company purge code, notices and adding a member treat an unproven e-mail as no e-mail (WhatsApp only), in a later slice.
