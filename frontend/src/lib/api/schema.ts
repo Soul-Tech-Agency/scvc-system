@@ -4997,6 +4997,12 @@ export interface components {
         };
         /** @enum {string} */
         PriorityData: "high" | "medium" | "low";
+        ProcurementSettingsBody: {
+            data: components["schemas"]["ProcurementSettingsData"];
+        };
+        ProcurementSettingsData: {
+            approval_required: boolean;
+        };
         ProducerWithholdingSettingBody: {
             /** Format: uuid */
             tax_id: string;
@@ -7410,6 +7416,9 @@ export interface components {
             notes?: string | null;
             pix?: components["schemas"]["PartnerPixInput"] | null;
             primary?: boolean | null;
+        };
+        UpdateProcurementSettingsBody: {
+            approval_required?: boolean | null;
         };
         UpdateProducerWithholdingsBody: {
             taxes: components["schemas"]["ProducerWithholdingSettingBody"][];
@@ -22804,7 +22813,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SettingsBody"];
+                    "application/json": components["schemas"]["ProcurementSettingsBody"];
                 };
             };
             /** @description No active company (`company_required`) */
@@ -22859,7 +22868,7 @@ export interface operations {
         /** @description `approval_required`: while true, every request is approved before it is bought. Requests already awaiting approval or approved keep their status when it changes */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateSettingsBody"];
+                "application/json": components["schemas"]["UpdateProcurementSettingsBody"];
             };
         };
         responses: {
@@ -22869,7 +22878,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SettingsBody"];
+                    "application/json": components["schemas"]["ProcurementSettingsBody"];
                 };
             };
             /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */

@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
@@ -19,11 +18,9 @@ export type ChooseBody = components["schemas"]["ChooseBody"];
 export type BuyBody = components["schemas"]["BuyBody"];
 export type DecisionBody = components["schemas"]["DecisionBody"];
 
-export type ProcurementSettings = { approval_required: boolean };
+export type ProcurementSettings = components["schemas"]["ProcurementSettingsData"];
 
 export const PURCHASE_REQUESTS_PAGE_SIZE = 20;
-
-const settingsResponse = z.object({ data: z.object({ approval_required: z.boolean() }) });
 
 export async function fetchPurchaseRequests(
   params: PurchaseRequestListParams,
@@ -37,16 +34,11 @@ export async function fetchPurchaseRequest(id: string, signal?: AbortSignal): Pr
 }
 
 export async function fetchProcurementSettings(signal?: AbortSignal): Promise<ProcurementSettings> {
-  const body: unknown = dataOf(await api.GET("/procurement/settings", { signal }));
-  return settingsResponse.parse(body).data;
+  return dataOf(await api.GET("/procurement/settings", { signal })).data;
 }
 
 export async function updateProcurementSettings(settings: ProcurementSettings): Promise<ProcurementSettings> {
-  // shortcut: openapi.json types /procurement/settings with finance's SettingsBody (schema name clash); drop the serializer and the zod parse once the backend renames it
-  const body: unknown = dataOf(
-    await api.PATCH("/procurement/settings", { body: {}, bodySerializer: () => JSON.stringify(settings) }),
-  );
-  return settingsResponse.parse(body).data;
+  return dataOf(await api.PATCH("/procurement/settings", { body: settings })).data;
 }
 
 export async function fetchStoreNames(term: string, signal: AbortSignal): Promise<readonly string[]> {
