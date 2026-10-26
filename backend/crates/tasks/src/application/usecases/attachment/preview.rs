@@ -38,17 +38,24 @@ pub fn preview_of(photo: &[u8]) -> Result<Vec<u8>, DomainError> {
     Ok(jpeg)
 }
 
-pub async fn preview(photo: Bytes) -> Result<Vec<u8>, UseCaseError> {
-    let decoding = DECODES
+async fn decode_with<T: Send + 'static>(
+    permits: &'static Semaphore,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, UseCaseError> {
+    let decoding = permits
         .acquire()
         .await
         .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
     Ok(tokio::task::spawn_blocking(move || {
         let _decoding = decoding;
-        preview_of(&photo)
+        work()
     })
     .await
-    .map_err(|error| RepositoryError::Unexpected(Box::new(error)))??)
+    .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?)
+}
+
+pub async fn preview(photo: Bytes) -> Result<Vec<u8>, UseCaseError> {
+    Ok(decode_with(&DECODES, move || preview_of(&photo)).await??)
 }
 
 #[cfg(test)]
@@ -126,18 +133,24 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn an_abandoned_request_keeps_its_permit_until_the_decode_ends() {
-        let large = Bytes::from(photo(5000, 5000, ImageFormat::Png));
-        let request = tokio::spawn(preview(large));
+        static PERMITS: Semaphore = Semaphore::const_new(1);
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let request = tokio::spawn(decode_with(&PERMITS, move || {
+            let _ = started_tx.send(());
+            let _ = release_rx.recv();
+        }));
 
-        while DECODES.available_permits() == 2 {
-            tokio::task::yield_now().await;
-        }
+        started_rx.await.unwrap();
         request.abort();
         let _ = request.await;
+        assert_eq!(PERMITS.available_permits(), 0);
 
-        assert_eq!(DECODES.available_permits(), 1);
-        while DECODES.available_permits() < 2 {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
+        release_tx.send(()).unwrap();
+        let freed = tokio::time::timeout(std::time::Duration::from_secs(5), PERMITS.acquire())
+            .await
+            .unwrap()
+            .unwrap();
+        drop(freed);
     }
 }
