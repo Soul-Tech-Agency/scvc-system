@@ -17,6 +17,9 @@ const WINDOW: Duration = Duration::from_secs(60);
 const IPV6_NETWORK_MASK: u128 = u128::MAX << 64;
 const MAX_KEYS: usize = 100_000;
 const PRUNE_BACKOFF: Duration = Duration::from_secs(1);
+const INTROSPECT_LIMIT: usize = 600;
+const INTROSPECT_GLOBAL_LIMIT: usize = 6000;
+const AUTHORIZE_LIMIT: usize = 30;
 
 pub struct RateLimiter<K> {
     limit: usize,
@@ -127,12 +130,18 @@ fn prune_in_background<K: Eq + Hash + Send + 'static>(
 #[derive(Clone)]
 pub struct RateLimit {
     limiter: Arc<RateLimiter<IpAddr>>,
+    introspect: Arc<RateLimiter<IpAddr>>,
+    introspect_global: Arc<RateLimiter<()>>,
+    authorize: Arc<RateLimiter<IpAddr>>,
 }
 
 impl RateLimit {
     pub fn new() -> Self {
         Self {
             limiter: RateLimiter::shared(LIMIT, WINDOW),
+            introspect: RateLimiter::shared(INTROSPECT_LIMIT, WINDOW),
+            introspect_global: RateLimiter::shared(INTROSPECT_GLOBAL_LIMIT, WINDOW),
+            authorize: RateLimiter::shared(AUTHORIZE_LIMIT, WINDOW),
         }
     }
 }
@@ -163,13 +172,32 @@ fn is_company_purge(path: &str) -> bool {
 }
 
 pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: Next) -> Response {
-    if !is_limited(request.method(), request.uri().path()) {
-        return next.run(request).await;
+    let (method, path) = (request.method(), request.uri().path());
+    let ip = client_key(client_ip::of(&request).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+    let now = Instant::now();
+
+    if method == Method::POST && path == "/oauth/introspect" {
+        return if rate_limit.introspect.allow(ip, now)
+            && rate_limit.introspect_global.allow((), now)
+        {
+            next.run(request).await
+        } else {
+            error_response(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too_many_requests",
+                crate::middleware::assistant_rate_limit::TOO_MANY,
+            )
+        };
     }
+    let limiter = if method == Method::GET && path == "/oauth/authorize" {
+        &rate_limit.authorize
+    } else if is_limited(method, path) {
+        &rate_limit.limiter
+    } else {
+        return next.run(request).await;
+    };
 
-    let ip = client_ip::of(&request).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-
-    if rate_limit.limiter.allow(client_key(ip), Instant::now()) {
+    if limiter.allow(ip, now) {
         next.run(request).await
     } else {
         error_response(
@@ -474,6 +502,7 @@ mod tests {
         fn router(max_keys: usize) -> Router {
             let rate_limit = RateLimit {
                 limiter: Arc::new(RateLimiter::new(LIMIT, WINDOW).with_max_keys(max_keys)),
+                ..RateLimit::new()
             };
             Router::new()
                 .route("/auth/codes", post(|| async { "ok" }))
@@ -645,5 +674,53 @@ mod tests {
         assert!(!limiter.allow(ip("198.51.100.5"), start + Duration::from_millis(10_999)));
         assert!(!limiter.allow(ip("198.51.100.6"), start + Duration::from_secs(11)));
         assert!(limiter.allow(ip("198.51.100.7"), start + Duration::from_secs(71)));
+    }
+
+    async fn statuses(method: Method, path: &str, times: usize) -> Vec<StatusCode> {
+        use tower::ServiceExt;
+        let router = axum::Router::new()
+            .route("/oauth/introspect", axum::routing::post(|| async { "ok" }))
+            .route("/oauth/authorize", axum::routing::get(|| async { "ok" }))
+            .route("/oauth/token", axum::routing::post(|| async { "ok" }))
+            .layer(axum::middleware::from_fn_with_state(
+                RateLimit::new(),
+                limit,
+            ));
+        let mut statuses = Vec::new();
+        for _ in 0..times {
+            let request = Request::builder()
+                .method(method.clone())
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            statuses.push(router.clone().oneshot(request).await.unwrap().status());
+        }
+        statuses
+    }
+
+    #[tokio::test]
+    async fn the_introspection_takes_six_hundred_a_minute_per_ip() {
+        let statuses = statuses(Method::POST, "/oauth/introspect", 601).await;
+
+        assert!(
+            statuses[..600]
+                .iter()
+                .all(|status| *status == StatusCode::OK)
+        );
+        assert_eq!(statuses[600], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn the_authorization_takes_thirty_a_minute_per_ip_and_the_token_is_not_limited() {
+        let authorize = statuses(Method::GET, "/oauth/authorize", 31).await;
+        let token = statuses(Method::POST, "/oauth/token", 100).await;
+
+        assert!(
+            authorize[..30]
+                .iter()
+                .all(|status| *status == StatusCode::OK)
+        );
+        assert_eq!(authorize[30], StatusCode::TOO_MANY_REQUESTS);
+        assert!(token.iter().all(|status| *status == StatusCode::OK));
     }
 }

@@ -89,7 +89,18 @@ const S3_VARIABLES: [&str; 5] = [
     "S3_SECRET_ACCESS_KEY",
 ];
 
+const ASSISTANT_VARIABLES: [&str; 4] = [
+    "ASSISTANT_ISSUER_URL",
+    "APP_URL",
+    "MCP_PUBLIC_URL",
+    "MCP_INTROSPECTION_SECRET",
+];
+const DEFAULT_ASSISTANT_REDIRECT_URIS: &str =
+    "https://claude.ai/api/mcp/auth_callback,http://localhost/callback,http://127.0.0.1/callback";
+const MIN_INTROSPECTION_SECRET: usize = 32;
+
 pub struct Config {
+    pub assistant: Option<auth::AssistantSettings>,
     pub database_url: String,
     pub database_max_connections: u32,
     pub bind_address: SocketAddr,
@@ -125,6 +136,7 @@ impl Config {
         let environment = environment(&lookup)?;
         let client_ip_header = client_ip_header(&lookup)?;
         Ok(Self {
+            assistant: assistant(&lookup, environment)?,
             database_url: required(&lookup, "DATABASE_URL")?,
             database_max_connections: database_max_connections(&lookup)?,
             bind_address: bind_address(&lookup)?,
@@ -329,6 +341,46 @@ fn smtp_port(lookup: &impl Fn(&str) -> Option<String>) -> Result<u16, ConfigErro
         .ok()
         .filter(|port| *port > 0)
         .ok_or_else(|| invalid("SMTP_PORT", "expected a port such as 465 or 587"))
+}
+
+fn assistant(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+) -> Result<Option<auth::AssistantSettings>, ConfigError> {
+    if ASSISTANT_VARIABLES
+        .iter()
+        .all(|variable| optional(lookup, variable).is_none())
+    {
+        return Ok(None);
+    }
+    let url = |variable: &'static str| {
+        let value = required(lookup, variable)?;
+        if environment == Environment::Production && !is_https(&value) {
+            return Err(invalid(variable, "expected an https:// URL in production"));
+        }
+        Ok(value)
+    };
+    let introspection_secret = required(lookup, "MCP_INTROSPECTION_SECRET")?;
+    if introspection_secret.len() < MIN_INTROSPECTION_SECRET {
+        return Err(invalid(
+            "MCP_INTROSPECTION_SECRET",
+            "expected at least 32 characters, such as the output of openssl rand -base64 48",
+        ));
+    }
+    Ok(Some(auth::AssistantSettings {
+        issuer: url("ASSISTANT_ISSUER_URL")?,
+        app_url: url("APP_URL")?,
+        resource: url("MCP_PUBLIC_URL")?,
+        redirect_uris: optional(lookup, "ASSISTANT_REDIRECT_URIS")
+            .as_deref()
+            .unwrap_or(DEFAULT_ASSISTANT_REDIRECT_URIS)
+            .split(',')
+            .map(str::trim)
+            .filter(|uri| !uri.is_empty())
+            .map(str::to_string)
+            .collect(),
+        introspection_secret,
+    }))
 }
 
 fn is_https(url: &str) -> bool {
@@ -1565,5 +1617,84 @@ mod tests {
         assert!(IpRange::parse("173.245.48.0/-1").is_none());
         assert!(IpRange::parse("173.245.48.0/20/20").is_none());
         assert!(IpRange::parse("").is_none());
+    }
+
+    const SECRET: &str = "an-introspection-secret-of-at-least-32-chars";
+
+    fn assistant_variables(overrides: &[(&str, &str)]) -> HashMap<String, String> {
+        let mut all = vec![
+            ("ASSISTANT_ISSUER_URL", "https://api.example.com"),
+            ("APP_URL", "https://app.example.com"),
+            ("MCP_PUBLIC_URL", "https://mcp.example.com/mcp"),
+            ("MCP_INTROSPECTION_SECRET", SECRET),
+        ];
+        all.extend_from_slice(overrides);
+        variables(&all)
+    }
+
+    #[test]
+    fn the_assistant_is_off_without_its_variables() {
+        assert!(load(variables(&[])).unwrap().assistant.is_none());
+    }
+
+    #[test]
+    fn reads_the_assistant_with_claude_redirects_by_default() {
+        let assistant = load(assistant_variables(&[])).unwrap().assistant.unwrap();
+
+        assert_eq!(assistant.issuer, "https://api.example.com");
+        assert_eq!(assistant.app_url, "https://app.example.com");
+        assert_eq!(assistant.resource, "https://mcp.example.com/mcp");
+        assert_eq!(assistant.introspection_secret, SECRET);
+        assert_eq!(
+            assistant.redirect_uris,
+            [
+                "https://claude.ai/api/mcp/auth_callback",
+                "http://localhost/callback",
+                "http://127.0.0.1/callback",
+            ]
+        );
+        let custom = load(assistant_variables(&[(
+            "ASSISTANT_REDIRECT_URIS",
+            " https://claude.ai/api/mcp/auth_callback , ",
+        )]))
+        .unwrap()
+        .assistant
+        .unwrap();
+        assert_eq!(
+            custom.redirect_uris,
+            ["https://claude.ai/api/mcp/auth_callback"]
+        );
+    }
+
+    #[test]
+    fn a_partial_assistant_stops_the_startup() {
+        let mut variables = assistant_variables(&[]);
+        variables.remove("APP_URL");
+
+        assert_eq!(load(variables).err(), Some(ConfigError::Missing("APP_URL")));
+    }
+
+    #[test]
+    fn the_assistant_needs_a_long_secret_and_https_in_production() {
+        assert_eq!(
+            match load(assistant_variables(&[(
+                "MCP_INTROSPECTION_SECRET",
+                "short"
+            )])) {
+                Err(ConfigError::Invalid { variable, .. }) => Some(variable),
+                _ => None,
+            },
+            Some("MCP_INTROSPECTION_SECRET")
+        );
+        assert_eq!(
+            match load(assistant_variables(&[(
+                "MCP_PUBLIC_URL",
+                "http://mcp.example.com/mcp"
+            )])) {
+                Err(ConfigError::Invalid { variable, .. }) => Some(variable),
+                _ => None,
+            },
+            Some("MCP_PUBLIC_URL")
+        );
     }
 }

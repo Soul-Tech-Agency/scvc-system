@@ -14,6 +14,7 @@ pub use s3_file_storage::{S3FileStorage, S3Settings};
 pub struct Gateways {
     pub file_storage: Arc<dyn shared_kernel::storage::FileStorage>,
     pub fiscal: Option<fiscal::FiscalGateways>,
+    pub client_metadata: Arc<dyn auth::ClientMetadataGateway>,
 }
 
 impl Gateways {
@@ -24,6 +25,10 @@ impl Gateways {
                 config.environment,
                 fiscal::FiscalGateways::new(config.certificate_key),
             )?,
+            client_metadata: Arc::new(
+                auth::HttpClientMetadataGateway::new()
+                    .map_err(|error| crate::gateway_setup("ASSISTANT_*", &error))?,
+            ),
         })
     }
 }

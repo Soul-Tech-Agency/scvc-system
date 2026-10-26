@@ -2,15 +2,53 @@ use std::collections::BTreeSet;
 
 use axum::extract::{Request, State};
 use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE};
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::{HeaderMap, HeaderValue, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use sha2::{Digest, Sha256};
 use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
+use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 const SESSION_COOKIE: &str = "session";
 const CLEARED_SESSION_COOKIE: &str = "session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
+const ASSISTANT_TOKEN_PREFIX: &str = "sca_";
+const MCP_SECRET_HEADER: &str = "x-mcp-secret";
+const INTROSPECTION_PATH: &str = "/oauth/introspect";
+
+#[derive(Clone)]
+pub struct Authenticate {
+    pool: PgPool,
+    assistant: Option<AssistantGate>,
+}
+
+#[derive(Clone)]
+struct AssistantGate {
+    secret_hash: [u8; 32],
+    resource: String,
+}
+
+impl Authenticate {
+    pub fn new(pool: PgPool, assistant: Option<&auth::AssistantSettings>) -> Self {
+        Self {
+            pool,
+            assistant: assistant.map(|settings| AssistantGate {
+                secret_hash: Sha256::digest(settings.introspection_secret.as_bytes()).into(),
+                resource: settings.resource.clone(),
+            }),
+        }
+    }
+}
+
+impl AssistantGate {
+    fn admits(&self, headers: &HeaderMap) -> bool {
+        headers.get(MCP_SECRET_HEADER).is_some_and(|value| {
+            let hash: [u8; 32] = Sha256::digest(value.as_bytes()).into();
+            bool::from(hash.ct_eq(&self.secret_hash))
+        })
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Identity {
@@ -24,6 +62,12 @@ pub enum Identity {
         company_id: Uuid,
         permissions: BTreeSet<String>,
     },
+    Assistant {
+        user_id: Uuid,
+        company_id: Uuid,
+        connection_id: Uuid,
+        permissions: BTreeSet<String>,
+    },
 }
 
 enum Credential<'a> {
@@ -33,14 +77,26 @@ enum Credential<'a> {
 }
 
 pub async fn authenticate(
-    State(pool): State<PgPool>,
+    State(state): State<Authenticate>,
     mut request: Request,
     next: Next,
 ) -> Response {
+    let pool = &state.pool;
+    let introspection =
+        request.method() == Method::POST && request.uri().path() == INTROSPECTION_PATH;
     let identity = match credential(request.headers()) {
         Credential::None => Ok(Some(Identity::Anonymous)),
-        Credential::Key(key) => by_key(&pool, key).await,
-        Credential::Session(token) => match by_session(&pool, token).await {
+        Credential::Key(_) if introspection => Ok(Some(Identity::Anonymous)),
+        Credential::Key(token) if token.starts_with(ASSISTANT_TOKEN_PREFIX) => {
+            match &state.assistant {
+                Some(gate) if gate.admits(request.headers()) => {
+                    by_assistant_token(pool, gate, token).await
+                }
+                _ => Ok(None),
+            }
+        }
+        Credential::Key(key) => by_key(pool, key).await,
+        Credential::Session(token) => match by_session(pool, token).await {
             Ok(None) => return expired_session(),
             other => other,
         },
@@ -87,6 +143,22 @@ async fn by_key(pool: &PgPool, key: &str) -> Result<Option<Identity>, Repository
             key_id: key.key_id,
             company_id: key.company_id,
             permissions: key.permissions,
+        }))
+}
+
+async fn by_assistant_token(
+    pool: &PgPool,
+    gate: &AssistantGate,
+    token: &str,
+) -> Result<Option<Identity>, RepositoryError> {
+    Ok(auth::authenticate_assistant_token(pool, token)
+        .await?
+        .filter(|identity| identity.resource == gate.resource)
+        .map(|identity| Identity::Assistant {
+            user_id: identity.user_id,
+            company_id: identity.company_id,
+            connection_id: identity.connection_id,
+            permissions: identity.permissions,
         }))
 }
 

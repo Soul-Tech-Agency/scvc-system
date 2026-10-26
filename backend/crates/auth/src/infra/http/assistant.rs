@@ -84,6 +84,7 @@ pub struct AuthorizationServerMetadata {
     tag = "auth",
     responses(
         (status = 200, description = "OAuth 2.1 authorization server metadata (RFC 8414) for the AI assistant", body = AuthorizationServerMetadata),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn metadata(State(usecases): AssistantState) -> Json<AuthorizationServerMetadata> {
@@ -129,6 +130,7 @@ pub struct AuthorizeQuery {
     responses(
         (status = 303, description = "To the consent page (`/conectar-assistente?request=...`); to it with `request=invalid` when the client or its redirect is not trusted; or back to the client's redirect with `error` when a parameter is wrong"),
         (status = 400, description = "Malformed query (`bad_request`)", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -376,6 +378,7 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         (status = 200, description = "RFC 7662: `active` with the member (`sub`), company, connection, scope, and audience (`aud`, the MCP server's URL) of a live access token; only `active: false` otherwise. Each call counts as the connection's last use (written at most once a minute)", body = IntrospectionBody,
             headers(("Cache-Control" = String, description = "`no-store`"))),
         (status = 401, description = "Missing or wrong introspection secret (`unauthenticated`)", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -470,6 +473,7 @@ fn redirect_host(uri: &str) -> String {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a user (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request, or it expired (10 minutes) or was already decided (`not_found`)", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -544,6 +548,7 @@ pub struct RedirectBody {
         (status = 404, description = "No such request, or it expired or was already decided (`not_found`)", body = ErrorBody),
         (status = 409, description = "The owner has not enabled the assistant in that company (`assistant_disabled`), or the request was decided at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "A scope the request did not ask (`invalid`, field `scope`)", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -579,6 +584,7 @@ pub async fn consent(
         (status = 403, description = "Not a user (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request, or it expired or was already decided (`not_found`)", body = ErrorBody),
         (status = 409, description = "The request was decided at the same time (`conflict`)", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

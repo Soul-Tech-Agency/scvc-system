@@ -1,5 +1,5 @@
 use axum::extract::{Request, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use shared_kernel::http::{ActorUse, CompanyRejection};
@@ -35,6 +35,7 @@ enum ActiveCompany {
 
 enum Rejection {
     KeyWithoutCompany,
+    AssistantRevoked,
     Repository(RepositoryError),
 }
 
@@ -47,7 +48,9 @@ impl From<RepositoryError> for Rejection {
 impl IntoResponse for Rejection {
     fn into_response(self) -> Response {
         match self {
-            Rejection::KeyWithoutCompany => UseCaseError::Unauthenticated.into_response(),
+            Rejection::KeyWithoutCompany | Rejection::AssistantRevoked => {
+                UseCaseError::Unauthenticated.into_response()
+            }
             Rejection::Repository(error) => UseCaseError::Repository(error).into_response(),
         }
     }
@@ -60,15 +63,31 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
         .get::<Identity>()
         .cloned()
         .unwrap_or(Identity::Anonymous);
-    let caller = Caller::new(request_id, caller_kind(&identity));
+    let caller = match &identity {
+        Identity::Assistant { connection_id, .. } => {
+            Caller::new(request_id, caller_kind(&identity))
+                .with_assistant_connection(*connection_id)
+        }
+        _ => Caller::new(request_id, caller_kind(&identity)),
+    };
     let slot = request.extensions().get::<RecordSlot>().cloned();
     let record = |company: RecordedCompany| {
         if let Some(slot) = &slot {
             slot.fill(&caller, company);
         }
     };
-    if let Identity::Integration { company_id, .. } = &identity {
+    if let Identity::Integration { company_id, .. } | Identity::Assistant { company_id, .. } =
+        &identity
+    {
         record(RecordedCompany::Always(*company_id));
+    }
+
+    if matches!(identity, Identity::Assistant { .. })
+        && !matches!(*request.method(), Method::GET | Method::HEAD)
+    {
+        let mut response = UseCaseError::Forbidden("assistant").into_response();
+        response.extensions_mut().insert(caller);
+        return response;
     }
 
     if let Some(ip) = client_ip::of(&request) {
@@ -127,7 +146,9 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
 fn caller_kind(identity: &Identity) -> CallerKind {
     match identity {
         Identity::Anonymous => CallerKind::Anonymous,
-        Identity::User { user_id, .. } => CallerKind::User(*user_id),
+        Identity::User { user_id, .. } | Identity::Assistant { user_id, .. } => {
+            CallerKind::User(*user_id)
+        }
         Identity::Integration { key_id, .. } => CallerKind::Integration(*key_id),
     }
 }
@@ -177,6 +198,47 @@ async fn active_company(
                 company.kind,
             ))
         }
+        Identity::Assistant {
+            user_id,
+            company_id,
+            connection_id,
+            permissions,
+        } => {
+            let Some(membership) = party::find_membership(pool, *company_id, *user_id).await?
+            else {
+                revoke(pool, request_id, *company_id, *connection_id).await;
+                return Err(Rejection::AssistantRevoked);
+            };
+            let enabled = party::find_assistant_companies(pool, *user_id)
+                .await?
+                .iter()
+                .any(|company| company.company_id == *company_id && company.assistant_enabled);
+            if !enabled {
+                return Err(Rejection::AssistantRevoked);
+            }
+            let permissions = if membership.owner {
+                permissions.clone()
+            } else {
+                membership
+                    .permissions
+                    .intersection(permissions)
+                    .cloned()
+                    .collect()
+            };
+            Ok(ActiveCompany::Resolved(
+                Actor::user(request_id, *user_id, *company_id, false, permissions)
+                    .with_assistant_connection(*connection_id),
+                membership.company_kind,
+            ))
+        }
+    }
+}
+
+async fn revoke(pool: &PgPool, request_id: Option<Uuid>, company_id: Uuid, connection_id: Uuid) {
+    if let Err(error) =
+        auth::revoke_assistant_connection(pool.clone(), request_id, company_id, connection_id).await
+    {
+        tracing::error!(%connection_id, %error, "assistant connection not revoked");
     }
 }
 

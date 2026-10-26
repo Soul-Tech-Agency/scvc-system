@@ -42,6 +42,11 @@ const READ_PERMISSIONS: &[&str] = &[
     "drying_cost:read",
     "dryer:read",
     "drying_shift:read",
+    "receiving_capacity:read",
+    "field:read",
+    "field_application:read",
+    "field_harvest:read",
+    "field_cost:read",
 ];
 
 pub const NEVER_GRANTED: &[&str] = &[

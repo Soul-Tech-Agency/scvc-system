@@ -83,7 +83,7 @@ Actions: `auth.assistant_authorization.register|allow|deny`, `auth.assistant_con
 | `GET /assistant-connections?view=own\|company` | the `Actor` | `{ data: [{ id, client_name, user_id, scope, created_at, last_used_at, revoked_at }], meta }` |
 | `DELETE /assistant-connections/{id}` | the `Actor` | the connection, revoked |
 
-- The `/oauth/*` routes are outside `/auth/*` on purpose: Claude's servers call them from shared IPs, so the per-IP limit of `/auth/*` must not count them, and they carry no cookie (no CSRF). A per-IP limit of its own on `GET /oauth/authorize` belongs to `app` (S3).
+- The `/oauth/*` routes are outside `/auth/*` on purpose: Claude's servers call them from shared IPs, so the per-IP limit of `/auth/*` must not count them, and they carry no cookie (no CSRF). `app` limits `GET /oauth/authorize` to 30 per minute per IP and `POST /oauth/introspect` to 600 per minute per IP and 6,000 overall (see Rate limit in `app/docs/middleware.md`).
 - The connections list gives `user_id`, not the name; the owner's screen names members from `GET /members`.
 
 ## Errors
