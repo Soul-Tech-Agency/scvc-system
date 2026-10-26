@@ -159,4 +159,32 @@ mod tests {
             Err(UseCaseError::Forbidden("field:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn another_companys_planting_is_not_found() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 10_000);
+        let planting = world.planting(&field, &world.soybean());
+
+        let result = UpdatePlantingUseCase::new(world.planting_deps())
+            .handle(
+                &world.stranger(),
+                UpdatePlantingRequest {
+                    planted_area_m2: Some(5_000),
+                    ..request(planting.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("planting"))));
+        assert_eq!(
+            world
+                .store
+                .planting(planting.id())
+                .unwrap()
+                .planted_area_m2(),
+            10_000
+        );
+        assert!(world.store.actions().is_empty());
+    }
 }

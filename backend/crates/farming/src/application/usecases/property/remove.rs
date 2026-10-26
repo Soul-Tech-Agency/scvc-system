@@ -104,4 +104,20 @@ mod tests {
             Err(UseCaseError::Forbidden("field:delete"))
         ));
     }
+
+    #[tokio::test]
+    async fn another_companys_property_is_not_found() {
+        let world = World::new();
+        let parauna = world.property("Paraúna");
+
+        let result = RemovePropertyUseCase::new(world.store.clone())
+            .handle(
+                &world.stranger(),
+                RemovePropertyRequest { id: parauna.id() },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("property"))));
+        assert!(world.store.actions().is_empty());
+    }
 }

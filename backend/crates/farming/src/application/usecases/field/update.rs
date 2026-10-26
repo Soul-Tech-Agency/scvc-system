@@ -242,4 +242,23 @@ mod tests {
             Err(UseCaseError::Forbidden("field:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn another_companys_field_is_not_found() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 10_000);
+
+        let result = usecase(&world)
+            .handle(
+                &world.stranger(),
+                UpdateFieldRequest {
+                    area_m2: Some(20_000),
+                    ..request(field.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::NotFound("field"))));
+        assert!(world.store.actions().is_empty());
+    }
 }
