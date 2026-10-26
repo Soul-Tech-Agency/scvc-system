@@ -1473,10 +1473,20 @@ async fn seed(pool: &PgPool) -> Ids {
         pool,
         sqlx::query(
             "INSERT INTO finance.settings
-               (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack)
-             VALUES ($1, 1000, 250)",
+               (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
+                buyer_payment_business_days, producer_payment_business_days)
+             VALUES ($1, 1000, 250, 2, 3)",
         )
         .bind(s.company),
+    )
+    .await;
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.settings_shareholders (company_id, partner_id) VALUES ($1, $2)",
+        )
+        .bind(s.company)
+        .bind(s.producer),
     )
     .await;
     s
@@ -1532,7 +1542,9 @@ const FREIGHTS_HEADER: &str = "Id;Id do ticket;Id da transportadora;Condição d
                                Valor do frete;Vencimento;Valor informado pela transportadora;\
                                Criado em;Removido em";
 const SETTINGS_HEADER: &str = "Id da companhia;Acréscimo na compra para retirada (por saca);\
-                               Taxa de secagem e limpeza (por saca)";
+                               Taxa de secagem e limpeza (por saca);\
+                               Prazo do comprador (dias úteis);Prazo do produtor (dias úteis)";
+const SHAREHOLDERS_HEADER: &str = "Id do sócio";
 const WITHHOLDING_TAXES_HEADER: &str = "Id;Nome;Percentual;Retido por padrão;Ativo;\
                                         Id do favorecido;Dia de vencimento;Criado em;Removido em";
 const PRODUCER_WITHHOLDINGS_HEADER: &str = "Id do produtor;Id do imposto;Retido";
@@ -1550,7 +1562,7 @@ const CONTRACT_QUALITY_ITEMS_HEADER: &str =
 const EMPLOYEE_PAYMENTS_HEADER: &str = "Id;Id do funcionário;Tipo;Mês de referência;Valor;Dias;\
                                         Vencimento;Id da categoria;Observações;Situação;Criado em";
 
-fn headers() -> [(&'static str, &'static str); 28] {
+fn headers() -> [(&'static str, &'static str); 29] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1601,6 +1613,7 @@ fn headers() -> [(&'static str, &'static str); 28] {
             "financeiro/pagamentos_a_funcionarios.csv",
             EMPLOYEE_PAYMENTS_HEADER,
         ),
+        ("financeiro/socios.csv", SHAREHOLDERS_HEADER),
     ]
 }
 
@@ -1611,7 +1624,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 28] = [
+    let rows: [Vec<String>; 29] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -1833,7 +1846,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.fixed, s.carrier
             ),
         ],
-        vec![format!("{};10,00;2,50", s.company)],
+        vec![format!("{};10,00;2,50;2;3", s.company)],
         vec![
             format!(
                 "{};Funrural;1,63;Sim;Sim;{};20;01/03/2026 09:00;",
@@ -1903,6 +1916,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.canceled_salary, s.employee, s.energy
             ),
         ],
+        vec![s.producer.to_string()],
     ];
     headers()
         .into_iter()
@@ -2079,7 +2093,12 @@ async fn exports_the_freights_with_their_payment_and_the_removed_ones(pool: PgPo
 async fn exports_the_settings(pool: PgPool) {
     let (company, _) = scenario(&pool).await;
 
-    assert_files(&pool, &company, &["financeiro/configuracoes.csv"]).await;
+    assert_files(
+        &pool,
+        &company,
+        &["financeiro/configuracoes.csv", "financeiro/socios.csv"],
+    )
+    .await;
 }
 
 #[sqlx::test(migrations = false)]
@@ -2124,7 +2143,7 @@ async fn a_company_without_finance_data_gets_its_header_only_files_and_the_defau
             .map(|(path, header)| {
                 let mut lines = vec![header.to_string()];
                 if path == "financeiro/configuracoes.csv" {
-                    lines.push(format!("{company};10,00;"));
+                    lines.push(format!("{company};10,00;;;"));
                 }
                 (path.to_string(), csv(&lines))
             })
@@ -2156,7 +2175,10 @@ async fn a_company_that_never_saved_its_settings_exports_what_get_answers(pool: 
     );
     assert_eq!(
         file(&files, "financeiro/configuracoes.csv"),
-        with_header(SETTINGS_HEADER, vec![format!("{};10,00;", company.company)])
+        with_header(
+            SETTINGS_HEADER,
+            vec![format!("{};10,00;;;", company.company)]
+        )
     );
 }
 

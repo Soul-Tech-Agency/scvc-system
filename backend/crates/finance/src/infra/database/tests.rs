@@ -873,6 +873,63 @@ async fn a_settings_change_read_before_another_keeps_the_field_the_other_changed
 }
 
 #[sqlx::test(migrations = false)]
+async fn stores_the_shareholders_and_the_payment_terms_and_a_change_of_one_keeps_the_other(
+    pool: PgPool,
+) {
+    use crate::enterprise::entities::settings::Settings;
+
+    let pg = Pg::new(&pool).await;
+    let (marco, carlito) = (Uuid::now_v7(), Uuid::now_v7());
+    let read = Settings::defaults(pg.company_id());
+    let mut partners = read.clone();
+    partners.set_shareholders(vec![marco, carlito]);
+    let mut terms = read.clone();
+    terms.set_buyer_payment_days(Some(2)).unwrap();
+    terms.set_producer_payment_days(Some(3)).unwrap();
+
+    for after in [partners, terms] {
+        let mut changes = pg.audited(pg.company_id());
+        changes.settings = Some(SettingsChange {
+            before: read.clone(),
+            after,
+        });
+        pg.save(changes).await;
+    }
+    let stored = pg.repositories.settings.get(pg.company_id()).await.unwrap();
+    let mut only_marco = stored.clone();
+    only_marco.set_shareholders(vec![marco]);
+    only_marco.set_buyer_payment_days(None).unwrap();
+    let mut changes = pg.audited(pg.company_id());
+    changes.settings = Some(SettingsChange {
+        before: stored.clone(),
+        after: only_marco,
+    });
+    pg.save(changes).await;
+    let changed = pg.repositories.settings.get(pg.company_id()).await.unwrap();
+    let elsewhere = pg.repositories.settings.get(Uuid::now_v7()).await.unwrap();
+
+    let mut both = vec![marco, carlito];
+    both.sort();
+    assert_eq!(stored.shareholder_ids(), both);
+    assert_eq!(
+        (
+            stored.buyer_payment_business_days(),
+            stored.producer_payment_business_days()
+        ),
+        (Some(2), Some(3))
+    );
+    assert_eq!(changed.shareholder_ids(), [marco]);
+    assert_eq!(
+        (
+            changed.buyer_payment_business_days(),
+            changed.producer_payment_business_days()
+        ),
+        (None, Some(3))
+    );
+    assert!(elsewhere.shareholder_ids().is_empty());
+}
+
+#[sqlx::test(migrations = false)]
 async fn two_settings_updates_of_different_fields_at_the_same_time_both_land(pool: PgPool) {
     use crate::application::usecases::settings::update::{
         UpdateSettingsRequest, UpdateSettingsUseCase,
@@ -889,6 +946,9 @@ async fn two_settings_updates_of_different_fields_at_the_same_time_both_land(poo
                 UpdateSettingsRequest {
                     withdrawal_markup_per_sack: Some(2_000 + round),
                     drying_cleaning_fee_per_sack: None,
+                    shareholder_ids: None,
+                    buyer_payment_business_days: None,
+                    producer_payment_business_days: None,
                 }
             ),
             update.handle(
@@ -896,6 +956,9 @@ async fn two_settings_updates_of_different_fields_at_the_same_time_both_land(poo
                 UpdateSettingsRequest {
                     withdrawal_markup_per_sack: None,
                     drying_cleaning_fee_per_sack: Some(300 + round),
+                    shareholder_ids: None,
+                    buyer_payment_business_days: None,
+                    producer_payment_business_days: None,
                 }
             ),
         );
@@ -1493,7 +1556,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 33] = [
+    const TABLES: [&str; 34] = [
         "brokerages",
         "commissions",
         "withholding_taxes",
@@ -1509,6 +1572,7 @@ mod purge_and_defaults {
         "settlements",
         "board_prices",
         "settings",
+        "settings_shareholders",
         "contracts",
         "fixations",
         "contract_links",
@@ -1646,6 +1710,7 @@ mod purge_and_defaults {
         changes.board_prices.push(lousa.clone());
         let mut settings = Settings::defaults(company_id);
         settings.set_drying_cleaning_fee(350).unwrap();
+        settings.set_shareholders(vec![producer, buyer]);
         changes.settings = Some(SettingsChange {
             before: Settings::defaults(company_id),
             after: settings,

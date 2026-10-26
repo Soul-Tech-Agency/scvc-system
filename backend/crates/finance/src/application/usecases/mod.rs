@@ -19,6 +19,7 @@ pub mod producer_withholding;
 pub mod purchase;
 pub mod purchase_withholding;
 pub mod quality_standard;
+pub mod receiving_capacity;
 pub mod sale;
 pub mod settings;
 pub mod settlement;

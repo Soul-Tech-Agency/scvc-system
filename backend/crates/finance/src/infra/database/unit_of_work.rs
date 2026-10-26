@@ -525,23 +525,48 @@ async fn write_settings(
     let (before, after) = (&change.before, &change.after);
     sqlx::query(
         "INSERT INTO finance.settings
-           (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack)
-         VALUES ($1, $2, $3)
+           (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
+            buyer_payment_business_days, producer_payment_business_days)
+         VALUES ($1, $2, $3, $6, $7)
          ON CONFLICT (company_id) DO UPDATE
          SET withdrawal_markup_per_sack = CASE WHEN $4
                THEN EXCLUDED.withdrawal_markup_per_sack
                ELSE finance.settings.withdrawal_markup_per_sack END,
              drying_cleaning_fee_per_sack = CASE WHEN $5
                THEN EXCLUDED.drying_cleaning_fee_per_sack
-               ELSE finance.settings.drying_cleaning_fee_per_sack END",
+               ELSE finance.settings.drying_cleaning_fee_per_sack END,
+             buyer_payment_business_days = CASE WHEN $8
+               THEN EXCLUDED.buyer_payment_business_days
+               ELSE finance.settings.buyer_payment_business_days END,
+             producer_payment_business_days = CASE WHEN $9
+               THEN EXCLUDED.producer_payment_business_days
+               ELSE finance.settings.producer_payment_business_days END",
     )
     .bind(after.company_id())
     .bind(after.withdrawal_markup_per_sack())
     .bind(after.drying_cleaning_fee_per_sack())
     .bind(before.withdrawal_markup_per_sack() != after.withdrawal_markup_per_sack())
     .bind(before.drying_cleaning_fee_per_sack() != after.drying_cleaning_fee_per_sack())
+    .bind(after.buyer_payment_business_days())
+    .bind(after.producer_payment_business_days())
+    .bind(before.buyer_payment_business_days() != after.buyer_payment_business_days())
+    .bind(before.producer_payment_business_days() != after.producer_payment_business_days())
     .execute(&mut *conn)
     .await?;
+    if before.shareholder_ids() != after.shareholder_ids() {
+        sqlx::query("DELETE FROM finance.settings_shareholders WHERE company_id = $1")
+            .bind(after.company_id())
+            .execute(&mut *conn)
+            .await?;
+        sqlx::query(
+            "INSERT INTO finance.settings_shareholders (company_id, partner_id)
+             SELECT $1, UNNEST($2::uuid[])",
+        )
+        .bind(after.company_id())
+        .bind(after.shareholder_ids())
+        .execute(&mut *conn)
+        .await?;
+    }
     Ok(())
 }
 

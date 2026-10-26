@@ -28,7 +28,7 @@ One per company. Until the owner first changes it, `get` answers the defaults (b
 | company_id | `Uuid` | the primary key |
 | withdrawal_markup_per_sack | `i64` | cents, greater than or equal to 0; what a producer pays above the lousa for grain he buys to withdraw; default `1000` (R$ 10,00) |
 | drying_cleaning_fee_per_sack | `Option<i64>` | cents, greater than or equal to 0; the default drying and cleaning fee of a withdrawal; while it isn't set, withdrawals wait as `Pending` |
-| shareholder_ids | `Vec<Uuid>` | the sócios: partners of the company (`PartnerDirectory.exists`) whose grain is the house's, like the company's own: it never counts as third parties' (see `docs/receiving-capacity.md` and `docs/harvest-position.md`); a repeated id is kept once; default empty |
+| shareholder_ids | `Vec<Uuid>` | the sócios: partners of the company (`PartnerDirectory.exists`) whose grain is the house's, like the company's own: it never counts as third parties' (see `docs/receiving-capacity.md` and `docs/harvest-position.md`); a repeated id is kept once; at most 50 (more answers 422 `invalid` on `shareholder_ids`, "Informe no máximo 50 sócios."); default empty |
 | buyer_payment_business_days | `Option<i32>` | the business days buyers take to pay the company; 0 to 365; default unset; only for the receiving capacity's terms |
 | producer_payment_business_days | `Option<i32>` | the business days the company takes to pay producers; the same rules |
 
@@ -43,7 +43,7 @@ One per company. Until the owner first changes it, `get` answers the defaults (b
 | board price update | — | not exposed: a new price is a new entry |
 | board price remove | owner or `board_price:delete` | only an entry no purchase or sale used (`board_price_in_use`); a hard delete |
 | settings get | any member of the company | |
-| settings update | owner only | writes only the fields the request changes, so two updates of different fields at the same time both land; setting `drying_cleaning_fee_per_sack` values the `Pending` withdrawals; `shareholder_ids` is sent whole (`[]` empties it), and a partner that doesn't exist in the company answers 404 `not_found`; `null` clears a payment term; answers the settings as stored after the change |
+| settings update | owner only | writes only the fields the request changes, so two updates of different fields at the same time both land; setting `drying_cleaning_fee_per_sack` values the `Pending` withdrawals; `shareholder_ids` is sent whole (`[]` empties it), and a partner that doesn't exist in the company answers 404 `not_found` (the new ids are checked with one `PartnerDirectory.names` call); `null` clears a payment term; answers the settings as stored after the change |
 
 ### Routes
 
