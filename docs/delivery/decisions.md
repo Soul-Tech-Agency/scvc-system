@@ -84,3 +84,4 @@ Append-only log of user decisions.
 - **Before the frontend hides anything:** run a query for farms with lousa, grain purchases or withdrawals recorded, and whether they affect balances or accounts; if any exist, tell the user before hiding.
 - Restrict on the screens only for now; the PO records that the permission matrix must also be enforced in the API later.
 - **PROVISÓRIA (Maestro): the farm's harvest position** sums every page of GET /contracts in the frontend (a backend total only if it gets slow), and "Vendido em contrato" counts every sale contract not removed, closed ones included.
+- **PROVISÓRIA (Maestro): #58 slice 2 (the farm's harvest position) waits for #39 slice 4** (harvest records and GET /farming/reports/harvest, which exist only in the docs); no partial page without "Produzido".
