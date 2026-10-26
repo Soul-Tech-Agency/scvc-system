@@ -55,4 +55,13 @@ Append-only log of user decisions.
 - **Payment terms exclude national holidays.** Reverses the provisional "holidays count as business days".
 - **Before any new item:** e2e and an independent Code Reviewer on every delivery of the night, starting with weighing and fiscal; fix the 2 fiscal flaky tests without ignoring them.
 - **User approved every recommendation (2026-10-26, morning):** #46 proof by the WhatsApp code, first confirmation wins; no per-CPF cap (phone and IP limits only); an e-mail channel on a claim is refused with the message; **DB approval: the unique index on party.users.document covers only confirmed users** (or claims stored elsewhere, dev decides); payment terms skip national holidays including the movable bank holidays (Carnival Mon/Tue, Good Friday, Corpus Christi); every planting purge is a soft delete; the money cap doesn't apply to values imported from documents (NF-e XML totals); the drying boundary slot stays on both shifts; **DB approval: drop the legacy weighing.tickets.final_weight_kg in a later migration**; **rename the #32 finance migration 20261027120000 to a real timestamp before release** (not applied anywhere yet).
-- **PROVISÓRIA: upload speed floor per kind** — photos 16 KB/s per 30 s window (10 MB fits in 10 min), videos 128 KB/s (60 MB fits). Reason: one floor for both cut photos on weak farm connections.
+- **PROVISÓRIA: upload speed floor per kind** — photos 18 KiB/s per 30 s window (10 MiB fits in 10 min; 16 was a miscalculation), videos 128 KB/s (60 MB fits). Reason: one floor for both cut photos on weak farm connections.
+
+## 2026-10-26 (afternoon, user): MCP assistant (#57)
+
+- Approved the spec's 10 recommendations and the ADR's technical ones, with these changes:
+- **A1** separate MCP server; **A2** only Claude as a client at first.
+- **A3** batch writes in two calls: a preview tool returns the diff and a short-lived (10 min), single-use confirmation token bound to the hash of the exact batch, the member and the company; the write tool accepts only that token and refuses a changed batch, an expired or a used token. So nothing is written without the preview, even with "always allow" in Claude. No removals in slice 2; everything audited "via assistente" and reversible.
+- **A4** limits 60 calls/min, 300 writes/h, 100 items/batch, applied per member AND per company.
+- **A5** the owner's notice doesn't cover employees' personal data (HR, time clock): the owner can't consent for third parties. Until a lawyer confirms the LGPD art. 33 basis (likely the ANPD Resolution CD/ANPD nº 19/2024 standard clauses in the vendor contract), the HR and time clock modules stay out of the assistant's scope. The notice stays for the rest; the legal pending item goes in the ADR.
+- **Time sheet:** "Ajustado por" shows "{nome} (via assistente)" (labor record: what the employee sees must match the audit), when HR and time clock enter the scope.
