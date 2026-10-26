@@ -41,14 +41,16 @@ async fn lock_employee(
 
 async fn check_closed_months(
     conn: &mut PgConnection,
+    company_id: Uuid,
     employee_id: Uuid,
     expected: &[Month],
 ) -> Result<(), RepositoryError> {
     let stored: Vec<chrono::NaiveDate> = sqlx::query_scalar(
         "SELECT month FROM staff.time_sheet_closings
-         WHERE employee_id = $1 AND reopened_at IS NULL
+         WHERE company_id = $1 AND employee_id = $2 AND reopened_at IS NULL
          ORDER BY month",
     )
+    .bind(company_id)
     .bind(employee_id)
     .fetch_all(&mut *conn)
     .await?;

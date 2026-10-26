@@ -293,7 +293,7 @@ impl TimePunchRepository for PgTimePunchRepository {
         let mut tx = self.pool.begin().await?;
         lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
         if let Some(months) = closed_months {
-            check_closed_months(&mut tx, punch.employee_id(), months).await?;
+            check_closed_months(&mut tx, punch.company_id(), punch.employee_id(), months).await?;
         }
         sqlx::query(
             "INSERT INTO staff.time_punches
@@ -327,7 +327,13 @@ impl TimePunchRepository for PgTimePunchRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
-        check_closed_months(&mut tx, punch.employee_id(), closed_months).await?;
+        check_closed_months(
+            &mut tx,
+            punch.company_id(),
+            punch.employee_id(),
+            closed_months,
+        )
+        .await?;
         let updated = sqlx::query(
             "UPDATE staff.time_punches
              SET punched_at = $3, disregarded = $4, version = version + 1

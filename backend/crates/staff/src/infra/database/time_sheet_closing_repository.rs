@@ -262,6 +262,52 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_closing_of_another_company_does_not_count_for_the_punch(pool: PgPool) {
+        migrate(&pool).await;
+        let world = World::new();
+        PgEmployeeRepository::new(pool.clone())
+            .register(&world.jose, &action(world.jose.id()))
+            .await
+            .unwrap();
+        let closing = october(&world);
+        sqlx::query(
+            "INSERT INTO staff.time_sheet_closings
+               (id, company_id, employee_id, month, signed_on, closed_by, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(world.jose.id())
+        .bind(closing.month().first_day())
+        .bind(closing.signed_on())
+        .bind(closing.closed_by())
+        .bind(closing.created_at())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let punch = crate::enterprise::entities::time_punch::TimePunch::restore(
+            crate::enterprise::entities::time_punch::TimePunchRecord {
+                id: Uuid::now_v7(),
+                company_id: world.company_id,
+                employee_id: world.jose.id(),
+                punched_at: closing.created_at(),
+                origin: crate::enterprise::value_objects::punch_origin::PunchOrigin::Employee,
+                disregarded: false,
+                version: 1,
+                created_at: closing.created_at(),
+            },
+        )
+        .unwrap();
+
+        let result =
+            crate::infra::database::time_punch_repository::PgTimePunchRepository::new(pool.clone())
+                .register(&punch, None, Some(&[][..]), &action(punch.id()))
+                .await;
+
+        assert!(result.is_ok());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn one_open_closing_per_month_and_a_reopened_one_frees_it(pool: PgPool) {
         migrate(&pool).await;
         let world = World::new();
