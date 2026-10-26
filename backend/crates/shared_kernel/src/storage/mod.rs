@@ -39,6 +39,21 @@ pub trait FileStorage: Send + Sync {
     async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError>;
 }
 
+pub fn check_key(key: &str) -> Result<(), UseCaseError> {
+    let valid = key.split('/').all(|segment| {
+        !matches!(segment, "" | "." | "..")
+            && segment
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    });
+    if valid {
+        return Ok(());
+    }
+    Err(UseCaseError::Repository(RepositoryError::Unexpected(
+        "a storage key is slash-separated segments of letters, digits, '-', '_', and '.', never '.' or '..'".into(),
+    )))
+}
+
 pub fn check_company_folder(prefix: &str) -> Result<(), UseCaseError> {
     if crate::file_key::is_company_folder(prefix) {
         return Ok(());
@@ -51,6 +66,33 @@ pub fn check_company_folder(prefix: &str) -> Result<(), UseCaseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_is_safe_segments_and_never_leaves_its_folder() {
+        assert!(check_key("tasks/0192f1c2-7a3b/file_1.zip").is_ok());
+        for key in [
+            "",
+            "/a",
+            "a/",
+            "a//b",
+            "../other/x",
+            "a/./b",
+            "a/../b",
+            "a\\b",
+            "a b",
+            "a?b",
+            "a%2e%2e/b",
+            "á",
+        ] {
+            assert!(
+                matches!(
+                    check_key(key),
+                    Err(UseCaseError::Repository(RepositoryError::Unexpected(_)))
+                ),
+                "{key}"
+            );
+        }
+    }
 
     #[test]
     fn only_a_company_folder_may_be_deleted_by_prefix() {

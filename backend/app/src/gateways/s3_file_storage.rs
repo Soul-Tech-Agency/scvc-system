@@ -7,7 +7,9 @@ use reqwest::header::{CONTENT_TYPE, ETAG};
 use reqwest::{Client, RequestBuilder, Response, StatusCode, Url, redirect};
 use rusty_s3::actions::{CreateMultipartUpload, ListObjectsV2, ObjectIdentifier, S3Action};
 use rusty_s3::{Bucket, Credentials, UrlStyle};
-use shared_kernel::storage::{ByteStream, FileStorage, StoredFile, check_company_folder};
+use shared_kernel::storage::{
+    ByteStream, FileStorage, StoredFile, check_company_folder, check_key,
+};
 use shared_kernel::{DomainError, UseCaseError};
 
 const SERVICE: &str = "file_storage";
@@ -361,6 +363,7 @@ async fn text_of(operation: &'static str, response: Response) -> Result<String, 
 #[async_trait]
 impl FileStorage for S3FileStorage {
     async fn put(&self, key: &str, body: ByteStream) -> Result<(), UseCaseError> {
+        check_key(key)?;
         let upload_id = self.create_upload(key).await?;
         let uploaded = match self.upload_parts(key, &upload_id, body).await {
             Ok(etags) => self.complete_upload(key, &upload_id, &etags).await,
@@ -373,6 +376,7 @@ impl FileStorage for S3FileStorage {
     }
 
     async fn get(&self, key: &str) -> Result<Option<StoredFile>, UseCaseError> {
+        check_key(key)?;
         let url = self
             .bucket
             .get_object(Some(&self.credentials), key)
@@ -393,6 +397,7 @@ impl FileStorage for S3FileStorage {
     }
 
     async fn delete(&self, key: &str) -> Result<(), UseCaseError> {
+        check_key(key)?;
         let url = self
             .bucket
             .delete_object(Some(&self.credentials), key)
@@ -412,11 +417,16 @@ impl FileStorage for S3FileStorage {
     async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError> {
         check_company_folder(prefix)?;
         let mut deleted = 0;
+        let mut previous_first: Option<String> = None;
         loop {
             let (keys, more) = self.list_page(prefix).await?;
-            if keys.is_empty() {
+            let Some(first) = keys.first() else {
                 return Ok(deleted);
+            };
+            if previous_first.as_deref() == Some(first) {
+                return Err(gateway("DeleteObjects left the listed objects in place"));
             }
+            previous_first = Some(first.clone());
             self.delete_batch(&keys).await?;
             deleted += keys.len() as u64;
             if !more {
@@ -645,7 +655,10 @@ mod tests {
                 .map(|rest| rest.split("</Key>").next().unwrap())
                 .collect();
             s3.deleted_batches.lock().unwrap().push(keys.len());
-            for key in keys {
+            for key in keys
+                .into_iter()
+                .filter(|_| !s3.fails("DeleteObjects ignored"))
+            {
                 s3.objects.lock().unwrap().remove(key);
             }
             return (status, "<DeleteResult></DeleteResult>").into_response();
@@ -1269,6 +1282,35 @@ mod tests {
         for request in s3.received() {
             assert!(request.query.contains_key("X-Amz-Signature"));
         }
+    }
+
+    #[tokio::test]
+    async fn a_key_that_could_leave_its_folder_is_refused_before_any_request() {
+        let (address, s3) = fake_s3().await;
+        let storage = storage(address, 10);
+
+        for key in ["../other/x", "a/./b", "a//b", "", "a%2e%2e/b"] {
+            let body = futures_util::stream::empty().boxed();
+            assert!(storage.put(key, body).await.is_err(), "{key}");
+            assert!(storage.get(key).await.is_err(), "{key}");
+            assert!(storage.delete(key).await.is_err(), "{key}");
+        }
+        assert!(s3.received().is_empty());
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_stops_with_an_error_when_the_storage_lists_but_never_deletes() {
+        let (address, s3) = fake_s3().await;
+        for index in 0..1_001 {
+            insert(&s3, &format!("{COMPANY_FOLDER}{index:05}"));
+        }
+        s3.fail("DeleteObjects ignored");
+
+        assert!(matches!(
+            storage(address, 10).delete_prefix(COMPANY_FOLDER).await,
+            Err(UseCaseError::Gateway { .. })
+        ));
+        assert_eq!(*s3.deleted_batches.lock().unwrap(), [1_000]);
     }
 
     #[tokio::test]

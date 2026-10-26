@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use shared_kernel::UseCaseError;
-use shared_kernel::storage::{ByteStream, FileStorage, StoredFile, check_company_folder};
+use shared_kernel::storage::{
+    ByteStream, FileStorage, StoredFile, check_company_folder, check_key,
+};
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
@@ -21,22 +23,8 @@ impl LocalFileStorage {
     }
 
     fn path_of(&self, key: &str) -> Result<PathBuf, UseCaseError> {
-        let valid = key.split('/').all(|segment| {
-            !segment.is_empty()
-                && segment != "."
-                && segment != ".."
-                && segment
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-        });
-        if valid {
-            Ok(self.root.join(key))
-        } else {
-            Err(failure(std::io::Error::new(
-                ErrorKind::InvalidInput,
-                "the storage key is not a relative path of letters, digits, '-', '_', and '.'",
-            )))
-        }
+        check_key(key)?;
+        Ok(self.root.join(key))
     }
 }
 
@@ -121,6 +109,7 @@ impl FileStorage for LocalFileStorage {
 mod tests {
     use bytes::Bytes;
     use futures_util::stream;
+    use shared_kernel::RepositoryError;
 
     use super::*;
 
@@ -323,10 +312,7 @@ mod tests {
             assert!(
                 matches!(
                     storage.get(key).await,
-                    Err(UseCaseError::Gateway {
-                        service: "file_storage",
-                        ..
-                    })
+                    Err(UseCaseError::Repository(RepositoryError::Unexpected(_)))
                 ),
                 "{key}"
             );
