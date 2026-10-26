@@ -1,5 +1,7 @@
 # Purchases, sales, and withdrawals
 
+A grain merchant's feature on the screens: see `docs/company-kinds.md`.
+
 ## The stock and the money
 
 `finance` follows every stock movement through `inventory`'s `MovementRegistered` event. **The rules are in `docs/stock-and-pricing.md` (in this module): read it when working on purchases, sales, contracts, or fixations.** In short:

@@ -21,4 +21,6 @@ Each company has a kind (`CompanyKind`, from `shared_kernel`), and each module s
 | `weighing`, `drying` | `GrainMerchant` |
 | `farming` | `Farm` |
 
+`finance` serves both kinds, but some of its features are a grain merchant's (the lousa, grain purchases, withdrawals, purchase contracts, taxes withheld, the finance settings, the receiving capacity, the harvest closing): for now only the screens restrict them, and the routes answer both kinds (see `crates/finance/docs/company-kinds.md`). Enforcing it in the API, with the permission matrix by kind, comes later (backlog #59).
+
 A new kind means a `CompanyKind` variant, a migration that updates the `CHECK` constraint on `party.companies`, and adding it to the `COMPANY_KINDS` of each module that serves it.

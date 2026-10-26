@@ -1,5 +1,7 @@
 # Board price (lousa) and settings
 
+A grain merchant's feature on the screens: see `docs/company-kinds.md`.
+
 ## Entities
 
 ### BoardPrice

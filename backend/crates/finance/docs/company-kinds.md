@@ -1,0 +1,24 @@
+# Company kinds: what a farm and a grain merchant see
+
+`finance` serves both company kinds (`COMPANY_KINDS = [Farm, GrainMerchant]`), so every route answers both. Some of its features are a cerealista's: they exist for grain stored for third parties, priced by the lousa and charged by drying fees. A farm grows and sells its own grain, and that grain is at the cerealista, as the farm's balance there (see `crates/farming/docs/harvest-records.md`). Decided by the user, 2026-10-26; spec: `docs/product/features/farm-vs-grain-merchant.md` (at the repository root).
+
+**For now, only the screens restrict** (as with the receiving capacity): the menu hides the entry and its pages show the "not available" state without calling the API. The routes and the usecases don't change, and usecases never check the kind (see Company kinds in `backend/docs/authorization.md`). Enforcing it in the API, with the permission matrix by kind, comes later (backlog #59).
+
+| Feature | Topic file | `Farm` | `GrainMerchant` | Why |
+|---|---|---|---|---|
+| Lousa (`BoardPrice`) | `docs/board-price-and-settings.md` | no | yes | the price the warehouse posts to buy producers' grain and to sell grain to a producer who withdraws |
+| Grain purchases (`Purchase`) | `docs/purchases-sales-withdrawals.md` | no | yes | a purchase is a producer's grain already in the company's warehouse, priced by the lousa or a purchase contract |
+| Withdrawals (`Withdrawal`) | `docs/purchases-sales-withdrawals.md` | no | yes | a producer taking his stored grain and paying the drying and cleaning fee |
+| Finance settings (`Settings`): every field | `docs/board-price-and-settings.md` | no | yes | the withdrawal markup and the drying and cleaning fee serve withdrawals; the sócios and the payment terms serve only the receiving capacity and the harvest position |
+| Taxes withheld (Funrural and others) | `docs/withholdings.md` | no | yes | the buyer of a producer's grain withholds them; a farm selling its grain is withheld from, it doesn't withhold |
+| Purchase contracts | `docs/contracts.md` | no | yes | a contract with a producer for grain he stores and sells to the company |
+| Sale contracts, their fixations, quality standards, and brokers | `docs/contracts.md`, `docs/quality-standards.md`, `docs/brokerage.md` | yes | yes | a farm sells its harvest by contract, often through a broker |
+| Contract links (purchase × sale) | `docs/contracts.md` | no | yes | they need a purchase contract |
+| Sales (`Sale`) | `docs/purchases-sales-withdrawals.md` | yes | yes | an exit from the company's own stock: a farm has them only for grain in its own stock (its own silo) |
+| Harvest position | `docs/harvest-position.md` | read-only farm version | yes | the farm's version is produced × sold by contract; see The farm's harvest position in that file |
+| Harvest closing ("Fechar safra") | `docs/harvest-position.md` | no | yes | it keeps a warehouse's figures and the sobra técnica |
+| Receiving capacity | `docs/receiving-capacity.md` | no | yes | third parties' grain at the lousa |
+| Accounts, lançamentos, payables and receivables, categories and their report, input purchases, freight, commissions, payments to employees | the other topic files | yes | yes | every company's money |
+
+- **A farm buying third parties' grain is out of scope** (decided by the user): in this system, a company that buys and stores grain of others is a grain merchant.
+- Grain purchase requests (`procurement`) serve both kinds: hiding the grain purchases from a farm never hides its purchase requests.

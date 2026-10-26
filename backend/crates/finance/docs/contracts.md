@@ -1,5 +1,7 @@
 # Contracts, fixations, and contract links
 
+A grain merchant's feature on the screens (purchase contracts and links only; sale contracts are both kinds'): see `docs/company-kinds.md`.
+
 ## Entities
 
 ### Contract

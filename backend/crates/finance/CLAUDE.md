@@ -28,6 +28,7 @@ This file holds the rules every task in `finance` needs. The rest lives in `docs
 | `docs/planting-expenses.md` | the expenses of a talhão: a manual payable or outgoing lançamento naming a `farming` plantio, the check, the routes, the query `farming` reads | working on manual payables or lançamentos, or on what `farming` reads of them |
 | `docs/board-price-and-settings.md` | `BoardPrice` (the lousa's history, the lousa in effect) and `Settings` (withdrawal markup, drying and cleaning fee, sócios, payment terms) | working on the lousa or the company's finance settings |
 | `docs/harvest-position.md` | the harvest position (bought, sold, average prices, gain, uncovered, balances per owner), the sobra técnica, and `HarvestClosing` ("Fechar safra") | working on a harvest's figures or its closing |
+| `docs/company-kinds.md` | which features are a grain merchant's and which a farm's too, restricted on the screens for now | working on any screen-facing feature, or on what a farm sees |
 | `docs/receiving-capacity.md` | the receiving capacity: cash, a receber, a pagar a produtores, third parties' grain at the lousa, the terms and the folga | working on the receiving-capacity panel |
 | `docs/categories-and-report.md` | `Category`, the system categories, the report by category | working on categories or the report |
 | `docs/freights.md` | `Freight`: who pays, how it is valued, its payable | working on freights |
@@ -95,5 +96,7 @@ All tables live in the `finance` schema (see Migrations in `backend/docs/databas
 Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md`.
 
 ## Pending (do not implement until defined)
+
+- How a farm reads its grain balance at the cerealista, for its harvest position: the balance is in the cerealista's company (the farm as a partner there), and no cross-company read exists; only the stock transfer between companies of the same owner (same document root) reads another company, and a farm on a CPF and a cerealista on a CNPJ never share a root (backlog #61).
 
 - Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.

@@ -1,5 +1,7 @@
 # Taxes withheld on purchases (Funrural and others)
 
+A grain merchant's feature on the screens: see `docs/company-kinds.md`.
+
 The company withholds some taxes from what it pays a producer for his grain (the Funrural, when the producer contributes on the sale: "retenção na nota") and pays them to the government itself, once a month (the DARF). When the producer contributes on his payroll ("na folha"), the company withholds nothing, of any part: he pays it himself. Spec: `docs/product/features/purchase-tax-withholding.md` (at the repository root).
 
 ## Entities

@@ -36,6 +36,20 @@ What counts:
 
 **Example.** Soja 2025/26, product Soja: purchases of 1.000 sc at R$ 114,00 (fixations of João's purchase contract a fixar of 1.500 sc) and 3.000 sc at R$ 116,00; sales of 1.500 sc at R$ 119,00 and 1.500 sc under sale contract V1 (`Fixed`, 3.500 sc at R$ 121,00); balances: the company 1.000 sc, Marco 20.210 sc and Carlito 15.351 sc (sócios), João 800 sc, Pedro 1.200 sc. The position: bought 4.000 sc at R$ 115,50; sold 3.000 sc at R$ 120,00; gain R$ 4,50 per saca; gross result 3.000 × 4,50 = R$ 13.500,00; to deliver 2.000 sc, to receive 500 sc, uncovered 2.000 − (1.000 + 500) = 500 sc ("Faltam 500,00 sc para cobrir as vendas"); da casa 36.561 sc, terceiros 2.000 sc, total no silo 38.561 sc.
 
+## The farm's harvest position
+
+A farm sees a read-only harvest position (decided by the user, 2026-10-26; see `docs/company-kinds.md`): how much of a safra it produced and how much it already sold by contract. The position above (purchases, sales, balances per owner, sobra) and the closing stay a grain merchant's. It has no route of its own: the screen composes two existing reads of the farm's company, so nothing in the backend changes.
+
+| Figure | pt-BR | From |
+|---|---|---|
+| produced | Produzido | the safra's colheitas by the peso final: the sum of the rows' `sacks` in `GET /farming/reports/harvest?harvest_id=`, one row per plantio (`crates/farming/docs/costs-and-yield.md`) |
+| contracted | Vendido em contrato | the farm's sale contracts of the safra not removed (`GET /contracts?kind=sale&harvest_id=`): the sum of their `quantity` |
+| fixed | Fixado | of them, `fixed` (a `Fixed` contract counts its whole quantity) |
+| to sell | A vender | produced − contracted; below 0 shown as sold above the production |
+
+- The balance at the cerealista isn't shown: it lives in the cerealista's company (see Pending in `CLAUDE.md`).
+- A farm member sees it with `field_cost:read` (or as owner) for the produced and `contract:read` for the contracts; one without either sees that block as unavailable.
+
 ## The sobra técnica
 
 The grain that goes out beyond what the ledger held. The stock takes each delivery's final weight, after the scale's discounts (see Stock in `crates/weighing/docs/stock.md`), and those discounts take more than the grain really loses, so when the silo empties more grain leaves than the ledger has. The stock never goes negative, so an exit of the company's own stock beyond its balance is refused (`insufficient_stock`) and waits in `weighing` as `Rejected`: those loads are the sobra, already gone to their buyers.
