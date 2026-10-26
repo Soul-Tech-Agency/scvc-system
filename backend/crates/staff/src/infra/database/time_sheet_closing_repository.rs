@@ -233,6 +233,35 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_punch_of_another_company_does_not_block_the_closing(pool: PgPool) {
+        migrate(&pool).await;
+        let world = World::new();
+        PgEmployeeRepository::new(pool.clone())
+            .register(&world.jose, &action(world.jose.id()))
+            .await
+            .unwrap();
+        let closing = october(&world);
+        sqlx::query(
+            "INSERT INTO staff.time_punches
+               (id, company_id, employee_id, punched_at, origin, version, created_at)
+             VALUES ($1, $2, $3, $4, 'employee', 1, $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(world.jose.id())
+        .bind(closing.created_at())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let result = PgTimeSheetClosingRepository::new(pool.clone())
+            .register(&closing, &action(closing.id()))
+            .await;
+
+        assert!(result.is_ok());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn one_open_closing_per_month_and_a_reopened_one_frees_it(pool: PgPool) {
         migrate(&pool).await;
         let world = World::new();

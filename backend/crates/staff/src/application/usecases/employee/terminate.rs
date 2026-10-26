@@ -356,4 +356,47 @@ mod tests {
         assert_eq!(changed.data.version(), 3);
         assert_eq!(world.store.actions().len(), 2);
     }
+
+    #[tokio::test]
+    async fn the_answer_hides_the_document_and_phone_without_employee_read() {
+        let world = World::new();
+        let request = || TerminateEmployeeRequest {
+            id: world.jose.id(),
+            terminated_on: Some(date("2025-01-31")),
+        };
+
+        let hidden = usecase(&world)
+            .handle(&member(world.company_id, &["employee:update"]), request())
+            .await
+            .unwrap();
+        let shown = usecase(&world)
+            .handle(
+                &member(world.company_id, &["employee:update", "employee:read"]),
+                request(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            hidden.labels.partner_document(world.jose.partner_id()),
+            None
+        );
+        assert_eq!(hidden.labels.user_phone(world.jose_user), None);
+        assert!(
+            hidden
+                .labels
+                .partner_name(world.jose.partner_id())
+                .is_some()
+        );
+        assert!(
+            shown
+                .labels
+                .partner_document(world.jose.partner_id())
+                .is_some()
+        );
+        assert_eq!(
+            shown.labels.user_phone(world.jose_user),
+            Some("14999999999")
+        );
+    }
 }

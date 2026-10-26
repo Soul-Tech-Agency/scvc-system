@@ -249,4 +249,45 @@ mod tests {
 
         assert!(again.is_ok());
     }
+
+    #[tokio::test]
+    async fn the_answer_hides_the_document_without_employee_read() {
+        let hidden_world = World::new();
+        let shown_world = World::new();
+
+        let hidden = usecase(&hidden_world)
+            .handle(
+                &member(hidden_world.company_id, &["employee:delete"]),
+                RemoveEmployeeRequest {
+                    id: hidden_world.maria.id(),
+                },
+            )
+            .await
+            .unwrap();
+        let shown = usecase(&shown_world)
+            .handle(
+                &member(
+                    shown_world.company_id,
+                    &["employee:delete", "employee:read"],
+                ),
+                RemoveEmployeeRequest {
+                    id: shown_world.maria.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            hidden
+                .labels
+                .partner_document(hidden_world.maria.partner_id()),
+            None
+        );
+        assert!(
+            shown
+                .labels
+                .partner_document(shown_world.maria.partner_id())
+                .is_some()
+        );
+    }
 }
