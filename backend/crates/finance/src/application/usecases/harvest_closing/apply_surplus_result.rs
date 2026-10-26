@@ -60,7 +60,8 @@ impl ApplyHarvestSurplusResultUseCase {
                         closing.id(),
                     )
                     .before(closing_json(&stored))
-                    .after(closing_json(&closing)),
+                    .after(closing_json(&closing))
+                    .personal_fields(["/reopen_reason"]),
                 );
                 changes.harvest_closings.push(Stored::Changed(closing));
             }

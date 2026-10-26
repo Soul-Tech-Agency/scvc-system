@@ -47,7 +47,10 @@ impl RepostSurplusTicketsUseCase {
                 .ticket_repository
                 .find_by_id(actor.company_id(), id)
                 .await?
-                .filter(|ticket| ticket.stock().status() == StockStatus::Rejected)
+                .filter(|ticket| {
+                    ticket.stock().status() == StockStatus::Rejected
+                        && ticket.stock().rejection() == Some("insufficient_stock")
+                })
             {
                 tickets.push(ticket);
             }
@@ -203,6 +206,36 @@ mod tests {
         );
         assert!(world.store.published::<TicketStockRequested>().is_empty());
         assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn leaves_a_ticket_rejected_for_another_reason_as_it_is() {
+        let world = World::new().linked();
+        let other = ticket(&world, "1", StockStatus::Requested).await;
+        world.store.update_ticket(other.id(), |ticket| {
+            ticket.record_rejected("other_reason");
+        });
+        world.store.forget_writes();
+
+        let reposted = usecase(&world)
+            .handle(
+                &system(world.company_id),
+                request(
+                    &world,
+                    vec![other.id()],
+                    inbox("weighing.HarvestSurplusRecorded"),
+                ),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(reposted.is_empty());
+        assert_eq!(
+            world.store.ticket(other.id()).unwrap().stock().rejection(),
+            Some("other_reason")
+        );
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
     }
 
     #[tokio::test]
