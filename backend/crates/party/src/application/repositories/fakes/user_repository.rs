@@ -100,6 +100,15 @@ impl FakeUserRepository {
     }
 }
 
+fn collides(stored: &User, user: &User) -> bool {
+    stored.id() == user.id()
+        || (stored.deleted_at().is_none()
+            && user.deleted_at().is_none()
+            && ((user.email().is_some() && stored.email() == user.email())
+                || stored.phone() == user.phone()
+                || stored.document() == user.document()))
+}
+
 #[async_trait]
 impl UserRepository for FakeUserRepository {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, RepositoryError> {
@@ -107,21 +116,33 @@ impl UserRepository for FakeUserRepository {
     }
 
     async fn find_by_contact(&self, contact: &Contact) -> Result<Option<User>, RepositoryError> {
-        Ok(self.active().into_iter().find(|user| match contact {
-            Contact::Email(email) => user.email() == email,
-            Contact::Phone(phone) => user.phone() == phone,
-        }))
+        Ok(self
+            .active()
+            .into_iter()
+            .find(|user| user.has_contact(contact)))
+    }
+
+    async fn find_by_document(&self, document: &Document) -> Result<Option<User>, RepositoryError> {
+        Ok(self
+            .active()
+            .into_iter()
+            .find(|user| user.document() == document))
     }
 
     async fn find_taken(
         &self,
-        email: &Email,
+        email: Option<&Email>,
         phone: &Phone,
         document: &Document,
+        except: Option<Uuid>,
     ) -> Result<TakenFields, RepositoryError> {
-        let users = self.active();
+        let users: Vec<User> = self
+            .active()
+            .into_iter()
+            .filter(|user| Some(user.id()) != except)
+            .collect();
         Ok(TakenFields {
-            email: users.iter().any(|user| user.email() == email),
+            email: email.is_some() && users.iter().any(|user| user.email() == email),
             phone: users.iter().any(|user| user.phone() == phone),
             document: users.iter().any(|user| user.document() == document),
         })
@@ -145,19 +166,41 @@ impl UserRepository for FakeUserRepository {
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut users = self.users.lock().unwrap();
-        let taken = users.iter().any(|stored| {
-            stored.id() == user.id()
-                || (stored.deleted_at().is_none()
-                    && user.deleted_at().is_none()
-                    && (stored.email() == user.email()
-                        || stored.phone() == user.phone()
-                        || stored.document() == user.document()))
-        });
-        if taken {
+        if users.iter().any(|stored| collides(stored, user)) {
             return Err(RepositoryError::Conflict("party.users".to_string()));
         }
         users.push(user.clone());
         drop(users);
+        self.record(action, events);
+        Ok(())
+    }
+
+    async fn replace_unconfirmed(
+        &self,
+        replaced: &User,
+        purge: &ActionPerformed,
+        purged: &[EventEnvelope],
+        user: &User,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError> {
+        let mut users = self.users.lock().unwrap();
+        let Some(index) = users.iter().position(|stored| {
+            stored.id() == replaced.id() && !stored.is_confirmed() && stored.deleted_at().is_none()
+        }) else {
+            return Err(RepositoryError::Conflict("party.users".to_string()));
+        };
+        let taken = users
+            .iter()
+            .enumerate()
+            .any(|(at, stored)| at != index && collides(stored, user));
+        if taken {
+            return Err(RepositoryError::Conflict("party.users".to_string()));
+        }
+        users.remove(index);
+        users.push(user.clone());
+        drop(users);
+        self.record(purge, purged);
         self.record(action, events);
         Ok(())
     }
@@ -252,7 +295,7 @@ impl UserRepository for FakeUserRepository {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{
-        ana, anonymous, bruno, confirmed_user, unconfirmed_user,
+        ana, anonymous, bruno, confirmed_user, unconfirmed_user, unconfirmed_user_without_email,
     };
 
     fn action(user: &User) -> ActionPerformed {
@@ -284,6 +327,19 @@ mod tests {
             ));
         }
         assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn users_without_email_do_not_collide_on_it() {
+        let repository = FakeUserRepository::default();
+        let first = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+        let second = unconfirmed_user_without_email("Maria", "+5514988888888", "11144477735");
+
+        for user in [&first, &second] {
+            repository.register(user, &action(user), &[]).await.unwrap();
+        }
+
+        assert_eq!(repository.actions().len(), 2);
     }
 
     #[tokio::test]

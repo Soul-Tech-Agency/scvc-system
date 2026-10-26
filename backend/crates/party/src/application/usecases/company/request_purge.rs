@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use shared_kernel::events::{ActionPerformed, CompanyPurgeRequested, EventEnvelope};
 use shared_kernel::value_objects::Channel;
-use shared_kernel::{Actor, Caller, UseCaseError};
+use shared_kernel::{Actor, Caller, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{purge_request_json, purge_request_subjects, removed_company_owned_by};
@@ -84,7 +84,14 @@ impl RequestCompanyPurgeUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("user"))?;
         let destination = match channel {
-            Channel::Email => user.email().as_str(),
+            Channel::Email => user
+                .email()
+                .ok_or_else(|| DomainError::Invalid {
+                    field: "channel",
+                    message: "Você não tem e-mail cadastrado. Receba o código pelo WhatsApp."
+                        .to_string(),
+                })?
+                .as_str(),
             Channel::WhatsApp => user.phone().as_str(),
         };
 
@@ -122,13 +129,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     use chrono::Utc;
-    use shared_kernel::{CallerKind, DomainError};
+    use shared_kernel::CallerKind;
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;
     use crate::application::repositories::fakes::user_repository::FakeUserRepository;
     use crate::application::usecases::fixtures::{
-        ana, anonymous, bruno, company_owned_by, decode, owner_of, restricted_in, user_caller,
+        ana, anonymous, bruno, company_owned_by, decode, jose, owner_of, restricted_in, user_caller,
     };
     use crate::enterprise::entities::user::User;
     use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus;
@@ -190,6 +197,56 @@ mod tests {
                 destination: "ana@example.com".to_string(),
             }
         );
+    }
+
+    #[tokio::test]
+    async fn ac7_an_owner_without_email_asking_by_email_is_invalid_on_channel_and_writes_nothing() {
+        let owner = jose();
+        let company = company_owned_by(owner.id());
+        let setup = setup(vec![owner.clone()], vec![company.clone()]);
+
+        let result = setup
+            .usecase
+            .handle(&owner_of(&company, owner.id()), email())
+            .await;
+
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "channel");
+                assert_eq!(
+                    message,
+                    "Você não tem e-mail cadastrado. Receba o código pelo WhatsApp."
+                );
+            }
+            other => panic!("expected invalid channel, got {:?}", other.err()),
+        }
+        assert_eq!(setup.companies.stored(company.id()), Some(company));
+        assert!(setup.companies.events().is_empty());
+        assert!(setup.companies.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ac7_an_owner_without_email_gets_the_code_by_whatsapp() {
+        let owner = jose();
+        let company = company_owned_by(owner.id());
+        let setup = setup(vec![owner.clone()], vec![company.clone()]);
+
+        let request = setup
+            .usecase
+            .handle(
+                &owner_of(&company, owner.id()),
+                RequestCompanyPurgeRequest {
+                    channel: Channel::WhatsApp,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let event = decode::<CompanyPurgeRequested>(&setup.companies.events()[0]);
+        assert_eq!(event.purge_request_id, request.id());
+        assert_eq!(event.channel, Channel::WhatsApp);
+        assert_eq!(event.destination, "+5514966666666");
     }
 
     #[tokio::test]

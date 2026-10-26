@@ -53,7 +53,7 @@ mod tests {
         MemberDetails {
             member: company.members()[0].clone(),
             name: ana.name().to_string(),
-            email: ana.email().clone(),
+            email: ana.email().cloned(),
             phone: ana.phone().clone(),
         }
     }
