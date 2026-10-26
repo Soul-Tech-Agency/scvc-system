@@ -44,6 +44,57 @@ fn single(bytes: Bytes) -> ByteStream {
     futures_util::stream::once(async move { Ok(bytes) }).boxed()
 }
 
+struct Unsaved {
+    file_storage: Arc<dyn FileStorage>,
+    attachment_id: Uuid,
+    keys: Vec<String>,
+    saved: bool,
+}
+
+impl Unsaved {
+    fn new(file_storage: Arc<dyn FileStorage>, upload: &AttachmentUpload) -> Self {
+        Self {
+            file_storage,
+            attachment_id: upload.id(),
+            keys: std::iter::once(upload.key())
+                .chain(upload.preview_key())
+                .collect(),
+            saved: false,
+        }
+    }
+
+    fn saved(mut self) {
+        self.saved = true;
+    }
+
+    async fn discard(mut self) {
+        self.saved = true;
+        delete_all(&*self.file_storage, self.attachment_id, &self.keys).await;
+    }
+}
+
+impl Drop for Unsaved {
+    fn drop(&mut self) {
+        if self.saved {
+            return;
+        }
+        let file_storage = self.file_storage.clone();
+        let attachment_id = self.attachment_id;
+        let keys = std::mem::take(&mut self.keys);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move { delete_all(&*file_storage, attachment_id, &keys).await });
+        }
+    }
+}
+
+async fn delete_all(file_storage: &dyn FileStorage, attachment_id: Uuid, keys: &[String]) {
+    for key in keys {
+        if file_storage.delete(key).await.is_err() {
+            tracing::warn!(%attachment_id, "could not delete a discarded attachment's object");
+        }
+    }
+}
+
 impl SendAttachmentUseCase {
     pub fn new(
         lookups: Lookups,
@@ -94,14 +145,6 @@ impl SendAttachmentUseCase {
             full = Some(kind);
         }
         Err(full.unwrap_or(AttachmentKind::Photo).limit_reached().into())
-    }
-
-    async fn discard(&self, upload: &AttachmentUpload) {
-        for key in std::iter::once(upload.key()).chain(upload.preview_key()) {
-            if self.file_storage.delete(&key).await.is_err() {
-                tracing::warn!(attachment_id = %upload.id(), "could not delete a discarded attachment's object");
-            }
-        }
     }
 
     async fn store(
@@ -162,17 +205,18 @@ impl SendAttachmentUseCase {
             return Err(upload.kind().limit_reached().into());
         }
 
+        let unsaved = Unsaved::new(self.file_storage.clone(), &upload);
         let meter = Meter::new(media);
         let body = single(head.freeze()).chain(body).boxed();
         if let Err(error) = self.store(&upload, &meter, body).await {
-            self.discard(&upload).await;
+            unsaved.discard().await;
             return Err(error);
         }
         let (size_bytes, sha256) = meter.finish();
         let attachment = match upload.clone().stored(size_bytes, sha256) {
             Ok(attachment) => attachment,
             Err(error) => {
-                self.discard(&upload).await;
+                unsaved.discard().await;
                 return Err(error.into());
             }
         };
@@ -184,13 +228,13 @@ impl SendAttachmentUseCase {
         )
         .after(attachment_state(&attachment));
         match self.attachments().add(&attachment, action).await {
-            Ok(true) => {}
+            Ok(true) => unsaved.saved(),
             Ok(false) => {
-                self.discard(&upload).await;
+                unsaved.discard().await;
                 return Err(attachment.kind().limit_reached().into());
             }
             Err(error) => {
-                self.discard(&upload).await;
+                unsaved.discard().await;
                 return Err(error.into());
             }
         }
@@ -468,7 +512,7 @@ mod tests {
 
         assert_eq!(
             invalid_file(result),
-            "Não foi possível ler esta foto. Envie em JPG ou PNG."
+            "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP."
         );
         assert!(world.storage.keys().is_empty());
     }
@@ -588,7 +632,10 @@ mod tests {
         assert!(result.is_ok());
     }
 
-    struct FilledMeanwhile(Arc<crate::application::repositories::fakes::store::FakeStore>);
+    struct FilledMeanwhile(
+        Arc<crate::application::repositories::fakes::store::FakeStore>,
+        bool,
+    );
 
     #[async_trait::async_trait]
     impl AttachmentRepository for FilledMeanwhile {
@@ -614,6 +661,9 @@ mod tests {
             _: &Attachment,
             _: ActionPerformed,
         ) -> Result<bool, shared_kernel::RepositoryError> {
+            if self.1 {
+                std::future::pending::<()>().await;
+            }
             Ok(false)
         }
 
@@ -631,7 +681,7 @@ mod tests {
         let world = World::new();
         let observation = inspection(&world);
         let mut lookups = world.lookups();
-        lookups.attachments = Arc::new(FilledMeanwhile(world.store.clone()));
+        lookups.attachments = Arc::new(FilledMeanwhile(world.store.clone(), false));
         let usecase =
             SendAttachmentUseCase::new(lookups, world.store.clone(), world.storage.clone());
         let owner = world.owner();
@@ -650,6 +700,53 @@ mod tests {
         assert_eq!(limit(result), "Esta observação já tem 10 fotos.");
         assert!(world.storage.keys().is_empty());
         assert_eq!(world.storage.deleted().len(), 2);
+    }
+
+    async fn cut(world: &World, usecase: SendAttachmentUseCase, body: ByteStream) {
+        let owner = world.owner();
+        let permit = usecase
+            .authorize(&owner, inspection(world).id())
+            .await
+            .unwrap();
+
+        let cut = tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            usecase.handle(&owner, SendAttachmentRequest { permit, body }),
+        )
+        .await;
+
+        assert!(cut.is_err());
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_dropped_while_storing_leaves_no_object() {
+        let world = World::new();
+        let stalled = chunks(&video(1024), 100)
+            .chain(futures_util::stream::pending())
+            .boxed();
+
+        cut(&world, usecase(&world), stalled).await;
+
+        assert!(world.storage.keys().is_empty());
+        assert!(world.store.attachments().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_request_dropped_after_storing_and_before_saving_deletes_the_objects() {
+        let world = World::new();
+        let mut lookups = world.lookups();
+        lookups.attachments = Arc::new(FilledMeanwhile(world.store.clone(), true));
+        let usecase =
+            SendAttachmentUseCase::new(lookups, world.store.clone(), world.storage.clone());
+
+        cut(&world, usecase, chunks(&photo(8, 8, ImageFormat::Png), 7)).await;
+
+        assert!(world.storage.keys().is_empty());
+        assert_eq!(world.storage.deleted().len(), 2);
+        assert!(world.store.attachments().is_empty());
     }
 
     #[tokio::test]

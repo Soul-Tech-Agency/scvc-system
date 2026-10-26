@@ -61,9 +61,6 @@ impl RemoveAttachmentUseCase {
             _ => return Err(UseCaseError::Forbidden("observation:update")),
         };
 
-        for key in std::iter::once(attachment.key()).chain(attachment.preview_key()) {
-            self.file_storage.delete(&key).await?;
-        }
         let before = attachment_state(&attachment);
         attachment.remove(removed_by);
         let action = ActionPerformed::new(
@@ -81,6 +78,11 @@ impl RemoveAttachmentUseCase {
             .await?
         {
             return Err(UseCaseError::NotFound("attachment"));
+        }
+        for key in std::iter::once(attachment.key()).chain(attachment.preview_key()) {
+            if self.file_storage.delete(&key).await.is_err() {
+                tracing::warn!(attachment_id = %attachment.id(), "could not delete a removed attachment's object");
+            }
         }
 
         let mut needs = Needs::default();
@@ -228,7 +230,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_storage_failure_leaves_it_as_it_was_and_trying_again_finishes_it() {
+    async fn it_is_marked_removed_before_its_objects_are_deleted_so_a_storage_failure_still_removes_it()
+     {
         let world = World::new();
         let observation = inspection(&world);
         let photo = world.photo(&observation, world.ana);
@@ -236,19 +239,12 @@ mod tests {
             .storage
             .fail_deletes_of(&photo.preview_key().unwrap(), true);
 
-        let failed = usecase(&world)
-            .handle(&world.owner(), request(&photo))
-            .await;
-        world
-            .storage
-            .fail_deletes_of(&photo.preview_key().unwrap(), false);
-        let retried = usecase(&world)
+        let result = usecase(&world)
             .handle(&world.owner(), request(&photo))
             .await;
 
-        assert!(matches!(failed, Err(UseCaseError::Gateway { .. })));
-        assert!(retried.is_ok());
-        assert!(world.storage.keys().is_empty());
+        assert!(result.is_ok());
         assert!(world.store.attachments()[0].is_removed());
+        assert_eq!(world.storage.keys(), [photo.preview_key().unwrap()]);
     }
 }

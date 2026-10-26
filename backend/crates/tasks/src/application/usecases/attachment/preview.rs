@@ -16,7 +16,7 @@ static DECODES: Semaphore = Semaphore::const_new(2);
 fn unreadable() -> DomainError {
     DomainError::Invalid {
         field: "file",
-        message: "Não foi possível ler esta foto. Envie em JPG ou PNG.".to_string(),
+        message: "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP.".to_string(),
     }
 }
 
@@ -95,7 +95,7 @@ pub(crate) mod tests {
         assert!(matches!(
             preview_of(&broken),
             Err(DomainError::Invalid { field: "file", message })
-                if message == "Não foi possível ler esta foto. Envie em JPG ou PNG."
+                if message == "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP."
         ));
     }
 
