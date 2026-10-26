@@ -2138,6 +2138,63 @@ mod tests {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
+    #[sqlx::test]
+    async fn the_tasks_and_staff_routes_need_an_allowed_origin_and_a_company_of_the_user(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+
+        for uri in ["/areas", "/employees"] {
+            for origin in [None, Some("https://evil.example.com")] {
+                let mut builder = Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("cookie", format!("session={token}"))
+                    .header("x-company-id", &company)
+                    .header("content-type", "application/json");
+                if let Some(origin) = origin {
+                    builder = builder.header("origin", origin);
+                }
+                let response = api
+                    .router
+                    .clone()
+                    .oneshot(builder.body(Body::from(r#"{"name":"Barracão"}"#)).unwrap())
+                    .await
+                    .unwrap();
+
+                assert_eq!(response.status(), StatusCode::FORBIDDEN, "{uri} {origin:?}");
+            }
+            let foreign = Uuid::now_v7().to_string();
+            let (status, _, body) = api
+                .call("GET", uri, Some(&token), Some(&foreign), None)
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(body["error"]["code"], "forbidden", "{uri}");
+            let (status, _, _) = api
+                .call("GET", uri, Some(&token), Some("not-a-uuid"), None)
+                .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        }
+        let areas: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks.areas")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(areas, 0);
+
+        let (status, _, area) = api
+            .call(
+                "POST",
+                "/areas",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "Barracão" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{area}");
+    }
+
     fn session_cookie(headers: &axum::http::HeaderMap) -> String {
         headers["set-cookie"]
             .to_str()
