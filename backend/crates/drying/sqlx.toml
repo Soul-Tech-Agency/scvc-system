@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["drying"]
+table-name = "drying._sqlx_migrations"

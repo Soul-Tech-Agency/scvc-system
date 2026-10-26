@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -9,6 +10,7 @@ use crate::enterprise::value_objects::normalized_name::NormalizedName;
 pub struct DiscountAliasFilter {
     pub scale_id: Option<Uuid>,
     pub search: Option<NormalizedName>,
+    pub moisture: Option<bool>,
 }
 
 #[async_trait]
@@ -31,4 +33,10 @@ pub trait DiscountAliasRepository: Send + Sync {
         filter: &DiscountAliasFilter,
         page: &PageRequest,
     ) -> Result<Page<DiscountAlias>, RepositoryError>;
+
+    async fn save(
+        &self,
+        alias: &DiscountAlias,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
 }

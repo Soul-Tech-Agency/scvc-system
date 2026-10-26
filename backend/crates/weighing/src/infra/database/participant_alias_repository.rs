@@ -872,6 +872,7 @@ mod tests {
             discount_codes(DiscountAliasFilter {
                 search: search("md2"),
                 scale_id: Some(Uuid::now_v7()),
+                moisture: None,
             })
             .await,
             (Vec::new(), 0)

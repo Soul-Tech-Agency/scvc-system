@@ -17,6 +17,7 @@ pub struct ListDiscountAliasesRequest {
     pub per_page: Option<u32>,
     pub scale_id: Option<Uuid>,
     pub search: Option<String>,
+    pub moisture: Option<bool>,
 }
 
 pub struct ListDiscountAliasesResponse {
@@ -51,6 +52,7 @@ impl ListDiscountAliasesUseCase {
         let filter = DiscountAliasFilter {
             scale_id: request.scale_id,
             search: name_search(request.search.as_deref())?,
+            moisture: request.moisture,
         };
 
         let aliases = self
