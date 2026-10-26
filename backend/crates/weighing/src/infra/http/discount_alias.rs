@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -11,7 +11,14 @@ use super::WeighingState;
 use crate::application::usecases::AliasLabels;
 use crate::application::usecases::discount_alias::get::GetDiscountAliasRequest;
 use crate::application::usecases::discount_alias::list::ListDiscountAliasesRequest;
+use crate::application::usecases::discount_alias::update::UpdateDiscountAliasRequest;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateDiscountAliasBody {
+    moisture: Option<bool>,
+}
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DiscountAliasData {
@@ -23,6 +30,7 @@ pub struct DiscountAliasData {
     external_id: String,
     #[schema(required = true, example = "Umidade")]
     name: Option<String>,
+    moisture: bool,
     created_at: DateTime<Utc>,
 }
 
@@ -34,6 +42,7 @@ impl DiscountAliasData {
             scale_name: labels.scale_name(alias.scale_id()).map(str::to_string),
             external_id: alias.external_id().to_string(),
             name: alias.name().map(str::to_string),
+            moisture: alias.moisture(),
             created_at: alias.created_at(),
         }
     }
@@ -60,6 +69,7 @@ pub struct DiscountAliasListQuery {
     scale_id: Option<Uuid>,
     #[param(example = "umidade")]
     search: Option<String>,
+    moisture: Option<bool>,
 }
 
 #[utoipa::path(
@@ -92,6 +102,7 @@ pub async fn list(
                 per_page: query.per_page,
                 scale_id: query.scale_id,
                 search: query.search,
+                moisture: query.moisture,
             },
         )
         .await?;
@@ -129,6 +140,48 @@ pub async fn get(
     let response = usecases
         .get_discount_alias
         .handle(&actor, GetDiscountAliasRequest { id })
+        .await?;
+    Ok(Json(DiscountAliasBody {
+        data: DiscountAliasData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/discount-aliases/{id}",
+    operation_id = "weighing_discount_alias_update",
+    tag = "weighing",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The discount alias's id")),
+    request_body(
+        content = UpdateDiscountAliasBody,
+        description = "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. Nothing else changes"
+    ),
+    responses(
+        (status = 200, description = "The discount kind with its mark", body = DiscountAliasBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `discount_alias:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such discount kind in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The code was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateDiscountAliasBody>,
+) -> Result<Json<DiscountAliasBody>, UseCaseError> {
+    let response = usecases
+        .update_discount_alias
+        .handle(
+            &actor,
+            UpdateDiscountAliasRequest {
+                id,
+                moisture: body.moisture,
+            },
+        )
         .await?;
     Ok(Json(DiscountAliasBody {
         data: DiscountAliasData::new(&response.data, &response.labels),

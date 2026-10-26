@@ -9,9 +9,10 @@ pub use application::ports::harvest_catalog::HarvestCatalog;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
+pub use application::queries::ticket::InboundTotal;
 pub use application::queries::ticket::TicketSummary;
 pub use infra::database::export::export_company;
-pub use infra::database::queries::find_tickets;
+pub use infra::database::queries::{find_inbound_totals, find_tickets};
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
 pub use infra::jobs::{alert_awaiting_tickets, request_ticket_stock};
@@ -30,6 +31,7 @@ pub const PERMISSIONS: &[&str] = &[
     "product_alias:read",
     "product_alias:update",
     "discount_alias:read",
+    "discount_alias:update",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
@@ -65,6 +67,7 @@ mod tests {
                 "product_alias:read",
                 "product_alias:update",
                 "discount_alias:read",
+                "discount_alias:update",
             ]
         );
     }

@@ -24,6 +24,7 @@ use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::application::usecases::discount_alias::get::GetDiscountAliasUseCase;
 use crate::application::usecases::discount_alias::list::ListDiscountAliasesUseCase;
+use crate::application::usecases::discount_alias::update::UpdateDiscountAliasUseCase;
 use crate::application::usecases::participant_alias::get::GetParticipantAliasUseCase;
 use crate::application::usecases::participant_alias::list::ListParticipantAliasesUseCase;
 use crate::application::usecases::participant_alias::update::UpdateParticipantAliasUseCase;
@@ -74,6 +75,7 @@ struct UseCases {
     update_product_alias: UpdateProductAliasUseCase,
     list_discount_aliases: ListDiscountAliasesUseCase,
     get_discount_alias: GetDiscountAliasUseCase,
+    update_discount_alias: UpdateDiscountAliasUseCase,
 }
 
 type WeighingState = axum::extract::State<Arc<UseCases>>;
@@ -158,7 +160,8 @@ pub fn router(
             discount_aliases.clone(),
             scales.clone(),
         ),
-        get_discount_alias: GetDiscountAliasUseCase::new(discount_aliases, scales),
+        get_discount_alias: GetDiscountAliasUseCase::new(discount_aliases.clone(), scales.clone()),
+        update_discount_alias: UpdateDiscountAliasUseCase::new(discount_aliases, scales),
     };
 
     Router::new()
@@ -189,7 +192,10 @@ pub fn router(
             get(product_alias::get).patch(product_alias::update),
         )
         .route("/discount-aliases", get(discount_alias::list))
-        .route("/discount-aliases/{id}", get(discount_alias::get))
+        .route(
+            "/discount-aliases/{id}",
+            get(discount_alias::get).patch(discount_alias::update),
+        )
         .with_state(Arc::new(usecases))
 }
 
@@ -218,6 +224,7 @@ pub fn router(
         product_alias::update,
         discount_alias::list,
         discount_alias::get,
+        discount_alias::update,
     ),
     components(schemas(
         shared_kernel::value_objects::PartnerType,
@@ -251,6 +258,7 @@ pub fn router(
         product_alias::ProductAliasData,
         product_alias::ProductAliasBody,
         product_alias::ProductAliasListBody,
+        discount_alias::UpdateDiscountAliasBody,
         discount_alias::DiscountAliasData,
         discount_alias::DiscountAliasBody,
         discount_alias::DiscountAliasListBody,
@@ -1212,7 +1220,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 22);
+        assert_eq!(ids.len(), 23);
     }
 
     #[test]
@@ -1443,6 +1451,12 @@ mod tests {
                 None,
             ),
             (
+                "discount_alias:update",
+                Method::PATCH,
+                format!("/discount-aliases/{discount_alias}"),
+                Some(json!({ "moisture": true })),
+            ),
+            (
                 "ticket:delete",
                 Method::DELETE,
                 format!("/tickets/{ticket}"),
@@ -1482,6 +1496,46 @@ mod tests {
             assert_ne!(allowed, StatusCode::FORBIDDEN, "{method} {uri}: {answer}");
             assert_ne!(allowed, StatusCode::UNAUTHORIZED, "{method} {uri}");
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn marks_a_discount_code_as_moisture_and_filters_the_list_by_the_mark(pool: PgPool) {
+        let api = api(&pool).await;
+        let seed = seeded(&api).await;
+        let uri = format!("/discount-aliases/{}", seed.discount_alias);
+
+        let (_, before) = api.owner(Method::GET, &uri, None).await;
+        let (status, marked) = api
+            .call(
+                As::Member(&["discount_alias:update"]),
+                Method::PATCH,
+                &uri,
+                Some(json!({ "moisture": true })),
+            )
+            .await;
+        let (_, listed) = api
+            .owner(Method::GET, "/discount-aliases?moisture=true", None)
+            .await;
+        let (_, unmarked) = api
+            .owner(Method::GET, "/discount-aliases?moisture=false", None)
+            .await;
+        let (unknown, _) = api
+            .owner(Method::PATCH, &uri, Some(json!({ "name": "UMIDADE" })))
+            .await;
+
+        assert_eq!(before["data"]["moisture"], false);
+        assert_eq!(status, StatusCode::OK, "{marked}");
+        assert_eq!(marked["data"]["moisture"], true);
+        assert_eq!(listed["meta"]["total"], 1);
+        assert_eq!(listed["data"][0]["id"], seed.discount_alias.to_string());
+        assert!(
+            unmarked["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|alias| alias["id"] != json!(seed.discount_alias))
+        );
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1632,6 +1686,11 @@ mod tests {
                 Method::GET,
                 format!("/discount-aliases/{}", seed.discount_alias),
                 None,
+            ),
+            (
+                Method::PATCH,
+                format!("/discount-aliases/{}", seed.discount_alias),
+                Some(json!({ "moisture": true })),
             ),
             (
                 Method::GET,
@@ -2185,7 +2244,8 @@ mod tests {
                 if path.contains("{id}") {
                     assert!(documented("404"), "{method} {path} lacks 404");
                 }
-                let refusing = matches!(method.as_str(), "post" | "patch")
+                let refusing = method == "post"
+                    || (method == "patch" && path != "/discount-aliases/{id}")
                     || (method == "delete" && path.starts_with("/tickets"));
                 let lists = method == "get" && !path.contains("{id}");
                 if refusing || lists {

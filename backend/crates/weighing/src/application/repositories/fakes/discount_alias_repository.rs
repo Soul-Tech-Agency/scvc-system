@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -47,6 +48,11 @@ impl DiscountAliasRepository for FakeStore {
             .filter(|alias| alias.company_id() == company_id)
             .filter(|alias| filter.scale_id.is_none_or(|id| alias.scale_id() == id))
             .filter(|alias| {
+                filter
+                    .moisture
+                    .is_none_or(|moisture| alias.moisture() == moisture)
+            })
+            .filter(|alias| {
                 filter.search.as_ref().is_none_or(|search| {
                     alias.normalized_name().as_str().contains(search.as_str())
                         || NormalizedName::new(alias.external_id())
@@ -57,5 +63,24 @@ impl DiscountAliasRepository for FakeStore {
             .collect();
         aliases.sort_by_key(|alias| std::cmp::Reverse((alias.created_at(), alias.id())));
         Ok(paginate(aliases, page))
+    }
+
+    async fn save(
+        &self,
+        alias: &DiscountAlias,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut aliases = self.discount_aliases.lock().unwrap();
+        let Some(index) = aliases.iter().position(|stored| {
+            stored.id() == alias.id() && stored.company_id() == alias.company_id()
+        }) else {
+            return Err(RepositoryError::Conflict(
+                "weighing.discount_aliases".to_string(),
+            ));
+        };
+        aliases[index] = alias.clone();
+        drop(aliases);
+        self.record(action, &[]);
+        Ok(())
     }
 }

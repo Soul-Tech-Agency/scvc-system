@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -12,7 +13,7 @@ use crate::enterprise::entities::discount_alias::{DiscountAlias, DiscountAliasRe
 
 macro_rules! select_aliases {
     () => {
-        "SELECT id, company_id, scale_id, external_id, name, created_at
+        "SELECT id, company_id, scale_id, external_id, name, moisture, created_at
          FROM weighing.discount_aliases"
     };
 }
@@ -22,6 +23,7 @@ macro_rules! filter_aliases {
         concat!(
             " WHERE company_id = $1
             AND ($2::uuid IS NULL OR scale_id = $2)
+            AND ($4::boolean IS NULL OR moisture = $4)
             AND ($3::text IS NULL OR normalized_name LIKE '%' || $3 || '%'
                  OR ",
             normalized_code!(),
@@ -37,6 +39,7 @@ pub(super) struct DiscountAliasRow {
     scale_id: Uuid,
     external_id: String,
     name: Option<String>,
+    moisture: bool,
     created_at: DateTime<Utc>,
 }
 
@@ -48,6 +51,7 @@ impl DiscountAliasRow {
             scale_id: self.scale_id,
             external_id: self.external_id,
             name: self.name,
+            moisture: self.moisture,
             created_at: self.created_at,
         })
         .map_err(corrupt)
@@ -111,11 +115,12 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         let items = sqlx::query_as::<_, DiscountAliasRow>(concat!(
             select_aliases!(),
             filter_aliases!(),
-            " ORDER BY created_at DESC, id DESC LIMIT $4 OFFSET $5"
+            " ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6"
         ))
         .bind(company_id)
         .bind(filter.scale_id)
         .bind(search)
+        .bind(filter.moisture)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -130,8 +135,126 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         .bind(company_id)
         .bind(filter.scale_id)
         .bind(search)
+        .bind(filter.moisture)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })
+    }
+
+    async fn save(
+        &self,
+        alias: &DiscountAlias,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE weighing.discount_aliases SET moisture = $3
+             WHERE id = $1 AND company_id = $2",
+        )
+        .bind(alias.id())
+        .bind(alias.company_id())
+        .bind(alias.moisture())
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(RepositoryError::Conflict(
+                "weighing.discount_aliases".to_string(),
+            ));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::Caller;
+
+    use super::*;
+    use crate::infra::database::testing::migrate;
+
+    #[sqlx::test(migrations = false)]
+    async fn saves_the_moisture_mark_and_filters_by_it(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, scale_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+             VALUES ($1, $2, 'Balança 1', $3, now())",
+        )
+        .bind(scale_id)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut ids = Vec::new();
+        for (code, name) in [("01", "UMIDADE"), ("02", "IMPUREZA")] {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO weighing.discount_aliases
+                   (id, company_id, scale_id, external_id, name, normalized_name, created_at)
+                 VALUES ($1, $2, $3, $4, $5, '', now())",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(scale_id)
+            .bind(code)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+            ids.push(id);
+        }
+        let repository = PgDiscountAliasRepository::new(pool.clone());
+        let mut alias = repository
+            .find_by_id(company_id, ids[0])
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!alias.moisture());
+
+        alias.mark_moisture(true);
+        repository
+            .save(
+                &alias,
+                &ActionPerformed::new(&Caller::system(None), "weighing.test", "test", alias.id()),
+            )
+            .await
+            .unwrap();
+
+        assert!(
+            repository
+                .find_by_id(company_id, ids[0])
+                .await
+                .unwrap()
+                .unwrap()
+                .moisture()
+        );
+        let marked = repository
+            .list(
+                company_id,
+                &DiscountAliasFilter {
+                    moisture: Some(true),
+                    ..DiscountAliasFilter::default()
+                },
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(marked.total, 1);
+        assert_eq!(marked.items[0].external_id(), "01");
+        let unmarked = repository
+            .list(
+                company_id,
+                &DiscountAliasFilter {
+                    moisture: Some(false),
+                    ..DiscountAliasFilter::default()
+                },
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unmarked.items[0].external_id(), "02");
     }
 }
