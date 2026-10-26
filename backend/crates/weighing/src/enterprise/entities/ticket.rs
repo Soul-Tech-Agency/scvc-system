@@ -1402,6 +1402,135 @@ mod tests {
     }
 
     #[test]
+    fn another_alias_or_discount_weight_under_the_same_names_moves_the_stock() {
+        type ChangeOf = fn(&Ticket) -> TicketChanges;
+        let changes: Vec<(&str, ChangeOf)> = vec![
+            ("product alias", |ticket| TicketChanges {
+                product: Some(Some(
+                    TicketProduct::new(ticket.product().unwrap().name(), Uuid::now_v7()).unwrap(),
+                )),
+                ..TicketChanges::default()
+            }),
+            ("producer alias", |ticket| TicketChanges {
+                participants: vec![ParticipantChange {
+                    partner_type: PartnerType::Producer,
+                    participant: Some(
+                        Participant::new(
+                            PartnerType::Producer,
+                            ticket.participant(PartnerType::Producer).unwrap().name(),
+                            Uuid::now_v7(),
+                        )
+                        .unwrap(),
+                    ),
+                }],
+                ..TicketChanges::default()
+            }),
+            ("discount weight", |ticket| {
+                let current = &ticket.discounts()[0];
+                TicketChanges {
+                    discounts: Some(vec![
+                        Discount::new(
+                            current.name(),
+                            current.alias_id(),
+                            current.measured_value(),
+                            current.discount_percentage(),
+                            weight("540.001"),
+                        )
+                        .unwrap(),
+                    ]),
+                    ..TicketChanges::default()
+                }
+            }),
+            ("discount alias", |ticket| {
+                let current = &ticket.discounts()[0];
+                TicketChanges {
+                    discounts: Some(vec![
+                        Discount::new(
+                            current.name(),
+                            Uuid::now_v7(),
+                            current.measured_value(),
+                            current.discount_percentage(),
+                            weight("540"),
+                        )
+                        .unwrap(),
+                    ]),
+                    ..TicketChanges::default()
+                }
+            }),
+        ];
+
+        for (field, change) in changes {
+            let mut ticket = ticket_in(StockStatus::Posted);
+            let before = ticket.clone();
+            let resent = ticket.resend("e", change(&before));
+            assert!(
+                matches!(
+                    resent,
+                    Err(DomainError::Rule {
+                        code: "ticket_in_stock",
+                        ..
+                    })
+                ),
+                "{field} resent: {resent:?}"
+            );
+            let corrected = ticket.correct(Uuid::now_v7(), reason(), change(&before));
+            assert!(
+                matches!(
+                    corrected,
+                    Err(DomainError::Rule {
+                        code: "ticket_in_stock",
+                        ..
+                    })
+                ),
+                "{field} corrected: {corrected:?}"
+            );
+            assert_eq!(ticket, before, "{field}");
+
+            let mut ticket = ticket_in(StockStatus::Reverted);
+            let change = change(&ticket);
+            assert!(
+                ticket.correct(Uuid::now_v7(), reason(), change).unwrap(),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_correction_that_only_renames_or_changes_the_analysis_does_not_move_a_requested_ticket() {
+        let mut ticket = ticket_in(StockStatus::Requested);
+        let stock = ticket.stock().clone();
+        let product = ticket.product().unwrap().clone();
+        let discount = ticket.discounts()[0].clone();
+
+        let moves = ticket
+            .correct(
+                Uuid::now_v7(),
+                reason(),
+                TicketChanges {
+                    product: Some(Some(
+                        TicketProduct::new(Some("Soja nova"), product.alias_id()).unwrap(),
+                    )),
+                    discounts: Some(vec![
+                        Discount::new(
+                            discount.name(),
+                            discount.alias_id(),
+                            Some(Decimal::from_str("17").unwrap()),
+                            Some(Decimal::from_str("2").unwrap()),
+                            weight("540"),
+                        )
+                        .unwrap(),
+                    ]),
+                    ..TicketChanges::default()
+                },
+            )
+            .unwrap();
+
+        assert!(!moves);
+        assert_eq!(ticket.corrections()[0].fields(), ["product", "discounts"]);
+        assert_eq!(ticket.stock(), &stock);
+    }
+
+    #[test]
     fn a_resend_that_changes_no_field_leaves_the_ticket_as_it_is() {
         let mut ticket = Ticket::new(draft()).unwrap();
         let before = ticket.clone();
