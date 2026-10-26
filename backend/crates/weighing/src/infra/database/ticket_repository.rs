@@ -1536,7 +1536,9 @@ mod race_tests {
     use crate::application::usecases::ticket::apply_stock_result::{
         ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
     };
-    use crate::application::usecases::ticket::register::RegisterTicketUseCase;
+    use crate::application::usecases::ticket::register::{
+        RegisterTicketRequest, RegisterTicketUseCase,
+    };
     use crate::application::usecases::ticket::remove::{RemoveTicketRequest, RemoveTicketUseCase};
     use crate::application::usecases::ticket::request_stock::{
         RequestTicketStockRequest, RequestTicketStockUseCase,
@@ -2027,6 +2029,140 @@ mod race_tests {
         assert_eq!(counts.1, 2);
         assert_eq!(counts.2, 10);
         assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 20);
+    }
+
+    async fn resend_racing(
+        pg: &PgWorld,
+        rival: impl std::future::Future<Output = ()> + Send + 'static,
+        request: RegisterTicketRequest,
+    ) -> Result<Ticket, UseCaseError> {
+        RegisterTicketUseCase::new(RacingTickets::new(pg.tickets(), rival), pg.sources())
+            .handle(&integration(pg.company_id(), &["ticket:create"]), request)
+            .await
+            .map(|response| response.data)
+    }
+
+    async fn scale_trail(pool: &PgPool, id: Uuid) -> (Option<String>, String, i64, i64) {
+        sqlx::query_as(
+            "SELECT t.last_sent_fingerprint,
+                    (SELECT name FROM weighing.participant_aliases WHERE external_id = '15'),
+                    (SELECT count(*) FROM weighing.product_aliases),
+                    (SELECT count(*) FROM weighing.ticket_corrections WHERE user_id IS NULL)
+             FROM weighing.tickets t WHERE t.id = $1",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    fn renaming_resend(pg: &PgWorld, scale_code: &str) -> RegisterTicketRequest {
+        let mut request = pg.request();
+        request.scale_code = scale_code.to_string();
+        request.participants[0].name = "Outro Nome".to_string();
+        if let Some(product) = request.product.as_mut() {
+            product.external_id = "99".to_string();
+        }
+        request
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_resend_racing_a_correction_is_refused_and_writes_nothing(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(pg.request()).await;
+        let before = scale_trail(&pool, ticket.id()).await;
+        let rival = {
+            let (tickets, sources, actor, id) =
+                (pg.tickets(), pg.sources(), clerk(&pg), ticket.id());
+            async move {
+                UpdateTicketUseCase::new(tickets, sources)
+                    .handle(&actor, plate_correction(id, "XYZ9A87"))
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let refused = resend_racing(&pg, rival, renaming_resend(&pg, "48299")).await;
+
+        assert!(is_conflict(&refused));
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.scale_code(), ticket.scale_code());
+        assert_eq!(stored.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert_eq!(stored.corrections().len(), 1);
+        assert!(stored.corrections()[0].user_id().is_some());
+        assert_eq!(scale_trail(&pool, ticket.id()).await, before);
+        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_resend_racing_the_stock_job_never_changes_the_weight_of_a_ticket_in_the_stock(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(pg.request()).await;
+        pg.link().await;
+        assert_eq!(ticket.stock().status(), StockStatus::AwaitingLinks);
+        let rival = {
+            let pool = pg.pool.clone();
+            async move {
+                request_ticket_stock(pool, None).await.unwrap();
+            }
+        };
+        let heavier = || {
+            let mut request = pg.request();
+            request.gross_weight_kg += 1_000;
+            request
+        };
+
+        let refused = resend_racing(&pg, rival, heavier()).await;
+
+        assert!(is_conflict(&refused));
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.stock().status(), StockStatus::Requested);
+        assert_eq!(stored.gross_weight_kg(), ticket.gross_weight_kg());
+        assert!(!stored.is_corrected());
+        assert_eq!(stored.last_sent_fingerprint(), None);
+        let retried = RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(&integration(pg.company_id(), &["ticket:create"]), heavier())
+            .await;
+        assert!(matches!(
+            retried,
+            Err(UseCaseError::Conflict {
+                code: "ticket_in_stock",
+                ..
+            })
+        ));
+        assert_eq!(pg.stored(ticket.id()).await, stored);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_resends_at_once_record_one_and_refuse_the_other(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(pg.request()).await;
+        let rival = {
+            let (tickets, sources, company_id) = (pg.tickets(), pg.sources(), pg.company_id());
+            let mut first = pg.request();
+            first.scale_code = "48211".to_string();
+            async move {
+                RegisterTicketUseCase::new(tickets, sources)
+                    .handle(&integration(company_id, &["ticket:create"]), first)
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let refused = resend_racing(&pg, rival, renaming_resend(&pg, "48299")).await;
+
+        assert!(is_conflict(&refused));
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.scale_code(), "48211");
+        assert_eq!(stored.corrections().len(), 1);
+        assert_eq!(stored.corrections()[0].fields(), ["scale_code"]);
+        let (fingerprint, name, products, by_scale) = scale_trail(&pool, ticket.id()).await;
+        assert!(fingerprint.is_some());
+        assert_eq!(name, "Marco");
+        assert_eq!((products, by_scale), (1, 1));
+        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
     }
 }
 
