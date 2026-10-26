@@ -1,18 +1,23 @@
 "use client";
 
-import { Percent } from "lucide-react";
-import { parseAsString } from "nuqs";
+import { Info, Percent } from "lucide-react";
+import { parseAsString, parseAsStringLiteral } from "nuqs";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { FilterSelect } from "@/components/shared/filter-select";
 import { SearchInput } from "@/components/shared/search-input";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Switch } from "@/components/ui/switch";
 import { useCan } from "@/lib/account/active-company-context";
+import { errorMessage } from "@/lib/api/api-error";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
+import { notify } from "@/lib/notify";
 
-import { useDiscountAliases, type DiscountAlias, type DiscountAliasListParams } from "../api/aliases";
+import { useDiscountAliases, useUpdateDiscountAlias, type DiscountAlias, type DiscountAliasListParams } from "../api/aliases";
 import { discountCountText, discountsFoundText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { CodeName } from "./code-text";
@@ -20,23 +25,85 @@ import { CodesNav, ScaleFilter, useScaleOptions } from "./codes-parts";
 import { FilteredEmpty, FoundAnnouncement } from "./list-parts";
 
 export const DISCOUNTS_DESCRIPTION =
-  "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa.";
+  "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que o custo da secagem sabe quais tickets passaram no secador.";
 
 const discountFilters = {
   busca: searchParser,
   balanca: parseAsString,
+  umidade: parseAsStringLiteral(["true", "false"]),
 };
 
-type FilterValues = { balanca: string | null };
+type FilterValues = { balanca: string | null; umidade: "true" | "false" | null };
+
+const MOISTURE_OPTIONS = [
+  { value: "true", label: "Só os marcados como umidade" },
+  { value: "false", label: "Só os não marcados" },
+];
+
+function MoistureNotice({ canUpdate }: { canUpdate: boolean }) {
+  const any = useDiscountAliases({ per_page: 1 });
+  const marked = useDiscountAliases({ per_page: 1, moisture: true });
+  if (!any.data || !marked.data || any.data.meta.total === 0 || marked.data.meta.total > 0) return null;
+  return (
+    <Alert variant="info" role="status" className="mb-4">
+      <Info aria-hidden />
+      <AlertTitle>Nenhum desconto está marcado como umidade.</AlertTitle>
+      <AlertDescription>
+        Sem isso, o custo da secagem não conta nenhum grão no secador.
+        {canUpdate ? "" : " Peça a um dono da companhia ou a quem pode editar os descontos para marcar."}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function aliasLabel(alias: DiscountAlias): string {
+  return `É umidade: ${alias.name ?? `Código ${alias.external_id}`} (código ${alias.external_id})`;
+}
+
+function MoistureSwitch({
+  alias,
+  canUpdate,
+  onToggle,
+}: {
+  alias: DiscountAlias;
+  canUpdate: boolean;
+  onToggle: (alias: DiscountAlias, moisture: boolean) => void;
+}) {
+  const word = alias.moisture ? "Sim" : "Não";
+  if (!canUpdate) return <span>{word}</span>;
+  return (
+    <span className="flex items-center gap-2">
+      <Switch
+        checked={alias.moisture}
+        aria-label={aliasLabel(alias)}
+        onCheckedChange={(moisture) => onToggle(alias, moisture)}
+      />
+      <span aria-hidden>{word}</span>
+    </span>
+  );
+}
 
 function DiscountsList() {
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, isFiltered, activeKeys } = useListFilters(discountFilters);
   const scales = useScaleOptions();
+  const canUpdate = useCan("discount_alias:update");
+  const update = useUpdateDiscountAlias();
+  const handleToggle = (alias: DiscountAlias, moisture: boolean) => {
+    if (update.isPending) return;
+    update.mutate(
+      { id: alias.id, body: { moisture } },
+      {
+        onSuccess: () => notify.success(moisture ? "Desconto marcado como umidade." : "Desconto desmarcado."),
+        onError: (error) => notify.error(errorMessage(error)),
+      },
+    );
+  };
   const params: DiscountAliasListParams = {
     ...pagination.apiParams,
     ...(filters.busca ? { search: filters.busca } : {}),
     ...(filters.balanca ? { scale_id: filters.balanca } : {}),
+    ...(filters.umidade ? { moisture: filters.umidade === "true" } : {}),
   };
   const aliases = useDiscountAliases(params);
 
@@ -63,18 +130,29 @@ function DiscountsList() {
       meta: { className: "whitespace-normal" },
       cell: (info) => info.row.original.scale_name,
     }),
+    helper.display({
+      id: "moisture",
+      header: "É umidade",
+      cell: (info) => (
+        <MoistureSwitch
+          alias={info.row.original}
+          canUpdate={canUpdate}
+          onToggle={handleToggle}
+        />
+      ),
+    }),
   ]);
 
   const empty = isFiltered ? (
     <FilteredEmpty
-      description="Nenhum desconto corresponde à busca ou à balança escolhida. Confira o que você escolheu ou limpe os filtros."
+      description="Nenhum desconto corresponde à busca ou aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros."
       onClear={clearFilters}
     />
   ) : (
     <EmptyState
       icon={Percent}
       title="Nenhum desconto ainda"
-      description="Os descontos (umidade, impureza, quebra…) aparecem aqui quando chega o primeiro ticket que os usa."
+      description="Os descontos (umidade, impureza, quebra…) aparecem aqui quando chega o primeiro ticket que os usa. Depois, marque qual deles é a umidade."
     />
   );
 
@@ -85,6 +163,7 @@ function DiscountsList() {
         count={total === undefined ? undefined : discountCountText(total)}
         description={DISCOUNTS_DESCRIPTION}
       />
+      <MoistureNotice canUpdate={canUpdate} />
       <CodesNav />
       <FoundAnnouncement
         text={isFiltered && total !== undefined && !aliases.isFetching ? discountsFoundText(total) : ""}
@@ -99,20 +178,26 @@ function DiscountsList() {
               placeholder="Buscar pelo nome ou código na balança"
             />
           }
-          values={{ balanca: filters.balanca }}
+          values={{ balanca: filters.balanca, umidade: filters.umidade }}
           onChange={(next) => setFilters(next)}
-          renderFilters={
-            scales.show
-              ? (draft, change) => (
-                  <ScaleFilter
-                    value={draft.balanca}
-                    options={scales.options}
-                    onChange={(balanca) => change({ balanca })}
-                  />
-                )
-              : undefined
-          }
-          filterCount={scales.show ? 1 : 0}
+          renderFilters={(draft, change) => (
+            <>
+              {scales.show ? (
+                <ScaleFilter
+                  value={draft.balanca}
+                  options={scales.options}
+                  onChange={(balanca) => change({ balanca })}
+                />
+              ) : null}
+              <FilterSelect
+                label="Umidade"
+                options={MOISTURE_OPTIONS}
+                value={draft.umidade}
+                onChange={(umidade) => change({ umidade: umidade === "true" || umidade === "false" ? umidade : null })}
+              />
+            </>
+          )}
+          filterCount={scales.show ? 2 : 1}
           activeCount={activeKeys.filter((key) => key !== "busca").length}
           isFiltered={isFiltered}
           onClear={clearFilters}
@@ -141,6 +226,14 @@ function DiscountsList() {
             <span className="text-sm text-muted-foreground">
               {[`código ${alias.external_id}`, alias.scale_name].filter(Boolean).join(" · ")}
             </span>
+            <div className="flex min-h-11 items-center justify-between">
+              <span>É umidade</span>
+              <MoistureSwitch
+                alias={alias}
+                canUpdate={canUpdate}
+                onToggle={handleToggle}
+              />
+            </div>
           </div>
         )}
       />

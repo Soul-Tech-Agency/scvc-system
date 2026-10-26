@@ -817,7 +817,7 @@ describe("DiscountAliasesPage states", () => {
     expect(await screen.findByText("4 descontos")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa.",
+        "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que o custo da secagem sabe quais tickets passaram no secador.",
       ),
     ).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Códigos de descontos da balança" });
@@ -825,6 +825,7 @@ describe("DiscountAliasesPage states", () => {
       "Desconto",
       "Código",
       "Balança",
+      "É umidade",
     ]);
     expect(within(table).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Buscar descontos" })).toHaveAttribute(
@@ -862,7 +863,7 @@ describe("DiscountAliasesPage states", () => {
     const first = renderPage(<DiscountAliasesPage />);
     expect(await screen.findByText("Nenhum desconto ainda")).toBeInTheDocument();
     expect(
-      screen.getByText("Os descontos (umidade, impureza, quebra…) aparecem aqui quando chega o primeiro ticket que os usa."),
+      screen.getByText("Os descontos (umidade, impureza, quebra…) aparecem aqui quando chega o primeiro ticket que os usa. Depois, marque qual deles é a umidade."),
     ).toBeInTheDocument();
     first.unmount();
 
@@ -871,7 +872,7 @@ describe("DiscountAliasesPage states", () => {
     expect(await screen.findByText("Nada encontrado")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Nenhum desconto corresponde à busca ou à balança escolhida. Confira o que você escolheu ou limpe os filtros.",
+        "Nenhum desconto corresponde à busca ou aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
       ),
     ).toBeInTheDocument();
   });
@@ -896,7 +897,9 @@ describe("DiscountAliasesPage states", () => {
   it("shows the API's message with a retry, and the forbidden state on a 403", async () => {
     let attempt = 0;
     server.use(
-      http.get("/discount-aliases", ({ response }) => {
+      http.get("/discount-aliases", ({ request, response }) => {
+        if (new URL(request.url).searchParams.get("per_page") === "1")
+          return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } });
         attempt += 1;
         return attempt === 1
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
