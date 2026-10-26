@@ -828,6 +828,7 @@ mod tests {
                 duration_ms: 1,
                 ip: None,
                 user_agent: None,
+                assistant_connection_id: None,
             },
             "RequestHandled",
             false,

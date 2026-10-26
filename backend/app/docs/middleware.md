@@ -47,7 +47,7 @@ An IPv4-mapped IPv6 address is read as its IPv4 address.
 
 ## RequestHandled
 
-- The audit layer turns every request into a `RequestHandled`: `request_id`, actor, company, method, route template (`/partners/{id}`, or the raw path when no route matched), route parameters and query string, status, duration, IP, and user agent. It is the outermost layer after the request id and the client IP, so it also sees requests rejected with 401, 403, 404, 429, and 503.
+- The audit layer turns every request into a `RequestHandled`: `request_id`, actor, company, method, route template (`/partners/{id}`, or the raw path when no route matched), route parameters and query string, status, duration, IP, user agent, and the caller's assistant connection (`None` unless an assistant token authenticated). It is the outermost layer after the request id and the client IP, so it also sees requests rejected with 401, 403, 404, 429, and 503.
 - For `GET`, the event is written before the response goes out, and if the write fails, the request fails with 500. For the other methods, it is written after the response is built, and a failure is only logged, because the change is already recorded by its `ActionPerformed`.
 - The actor and company come from a record slot the audit layer puts in the request extensions and reads after the response, which the Caller and Actor layer fills before running the route. So a request cut by the Timeout layer keeps them too. A request rejected before that layer is recorded as anonymous.
 - A request whose response never finishes produces no record: one aborted at the shutdown deadline, or one whose client disconnected before the answer (the server drops the request, the audit layer with it).

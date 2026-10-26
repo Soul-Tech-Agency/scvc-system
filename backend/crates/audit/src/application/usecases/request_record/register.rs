@@ -86,6 +86,7 @@ mod tests {
             duration_ms: 42,
             ip: Some("203.0.113.7".to_string()),
             user_agent: Some("Mozilla/5.0".to_string()),
+            assistant_connection_id: None,
         }
     }
 

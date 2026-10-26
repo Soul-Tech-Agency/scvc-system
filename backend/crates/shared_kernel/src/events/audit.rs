@@ -18,6 +18,8 @@ pub struct ActionPerformed {
     pub subject_ids: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_permission: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assistant_connection_id: Option<Uuid>,
 }
 
 impl ActionPerformed {
@@ -35,6 +37,7 @@ impl ActionPerformed {
             personal_fields: Vec::new(),
             subject_ids: Vec::new(),
             read_permission: None,
+            assistant_connection_id: caller.assistant_connection_id(),
         }
     }
 
@@ -90,6 +93,8 @@ pub struct RequestHandled {
     pub duration_ms: u64,
     pub ip: Option<String>,
     pub user_agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assistant_connection_id: Option<Uuid>,
 }
 
 impl_event!(ActionPerformed, RequestHandled);
@@ -125,6 +130,73 @@ mod tests {
         assert!(action.personal_fields.is_empty());
         assert!(action.subject_ids.is_empty());
         assert_eq!(action.read_permission, None);
+        assert_eq!(action.assistant_connection_id, None);
+    }
+
+    #[test]
+    fn new_copies_the_assistant_connection_of_the_actor() {
+        let connection_id = Uuid::now_v7();
+        let actor = Actor::user(None, Uuid::now_v7(), Uuid::now_v7(), false, BTreeSet::new())
+            .with_assistant_connection(connection_id);
+
+        let action =
+            ActionPerformed::new(&actor, "party.partner.update", "partner", Uuid::now_v7());
+
+        assert_eq!(action.assistant_connection_id, Some(connection_id));
+        assert_eq!(
+            action.envelope().payload["assistant_connection_id"],
+            json!(connection_id)
+        );
+        assert_eq!(
+            action.envelope().decode::<ActionPerformed>().unwrap(),
+            action
+        );
+    }
+
+    #[test]
+    fn an_action_without_assistant_connection_omits_it_and_an_older_payload_decodes_as_none() {
+        let action = ActionPerformed::new(
+            &Caller::system(None),
+            "party.partner.update",
+            "partner",
+            Uuid::now_v7(),
+        );
+        let older = action.envelope().payload;
+        let mut with_null = older.clone();
+        with_null["assistant_connection_id"] = serde_json::Value::Null;
+
+        assert!(older.get("assistant_connection_id").is_none());
+        for payload in [older, with_null] {
+            let decoded: ActionPerformed = serde_json::from_value(payload).unwrap();
+            assert_eq!(decoded.assistant_connection_id, None);
+            assert_eq!(decoded, action);
+        }
+    }
+
+    #[test]
+    fn an_older_request_handled_payload_decodes_without_assistant_connection() {
+        let older = json!({
+            "request_id": Uuid::now_v7(),
+            "actor": { "kind": "user", "id": Uuid::now_v7() },
+            "company_id": null,
+            "method": "GET",
+            "route": "/partners",
+            "params": {},
+            "status": 200,
+            "duration_ms": 3,
+            "ip": null,
+            "user_agent": null
+        });
+
+        let decoded: RequestHandled = serde_json::from_value(older).unwrap();
+
+        assert_eq!(decoded.assistant_connection_id, None);
+        assert!(
+            serde_json::to_value(&decoded)
+                .unwrap()
+                .get("assistant_connection_id")
+                .is_none()
+        );
     }
 
     #[test]
@@ -230,6 +302,7 @@ mod tests {
             duration_ms: 12,
             ip: Some("203.0.113.7".to_string()),
             user_agent: None,
+            assistant_connection_id: Some(Uuid::now_v7()),
         };
 
         let envelope = EventEnvelope::new(&Caller::system(Some(event.request_id)), &event);

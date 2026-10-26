@@ -39,6 +39,7 @@ pub enum RecordedCompany {
 
 struct Recorded {
     actor: CallerKind,
+    assistant_connection_id: Option<Uuid>,
     company: RecordedCompany,
 }
 
@@ -46,14 +47,24 @@ struct Recorded {
 pub struct RecordSlot(Arc<OnceLock<Recorded>>);
 
 impl RecordSlot {
-    pub fn fill(&self, actor: CallerKind, company: RecordedCompany) {
-        let _ = self.0.set(Recorded { actor, company });
+    pub fn fill(&self, caller: &Caller, company: RecordedCompany) {
+        let _ = self.0.set(Recorded {
+            actor: *caller.kind(),
+            assistant_connection_id: caller.assistant_connection_id(),
+            company,
+        });
     }
 
     fn actor(&self) -> CallerKind {
         self.0
             .get()
             .map_or(CallerKind::Anonymous, |recorded| recorded.actor)
+    }
+
+    fn assistant_connection_id(&self) -> Option<Uuid> {
+        self.0
+            .get()
+            .and_then(|recorded| recorded.assistant_connection_id)
     }
 
     fn company(&self) -> Option<Uuid> {
@@ -116,6 +127,7 @@ pub async fn record(
         duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         ip,
         user_agent,
+        assistant_connection_id: slot.assistant_connection_id(),
     };
     let envelope = EventEnvelope::new(&Caller::new(Some(request_id), actor), &event);
 
@@ -181,6 +193,28 @@ mod tests {
             .iter()
             .map(|(name, value)| (name.to_string(), value.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn the_slot_records_the_assistant_connection_of_the_caller() {
+        let user_id = Uuid::now_v7();
+        let connection_id = Uuid::now_v7();
+        let assistant = RecordSlot::default();
+        let screen = RecordSlot::default();
+
+        assistant.fill(
+            &Caller::new(None, CallerKind::User(user_id)).with_assistant_connection(connection_id),
+            RecordedCompany::None,
+        );
+        screen.fill(
+            &Caller::new(None, CallerKind::User(user_id)),
+            RecordedCompany::None,
+        );
+
+        assert_eq!(assistant.actor(), CallerKind::User(user_id));
+        assert_eq!(assistant.assistant_connection_id(), Some(connection_id));
+        assert_eq!(screen.assistant_connection_id(), None);
+        assert_eq!(RecordSlot::default().assistant_connection_id(), None);
     }
 
     #[test]
