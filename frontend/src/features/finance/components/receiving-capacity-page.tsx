@@ -59,6 +59,7 @@ export const RECEIVING_CAPACITY_TEXTS = {
   retry: "Tentar de novo",
   nowNoCash: "Atenção: agora a capacidade está abaixo de zero. SEM CAIXA — NÃO RECEBA.",
   backPositive: "A capacidade voltou a ser positiva.",
+  riskGone: "O risco de prazo acabou: a companhia já não paga o produtor antes de receber.",
 };
 
 const IGNORED = [
@@ -89,7 +90,7 @@ function sacksAndKg(grams: number): string {
 }
 
 function MaybeLink({ href, children }: { href: string | null; children: ReactNode }) {
-  return href ? <TextLink href={href}>{children}</TextLink> : <>{children}</>;
+  return href ? <TextLink href={href} className="max-md:min-h-11 max-md:content-center">{children}</TextLink> : <>{children}</>;
 }
 
 function Alarms({ data }: { data: ReceivingCapacity }) {
@@ -470,10 +471,17 @@ function ReceivingCapacityPanel() {
   const [change, setChange] = useState("");
   const data = capacity.data;
   const noCash = data?.no_cash ?? null;
+  const [lastRisk, setLastRisk] = useState<boolean | null>(null);
+  const risk = data ? Boolean(data.terms?.risk) : null;
 
   if (data && noCash !== null && noCash !== lastNoCash) {
     setLastNoCash(noCash);
     if (lastNoCash !== null) setChange(noCash ? RECEIVING_CAPACITY_TEXTS.nowNoCash : RECEIVING_CAPACITY_TEXTS.backPositive);
+  }
+
+  if (risk !== null && risk !== lastRisk) {
+    setLastRisk(risk);
+    if (lastRisk === true && !risk) setChange(RECEIVING_CAPACITY_TEXTS.riskGone);
   }
 
   if (isForbidden(capacity.error)) return <ForbiddenState />;

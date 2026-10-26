@@ -202,6 +202,25 @@ describe("ReceivingCapacityPage", () => {
     );
   });
 
+  it("announces when the risk goes away", async () => {
+    let risky = true;
+    const atRisk = aCapacity({ terms: { buyer_days: 3, buyer_pays_on: "2026-10-21", producer_days: 2, producer_paid_on: "2026-10-20", slack_days: -1, risk: true } });
+    serveCapacity(() => (risky ? atRisk : aCapacity()));
+    renderPage(<ReceivingCapacityPage />);
+
+    await screen.findByText(/^Pelos prazos que você informou/);
+    risky = false;
+    await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(screen.getByText(/^O risco de prazo acabou/)).toBeInTheDocument());
+  });
+
+  it("gives the links at least 44 px on a phone", async () => {
+    serveCapacity(() => aCapacity());
+    renderPage(<ReceivingCapacityPage />);
+
+    expect(await screen.findByRole("link", { name: "Caixa" })).toHaveClass("max-md:min-h-11");
+  });
+
   it("is forbidden without the permission and absent on a farm, with no call", async () => {
     const calls = serveCapacity(() => aCapacity());
     const { unmount } = renderPage(<ReceivingCapacityPage />, { membership: restrictedTo("finance_report:read") });
