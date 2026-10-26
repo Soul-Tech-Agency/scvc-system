@@ -77,4 +77,3 @@ Users and companies don't follow the standard routes, because they act on the lo
 ## Pending (do not implement until defined)
 
 1. **Document dispute:** decided: when the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
-2. **Proof of the e-mails already in production:** whether an account that signed up by WhatsApp with an e-mail, without a later contact change, has its e-mail proven or not at the release (question 1 of slice 3 in `docs/product/features/accounts-without-email.md`; see Proven e-mail in `docs/users.md`).

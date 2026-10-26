@@ -39,8 +39,10 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 
 - `email_proven_at` is set when the user confirms a `SignUp` code that went by e-mail (`UserConfirmed` from an e-mail code), when a contact change to an e-mail is applied (the new e-mail is proven), and when the user confirms their current unproven e-mail (see Contact change). A sign-up confirmed by WhatsApp with an e-mail, every claim included, keeps it unproven.
 - Changing the e-mail sets the proof of the new one; changing the phone never touches it.
-- An unproven e-mail is not a way in: `auth` treats it as a contact nobody has (see How login works in `crates/auth/docs/login-and-sessions.md`). It still belongs to the user: unique, shown in `GET /me`, and used everywhere else as today (open questions 3 and 4 of slice 3 in `docs/product/features/accounts-without-email.md`).
-- Accounts that exist at the release: a user whose sign-up code went by e-mail, or whose e-mail came from a confirmed contact change, has it proven; no stored e-mail, phone, or `confirmed_at` changes. The others wait for the user's answer (Pending 2 in `crates/party/CLAUDE.md`).
+- An unproven e-mail is not a way in: `auth` treats it as a contact nobody has (see How login works in `crates/auth/docs/login-and-sessions.md`). It still belongs to the user: unique among users, as any e-mail (`email_in_use`, `contact_in_use`; decided 2026-10-26), and shown in `GET /me`.
+- Decided 2026-10-26, a later slice (5 in `docs/product/features/accounts-without-email.md`), not built yet: the company purge code, the notices, and adding a member will treat an unproven e-mail as no e-mail (WhatsApp only). Until then they use it as today.
+- Accounts that exist at the release (decided 2026-10-26): a user whose sign-up code went by e-mail, or whose e-mail came from a confirmed contact change, has it proven; every other e-mail (a WhatsApp sign-up's) is unproven. The migration only fills `email_proven_at`, changes no stored e-mail, phone, or `confirmed_at`, and runs only after the user approves it.
+- An e-mail sign-up's phone isn't proven either; decided 2026-10-26 that it will follow the same rule (slice 4), not built yet.
 
 ### ContactChange
 
