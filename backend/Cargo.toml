@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "crates/audit", "crates/auth", "crates/data_export", "crates/drying", "crates/finance", "crates/fiscal", "crates/inventory", "crates/notification", "crates/party", "crates/procurement", "crates/shared_kernel", "crates/staff", "crates/tasks", "crates/weighing"]
+members = ["app", "crates/audit", "crates/auth", "crates/data_export", "crates/drying", "crates/farming", "crates/finance", "crates/fiscal", "crates/inventory", "crates/notification", "crates/party", "crates/procurement", "crates/shared_kernel", "crates/staff", "crates/tasks", "crates/weighing"]
 
 [workspace.package]
 edition = "2024"
@@ -12,6 +12,7 @@ audit = { path = "crates/audit" }
 auth = { path = "crates/auth" }
 data_export = { path = "crates/data_export" }
 drying = { path = "crates/drying" }
+farming = { path = "crates/farming" }
 finance = { path = "crates/finance" }
 fiscal = { path = "crates/fiscal" }
 inventory = { path = "crates/inventory" }

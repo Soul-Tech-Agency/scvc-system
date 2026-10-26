@@ -35,6 +35,10 @@ const FOLDERS: &[(&str, &str)] = &[
         "áreas, setores e os seus cuidadores, tarefas e os seus responsáveis, observações, rotinas e as suas execuções, os destinatários do relatório, e as fotos e os vídeos não removidos, em tarefas/fotos-e-videos/<aaaa-mm-dd>/<área>/<setor>/<ponto>/.",
     ),
     (
+        "lavoura",
+        "as propriedades, os talhões, os plantios, as aplicações e os seus itens, e as colheitas.",
+    ),
+    (
         "funcionarios",
         "os funcionários, as suas batidas de ponto e os ajustes das batidas, e os meses fechados.",
     ),

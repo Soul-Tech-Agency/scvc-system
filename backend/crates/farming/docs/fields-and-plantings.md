@@ -10,7 +10,7 @@ A fazenda of the company (Paraúna...). Optional: a company with one fazenda nee
 |---|---|---|
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
-| name | `String` | required; unique within the company among propriedades not removed |
+| name | `String` | required; unique within the company among propriedades not removed; case-sensitive, as safras' names |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
@@ -23,7 +23,7 @@ A talhão: a plot of the farm.
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | property_id | `Option<Uuid>` | a propriedade of the company, not removed; `None` = no propriedade |
-| name | `String` | required; unique among the talhões not removed of the same propriedade (or, without one, among those without one) |
+| name | `String` | required; unique among the talhões not removed of the same propriedade (or, without one, among those without one); case-sensitive |
 | area_m2 | `i64` | required; greater than 0; the area in square meters (see Area) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
@@ -78,6 +78,7 @@ A plantio: one talhão in one safra (an `inventory` `Harvest`, which gives the c
 | planting remove / purge | owner or `field:delete` / owner only | only for a plantio without applications (canceled included), colheitas, or `finance` expenses (`FinanceDirectory.planting_expenses`); `planting_in_use` otherwise |
 
 - **A plantio's purge is a soft delete** (decided by the user, 2026-10-26, for #39): it sets `deleted_at`, as `remove` does, instead of deleting the row, so a `finance` expense that was removed keeps pointing at a plantio that still exists (its `planting_name` still reads). It records `farming.planting.purge` with the plantio as it was before, as every purge does (see Audit in `docs/integration.md`); a plantio already removed can be purged, keeping its `deleted_at`. The plantio leaves every list and can't be read by its id afterwards, as a removed one. This is an exception to "`purge` is a hard `DELETE`" (`backend/docs/usecases.md`). The company purge still deletes it.
+- A purged plantio keeps its talhão in use: the talhão's purge still answers `field_in_use`.
 
 ## Routes
 
@@ -95,6 +96,10 @@ A plantio: one talhão in one safra (an `inventory` `Harvest`, which gives the c
 | `property_in_use` | 422 | A propriedade já tem talhões e não pode ser apagada. | property `purge` of one a talhão uses or used |
 | `field_in_use` | 422 | O talhão já tem plantios e não pode ser apagado. | field `purge` of a talhão with plantios |
 | `planting_in_use` | 422 | O plantio já tem aplicações, colheitas ou despesas e não pode ser removido. | planting `remove` or `purge` (see Usecases) |
+
+A planting `register` on a removed talhão answers 422 `field_removed`. `GET /plantings` keeps listing the plantios of a removed talhão (history stays).
+
+In slice 1 `planting_in_use` looks only at `finance`'s expenses (`FinanceDirectory.planting_expenses`); applications and colheitas join it in slices 2 and 4. A plantio whose only expense was removed can be purged; the purge is soft (see Usecases), so that removed title or transaction keeps pointing at it.
 
 An area of 0 or below is `invalid` on `area_m2` ("Informe a área do talhão."); a planted area above the talhão's is `invalid` on `planted_area_m2` ("A área plantada não pode passar da área do talhão.").
 

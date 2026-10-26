@@ -24,6 +24,8 @@ pub struct RegisterHarvestBody {
     name: String,
     #[schema(example = "soybean")]
     crop: String,
+    #[schema(example = "second")]
+    season: Option<String>,
     #[schema(example = "2025-09-01")]
     starts_on: NaiveDate,
     #[schema(example = "2026-04-30")]
@@ -36,6 +38,17 @@ pub struct UpdateHarvestBody {
     name: Option<String>,
     starts_on: Option<NaiveDate>,
     ends_on: Option<NaiveDate>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>, example = "second")]
+    season: Option<Option<String>>,
+}
+
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -44,6 +57,8 @@ pub struct HarvestData {
     name: String,
     #[schema(example = "soybean")]
     crop: String,
+    #[schema(required = true, example = "second")]
+    season: Option<String>,
     starts_on: NaiveDate,
     ends_on: NaiveDate,
     created_at: DateTime<Utc>,
@@ -57,6 +72,7 @@ impl From<&Harvest> for HarvestData {
             id: harvest.id(),
             name: harvest.name().to_string(),
             crop: harvest.crop().as_str().to_string(),
+            season: harvest.season().map(|season| season.as_str().to_string()),
             starts_on: harvest.starts_on(),
             ends_on: harvest.ends_on(),
             created_at: harvest.created_at(),
@@ -140,7 +156,7 @@ pub struct HarvestListQuery {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `harvest:create` (`forbidden`)", body = ErrorBody),
         (status = 409, description = "Another harvest of the company has this name (`harvest_name_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The period crosses another harvest of the same crop (`harvest_overlap`, naming it), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "The period crosses another harvest of the same crop and type (`harvest_overlap`, naming it), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -156,6 +172,7 @@ pub async fn register(
             RegisterHarvestRequest {
                 name: body.name,
                 crop: body.crop,
+                season: body.season,
                 starts_on: body.starts_on,
                 ends_on: body.ends_on,
             },
@@ -240,7 +257,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The harvest's id")),
     request_body(
         content = UpdateHarvestBody,
-        description = "Only the fields that change: the name and the dates; the crop cannot change, and any other field answers 400. Changing the dates does not move stock already in the harvest"
+        description = "Only the fields that change: the name, the dates, and the type (`season`: `first`, `second`, `third`, or `null` to clear it); the crop cannot change, and any other field answers 400. Changing the dates does not move stock already in the harvest"
     ),
     responses(
         (status = 200, description = "The harvest with the changes", body = HarvestBody),
@@ -249,7 +266,7 @@ pub async fn get(
         (status = 403, description = "Missing `harvest:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such harvest in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another harvest of the company has this name (`harvest_name_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The new period crosses another harvest of the same crop (`harvest_overlap`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "The new period or type crosses another harvest of the same crop and type (`harvest_overlap`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -268,6 +285,7 @@ pub async fn update(
                 name: body.name,
                 starts_on: body.starts_on,
                 ends_on: body.ends_on,
+                season: body.season,
             },
         )
         .await?;

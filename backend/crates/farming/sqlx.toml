@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["farming"]
+table-name = "farming._sqlx_migrations"

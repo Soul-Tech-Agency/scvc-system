@@ -20,6 +20,7 @@ fn harvest_json(harvest: &Harvest) -> serde_json::Value {
         "company_id": harvest.company_id(),
         "name": harvest.name(),
         "crop": harvest.crop().as_str(),
+        "season": harvest.season().map(|season| season.as_str()),
         "starts_on": harvest.starts_on(),
         "ends_on": harvest.ends_on(),
         "created_at": harvest.created_at(),

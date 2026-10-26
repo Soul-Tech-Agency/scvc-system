@@ -133,6 +133,7 @@ dependencies = [
  "data_export",
  "dotenvy",
  "drying",
+ "farming",
  "finance",
  "fiscal",
  "futures-util",
@@ -940,6 +941,24 @@ checksum = "5a23add41df1562121a9393cb065eab5146a1242410f23a644851e90cfd669d2"
 dependencies = [
  "parking",
  "pin-project-lite",
+]
+
+[[package]]
+name = "farming"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "serde",
+ "serde_json",
+ "shared_kernel",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tracing",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

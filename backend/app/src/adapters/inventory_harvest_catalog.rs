@@ -59,6 +59,28 @@ impl finance::HarvestCatalog for InventoryHarvestCatalog {
     }
 }
 
+#[async_trait]
+impl farming::HarvestCatalog for InventoryHarvestCatalog {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<farming::CatalogHarvest>, UseCaseError> {
+        Ok(inventory::find_harvests(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|harvest| farming::CatalogHarvest {
+                id: harvest.id,
+                name: harvest.name,
+                crop: harvest.crop,
+                season: harvest.season,
+                starts_on: harvest.starts_on,
+                ends_on: harvest.ends_on,
+            })
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +139,43 @@ mod tests {
                 id: soy,
                 name: "Soja 2025/26".to_string(),
                 crop: "soybean".to_string(),
+                starts_on: chrono::NaiveDate::from_ymd_opt(2025, 9, 1).unwrap(),
+                ends_on: chrono::NaiveDate::from_ymd_opt(2026, 4, 30).unwrap(),
+            }]
+        );
+    }
+
+    #[sqlx::test]
+    async fn farming_gets_the_harvests_of_the_company_not_removed_with_their_season(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let corn = harvest_of(&pool, company_id, "Milho safrinha 2026", "corn").await;
+        let removed = harvest_of(&pool, company_id, "Soja 2024/25", "soybean").await;
+        let other = harvest_of(&pool, Uuid::now_v7(), "Soja alheia", "soybean").await;
+        sqlx::query(
+            "UPDATE inventory.harvests
+             SET season = CASE WHEN id = $1 THEN 'second' ELSE season END,
+                 deleted_at = CASE WHEN id = $2 THEN now() ELSE deleted_at END
+             WHERE id IN ($1, $2)",
+        )
+        .bind(corn)
+        .bind(removed)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let catalog = InventoryHarvestCatalog::new(pool);
+
+        let harvests = farming::HarvestCatalog::find(&catalog, company_id, &[corn, removed, other])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            harvests,
+            [farming::CatalogHarvest {
+                id: corn,
+                name: "Milho safrinha 2026".to_string(),
+                crop: "corn".to_string(),
+                season: Some("second".to_string()),
                 starts_on: chrono::NaiveDate::from_ymd_opt(2025, 9, 1).unwrap(),
                 ends_on: chrono::NaiveDate::from_ymd_opt(2026, 4, 30).unwrap(),
             }]

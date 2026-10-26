@@ -40,8 +40,8 @@ pub async fn find_harvests(
     company_id: Uuid,
     ids: &[Uuid],
 ) -> Result<Vec<HarvestSummary>, RepositoryError> {
-    let rows: Vec<(Uuid, String, String, NaiveDate, NaiveDate)> = sqlx::query_as(
-        "SELECT id, name, crop, starts_on, ends_on FROM inventory.harvests
+    let rows: Vec<(Uuid, String, String, Option<String>, NaiveDate, NaiveDate)> = sqlx::query_as(
+        "SELECT id, name, crop, season, starts_on, ends_on FROM inventory.harvests
          WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
     )
     .bind(company_id)
@@ -51,13 +51,16 @@ pub async fn find_harvests(
 
     Ok(rows
         .into_iter()
-        .map(|(id, name, crop, starts_on, ends_on)| HarvestSummary {
-            id,
-            name,
-            crop,
-            starts_on,
-            ends_on,
-        })
+        .map(
+            |(id, name, crop, season, starts_on, ends_on)| HarvestSummary {
+                id,
+                name,
+                crop,
+                season,
+                starts_on,
+                ends_on,
+            },
+        )
         .collect())
 }
 
