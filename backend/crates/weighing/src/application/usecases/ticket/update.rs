@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(corrected.tractor_plate().unwrap().as_str(), "XYZ9A87");
         assert_eq!(corrected.stock(), ticket.stock());
         let correction = &corrected.corrections()[0];
-        assert_eq!(Some(correction.user_id()), actor.user_id());
+        assert_eq!(correction.user_id(), actor.user_id());
         assert_eq!(correction.reason(), "Placa digitada errada");
         assert_eq!(correction.fields(), ["tractor_plate"]);
         assert!(correction.corrected_at() >= ticket.created_at());
@@ -1271,7 +1271,7 @@ mod tests {
             .unwrap()
             .data;
 
-        assert_eq!(Some(corrected.corrections()[0].user_id()), boss.user_id());
+        assert_eq!(corrected.corrections()[0].user_id(), boss.user_id());
         assert_eq!(corrected.stock().status(), StockStatus::Rejected);
         assert_eq!(corrected.stock().rejection(), Some("insufficient_stock"));
         assert_eq!(world.store.actions()[0].actor, *boss.caller().kind());

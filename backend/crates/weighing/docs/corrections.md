@@ -44,4 +44,4 @@ A user's correction of a ticket. Exists only inside a `Ticket`; never changed or
 
 | Table | Description |
 |---|---|
-| `weighing.ticket_corrections` | the corrections of each ticket; primary key `(ticket_id, corrected_at)`; `fields` is a non-empty `TEXT[]` |
+| `weighing.ticket_corrections` | the corrections of each ticket; primary key `(ticket_id, corrected_at)`; `fields` is a non-empty `TEXT[]`; `user_id` is `NULL` for the scale's resend |

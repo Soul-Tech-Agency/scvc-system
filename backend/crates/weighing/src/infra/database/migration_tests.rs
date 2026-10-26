@@ -223,7 +223,7 @@ async fn the_discount_weights_become_grams_and_nothing_else_changes(pool: PgPool
 
     let tickets_after = rows(
         &pool,
-        "SELECT (to_jsonb(t) - 'discount_weight_grams' - 'final_weight_grams')::text
+        "SELECT (to_jsonb(t) - 'discount_weight_grams' - 'final_weight_grams' - 'last_sent_fingerprint')::text
          FROM weighing.tickets t ORDER BY id",
     )
     .await;
@@ -624,4 +624,56 @@ async fn the_down_file_refuses_a_discount_with_a_fraction_and_changes_nothing(po
     .await
     .unwrap();
     assert_eq!(applied, 1);
+}
+
+const SCALE_RESEND_VERSION: i64 = 20261025120000;
+
+async fn user_id_nullable(pool: &PgPool) -> (bool, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT is_nullable = 'YES' FROM information_schema.columns
+                 WHERE table_schema = 'weighing' AND table_name = 'ticket_corrections'
+                   AND column_name = 'user_id'),
+                (SELECT count(*) FROM information_schema.columns
+                 WHERE table_schema = 'weighing' AND table_name = 'tickets'
+                   AND column_name = 'last_sent_fingerprint')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_file_refuses_a_correction_by_the_scale_and_reverts_once_there_is_none(
+    pool: PgPool,
+) {
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    let mut resend = pg.request();
+    resend.scale_code = "48299".to_string();
+    pg.import(resend).await;
+    let corrections = "SELECT (ticket_id, user_id, reason, fields)::text
+                       FROM weighing.ticket_corrections ORDER BY corrected_at";
+    let before = rows(&pool, corrections).await;
+    assert_eq!(before.len(), 1);
+
+    let refused = sqlx::migrate!().undo(&pool, SCALE_RESEND_VERSION - 1).await;
+
+    assert!(refused.is_err());
+    assert_eq!(rows(&pool, corrections).await, before);
+    assert_eq!(user_id_nullable(&pool).await, (true, 1));
+    assert_eq!(pg.stored(ticket.id()).await.scale_code(), "48299");
+
+    sqlx::query("DELETE FROM weighing.ticket_corrections")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::migrate!()
+        .undo(&pool, SCALE_RESEND_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(user_id_nullable(&pool).await, (false, 0));
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(user_id_nullable(&pool).await, (true, 1));
 }

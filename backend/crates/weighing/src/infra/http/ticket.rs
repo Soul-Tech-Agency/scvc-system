@@ -285,7 +285,8 @@ pub struct TicketDiscountData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TicketCorrectionData {
     corrected_at: DateTime<Utc>,
-    user_id: Uuid,
+    #[schema(required = true)]
+    user_id: Option<Uuid>,
     #[schema(required = true, example = "Ana Souza")]
     user_name: Option<String>,
     #[schema(example = "Placa digitada errada")]
@@ -441,7 +442,10 @@ impl TicketData {
                 .map(|correction| TicketCorrectionData {
                     corrected_at: correction.corrected_at(),
                     user_id: correction.user_id(),
-                    user_name: labels.user_name(correction.user_id()).map(str::to_string),
+                    user_name: correction
+                        .user_id()
+                        .and_then(|id| labels.user_name(id))
+                        .map(str::to_string),
                     reason: correction.reason().to_string(),
                     fields: correction.fields().to_vec(),
                 })
@@ -522,13 +526,13 @@ pub struct TicketListQuery {
     ),
     responses(
         (status = 201, description = "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`)", body = TicketBody),
-        (status = 200, description = "The scale already sent this ticket with the same data (as first sent, or as it is now after a correction): the ticket as it is now, unchanged", body = TicketBody),
+        (status = 200, description = "The scale already sent this ticket: with the same data (as first sent, as last sent, or as it is now after a correction), the ticket as it is now, unchanged; with other data, the ticket updated with them, with a correction without a user (\"Corrigido pela balança\"), and checked for the stock again", body = TicketBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such scale in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The scale already sent this `external_id` with other data, or the ticket was removed (`ticket_conflict`); or a write at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places)", body = ErrorBody),
+        (status = 409, description = "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); or a write at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places), also on a resend, which then changes nothing", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
