@@ -15,7 +15,7 @@ use crate::enterprise::value_objects::actor_kind::ActorKind;
 
 const SELECT: &str =
     "SELECT id, request_id, company_id, actor_kind, actor_id, method, route, params,
-       status, duration_ms, ip, user_agent, occurred_at, anonymized_at
+       status, duration_ms, ip, user_agent, assistant_connection_id, occurred_at, anonymized_at
 FROM audit.request_records";
 
 #[derive(FromRow)]
@@ -32,6 +32,7 @@ struct RequestRecordRow {
     duration_ms: i32,
     ip: Option<String>,
     user_agent: Option<String>,
+    assistant_connection_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     anonymized_at: Option<DateTime<Utc>>,
 }
@@ -56,6 +57,7 @@ impl RequestRecordRow {
                 duration_ms: self.duration_ms,
                 ip: self.ip,
                 user_agent: self.user_agent,
+                assistant_connection_id: self.assistant_connection_id,
                 occurred_at: self.occurred_at,
             },
             self.anonymized_at,
@@ -117,8 +119,8 @@ impl RequestRecordRepository for PgRequestRecordRepository {
         sqlx::query(
             "INSERT INTO audit.request_records
                (id, request_id, company_id, actor_kind, actor_id, method, route, params,
-                status, duration_ms, ip, user_agent, occurred_at, anonymized_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                status, duration_ms, ip, user_agent, assistant_connection_id, occurred_at, anonymized_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         )
         .bind(record.id())
         .bind(record.request_id())
@@ -132,6 +134,7 @@ impl RequestRecordRepository for PgRequestRecordRepository {
         .bind(record.duration_ms())
         .bind(record.ip())
         .bind(record.user_agent())
+        .bind(record.assistant_connection_id())
         .bind(record.occurred_at())
         .bind(record.anonymized_at())
         .execute(&mut *tx)
@@ -197,7 +200,9 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::purged_subject_repository::PurgedSubjectRepository;
-    use crate::application::usecases::fixtures::{inbox, minutes_ago, request_record};
+    use crate::application::usecases::fixtures::{
+        inbox, minutes_ago, request_record, request_record_fields,
+    };
     use crate::enterprise::value_objects::period::Period;
     use crate::enterprise::value_objects::purged_subject::PurgedSubject;
     use crate::infra::database::purged_subject_repository::PgPurgedSubjectRepository;
@@ -317,6 +322,181 @@ mod tests {
             .unwrap();
             assert_eq!(stored, partition, "{at}");
         }
+    }
+
+    const ASSISTANT_CONNECTION_VERSION: i64 = 20261027130000;
+    const BEFORE_ASSISTANT_CONNECTION: i64 = 20261017210000;
+
+    async fn insert_old_rows(pool: &PgPool, at: DateTime<Utc>) {
+        let mut conn = pool.acquire().await.unwrap();
+        partitions::ensure_for(&mut conn, Partitioned::RequestRecords, at)
+            .await
+            .unwrap();
+        partitions::ensure_for(&mut conn, Partitioned::ChangeRecords, at)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO audit.request_records
+               (id, request_id, company_id, actor_kind, actor_id, method, route, params,
+                status, duration_ms, ip, user_agent, occurred_at, anonymized_at)
+             VALUES
+               (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'user', gen_random_uuid(),
+                'GET', '/partners', '{}', 200, 5, '203.0.113.7', 'curl', $1, NULL)",
+        )
+        .bind(at)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO audit.change_records
+               (id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id,
+                before, after, personal_fields, subject_ids, read_permission, occurred_at,
+                anonymized_at)
+             VALUES
+               (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'user', gen_random_uuid(),
+                'party.partner.update', 'partner', gen_random_uuid(), NULL, '{\"a\": 1}',
+                ARRAY[]::text[], ARRAY[]::uuid[], NULL, $1, NULL)",
+        )
+        .bind(at)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    }
+
+    async fn snapshot(pool: &PgPool) -> (Vec<String>, Vec<String>) {
+        let requests = sqlx::query_scalar(
+            "SELECT (to_jsonb(r) - 'assistant_connection_id')::text
+             FROM audit.request_records r ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        let changes = sqlx::query_scalar(
+            "SELECT (to_jsonb(c) - 'assistant_connection_id')::text
+             FROM audit.change_records c ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        (requests, changes)
+    }
+
+    async fn marked_rows(pool: &PgPool) -> i64 {
+        sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM audit.request_records
+                     WHERE assistant_connection_id IS NOT NULL)
+                  + (SELECT count(*) FROM audit.change_records
+                     WHERE assistant_connection_id IS NOT NULL)",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_assistant_connection_column_is_added_to_old_rows_as_null_and_reverts_cleanly(
+        pool: PgPool,
+    ) {
+        let mut outbox = sqlx::migrate!("../../app/migrations");
+        outbox.dangerous_set_table_name("outbox._sqlx_migrations");
+        outbox.create_schema("outbox");
+        outbox.run(&pool).await.unwrap();
+        sqlx::migrate!()
+            .run_to(BEFORE_ASSISTANT_CONNECTION, &pool)
+            .await
+            .unwrap();
+        insert_old_rows(&pool, minutes_ago(1)).await;
+        let old = snapshot(&pool).await;
+
+        crate::migrate(&pool).await.unwrap();
+
+        assert_eq!(snapshot(&pool).await, old);
+        assert_eq!(marked_rows(&pool).await, 0);
+        let columns: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM information_schema.columns
+             WHERE table_schema = 'audit' AND column_name = 'assistant_connection_id'
+               AND data_type = 'uuid' AND is_nullable = 'YES'
+               AND table_name IN ('request_records', 'change_records')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(columns, 2);
+
+        sqlx::migrate!()
+            .undo(&pool, BEFORE_ASSISTANT_CONNECTION)
+            .await
+            .unwrap();
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM information_schema.columns
+             WHERE table_schema = 'audit' AND column_name = 'assistant_connection_id'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let applied: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM audit._sqlx_migrations WHERE version = $1")
+                .bind(ASSISTANT_CONNECTION_VERSION)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(remaining, 0);
+        assert_eq!(applied, 0);
+        let (requests, changes) = snapshot(&pool).await;
+        assert_eq!((requests, changes), old);
+
+        crate::migrate(&pool).await.unwrap();
+        assert_eq!(snapshot(&pool).await, old);
+        assert_eq!(marked_rows(&pool).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn registers_and_reads_back_the_assistant_connection_of_a_request(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let company_id = Uuid::now_v7();
+        let connection_id = Uuid::now_v7();
+        let mut fields = request_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.assistant_connection_id = Some(connection_id);
+        let record = RequestRecord::new(fields).unwrap();
+        let plain = request_record(Some(company_id), CallerKind::Anonymous, minutes_ago(2));
+
+        for item in [record.clone(), plain.clone()] {
+            repository
+                .register(item, Utc::now(), &inbox())
+                .await
+                .unwrap();
+        }
+
+        let found = repository
+            .find_by_id(company_id, record.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let listed = repository
+            .list(
+                company_id,
+                &RequestRecordFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        let other = repository
+            .find_by_id(company_id, plain.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.assistant_connection_id(), Some(connection_id));
+        assert_eq!(other.assistant_connection_id(), None);
+        let marks: Vec<_> = listed
+            .items
+            .iter()
+            .map(|item| item.assistant_connection_id())
+            .collect();
+        assert_eq!(marks, [Some(connection_id), None]);
     }
 
     #[sqlx::test(migrations = false)]

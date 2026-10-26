@@ -52,6 +52,7 @@ impl RegisterChangeRecordUseCase {
             personal_fields: performed.personal_fields,
             subject_ids: performed.subject_ids,
             read_permission: performed.read_permission,
+            assistant_connection_id: performed.assistant_connection_id,
             occurred_at: request.occurred_at,
         })?;
 
@@ -132,8 +133,27 @@ mod tests {
         assert_eq!(record.personal_fields(), ["/name", "/phone"]);
         assert_eq!(record.subject_ids(), [partner_id]);
         assert_eq!(record.read_permission(), None);
+        assert_eq!(record.assistant_connection_id(), None);
         assert_eq!(record.anonymized_at(), None);
         assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn keeps_the_assistant_connection_the_action_carries() {
+        let repository = Arc::new(FakeChangeRecordRepository::default());
+        let connection_id = Uuid::now_v7();
+        let mut action = performed(Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        action.assistant_connection_id = Some(connection_id);
+
+        RegisterChangeRecordUseCase::new(repository.clone())
+            .handle(&Caller::system(None), request(action))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            repository.all()[0].assistant_connection_id(),
+            Some(connection_id)
+        );
     }
 
     #[tokio::test]
