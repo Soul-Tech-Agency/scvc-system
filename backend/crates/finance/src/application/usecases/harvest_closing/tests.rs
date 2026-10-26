@@ -1179,3 +1179,29 @@ async fn a_closing_of_another_company_cannot_be_reopened() {
         ClosingStatus::Closed
     );
 }
+
+#[tokio::test]
+async fn the_audit_of_the_stock_answer_marks_the_reopen_reason_as_personal() {
+    let example = example();
+    let kit = &example.kit;
+    let closed = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+
+    assert!(
+        answer(
+            kit,
+            closed.closing.id(),
+            SurplusResult::Recorded(vec![(kit.soybean.id, Uuid::now_v7())]),
+        )
+        .await
+    );
+
+    let action = kit
+        .store
+        .actions()
+        .into_iter()
+        .find(|action| action.action == "finance.harvest_closing.apply_surplus_result")
+        .unwrap();
+    assert_eq!(action.personal_fields, ["/reopen_reason"]);
+}
