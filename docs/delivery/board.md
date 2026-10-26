@@ -32,7 +32,7 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #45 scale resend by event id | — | waiting for the user | — | can the scale automation send an event_id? | PO spec |
 | Review W4 moisture switch (second click lost; filtered list stale) | — | ready | — | — | frontend weighing |
 | Review finance follow-ups: harvest position gram sums checked (value_objects/harvest_position.rs:13-19,93; usecase :246,:254,:279 and bought/sold sums); sócios save under a per-company lock (DELETE+INSERT race -> 500 or union) | — | ready | — | — | backend finance |
-| Review F4: move duplicated actions-menu, text-link, month helpers into components/shared and lib; with W4 (moisture switch) and L2 (drying categories paging) | — | ready | — | terminal slot | frontend Integration |
+| Review F4: move duplicated actions-menu, text-link, month helpers into components/shared and lib; with W4 (moisture switch), L2 (drying categories paging), the tasks media message 'JPG, PNG ou WEBP', and the conventions test failure (inline 'shortcut:' comment at procurement purchase-requests-page.tsx:199) | — | ready | — | terminal slot | frontend Integration |
 | Review #35 attachments M1 (MEDIUM): 16 KB/s floor vs 10 min timeout lets slow 60 MB videos be cut; a dropped upload leaves an open S3 multipart / .partial / object without row (abort-on-drop guard in both puts, consistent floor or timeout, S3 lifecycle rule doc); M2: removal deletes objects before marking removed, a half-done removal fails every company export (mark first, or export skips missing files); L1 purge note; L2 preview message mentions WebP | — | ready | — | terminal slot | backend tasks + Integration (S3/local put) |
 | Review #32 L3: products field names beyond 10 and duplicate product_id silently ignored -> 422 | — | ready | — | — | backend finance |
 | Review #32 Q1/Q2 for PO: a refused ticket corrected after the closing changes the repost; the sobra enters the stock at cost 0 while finance values it at the price | — | waiting | — | — | Product Owner |
@@ -45,9 +45,8 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Drop legacy weighing.tickets.final_weight_kg (approved) | — | ready after review fixes | — | — | backend weighing |
 | Frontend text alignment with the updated specs (settings 'Sócio (nome não disponível)', 50 cap, farm description, holidays text, MoneyInput cap, sign-up claim error under the channel, harvest-closing partial names the product with >1) | — | ready after review fixes | — | — | frontend finance/party/procurement |
 | Fiscal: a 422 on a field not rendered on a note with XML (e.g. 'number') shows no message at all | — | idea (QA observation, unverified) | — | — | frontend fiscal |
-| e2e defects (finance): withholding radios ignore arrow keys; 'Adicionar do laudo' confirm off-screen at 1280x720; broker dialog double announcement | Frontend Developer Pincel | in progress | main checkout | — | frontend QA, e2e rerun |
 | Frontend: tasks media message 'Envie em JPG, PNG ou WEBP.' (src/lib/media.ts:18, media.test.ts:133, screens/tasks/attachments.md:80,112) | — | ready | — | — | frontend Integration |
 | #35 attachments: upload floor per kind (photo 16 KB/s, video 128 KB/s) | — | ready (after the current merge) | — | — | backend tasks |
 | Real-backend e2e specs: no documented way to start the backend for them | — | idea | — | — | SRE/DevOps doc |
-| #57 MCP S1: Caller.assistant_connection_id in shared_kernel + app | Backend Developer Forja | in progress | `build/mcp-s1` | — | backend QA, then S2/S4/S6/S9 in parallel |
+| #57 MCP S1: Caller.assistant_connection_id in shared_kernel + app | QA [Backend] Sonda | implemented (6891 tests) | `build/mcp-s1` @ 08d751a | — | backend QA, then S2/S4/S6/S9 in parallel |
 | #57 MCP S5 frontend: consent, connections, owner enablement (screens designed) | — | waiting for S2 (API) | — | S2 | frontend-dev auth/party |
