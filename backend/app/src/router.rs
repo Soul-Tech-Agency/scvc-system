@@ -178,6 +178,7 @@ fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
         .merge(company_kind::serving(
             tasks::router(
                 pool.clone(),
+                gateways.file_storage.clone(),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
             ),
             tasks::COMPANY_KINDS,
@@ -4037,6 +4038,61 @@ mod tests {
         assert_eq!(requests_of_merchant, StatusCode::OK);
         assert_eq!(requests_of_farm, StatusCode::OK);
         assert_eq!(requests_of_anonymous, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn a_40_mb_video_passes_the_app_to_its_observation(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let mut ids = Vec::new();
+        for (path, body) in [
+            ("/areas", json!({ "name": "Barracão" })),
+            (
+                "/sectors",
+                json!({ "name": "Oficina", "caretaker_ids": [], "frequency_days": 7 }),
+            ),
+            (
+                "/observations",
+                json!({ "text": "Visto na ronda", "situation": "ok" }),
+            ),
+        ] {
+            let mut body = body;
+            match path {
+                "/sectors" => body["area_id"] = json!(ids[0]),
+                "/observations" => body["sector_id"] = json!(ids[1]),
+                _ => {}
+            }
+            let (status, _, answer) = api
+                .call("POST", path, Some(&token), Some(&company), Some(body))
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{path} {answer}");
+            ids.push(answer["data"]["id"].as_str().unwrap().to_string());
+        }
+        let mut video = b"\0\0\0\x18ftypisom\0\0\0\0isomavc1".to_vec();
+        video.resize(40 * 1024 * 1024, 7);
+        let mut form = b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"ronda.mp4\"\r\nContent-Type: video/mp4\r\n\r\n".to_vec();
+        form.extend_from_slice(&video);
+        form.extend_from_slice(b"\r\n--b--\r\n");
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/observations/{}/attachments", ids[2]))
+            .header("origin", "https://app.example.com")
+            .header("content-type", "multipart/form-data; boundary=b")
+            .header("content-length", form.len())
+            .header("cookie", format!("session={token}"))
+            .header("x-company-id", &company)
+            .body(Body::from(form))
+            .unwrap();
+
+        let response = api.router.clone().oneshot(request).await.unwrap();
+
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["data"]["kind"], "video");
+        assert_eq!(body["data"]["size_bytes"], video.len());
     }
 
     #[sqlx::test]
