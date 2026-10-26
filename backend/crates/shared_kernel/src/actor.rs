@@ -18,11 +18,23 @@ pub enum CallerKind {
 pub struct Caller {
     request_id: Option<Uuid>,
     kind: CallerKind,
+    assistant_connection_id: Option<Uuid>,
 }
 
 impl Caller {
     pub fn new(request_id: Option<Uuid>, kind: CallerKind) -> Self {
-        Self { request_id, kind }
+        Self {
+            request_id,
+            kind,
+            assistant_connection_id: None,
+        }
+    }
+
+    pub fn with_assistant_connection(self, connection_id: Uuid) -> Self {
+        Self {
+            assistant_connection_id: Some(connection_id),
+            ..self
+        }
     }
 
     pub fn system(request_id: Option<Uuid>) -> Self {
@@ -35,6 +47,10 @@ impl Caller {
 
     pub fn kind(&self) -> &CallerKind {
         &self.kind
+    }
+
+    pub fn assistant_connection_id(&self) -> Option<Uuid> {
+        self.assistant_connection_id
     }
 
     pub fn user_id(&self) -> Option<Uuid> {
@@ -97,6 +113,13 @@ impl Actor {
             company_id,
             owner: true,
             permissions: BTreeSet::new(),
+        }
+    }
+
+    pub fn with_assistant_connection(self, connection_id: Uuid) -> Self {
+        Self {
+            caller: self.caller.with_assistant_connection(connection_id),
+            ..self
         }
     }
 
@@ -230,6 +253,38 @@ mod tests {
             Caller::system(Some(request_id)).request_id(),
             Some(request_id)
         );
+    }
+
+    #[test]
+    fn a_caller_has_no_assistant_connection_unless_one_is_set() {
+        let connection_id = Uuid::now_v7();
+        let caller = Caller::new(None, CallerKind::User(Uuid::now_v7()));
+
+        assert_eq!(caller.assistant_connection_id(), None);
+        assert_eq!(
+            caller
+                .with_assistant_connection(connection_id)
+                .assistant_connection_id(),
+            Some(connection_id)
+        );
+    }
+
+    #[test]
+    fn an_actor_carries_its_assistant_connection_in_its_caller() {
+        let user_id = Uuid::now_v7();
+        let connection_id = Uuid::now_v7();
+        let actor = Actor::user(None, user_id, Uuid::now_v7(), false, BTreeSet::new());
+
+        assert_eq!(actor.caller().assistant_connection_id(), None);
+
+        let actor = actor.with_assistant_connection(connection_id);
+
+        assert_eq!(
+            actor.caller().assistant_connection_id(),
+            Some(connection_id)
+        );
+        assert_eq!(actor.caller().kind(), &CallerKind::User(user_id));
+        assert!(!actor.is_owner());
     }
 
     #[test]

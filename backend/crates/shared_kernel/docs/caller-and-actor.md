@@ -13,6 +13,7 @@ pub enum CallerKind {
 pub struct Caller {
     request_id: Option<Uuid>,
     kind: CallerKind,
+    assistant_connection_id: Option<Uuid>,
 }
 
 impl Caller {
@@ -20,6 +21,8 @@ impl Caller {
     pub fn system(request_id: Option<Uuid>) -> Self;
     pub fn request_id(&self) -> Option<Uuid>;
     pub fn kind(&self) -> &CallerKind;
+    pub fn with_assistant_connection(self, connection_id: Uuid) -> Self;
+    pub fn assistant_connection_id(&self) -> Option<Uuid>;
     pub fn user_id(&self) -> Option<Uuid>;
     pub fn require_user(&self) -> Result<Uuid, UseCaseError>;
 }
@@ -35,6 +38,7 @@ impl Actor {
     pub fn user(request_id: Option<Uuid>, user_id: Uuid, company_id: Uuid, owner: bool, permissions: BTreeSet<String>) -> Self;
     pub fn integration(request_id: Option<Uuid>, key_id: Uuid, company_id: Uuid, permissions: BTreeSet<String>) -> Self;
     pub fn system(request_id: Option<Uuid>, company_id: Uuid) -> Self;
+    pub fn with_assistant_connection(self, connection_id: Uuid) -> Self;
     pub fn caller(&self) -> &Caller;
     pub fn company_id(&self) -> Uuid;
     pub fn user_id(&self) -> Option<Uuid>;
@@ -52,5 +56,6 @@ pub trait Origin {
 
 - `is_owner` is true for owners and `System`. `has` is true for owners, `System`, and the permissions in the list.
 - `require` returns `UseCaseError::Forbidden(permission)`, and `require_owner` returns `Forbidden("owner")`. `require_user` returns `Unauthenticated` for an anonymous caller and `Forbidden("user")` for an integration or `System`.
+- `assistant_connection_id` is the assistant (MCP) connection a request came through (see `docs/adr/0001-mcp-server.md`, Decision 5); `None` from every constructor. Only `app`'s authentication layer sets it, with `with_assistant_connection`, for an assistant token; the `Actor`'s version sets it on its `Caller`. It changes no permission check.
 - `Origin` is implemented by `Caller` (no company) and `Actor` (its company). `EventEnvelope::new` and `ActionPerformed::new` take either one.
 - Tests build actors with these constructors, e.g., `Actor::user(None, user_id, company_id, true, BTreeSet::new())` for an owner.
