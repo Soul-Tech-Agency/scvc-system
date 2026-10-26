@@ -54,7 +54,7 @@ impl CredentialRepository for PgCredentialRepository {
             .execute(&mut *tx)
             .await?;
         sqlx::query(
-            "UPDATE auth.login_codes SET expires_at = LEAST(expires_at, now()) WHERE user_id = $1",
+            "UPDATE auth.login_codes SET expires_at = LEAST(expires_at, created_at) WHERE user_id = $1",
         )
         .bind(user_id)
         .execute(&mut *tx)
@@ -249,7 +249,7 @@ mod tests {
 
         assert_eq!(counts(&pool).await, (1, 1));
         let expired: bool = sqlx::query_scalar(
-            "SELECT bool_and(expires_at <= now()) FROM auth.login_codes WHERE user_id = $1",
+            "SELECT bool_and(expires_at <= created_at) FROM auth.login_codes WHERE user_id = $1",
         )
         .bind(user_id)
         .fetch_one(&pool)
