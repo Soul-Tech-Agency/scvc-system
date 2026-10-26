@@ -1,6 +1,6 @@
 # Lousa
 
-**Route:** `/comercial/lousa` · **Layout:** App · **Users:** the grain buyer and the office clerk (post the price whenever it changes, several times a day), the owner or manager (what the company is paying now and what it paid); read-only for anyone with only `board_price:read` · **Permission to open:** owner or `board_price:read`; the actions need `board_price:create` and `board_price:delete`; choosing a product needs `product:read` · **Company kinds:** farm and grain merchant
+**Route:** `/comercial/lousa` · **Layout:** App · **Users:** the grain buyer and the office clerk (post the price whenever it changes, several times a day), the owner or manager (what the company is paying now and what it paid); read-only for anyone with only `board_price:read` · **Permission to open:** owner or `board_price:read`; the actions need `board_price:create` and `board_price:delete`; choosing a product needs `product:read` · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/board-price-and-settings.md` (BoardPrice, BoardPrice and Settings usecases, Errors), `backend/crates/finance/CLAUDE.md` (Money, prices, and quantities, Routes), contract `src/infra/http/board_price.rs` (`finance_board_price_*`), `docs/product/features/contract-payment-modalities.md` (the lousa changes during the day; AC-5 to AC-7). Patterns: `design-system.md` 6.1, 6.2, 6.4, 6.5, 6.12, 7.1, 7.4, 8.
 

@@ -372,3 +372,10 @@ Stories: "As an owner, I want to link purchase contracts to sale contracts, so t
 
 - Answered by the API as built: the figures `effective_price` and `unpriced_delivered` (Q42) and the filter `contract_id` on the delivery lists (Q36) exist. Still open in `design-system.md`, 14.2: reopening a contract (Q44) and a quantity above the contract (Q45). The API refuses a fixation above the contract (`fixation_exceeds_contract`); the module names no refusal for a purchase or a sale above the contract's quantity, so the warning "As entregas passam do que o contrato prevê" stays.
 - A sale fixation removal that the API refuses (`fixation_in_use`) is shown as above; `contract_in_use` on removing the contract is in `contracts.md`.
+## On a farm
+
+Decided by the user, 2026-10-26 (AC-4). For a farm the page works for a **sale contract** only.
+
+- A **purchase contract** opened by address (`/comercial/contratos/{id}` whose response has `kind: purchase`) shows `NotAvailableState` (6.7), as does `/comercial/compras?contrato=` (the grain purchases' pages are a grain merchant's).
+- The section "Ligações", its button "Ligar a contrato de compra", the menu item with the same name, the margin and coverage lines ("Coberto", "Descoberto", "Margem") are not drawn: a link needs a purchase contract.
+- "Fixações", "Entregas" (the sales allocated to the contract), the broker, the quality standard, and the commission stay as for any sale contract.

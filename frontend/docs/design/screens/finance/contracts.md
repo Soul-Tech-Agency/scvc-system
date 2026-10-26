@@ -178,3 +178,12 @@ The rest of the contract ACs are in `contract.md`, `contract-form.md`, `fixation
 - Names, the computed figures, the order, and the `status` parameter are answered by the API as built (`design-system.md`, 14.1: Q34, Q36, Q42).
 - The contract's number (Q43, decided by feature #43) is the first thing in the first column, and the list has a search by it; the API compares the whole number, so the search runs on Enter and not while typing.
 - A position per harvest (bought, sold, uncovered, in stock) is backlog #21 and is not designed.
+
+## On a farm
+
+Decided by the user, 2026-10-26 (`docs/product/features/farm-vs-grain-merchant.md`, AC-4; `backend/crates/finance/docs/company-kinds.md`). When the active company's kind is `farm`, the list shows only sale contracts and the screen hides what needs a purchase contract. The API still answers both kinds; only the screen restricts.
+
+- The list always asks `GET /contracts?kind=sale`; the filter "Tipo" is not drawn and `tipo` in the URL is ignored. The kind badge ("Venda") stays out of the first column, since every row is a sale.
+- Row actions "Registrar compra neste contrato" / "Registrar fixação por compra" and "Ligar a contrato de compra" are not drawn; "Cobertura" and "Margem" columns are not drawn (they come from links to purchase contracts); "Fixado" and the sale's fixation action stay.
+- The header button "Novo contrato" opens the form with `tipo=venda` fixed (`contract-form.md`, "On a farm").
+- Everything is decided from `kind` in the company in the session, with no extra call.

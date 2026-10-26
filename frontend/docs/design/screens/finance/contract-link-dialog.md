@@ -1,6 +1,6 @@
 # Ligar contratos
 
-**Route:** none of its own: a `Dialog` opened from the contract's page (`contract.md`, header, "Ligações", and the row menu of a link) and from the contracts list (`contracts.md`, row menu), to create a link or to change the quantity of one · **Layout:** App · **Users:** the grain buyer, the owner or manager · **Permission:** owner or `contract_link:create` (create), `contract_link:update` (change the quantity); choosing the other contract needs `contract:read` · **Company kinds:** farm and grain merchant
+**Route:** none of its own: a `Dialog` opened from the contract's page (`contract.md`, header, "Ligações", and the row menu of a link) and from the contracts list (`contracts.md`, row menu), to create a link or to change the quantity of one · **Layout:** App · **Users:** the grain buyer, the owner or manager · **Permission:** owner or `contract_link:create` (create), `contract_link:update` (change the quantity); choosing the other contract needs `contract:read` · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/contracts.md` (ContractLink, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md` (AC-12 to AC-16). Contract: `src/infra/http/contract_link.rs` (`finance_contract_link_register`, `finance_contract_link_update`, `finance_contract_link_remove`). Patterns: `design-system.md` 6.4, 6.5, 6.12 (`ContractSelect`), 7.1, 7.2, 9.
 

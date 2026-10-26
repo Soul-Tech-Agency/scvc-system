@@ -154,6 +154,7 @@ Harvest position, receiving capacity, and harvest closing (backlog #21, #31, #32
 | Screen | Route | Spec |
 |---|---|---|
 | Posição da safra | `/comercial/posicao-da-safra` | `screens/finance/harvest-position.md` |
+| Posição da safra on a farm (read-only: Produzido, Vendido em contrato, Fixado, A vender) | `/comercial/posicao-da-safra` | `screens/finance/harvest-position-farm.md` |
 | Capacidade de recebimento (cerealista only) | `/comercial/capacidade-de-recebimento` | `screens/finance/receiving-capacity.md` |
 | Fechar safra (the preview and the confirmation) | `/comercial/fechamentos-de-safra/novo` | `screens/finance/harvest-closing-form.md` |
 | Fechamento da safra (with the reopening, the history of the harvest's closings) | `/comercial/fechamentos-de-safra/{id}` | `screens/finance/harvest-closing.md` |

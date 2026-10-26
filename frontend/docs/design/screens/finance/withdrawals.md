@@ -1,6 +1,6 @@
 # Retiradas
 
-**Route:** `/comercial/retiradas` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee of the retiradas that wait, check what is charged), the owner or manager; read-only for anyone with only `withdrawal:read` · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** farm and grain merchant
+**Route:** `/comercial/retiradas` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee of the retiradas that wait, check what is charged), the owner or manager; read-only for anyone with only `withdrawal:read` · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Withdrawal, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/board-price-and-settings.md` (Settings), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement step 4 and 5, Titles). Contract: `src/infra/http/withdrawal.rs` (`finance_withdrawal_*`) and `settings.rs`. Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 6.16 (attention strip), 7.1, 7.2, 7.4, 8.
 

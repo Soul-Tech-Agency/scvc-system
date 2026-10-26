@@ -1,6 +1,6 @@
 # Impostos retidos (as retenções do período)
 
-**Route:** `/financeiro/impostos-retidos` · **Layout:** App · **Users:** the financial clerk (what to pay the government this month, what to hand the accountant), the owner · **Permission to open:** owner or `purchase:read`; the other tab ("Impostos cadastrados") needs `withholding_tax:read`; the link to the month's conta needs `title:read` · **Company kinds:** farm and grain merchant
+**Route:** `/financeiro/impostos-retidos` · **Layout:** App · **Users:** the financial clerk (what to pay the government this month, what to hand the accountant), the owner · **Permission to open:** owner or `purchase:read`; the other tab ("Impostos cadastrados") needs `withholding_tax:read`; the link to the month's conta needs `title:read` · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/withholdings.md` (PurchaseWithholding, MonthlyWithholding, Undoing, The payable to the government, Usecases: purchase withholdings list, Routes), `docs/product/features/purchase-tax-withholding.md` (AC-14, AC-19 to AC-24). Patterns: `design-system.md` 3.5 (List, `SectionNav`), 6.1, 6.2, 6.9, 7.1, 7.3, 8, 9. The routes are the module's own, as documented; they are not in `openapi.json` yet, so the operation names below follow the module's pattern (`finance_purchase_withholding_list`) and are confirmed when the backend is built.
 

@@ -350,3 +350,12 @@ Step 5 is entirely optional ("Estes dados são opcionais. Continue se não tiver
 - A closed contract's notes are read-only (decided, Q103). Reopening a contract is Q44 in `design-system.md`, 14.2. The one thing a closed contract still lets a person do is set or change the broker's payment date, in `broker-due-date-dialog.md` (Q120, decided), and its number, in `contract-number-dialog.md`.
 - Slice 1 of the broker (`contract-broker.md`) ships "Por saca" only, with no choice of kind; the percentage and the fixed amount are slice 2, designed here so the form does not change shape between slices.
 - Whether a member without `quality_standard:read` should see an empty list or no list is not in the docs; the screen shows it empty with an explanation, because the API still copies the standard when the request carries no items.
+
+## On a farm
+
+Decided by the user, 2026-10-26 (AC-4). When the active company's kind is `farm`:
+
+- The field "Tipo de contrato" is not drawn and `kind` is sent as `sale`; `tipo=compra` in the URL is ignored. In the stepped form (phones), step 1 starts at "Comprador".
+- Labels that vary by kind use the sale words only ("Comprador", "Dias depois de cada venda", "venda" in the sentences), and the number suggestion asks `GET /contracts/next-number?kind=sale`.
+- "Padrão de classificação" and "Corretor (opcional)" stay.
+- Editing a purchase contract by address shows `NotAvailableState` (6.7).

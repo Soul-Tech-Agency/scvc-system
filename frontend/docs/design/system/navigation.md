@@ -4,7 +4,7 @@
 
 `CompanyKind`: `farm` (Fazenda) and `grain_merchant` (Cerealista). The kind decides the menu (see Company kinds in `backend/docs/authorization.md`); modules that do not serve the kind are absent from the sidebar, and a direct link to them shows the "not available" state (6.7). The permissions matrix (6.10) hides the resources of those modules the same way (Q66).
 
-A row may be narrower than its group: a group serves the kinds in the table below, but a row sets its own `kinds`, and the narrower one wins (3.2). A group with no visible row is not drawn. A page of a row that a company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address, **without calling the API** when the API itself answers both kinds (the receiving capacity: `finance` serves farms and cerealistas, the panel is a cerealista's).
+A row may be narrower than its group: a group serves the kinds in the table below, but a row sets its own `kinds`, and the narrower one wins (3.2). A group with no visible row is not drawn. A page of a row that a company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address, **without calling the API** when the API itself answers both kinds (the receiving capacity, Lousa, Retiradas, the grain purchases, Impostos retidos, Configurações (Financeiro), and the closing pages: `finance` serves farms and cerealistas, but these are a cerealista's; decided by the user, 2026-10-26, `backend/crates/finance/docs/company-kinds.md`). The same rule covers every page of the rows marked `grain_merchant` only in the Kinds column.
 
 Group order in the sidebar, top to bottom (Q142). A group is added by the spec of the module that owns it.
 
@@ -15,8 +15,8 @@ Group order in the sidebar, top to bottom (Q142). A group is added by the spec o
 | Balança | `weighing` | no | yes | defined by the weighing specs |
 | Secagem | `drying` | no | yes | defined by the drying specs |
 | Estoque | `inventory` | yes | yes | defined by the inventory specs |
-| Comercial | `finance`, `procurement` | yes | yes | defined by the finance specs: the grain trade (contracts, lousa, receiving capacity, purchases, sales, withdrawals, the harvest position, classification standards); the entry "Compras" also holds the purchase requests of `procurement` |
-| Financeiro | `finance` | yes | yes | defined by the finance specs: the money (contas a pagar e a receber, accounts, lançamentos, supplies, freight, taxes withheld, commissions, payments to employees, categories) |
+| Comercial | `finance`, `procurement` | yes | yes (some rows are `grain_merchant` only: see the Kinds column and `backend/crates/finance/docs/company-kinds.md`) | defined by the finance specs: the grain trade (contracts, lousa, receiving capacity, purchases, sales, withdrawals, the harvest position, classification standards); the entry "Compras" also holds the purchase requests of `procurement` |
+| Financeiro | `finance` | yes | yes (Impostos retidos and Configurações are `grain_merchant` only: see the Kinds column) | defined by the finance specs: the money (contas a pagar e a receber, accounts, lançamentos, supplies, freight, taxes withheld, commissions, payments to employees, categories) |
 | Fiscal | `fiscal` | yes | yes | defined by the fiscal specs |
 | Tarefas | `tasks` | yes | yes | defined by the tasks specs |
 | Equipe | `staff` | yes | yes | Funcionários, Ponto |
@@ -55,41 +55,41 @@ Entries defined by the weighing specs (backlog #6 to #8); the group serves grain
 | Balança | Códigos da balança | `/balanca/codigos` (opens the first of Participantes, Produtos, Descontos the member may read) | `Link2` | any of `participant_alias:read`, `product_alias:read`, `discount_alias:read` |
 | Balança | Balanças | `/balanca/balancas` | `Scale` | `scale:read` |
 
-Entries defined by the finance and contract specs (backlog #9 and #10). `finance` has two groups so that the grain buyer and the financial clerk each find their work together; both serve both company kinds. The order inside each group is the order below, with the later entries placed as the paragraph after the tables says:
+Entries defined by the finance and contract specs (backlog #9 and #10). `finance` has two groups so that the grain buyer and the financial clerk each find their work together; both serve both company kinds, but the **Kinds** column narrows some rows to the cerealista (decided by the user, 2026-10-26; `backend/crates/finance/docs/company-kinds.md`). The order inside each group is the order below, with the later entries placed as the paragraph after the tables says:
 
-| Group | Label | Route | Icon | Visible when |
-|---|---|---|---|---|
-| Comercial | Contratos | `/comercial/contratos` | `FileSignature` | `contract:read` |
-| Comercial | Lousa | `/comercial/lousa` | `TrendingUp` | `board_price:read` |
-| Comercial | Compras | `/comercial/compras` (opens the first of the tabs "Grão (produtores)" and "Pedidos de compra" that the member may read, as Códigos da balança does; see "The entry Compras" below) | `ShoppingCart` | any of `purchase:read`, `purchase_request:read` |
-| Comercial | Vendas | `/comercial/vendas` | `BadgeDollarSign` | `sale:read` |
-| Comercial | Retiradas | `/comercial/retiradas` | `PackageOpen` | `withdrawal:read` |
-| Financeiro | Contas a pagar | `/financeiro/contas-a-pagar` | `HandCoins` | `title:read` |
-| Financeiro | Contas a receber | `/financeiro/contas-a-receber` | `Coins` | `title:read` |
-| Financeiro | Contas e caixa | `/financeiro/contas` | `Landmark` | `account:read` |
-| Financeiro | Lançamentos | `/financeiro/lancamentos` | `BookText` | `transaction:read` |
-| Financeiro | Compras de insumos | `/financeiro/compras-de-insumos` | `PackagePlus` | `input_purchase:read` |
-| Financeiro | Fretes | `/financeiro/fretes` | `Truck` | `freight:read` |
-| Financeiro | Categorias | `/financeiro/categorias` | `Tags` | `category:read` |
-| Financeiro | Resumo por categoria | `/financeiro/resumo-por-categoria` | `ChartColumn` (or its alias in the installed `lucide-react`) | `finance_report:read` |
-| Financeiro | Configurações | `/financeiro/configuracoes` | `SlidersHorizontal` | any of `sale:read`, `withdrawal:read` |
+| Group | Label | Route | Icon | Visible when | Kinds |
+|---|---|---|---|---|---|
+| Comercial | Contratos | `/comercial/contratos` | `FileSignature` | `contract:read` | both (a farm: sale contracts only, `screens/finance/contracts.md`) |
+| Comercial | Lousa | `/comercial/lousa` | `TrendingUp` | `board_price:read` | `grain_merchant` only |
+| Comercial | Compras | `/comercial/compras` (opens the first of the tabs "Grão (produtores)" and "Pedidos de compra" that the member may read, as Códigos da balança does; see "The entry Compras" below) | `ShoppingCart` | any of `purchase:read`, `purchase_request:read` | both (a farm: purchase requests only, see "The entry Compras") |
+| Comercial | Vendas | `/comercial/vendas` | `BadgeDollarSign` | `sale:read` | both |
+| Comercial | Retiradas | `/comercial/retiradas` | `PackageOpen` | `withdrawal:read` | `grain_merchant` only |
+| Financeiro | Contas a pagar | `/financeiro/contas-a-pagar` | `HandCoins` | `title:read` | both |
+| Financeiro | Contas a receber | `/financeiro/contas-a-receber` | `Coins` | `title:read` | both |
+| Financeiro | Contas e caixa | `/financeiro/contas` | `Landmark` | `account:read` | both |
+| Financeiro | Lançamentos | `/financeiro/lancamentos` | `BookText` | `transaction:read` | both |
+| Financeiro | Compras de insumos | `/financeiro/compras-de-insumos` | `PackagePlus` | `input_purchase:read` | both |
+| Financeiro | Fretes | `/financeiro/fretes` | `Truck` | `freight:read` | both |
+| Financeiro | Categorias | `/financeiro/categorias` | `Tags` | `category:read` | both |
+| Financeiro | Resumo por categoria | `/financeiro/resumo-por-categoria` | `ChartColumn` (or its alias in the installed `lucide-react`) | `finance_report:read` | both |
+| Financeiro | Configurações | `/financeiro/configuracoes` | `SlidersHorizontal` | any of `sale:read`, `withdrawal:read` | `grain_merchant` only |
 
-Entries added by the batch-1 specs (taxes withheld from purchases, brokers on contracts, quality standard of sale contracts); both groups serve both company kinds. **Padrões de classificação** closes the group Comercial, because it is set-up that the contracts use. **Impostos retidos** and **Comissões** sit in Financeiro after "Fretes", the order of the money that is owed:
+Entries added by the batch-1 specs (taxes withheld from purchases, brokers on contracts, quality standard of sale contracts); both groups serve both company kinds, and **Impostos retidos** is `grain_merchant` only. **Padrões de classificação** closes the group Comercial, because it is set-up that the contracts use. **Impostos retidos** and **Comissões** sit in Financeiro after "Fretes", the order of the money that is owed:
 
-| Group | Label | Route | Icon | Visible when |
-|---|---|---|---|---|
-| Comercial | Padrões de classificação | `/comercial/padroes-de-classificacao` | `ClipboardCheck` | `quality_standard:read` |
-| Financeiro | Impostos retidos | `/financeiro/impostos-retidos` (opens the first of "Retenções" and "Impostos cadastrados" the member may read, as Códigos da balança does) | `Percent` | any of `purchase:read`, `withholding_tax:read` |
-| Financeiro | Comissões | `/financeiro/comissoes` | `BadgePercent` | `commission:read` |
+| Group | Label | Route | Icon | Visible when | Kinds |
+|---|---|---|---|---|---|
+| Comercial | Padrões de classificação | `/comercial/padroes-de-classificacao` | `ClipboardCheck` | `quality_standard:read` | both |
+| Financeiro | Impostos retidos | `/financeiro/impostos-retidos` (opens the first of "Retenções" and "Impostos cadastrados" the member may read, as Códigos da balança does) | `Percent` | any of `purchase:read`, `withholding_tax:read` | `grain_merchant` only |
+| Financeiro | Comissões | `/financeiro/comissoes` | `BadgePercent` | `commission:read` | both |
 
-Entries defined by the harvest position, receiving capacity, and closing specs (backlog #21, #31, #32); both belong to the group Comercial, which serves both company kinds. **The first row narrows its kinds** to the cerealista:
+Entries defined by the harvest position, receiving capacity, and closing specs (backlog #21, #31, #32); both belong to the group Comercial, which serves both company kinds. **The first row narrows its kinds** to the cerealista; "Posição da safra" serves both, with a read-only screen on a farm:
 
 | Group | Label | Route | Icon | Visible when | Kinds |
 |---|---|---|---|---|---|
 | Comercial | Capacidade de recebimento | `/comercial/capacidade-de-recebimento` | `Gauge` | `receiving_capacity:read` | `grain_merchant` only |
-| Comercial | Posição da safra | `/comercial/posicao-da-safra` | `ChartNoAxesCombined` (or its alias in the installed `lucide-react`) | `finance_report:read` | both |
+| Comercial | Posição da safra | `/comercial/posicao-da-safra` | `ChartNoAxesCombined` (or its alias in the installed `lucide-react`) | `finance_report:read` | both (a farm: the read-only version, `screens/finance/harvest-position-farm.md`) |
 
-The closing pages (`/comercial/fechamentos-de-safra/novo?safra=` and `/comercial/fechamentos-de-safra/{id}`) are not in the sidebar: they are reached from "Posição da safra", which stays the active item on them (`alsoActiveFor`, 3.2). A member with only `receiving_capacity:read` sees the group Comercial with that one entry; the scale operator also finds it through the link in the header of the tickets list (`screens/weighing/tickets.md`).
+The closing pages (`/comercial/fechamentos-de-safra/novo?safra=` and `/comercial/fechamentos-de-safra/{id}`) are `grain_merchant` only (on a farm they show "not available", 6.7, without calling the API) and are not in the sidebar: they are reached from "Posição da safra", which stays the active item on them (`alsoActiveFor`, 3.2). A member with only `receiving_capacity:read` sees the group Comercial with that one entry; the scale operator also finds it through the link in the header of the tickets list (`screens/weighing/tickets.md`).
 
 Entries defined by the employee-pay specs (backlog #37); the group Financeiro serves both company kinds. **Pagamentos a funcionários** sits after "Comissões" and before "Categorias":
 
@@ -103,10 +103,10 @@ Entries defined by the employee-pay specs (backlog #37); the group Financeiro se
 
 | Tab | Route | Shown to |
 |---|---|---|
-| **Grão (produtores)** (first, highlighted: the main business) | `/comercial/compras` | owner or `purchase:read` |
+| **Grão (produtores)** (first, highlighted: the main business) | `/comercial/compras` | `grain_merchant` only: owner or `purchase:read` |
 | **Pedidos de compra** | `/comercial/compras/pedidos` | owner or `purchase_request:read` |
 
-A member who may read only one of them sees that page and no tab bar. The entry is active for any route that starts with `/comercial/compras` (the grain purchases' pages and the requests' pages alike). The pages below the second tab are `/comercial/compras/pedidos/novo`, `/{id}`, `/{id}/editar`, and `/comercial/compras/pedidos/configuracoes` (the last is reached from a button of the list, not from the sidebar). The routes of the grain purchases do not change. The label is "Compras" (the user's word); the grain page keeps its own `h1`, "Compras de grão".
+**On a farm** the tab "Grão (produtores)" does not exist: the entry "Compras" opens `/comercial/compras/pedidos` with no tab bar and shows only to the member with `purchase_request:read` (an owner too); the grain purchases' pages by address (`/comercial/compras`, `/comercial/compras/nova`, `/comercial/compras/{id}`) show the "not available" state (6.7) without calling the API. A member who may read only one of them sees that page and no tab bar. The entry is active for any route that starts with `/comercial/compras` (the grain purchases' pages and the requests' pages alike). The pages below the second tab are `/comercial/compras/pedidos/novo`, `/{id}`, `/{id}/editar`, and `/comercial/compras/pedidos/configuracoes` (the last is reached from a button of the list, not from the sidebar). The routes of the grain purchases do not change. The label is "Compras" (the user's word); the grain page keeps its own `h1`, "Compras de grão".
 
 The settings page has no permission of its own in the module (any member may read it, only an owner changes it); the entry shows to the members who work with sales and withdrawals, so a member with no finance permission does not see a menu item that leads nowhere.
 

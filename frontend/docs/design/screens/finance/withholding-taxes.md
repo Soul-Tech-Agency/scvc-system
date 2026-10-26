@@ -1,6 +1,6 @@
 # Impostos cadastrados
 
-**Route:** `/financeiro/impostos-retidos/impostos` · **Layout:** App · **Users:** the owner and whoever the owner trusts with the taxes (the financial clerk); read-only for anyone with only `withholding_tax:read` · **Permission to open:** owner or `withholding_tax:read`; the actions need `withholding_tax:create`, `withholding_tax:update`, `withholding_tax:delete` · **Company kinds:** farm and grain merchant
+**Route:** `/financeiro/impostos-retidos/impostos` · **Layout:** App · **Users:** the owner and whoever the owner trusts with the taxes (the financial clerk); read-only for anyone with only `withholding_tax:read` · **Permission to open:** owner or `withholding_tax:read`; the actions need `withholding_tax:create`, `withholding_tax:update`, `withholding_tax:delete` · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/withholdings.md` (WithholdingTax, Usecases: withholding tax register, get, list, update, remove; Routes; Errors), `docs/product/features/purchase-tax-withholding.md` (AC-1, AC-4, AC-11, AC-17). Patterns: `design-system.md` 3.5 (List, `SectionNav`), 6.1, 6.5, 6.9, 7.3, 8, 9. The operation names (`finance_withholding_tax_*`) follow the module's pattern and are confirmed when the backend is built.
 
