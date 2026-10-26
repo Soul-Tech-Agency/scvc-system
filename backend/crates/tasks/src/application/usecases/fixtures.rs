@@ -4,12 +4,14 @@ use std::sync::Arc;
 use chrono::{Days, NaiveDate};
 use shared_kernel::Actor;
 use shared_kernel::events::InboxEntry;
+use shared_kernel::storage::{InMemoryFileStorage, MediaType};
 use uuid::Uuid;
 
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::repositories::fakes::store::FakeStore;
 use crate::application::usecases::labels::Lookups;
 use crate::enterprise::entities::area::Area;
+use crate::enterprise::entities::attachment::{Attachment, AttachmentUpload};
 use crate::enterprise::entities::observation::{NewObservation, Observation};
 use crate::enterprise::entities::sector::{NewSector, Sector};
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
@@ -61,6 +63,7 @@ pub struct World {
     pub company_id: Uuid,
     pub store: Arc<FakeStore>,
     pub members: Arc<FakeMemberDirectory>,
+    pub storage: Arc<InMemoryFileStorage>,
     pub ana: Uuid,
     pub joao: Uuid,
     pub pedro: Uuid,
@@ -72,6 +75,7 @@ impl World {
             company_id: Uuid::now_v7(),
             store: Arc::new(FakeStore::default()),
             members: Arc::new(FakeMemberDirectory::default()),
+            storage: Arc::new(InMemoryFileStorage::default()),
             ana: Uuid::now_v7(),
             joao: Uuid::now_v7(),
             pedro: Uuid::now_v7(),
@@ -87,6 +91,7 @@ impl World {
             areas: self.store.clone(),
             sectors: self.store.clone(),
             tasks: self.store.clone(),
+            attachments: self.store.clone(),
             members: self.members.clone(),
         }
     }
@@ -208,5 +213,25 @@ impl World {
         .unwrap();
         self.store.add_observation(observation.clone());
         observation
+    }
+
+    pub fn attachment(&self, observation: &Observation, media: MediaType, by: Uuid) -> Attachment {
+        let upload = AttachmentUpload::new(self.company_id, observation.id(), media, by);
+        let attachment = upload
+            .stored(
+                4,
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string(),
+            )
+            .unwrap();
+        self.storage.insert(&attachment.key(), b"file");
+        if let Some(preview) = attachment.preview_key() {
+            self.storage.insert(&preview, b"preview");
+        }
+        self.store.add_attachment(attachment.clone());
+        attachment
+    }
+
+    pub fn photo(&self, observation: &Observation, by: Uuid) -> Attachment {
+        self.attachment(observation, MediaType::Jpeg, by)
     }
 }

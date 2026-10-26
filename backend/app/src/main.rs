@@ -183,7 +183,10 @@ fn subscribers(
         Arc::new(PartyMemberDirectory::new(pool.clone())),
     ));
     subscribers.extend(fiscal::subscribers(pool.clone()));
-    subscribers.extend(tasks::subscribers(pool.clone()));
+    subscribers.extend(tasks::subscribers(
+        pool.clone(),
+        gateways.file_storage.clone(),
+    ));
     subscribers.extend(staff::subscribers(pool.clone()));
     subscribers.extend(procurement::subscribers(pool.clone()));
     subscribers.extend(drying::subscribers(pool.clone()));

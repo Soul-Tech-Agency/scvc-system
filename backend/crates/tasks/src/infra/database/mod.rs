@@ -1,4 +1,5 @@
 pub mod area_repository;
+pub mod attachment_repository;
 pub mod company_data_repository;
 pub mod export;
 pub mod observation_repository;

@@ -1,3 +1,5 @@
+mod attachments;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::export::{CsvField, CsvWriter, ExportEntry};
 use shared_kernel::{DomainError, RepositoryError};
@@ -24,16 +26,24 @@ pub async fn export_company_page(
     page: u32,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     match page {
-        TABLES_PAGE => Ok((tables(pool, company_id).await?, false)),
+        TABLES_PAGE => tables(pool, company_id).await,
         0 => Err(corrupt(DomainError::Invalid {
             field: "page",
             message: "A página da exportação é inválida.".to_string(),
         })),
-        _ => Ok((Vec::new(), false)),
+        page => {
+            let mut conn = pool.acquire().await?;
+            let rows = attachments::rows(&mut conn, company_id).await?;
+            let files_page = usize::try_from(page - TABLES_PAGE - 1).unwrap_or(usize::MAX);
+            attachments::files_page(&rows, files_page)
+        }
     }
 }
 
-async fn tables(pool: &PgPool, company_id: Uuid) -> Result<Vec<ExportEntry>, RepositoryError> {
+async fn tables(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -47,7 +57,7 @@ async fn tables(pool: &PgPool, company_id: Uuid) -> Result<Vec<ExportEntry>, Rep
     .await?;
     if !has_data {
         tx.commit().await?;
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
     let files = vec![
         areas(&mut tx, company_id).await?,
@@ -56,8 +66,12 @@ async fn tables(pool: &PgPool, company_id: Uuid) -> Result<Vec<ExportEntry>, Rep
         tasks(&mut tx, company_id).await?,
         observations(&mut tx, company_id).await?,
     ];
+    let rows = attachments::rows(&mut tx, company_id).await?;
+    let paths = attachments::paths(&rows);
+    let mut files = files;
+    files.push(attachments::csv(&rows, &paths)?);
     tx.commit().await?;
-    Ok(files)
+    Ok((files, !paths.is_empty()))
 }
 
 fn status_label(status: TaskStatus) -> &'static str {

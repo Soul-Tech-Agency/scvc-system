@@ -9,6 +9,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use super::attachment::AttachmentData;
 use super::{
     ObservationSituationData, OpenedTaskData, PersonData, PriorityData, RecordKindData, RefData,
     TasksState, area_ref, bad_query, parsed, parsed_enum, present,
@@ -135,6 +136,7 @@ pub struct ObservationData {
     author: PersonData,
     #[schema(required = true)]
     opened_task: Option<OpenedTaskData>,
+    attachments: Vec<AttachmentData>,
     created_at: DateTime<Utc>,
 }
 
@@ -154,6 +156,7 @@ impl ObservationData {
             opened_task: labels
                 .opened_by(observation.id())
                 .map(|task| OpenedTaskData::new(task, labels)),
+            attachments: AttachmentData::of(observation.id(), labels),
             created_at: observation.created_at(),
         }
     }
