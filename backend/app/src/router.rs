@@ -4091,6 +4091,48 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn a_grain_merchant_reaches_no_farming_route_and_writes_nothing(pool: PgPool) {
+        let api = Running::start(pool.clone()).await;
+        let token = api.sign_up_and_log_in().await;
+        let grain_merchant = api.company_of(&token).await;
+        let id = Uuid::now_v7();
+        let mut statuses = Vec::new();
+        for resource in ["properties", "fields", "plantings"] {
+            for (method, path) in [
+                ("GET", format!("/{resource}")),
+                ("POST", format!("/{resource}")),
+                ("GET", format!("/{resource}/{id}")),
+                ("PATCH", format!("/{resource}/{id}")),
+                ("DELETE", format!("/{resource}/{id}")),
+                ("POST", format!("/{resource}/{id}/purge")),
+            ] {
+                let (status, _, body) = api
+                    .call(
+                        method,
+                        &path,
+                        Some(&token),
+                        Some(&grain_merchant),
+                        Some(json!({ "name": "Fazenda Santa Rita" })),
+                    )
+                    .await;
+                statuses.push((method, path, status, body["error"]["code"].clone()));
+            }
+        }
+
+        assert!(
+            statuses
+                .iter()
+                .all(|(_, _, status, code)| *status == StatusCode::NOT_FOUND && code == "not_found"),
+            "{statuses:?}"
+        );
+        let properties: i64 = sqlx::query_scalar("SELECT count(*) FROM farming.properties")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(properties, 0);
+    }
+
+    #[sqlx::test]
     async fn a_40_mb_video_passes_the_app_to_its_observation(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
