@@ -1,8 +1,8 @@
-# Relatório da manhã — 26/10/2026 (fechado às 05:50; sigo atualizando até você responder)
+# Relatório da manhã — 26/10/2026 (atualizado às 07:05)
 
 ## Resumo
 - Avançou: 13 entregas entraram no `build/first-round` durante a noite: 7 de backend (pesagem, staff, tarefas, contas sem e-mail, finanças, secagem, compras, painel de capacidade, armazenamento de arquivos) e 9 conjuntos de telas, todos com QA e, onde pede, revisão de segurança.
-- Travou: o #39 (talhões) espera a sua aprovação de banco; o #32 (fechar safra) está na última integração; nada foi enviado ao GitHub depois de 6d408a0 (92 commits locais).
+- Travou: o #39 (talhões) espera a sua aprovação de banco; nada foi enviado ao GitHub depois de 6d408a0 (103 commits locais).
 - A máquina chegou a load 32 e swap 6 GB às 23:15; com a fila única de compilação ficou estável (agora load 7, swap 3 GB, 18 GB livres).
 
 ## Feito (aprovado e commitado no `build/first-round`, sem push)
@@ -16,6 +16,7 @@ Backend:
 - #38 secagem (custo por saca e caderno do secador), consultas do financeiro, #40 compras fatia 1 ligadas ao app: 055f301
 - #21 fatia 2 (saldo por dono) e #31 painel de capacidade de recebimento: 5b7b92a
 - #33 armazenamento de fotos e vídeos (infra compartilhada): ed268f1
+- #32 fechar safra, fatias 1 e 2: fdfb7ec (06:20)
 - #32 fechar safra, fatias 1 e 2 (backend, 06:20): fdfb7ec
 
 Telas:
@@ -28,13 +29,14 @@ Telas:
 - Menu com as telas novas, nomes das permissões, impressão sem o menu: 1bedf75
 - #40 pedidos de compra: 12b6976
 - #31 painel de capacidade, donos na posição da safra, sócios e prazos: 9988af8 (+ ajustes: fd53e43)
+- Configurações de compras pela API tipada: 6241220
 
 Docs e registro: 4fd5da1, d3fbbcf (backlog acertado com o código), `docs/delivery/` (quadro, decisões, um log por entrega).
 
 ## Progresso até o próximo marco (fechar a terceira rodada)
 - 18 itens prontos para construir no começo da noite (#21, #26–#29, #31–#40, #43, #45, #46).
-- 15 completos, com backend e telas: #21, #26, #27, #28, #29, #31, #33 (infra), #34, #36 fatia 1, #35 fatias 1–2, #37, #38 fatias 1–2, #40 fatia 1, #43, #45, #46. Avançaram durante a noite: todos esses, menos #26–#29 e #43, que já estavam prontos (o #26 estava pronto desde 17/10 e o backlog não mostrava).
-- Faltam: #32 fechar safra (backend no build/first-round desde 06:20; telas a fazer); #39 talhões (fatia 1 aprovada, espera você); #35 fatia 3 fotos e vídeos (backend em construção).
+- 15 completos, com backend e telas (e o #32 com backend pronto): #21, #26, #27, #28, #29, #31, #33 (infra), #34, #36 fatia 1, #35 fatias 1–2, #37, #38 fatias 1–2, #40 fatia 1, #43, #45, #46. Avançaram durante a noite: todos esses, menos #26–#29 e #43, que já estavam prontos (o #26 estava pronto desde 17/10 e o backlog não mostrava).
+- Faltam: #32 fechar safra (backend juntado às 06:20; telas no QA agora); #39 talhões (fatia 1 aprovada, espera você); #35 fatia 3 fotos e vídeos (backend aprovado no QA e na segurança, integração no QA agora; telas depois).
 
 ## Decisões PROVISÓRIAS (todas em `docs/delivery/decisions.md`)
 - Fila única de compilação Rust (`.maestri/cargo-q.sh`) e vitest com 2 workers: a máquina estava sobrecarregada.
@@ -76,5 +78,5 @@ Docs e registro: 4fd5da1, d3fbbcf (backlog acertado com o código), `docs/delive
 - Nenhuma bateu no limite. Uso visto nos terminais às 05:47: 19% na janela de 5 h e 44% na semana.
 
 ## Rodando agora / próximo
-- Rodando: Forja, Integração F (liga o #32 fechar safra ao app); Malha, #35 fatia 3 fotos e vídeos (backend); Lupa, QA do `schema.ts` regenerado e da troca do atalho das configurações de compras.
-- Próximo: QA e merge da Integração F; telas do #32; QA e segurança das fotos e vídeos; o #39 quando você aprovar; os ajustes de spec listados para o designer.
+- Rodando: Sonda, QA da Integração G (fotos e vídeos das tarefas ligados ao app; 6865 testes passaram no dev); Lupa, QA das telas do #32 fechar safra.
+- Próximo: merge da Integração G; commit das telas do #32; telas das fotos e vídeos; o #39 quando você aprovar.
