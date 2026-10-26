@@ -337,6 +337,32 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn concurrent_adds_never_pass_the_kinds_limit(pool: PgPool) {
+        migrate(&pool).await;
+        let observation = observation(&pool, Uuid::now_v7()).await;
+        let repository = std::sync::Arc::new(PgAttachmentRepository::new(pool.clone()));
+        let adds = (0..8).map(|_| {
+            let repository = repository.clone();
+            let video = attachment(&observation, MediaType::Mp4);
+            tokio::spawn(async move { repository.add(&video, action(&video)).await.unwrap() })
+        });
+
+        let results = futures_util::future::join_all(adds).await;
+
+        let added = results
+            .into_iter()
+            .filter(|result| *result.as_ref().unwrap())
+            .count();
+        assert_eq!(added, 3);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks.attachments")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 3);
+        assert_eq!(actions(&pool).await.len(), 3);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_schema_refuses_a_half_removal_and_a_kind_of_another_type(pool: PgPool) {
         migrate(&pool).await;
         let observation = observation(&pool, Uuid::now_v7()).await;

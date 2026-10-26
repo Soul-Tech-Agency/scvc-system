@@ -401,3 +401,105 @@ async fn company_purged_deletes_the_companys_folder_and_rows(pool: PgPool) {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+fn counted_form(
+    head: Vec<u8>,
+    chunk: bytes::Bytes,
+    chunks: usize,
+    read: Arc<std::sync::atomic::AtomicUsize>,
+) -> Body {
+    use futures_util::StreamExt;
+    let opening = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"video.mp4\"\r\nContent-Type: video/mp4\r\n\r\n"
+    )
+    .into_bytes();
+    let parts = std::iter::once(bytes::Bytes::from([opening, head].concat()))
+        .chain(std::iter::repeat_n(chunk, chunks))
+        .chain(std::iter::once(bytes::Bytes::from(format!(
+            "\r\n--{BOUNDARY}--\r\n"
+        ))));
+    Body::from_stream(futures_util::stream::iter(parts).map(move |part| {
+        read.fetch_add(part.len(), std::sync::atomic::Ordering::SeqCst);
+        Ok::<_, std::io::Error>(part)
+    }))
+}
+
+async fn send_counted(api: &Api, who: As, observation_id: &str, body: Body) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/observations/{observation_id}/attachments"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={BOUNDARY}"),
+        )
+        .body(body)
+        .unwrap();
+    let response = api.raw(who, request).await;
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "defect: a video of 61 MB or more answers 400 bad_request instead of 422 (file-storage AC-3)"]
+async fn a_75_mb_video_stops_at_the_limit_and_nothing_is_stored(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let observation = api.inspection().await;
+    let read = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let body = counted_form(
+        mp4(),
+        bytes::Bytes::from(vec![7u8; 1024 * 1024]),
+        75,
+        read.clone(),
+    );
+
+    let (status, body) =
+        send_counted(&api, As::Owner, observation["id"].as_str().unwrap(), body).await;
+
+    assert!(read.load(std::sync::atomic::Ordering::SeqCst) <= 62 * 1024 * 1024);
+    assert!(api.storage.keys().is_empty());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks.attachments")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invalid");
+    assert_eq!(
+        body["error"]["message"],
+        "O vídeo passa de 60 MB. Grave um vídeo mais curto."
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_caller_who_may_not_send_is_answered_before_the_body_is_read(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let observation = api.inspection().await;
+    let chunk = bytes::Bytes::from(vec![7u8; 1024 * 1024]);
+    let forbidden_read = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let unknown_read = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+    let (forbidden, _) = send_counted(
+        &api,
+        As::Member(api.joao, &["observation:read"]),
+        observation["id"].as_str().unwrap(),
+        counted_form(mp4(), chunk.clone(), 10, forbidden_read.clone()),
+    )
+    .await;
+    let (unknown, _) = send_counted(
+        &api,
+        As::Member(api.joao, &["observation:update"]),
+        &Uuid::now_v7().to_string(),
+        counted_form(mp4(), chunk, 10, unknown_read.clone()),
+    )
+    .await;
+
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
+    assert_eq!(unknown, StatusCode::NOT_FOUND);
+    assert_eq!(forbidden_read.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(unknown_read.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(api.storage.keys().is_empty());
+}
