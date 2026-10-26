@@ -12,6 +12,7 @@
 - #45 fatia 2, reenvio da balança: 9571908, OpenAPI 996de2e
 - Tarefas e staff ligados ao app, dependências com alerta atualizadas, #46 contas sem e-mail (backend): e65a86a
 - #37 pagamento de funcionários e #21 fatia 1 posição da safra (backend): 2ad4eb9
+- Secagem #38 (custo por saca e caderno do secador) e compras #40 fatia 1 ligadas ao app (backend): 055f301
 - Telas do staff (funcionários e ponto, fatia 1): 05f04d1
 - Telas das tarefas #35 (áreas, setores, tarefas, minhas tarefas, resumo do mês, observações): d476a7a
 - Telas: pesagem #45 (peso final, 'Corrigido pela balança') e #46 contas sem e-mail; resumo de erros nas edições de contrato e nota: 3e0524c
