@@ -638,7 +638,10 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn a_sign_up_code_confirms_the_account(pool: PgPool) {
         migrate(&pool).await;
-        let user = directory_user("bia@example.com", "+5514988888888", false);
+        let user = DirectoryUser {
+            confirmation_channel: Some(shared_kernel::value_objects::Channel::WhatsApp),
+            ..directory_user("bia@example.com", "+5514988888888", false)
+        };
         let app = app(&pool, vec![user.clone()]);
 
         logged_in(&pool, &app, "+55 14 98888-8888").await;
@@ -650,6 +653,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(confirmed["payload"]["user_id"], json!(user.id));
+        assert_eq!(confirmed["payload"]["channel"], "whatsapp");
     }
 
     #[sqlx::test(migrations = false)]

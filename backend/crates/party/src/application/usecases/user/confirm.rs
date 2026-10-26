@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry, UserPurged};
+use shared_kernel::value_objects::Channel;
 use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
@@ -12,6 +13,7 @@ use crate::enterprise::entities::user::User;
 pub struct ConfirmUserRequest {
     pub user_id: Uuid,
     pub confirmed_at: DateTime<Utc>,
+    pub channel: Option<Channel>,
     pub inbox: InboxEntry,
 }
 
@@ -58,7 +60,7 @@ impl ConfirmUserUseCase {
         }
 
         let before = user_json(&user);
-        user.confirm(request.confirmed_at);
+        user.confirm(request.confirmed_at, request.channel);
         let action = ActionPerformed::new(caller, "party.user.confirm", "user", user.id())
             .before(before)
             .after(user_json(&user))
@@ -103,6 +105,7 @@ mod tests {
         ConfirmUserRequest {
             user_id,
             confirmed_at: Utc::now(),
+            channel: Some(Channel::WhatsApp),
             inbox: InboxEntry {
                 event_id: Uuid::now_v7(),
                 subscriber: "party.UserConfirmed",
@@ -147,6 +150,7 @@ mod tests {
         let again = ConfirmUserRequest {
             user_id: first.user_id,
             confirmed_at: first.confirmed_at + chrono::Duration::minutes(1),
+            channel: first.channel,
             inbox: first.inbox,
         };
 
@@ -379,6 +383,64 @@ mod tests {
         assert_eq!(
             decode::<UserPurged>(&repository.events()[0]),
             UserPurged { user_id: late.id() }
+        );
+    }
+
+    #[tokio::test]
+    async fn ac15_a_sign_up_confirmed_by_an_email_code_has_its_email_proven() {
+        let user = pending();
+        let repository = Arc::new(FakeUserRepository::with(vec![user.clone()]));
+        let request = ConfirmUserRequest {
+            channel: Some(Channel::Email),
+            ..request(user.id())
+        };
+        let at = request.confirmed_at;
+
+        ConfirmUserUseCase::new(repository.clone())
+            .handle(&Caller::system(None), request)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            repository.stored(user.id()).unwrap().email_proven_at(),
+            Some(at)
+        );
+        assert!(!repository.actions()[0].after.as_ref().unwrap()["email_proven_at"].is_null());
+    }
+
+    #[tokio::test]
+    async fn ac11_a_sign_up_confirmed_by_whatsapp_keeps_its_email_unproven() {
+        let user = pending();
+        let repository = Arc::new(FakeUserRepository::with(vec![user.clone()]));
+
+        ConfirmUserUseCase::new(repository.clone())
+            .handle(&Caller::system(None), request(user.id()))
+            .await
+            .unwrap();
+
+        let stored = repository.stored(user.id()).unwrap();
+        assert!(stored.is_confirmed());
+        assert_eq!(stored.email().unwrap().as_str(), "ana@example.com");
+        assert_eq!(stored.email_proven_at(), None);
+    }
+
+    #[tokio::test]
+    async fn an_event_without_the_channel_leaves_the_email_unproven() {
+        let user = pending();
+        let repository = Arc::new(FakeUserRepository::with(vec![user.clone()]));
+        let request = ConfirmUserRequest {
+            channel: None,
+            ..request(user.id())
+        };
+
+        ConfirmUserUseCase::new(repository.clone())
+            .handle(&Caller::system(None), request)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            repository.stored(user.id()).unwrap().email_proven_at(),
+            None
         );
     }
 }

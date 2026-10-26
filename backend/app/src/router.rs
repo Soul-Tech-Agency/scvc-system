@@ -4363,6 +4363,7 @@ mod tests {
                     &Caller::system(None),
                     &shared_kernel::events::UserConfirmed {
                         user_id: Uuid::now_v7(),
+                        channel: None,
                     },
                 );
                 envelope.event_type = subscriber.event_type().to_string();

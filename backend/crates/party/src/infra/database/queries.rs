@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use shared_kernel::RepositoryError;
-use shared_kernel::value_objects::{CompanyKind, Document, Phone};
+use shared_kernel::value_objects::{Channel, CompanyKind, Document, Phone};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -282,6 +282,8 @@ pub async fn find_company_document(
         .transpose()
 }
 
+type UserContactRow = (Uuid, Option<String>, bool, String, bool, Option<String>);
+
 pub async fn find_user_by_contact(
     pool: &PgPool,
     contact: &Contact,
@@ -290,23 +292,32 @@ pub async fn find_user_by_contact(
         Contact::Email(email) => (Some(email.as_str()), None),
         Contact::Phone(phone) => (None, Some(phone.as_str())),
     };
-    let row: Option<(Uuid, Option<String>, String, bool)> = sqlx::query_as(
-        "SELECT id, email, phone, confirmed_at IS NOT NULL FROM party.users
-         WHERE deleted_at IS NULL AND (email = $1 OR phone = $2)",
+    let row: Option<UserContactRow> = sqlx::query_as(
+        "SELECT id, email, email_proven_at IS NOT NULL, phone, confirmed_at IS NOT NULL,
+                    confirmation_channel
+             FROM party.users
+             WHERE deleted_at IS NULL AND (email = $1 OR phone = $2)",
     )
     .bind(email)
     .bind(phone)
     .fetch_optional(pool)
     .await?;
 
-    row.map(|(id, email, phone, confirmed)| {
-        Ok(UserSummary {
-            id,
-            email: stored_email(email.as_deref())?,
-            phone: Phone::new(&phone).map_err(corrupt)?,
-            confirmed,
-        })
-    })
+    row.map(
+        |(id, email, email_proven, phone, confirmed, confirmation_channel)| {
+            Ok(UserSummary {
+                id,
+                email: stored_email(email.as_deref())?,
+                email_proven,
+                phone: Phone::new(&phone).map_err(corrupt)?,
+                confirmed,
+                confirmation_channel: confirmation_channel
+                    .map(|channel| channel.parse::<Channel>())
+                    .transpose()
+                    .map_err(corrupt)?,
+            })
+        },
+    )
     .transpose()
 }
 
@@ -641,8 +652,11 @@ mod tests {
 
         assert_eq!(by_email.id, f.ana.id());
         assert!(by_email.confirmed);
+        assert!(by_email.email_proven);
         assert_eq!(by_phone.id, pending.id());
         assert!(!by_phone.confirmed);
+        assert!(!by_phone.email_proven);
+        assert_eq!(by_phone.confirmation_channel, Some(Channel::Email));
         assert_eq!(unknown, None);
     }
 

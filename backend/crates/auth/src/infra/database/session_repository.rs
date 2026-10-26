@@ -349,7 +349,13 @@ mod tests {
         let mut code = issued_code(&pool, user_id).await;
         accept(&mut code);
         let session = session_of(user_id);
-        let confirmed = EventEnvelope::new(&Caller::system(None), &UserConfirmed { user_id });
+        let confirmed = EventEnvelope::new(
+            &Caller::system(None),
+            &UserConfirmed {
+                user_id,
+                channel: None,
+            },
+        );
 
         let opened = repository
             .open(&session, &code, &action(session.id()), &[confirmed])
@@ -795,7 +801,13 @@ mod tests {
             .unwrap();
         let before = outbox_types(&pool).await;
         let second = session_of(user_id);
-        let confirmed = EventEnvelope::new(&Caller::system(None), &UserConfirmed { user_id });
+        let confirmed = EventEnvelope::new(
+            &Caller::system(None),
+            &UserConfirmed {
+                user_id,
+                channel: None,
+            },
+        );
 
         let again = repository
             .open(&second, &code, &action(second.id()), &[confirmed])

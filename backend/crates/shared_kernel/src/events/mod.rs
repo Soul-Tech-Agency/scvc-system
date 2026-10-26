@@ -298,10 +298,13 @@ mod tests {
             &["user_id", "email", "phone", "confirmation_channel"],
         );
         assert_event(
-            &UserConfirmed { user_id: id() },
+            &UserConfirmed {
+                user_id: id(),
+                channel: Some(Channel::Email),
+            },
             "UserConfirmed",
             false,
-            &["user_id"],
+            &["user_id", "channel"],
         );
         assert_event(
             &UserRemoved { user_id: id() },

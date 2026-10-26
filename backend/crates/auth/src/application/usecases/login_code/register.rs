@@ -42,7 +42,8 @@ impl RegisterLoginCodeUseCase {
         request: RegisterLoginCodeRequest,
     ) -> Result<RegisterLoginCodeResponse, UseCaseError> {
         let contact = Contact::parse(&request.contact)?;
-        let Some(user) = self.user_directory.find_by_contact(&contact).await? else {
+        let user = self.user_directory.find_by_contact(&contact).await?;
+        let Some(user) = user.filter(|user| user.logs_in_with(&contact)) else {
             return Ok(RegisterLoginCodeResponse { data: None });
         };
         let purpose = if user.confirmed {
@@ -579,5 +580,132 @@ mod tests {
             .unwrap();
 
         assert!(response.data.is_some());
+    }
+
+    fn jose(confirmed: bool, email_proven: bool, channel: Channel) -> DirectoryUser {
+        DirectoryUser {
+            email_proven,
+            confirmation_channel: Some(channel),
+            ..directory_user("jose@exemplo.com", "+5514999999999", confirmed)
+        }
+    }
+
+    #[tokio::test]
+    async fn ac12_an_unproven_email_gets_the_answer_of_an_unknown_contact_and_nothing_is_sent() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        let response = usecase(&repository, vec![jose(true, false, Channel::WhatsApp)])
+            .handle(&anonymous(), request("jose@exemplo.com"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(repository.all().is_empty());
+        assert!(repository.actions().is_empty());
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ac12_the_phone_of_a_user_with_an_unproven_email_still_gets_a_login_code() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        let issued = usecase(&repository, vec![jose(true, false, Channel::WhatsApp)])
+            .handle(&anonymous(), request("(14) 99999-9999"))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(issued.login_code.purpose(), LoginCodePurpose::Login);
+        assert_eq!(issued.login_code.channel(), Channel::WhatsApp);
+    }
+
+    #[tokio::test]
+    async fn ac14_a_proven_email_gets_a_login_code() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        let issued = usecase(&repository, vec![jose(true, true, Channel::WhatsApp)])
+            .handle(&anonymous(), request("jose@exemplo.com"))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(issued.login_code.channel(), Channel::Email);
+    }
+
+    #[tokio::test]
+    async fn ac16_m1_a_sign_up_chosen_by_whatsapp_gets_no_code_by_its_email() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        let response = usecase(&repository, vec![jose(false, false, Channel::WhatsApp)])
+            .handle(&anonymous(), request("jose@exemplo.com"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(repository.all().is_empty());
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ac16_a_sign_up_chosen_by_whatsapp_gets_a_sign_up_code_by_its_phone() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        let issued = usecase(&repository, vec![jose(false, false, Channel::WhatsApp)])
+            .handle(&anonymous(), request("(14) 99999-9999"))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(issued.login_code.purpose(), LoginCodePurpose::SignUp);
+        assert_eq!(issued.login_code.channel(), Channel::WhatsApp);
+    }
+
+    #[tokio::test]
+    async fn ac16_a_sign_up_chosen_by_email_gets_no_code_by_its_phone() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        let response = usecase(&repository, vec![jose(false, false, Channel::Email)])
+            .handle(&anonymous(), request("(14) 99999-9999"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(repository.all().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ac16_a_sign_up_chosen_by_email_gets_a_sign_up_code_by_its_email() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+
+        let issued = usecase(&repository, vec![jose(false, false, Channel::Email)])
+            .handle(&anonymous(), request("jose@exemplo.com"))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(issued.login_code.purpose(), LoginCodePurpose::SignUp);
+        assert_eq!(issued.login_code.channel(), Channel::Email);
+    }
+
+    #[tokio::test]
+    async fn a_sign_up_from_before_the_channel_was_kept_gets_a_code_by_either_contact() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let legacy = DirectoryUser {
+            confirmation_channel: None,
+            ..jose(false, false, Channel::Email)
+        };
+        let usecase = usecase(&repository, vec![legacy]);
+
+        for contact in ["jose@exemplo.com", "(14) 99999-9999"] {
+            let response = usecase
+                .handle(&anonymous(), request(contact))
+                .await
+                .unwrap();
+            assert!(response.data.is_some(), "{contact}");
+        }
     }
 }

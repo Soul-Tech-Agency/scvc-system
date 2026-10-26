@@ -7,6 +7,9 @@ pub mod payment_account_repository;
 pub mod queries;
 pub mod user_repository;
 
+#[cfg(test)]
+mod migration_tests;
+
 use shared_kernel::value_objects::{Email, Permission};
 use shared_kernel::{DomainError, RepositoryError};
 

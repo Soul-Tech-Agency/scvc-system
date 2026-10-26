@@ -378,7 +378,7 @@ mod tests {
         let late = unconfirmed_user_without_email("Pedro", "+5514977777777", "52998224725");
         let mut jose = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
         let repository = FakeUserRepository::with(vec![pedro.clone(), jose.clone(), late]);
-        jose.confirm(Utc::now());
+        jose.confirm(Utc::now(), None);
         let purge = Purge {
             user_id: pedro.id(),
             action: action(&pedro),
@@ -404,7 +404,7 @@ mod tests {
     async fn confirm_with_a_repeated_entry_is_a_no_op() {
         let mut user = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
         let repository = FakeUserRepository::with(vec![user.clone()]);
-        user.confirm(Utc::now());
+        user.confirm(Utc::now(), None);
         let entry = InboxEntry {
             event_id: Uuid::now_v7(),
             subscriber: "party.UserConfirmed",

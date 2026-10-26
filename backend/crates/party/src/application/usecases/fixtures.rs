@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use shared_kernel::events::{Event, EventEnvelope};
-use shared_kernel::value_objects::{CompanyKind, Document, Email, PartnerType, Permission, Phone};
+use shared_kernel::value_objects::{
+    Channel, CompanyKind, Document, Email, PartnerType, Permission, Phone,
+};
 use shared_kernel::{Actor, Caller, CallerKind};
 use uuid::Uuid;
 
@@ -48,6 +50,7 @@ pub fn unconfirmed_user(name: &str, email: &str, phone: &str, document: &str) ->
         Some(Email::new(email).unwrap()),
         Phone::new(phone).unwrap(),
         Document::new(document).unwrap(),
+        Channel::Email,
     )
     .unwrap()
 }
@@ -58,19 +61,20 @@ pub fn unconfirmed_user_without_email(name: &str, phone: &str, document: &str) -
         None,
         Phone::new(phone).unwrap(),
         Document::new(document).unwrap(),
+        Channel::WhatsApp,
     )
     .unwrap()
 }
 
 pub fn jose() -> User {
     let mut user = unconfirmed_user_without_email("José", "+5514966666666", "39053344705");
-    user.confirm(Utc::now());
+    user.confirm(Utc::now(), Some(Channel::WhatsApp));
     user
 }
 
 pub fn confirmed_user(name: &str, email: &str, phone: &str, document: &str) -> User {
     let mut user = unconfirmed_user(name, email, phone, document);
-    user.confirm(Utc::now());
+    user.confirm(Utc::now(), Some(Channel::Email));
     user
 }
 

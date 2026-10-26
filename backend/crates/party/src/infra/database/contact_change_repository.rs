@@ -111,7 +111,8 @@ impl ContactChangeRepository for PgContactChangeRepository {
 
         let statement = match change.contact() {
             Contact::Email(_) => {
-                "UPDATE party.users SET email = $2 WHERE id = $1 AND deleted_at IS NULL"
+                "UPDATE party.users SET email = $2, email_proven_at = now()
+                 WHERE id = $1 AND deleted_at IS NULL"
             }
             Contact::Phone(_) => {
                 "UPDATE party.users SET phone = $2 WHERE id = $1 AND deleted_at IS NULL"
@@ -322,6 +323,49 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(phone, "+5514999999999");
+    }
+
+    async fn email_proven_at(pool: &PgPool, user: &User) -> Option<chrono::DateTime<chrono::Utc>> {
+        sqlx::query_scalar("SELECT email_proven_at FROM party.users WHERE id = $1")
+            .bind(user.id())
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac15_applying_an_email_proves_it_and_applying_a_phone_does_not(pool: PgPool) {
+        migrate(&pool).await;
+        let mut user = crate::application::usecases::fixtures::unconfirmed_user(
+            "José",
+            "jose@exemplo.com",
+            "+5514999999999",
+            "52998224725",
+        );
+        user.confirm(chrono::Utc::now(), Some(Channel::WhatsApp));
+        registered(&pool, &[&user]).await;
+        let repository = PgContactChangeRepository::new(pool.clone());
+        let phone = change_of(&user, "(14) 97777-6666");
+        let email = change_of(&user, "jose@exemplo.com");
+        for change in [&phone, &email] {
+            repository
+                .register(change, &action(change.id()), &[])
+                .await
+                .unwrap();
+        }
+
+        repository
+            .apply(&phone, &action(user.id()), &entry())
+            .await
+            .unwrap();
+        assert_eq!(email_proven_at(&pool, &user).await, None);
+        repository
+            .apply(&email, &action(user.id()), &entry())
+            .await
+            .unwrap();
+
+        assert!(email_proven_at(&pool, &user).await.is_some());
+        assert_eq!(email_of(&pool, &user).await, "jose@exemplo.com");
     }
 
     #[sqlx::test(migrations = false)]

@@ -45,7 +45,13 @@ impl RegisterUserUseCase {
         }
         let phone = Phone::new(&request.phone)?;
         let document = Document::new(&request.document)?;
-        let user = User::new(&request.name, email, phone, document)?;
+        let user = User::new(
+            &request.name,
+            email,
+            phone,
+            document,
+            request.confirmation_channel,
+        )?;
 
         let taken = self
             .user_repository
@@ -573,7 +579,7 @@ mod tests {
     #[tokio::test]
     async fn ac9a_a_confirmed_document_is_still_document_in_use() {
         let mut confirmed = wrong_phone();
-        confirmed.confirm(chrono::Utc::now());
+        confirmed.confirm(chrono::Utc::now(), None);
         let repository = Arc::new(FakeUserRepository::with(vec![confirmed.clone()]));
 
         assert_conflict(

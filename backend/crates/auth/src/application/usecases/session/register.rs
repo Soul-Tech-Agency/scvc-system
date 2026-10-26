@@ -65,6 +65,7 @@ impl RegisterSessionUseCase {
             .user_directory
             .find_by_contact(&contact)
             .await?
+            .filter(|user| user.logs_in_with(&contact))
             .ok_or_else(invalid_code)?;
         let now = Utc::now();
 
@@ -105,7 +106,10 @@ impl RegisterSessionUseCase {
         let events = match code.purpose() {
             LoginCodePurpose::SignUp => vec![EventEnvelope::new(
                 caller,
-                &UserConfirmed { user_id: user.id },
+                &UserConfirmed {
+                    user_id: user.id,
+                    channel: Some(code.channel()),
+                },
             )],
             _ => Vec::new(),
         };
@@ -273,6 +277,32 @@ mod tests {
         assert_eq!(events.len(), 1);
         let event: UserConfirmed = events[0].decode().unwrap();
         assert_eq!(event.user_id, user.id);
+        assert_eq!(event.channel, Some(Channel::Email));
+    }
+
+    #[tokio::test]
+    async fn ac12_an_unproven_email_with_any_code_gets_invalid_code() {
+        let user = DirectoryUser {
+            email_proven: false,
+            ..directory_user("jose@exemplo.com", "+5514999999999", true)
+        };
+        let code = code_for(&user, LoginCodePurpose::Login, "123456");
+        let setup = setup(vec![user], vec![code.clone()]);
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("jose@exemplo.com", "123456"))
+                .await,
+        );
+        assert_eq!(setup.codes.stored(code.id()).unwrap().attempts(), 0);
+        assert!(
+            setup
+                .usecase
+                .handle(&anonymous(), request("(14) 99999-9999", "123456"))
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]

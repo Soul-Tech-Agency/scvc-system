@@ -28,8 +28,10 @@ impl auth::UserDirectory for PartyUserDirectory {
             .map(|user| auth::DirectoryUser {
                 id: user.id,
                 email: user.email,
+                email_proven: user.email_proven,
                 phone: user.phone,
                 confirmed: user.confirmed,
+                confirmation_channel: user.confirmation_channel,
             }))
     }
 }
@@ -44,6 +46,10 @@ mod tests {
     use super::*;
 
     async fn sign_up(pool: &PgPool, email: &str, phone: &str, document: &str) {
+        sign_up_by(pool, email, phone, document, "email").await;
+    }
+
+    async fn sign_up_by(pool: &PgPool, email: &str, phone: &str, document: &str, channel: &str) {
         let response = party::router(pool.clone(), party::PERMISSIONS.into())
             .oneshot(
                 axum::http::Request::post("/users")
@@ -58,7 +64,7 @@ mod tests {
                             "email": email,
                             "phone": phone,
                             "document": document,
-                            "confirmation_channel": "email"
+                            "confirmation_channel": channel
                         })
                         .to_string(),
                     ))
@@ -94,6 +100,35 @@ mod tests {
         assert_eq!(by_email.email.as_ref().unwrap().as_str(), "ana@example.com");
         assert_eq!(by_email.phone.as_str(), "+5514999999999");
         assert!(!by_email.confirmed);
+    }
+
+    #[sqlx::test]
+    async fn ac16_m1_a_claim_with_an_email_does_not_log_in_by_that_email(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        sign_up(&pool, "pedro@example.com", "+5514988888888", "52998224725").await;
+        sign_up_by(
+            &pool,
+            "jose@example.com",
+            "+5514999999999",
+            "52998224725",
+            "whatsapp",
+        )
+        .await;
+        let directory = PartyUserDirectory::new(pool);
+
+        let claim = directory
+            .find_by_contact(&contact("jose@example.com"))
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(
+            claim.confirmation_channel,
+            Some(shared_kernel::value_objects::Channel::WhatsApp)
+        );
+        assert!(!claim.email_proven);
+        assert!(!claim.logs_in_with(&contact("jose@example.com")));
+        assert!(claim.logs_in_with(&contact("(14) 99999-9999")));
     }
 
     #[sqlx::test]
