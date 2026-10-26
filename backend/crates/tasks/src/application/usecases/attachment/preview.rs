@@ -39,13 +39,16 @@ pub fn preview_of(photo: &[u8]) -> Result<Vec<u8>, DomainError> {
 }
 
 pub async fn preview(photo: Bytes) -> Result<Vec<u8>, UseCaseError> {
-    let _decoding = DECODES
+    let decoding = DECODES
         .acquire()
         .await
         .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
-    Ok(tokio::task::spawn_blocking(move || preview_of(&photo))
-        .await
-        .map_err(|error| RepositoryError::Unexpected(Box::new(error)))??)
+    Ok(tokio::task::spawn_blocking(move || {
+        let _decoding = decoding;
+        preview_of(&photo)
+    })
+    .await
+    .map_err(|error| RepositoryError::Unexpected(Box::new(error)))??)
 }
 
 #[cfg(test)]
@@ -119,5 +122,22 @@ pub(crate) mod tests {
         drop(second);
 
         assert_eq!(image::load_from_memory(&preview).unwrap().width(), 320);
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_request_keeps_its_permit_until_the_decode_ends() {
+        let large = Bytes::from(photo(5000, 5000, ImageFormat::Png));
+        let request = tokio::spawn(preview(large));
+
+        while DECODES.available_permits() == 2 {
+            tokio::task::yield_now().await;
+        }
+        request.abort();
+        let _ = request.await;
+
+        assert_eq!(DECODES.available_permits(), 1);
+        while DECODES.available_permits() < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
     }
 }
