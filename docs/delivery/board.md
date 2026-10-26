@@ -22,7 +22,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Design docs: receiving-capacity.md 'risk ended' text; purchase-requests.md direct link vs the redirect to /pedidos; settings description on a farm; procurement purchase-requests.md status is comma-separated; settings.md 50 sócios and the farm description; drying shifts.md reading_count; reading-form.md 200 and popper 'Hora' on the phone; staff employee-access-dialog.md time_punch:update | — | not started | — | — | Product Designer |
 | Permission label for receiving_capacity (after Integration E merges) | — | idea | — | Integration E | frontend Integration |
 | Flaky test: weighing ticket-correction-states.test.tsx:638 ('Salvando…') under load | — | idea | — | — | frontend weighing |
-| #32 close a harvest (frontend) | Frontend Developer Pincel | QA: 1 major, 2 minor (fixing) | main checkout, uncommitted | — | frontend QA, commit |
 | #35 tasks slice 3 (attachments) carry-over from #33 security: cap the stream at the limit, 61 MB body limit, auth before reading, SHA-256 while streaming | — | idea | — | — | backend tasks slice 3 + security |
 | Shared frontend minor: SectionNav icon color on the non-current tab; OptionCombobox server search | — | idea | — | — | frontend Integration |
 | Permission label harvest_closing 'Fechamento de safra' (finance) | — | idea | — | #32 merge | frontend Integration |
