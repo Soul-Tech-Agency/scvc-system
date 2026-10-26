@@ -70,7 +70,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 | 54 | Alerts on the dryer's temperatures | idea | `drying`, `notification` | #38 | — |
 | 55 | A retention job that clears the payloads of failed outbox events after N days (security review F3) | idea | `shared_kernel`, `app` | — | — |
 | 56 | Split `notification`'s and `finance`'s `CLAUDE.md`, over the ~8 KB index limit, into topic files | idea | `notification`, `finance` (docs only) | — | — |
-| 57 | AI assistant through MCP: the member's Claude reads the company's data for analyses and adds, edits, and removes records through the existing usecases (first: employees from their documents, past punches from the paper notebook) | specified | `auth`, `app`, `audit`, `staff`, then the others | #34, #36; blocked by the questions in the spec | [mcp-assistant](features/mcp-assistant.md) |
+| 57 | AI assistant through MCP: the member's own Claude, through a separate MCP server, reads the company's data for analyses and registers and edits records through the existing usecases, every write previewed and confirmed. Slice 1 connection and reads (ready); slice 2 partners and manual payables/receivables (proposed, Q-11); HR and the time clock later, blocked by the LGPD art. 33 legal item | specified | MCP server, `auth`, `app`, `audit`, `party`, `finance`; later `staff` | slice 2 waits for Q-11; HR slice blocked by the lawyer's confirmation (A5) | [mcp-assistant](features/mcp-assistant.md), [ADR 0001](../adr/0001-mcp-server.md) |
 
 ## Why this order
 
