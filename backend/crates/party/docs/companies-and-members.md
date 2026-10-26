@@ -12,6 +12,7 @@ Aggregate: loaded and saved together with its members (see Concurrency in `docs/
 | name | `String` | required, cannot be empty; at most 200 characters, without control characters (see Text fields) |
 | document | `Document` | required; CPF or CNPJ; unique in the system; cannot be changed after creation |
 | kind | `CompanyKind` | required; cannot be changed after creation; decides which modules the company uses (see Company kinds in `backend/docs/authorization.md`) |
+| assistant_enabled | `bool` | `false` on creation (and for the companies that existed before it); whether the members may connect an AI assistant (Claude) to the company; changed only by `update_assistant` |
 | version | `i64` | concurrency control |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
@@ -50,6 +51,7 @@ The link between a user and a company. Exists only inside a `Company`. Every mem
 | list | any authenticated user | lists only the companies the user is a member of; with `removed=true`, the removed companies the user is an owner of, newest removal first (`deleted_at DESC, id DESC`), so they can ask for their purge (see `docs/company-purge.md`) |
 | update | owner or `company:update` | only the name can change; the document and the kind are immutable |
 | remove | owner only | publishes `CompanyRemoved` |
+| update_assistant | owner only (`require_owner`; an integration key gets 403, `company:update` doesn't grant it) | `UpdateCompanyAssistantUseCase`: sets `assistant_enabled` on the active company. The same value as stored answers the company and writes nothing. A change records `party.company.update_assistant` (entity `company`, before and after `{ "assistant_enabled": bool }`, no personal fields); turning it off also publishes `CompanyAssistantDisabled` in the same transaction, and `auth` revokes every assistant connection of the company. A removed company answers 404. See `docs/adr/0001-mcp-server.md` (Decision 2) |
 
 ### Member
 
@@ -69,8 +71,10 @@ The link between a user and a company. Exists only inside a `Company`. Every mem
 |---|---|
 | company register, list (the user's companies) | `POST /companies`, `GET /companies` |
 | company get, update, remove (the active company) | `GET /company`, `PATCH /company`, `DELETE /company` |
+| company update_assistant (the active company) | `PUT /company/assistant` (operation id `party_company_update_assistant`), body `{ "enabled": bool }`, an unknown field answers 400 `bad_request`; answers 200 with the company |
 
 - `GET /company` and each item of `GET /companies` carry `membership: { member_id, role, permissions }`, the calling user's membership (`null` for an integration key).
+- They also carry `assistant_enabled: bool`.
 - They also carry `purge: { status, purge_at, requested_by, requested_by_name }`, the company's purge request while it is `scheduled` or `exporting`, and `null` when there is none or it is `awaiting_code` or `canceled`. `requested_by_name` is that user's name, `null` if the user was removed. An active company only shows `scheduled` (once a purge starts, the company is removed); the items of `GET /companies?removed=true` show `scheduled` or `exporting`.
 - `GET /members` and `GET /members/{id}` embed each member's user `name`, `email` (`null` for a user without e-mail), and `phone`. The member writes answer the member without them.
 - `GET /member-names` (`list_names`, operation id `party_member_list_names`) takes `search` and the pagination (`page`, `per_page`), and answers `{ user_id, name }` per member, and nothing else: no member id, role, permissions, e-mail, or phone. As in every route, the audit records the value of `search` as `"[anonymized]"`.

@@ -19,6 +19,7 @@ pub struct Company {
     name: String,
     document: Document,
     kind: CompanyKind,
+    assistant_enabled: bool,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -37,6 +38,7 @@ pub struct CompanyRecord {
     pub name: String,
     pub document: Document,
     pub kind: CompanyKind,
+    pub assistant_enabled: bool,
     pub version: i64,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
@@ -59,6 +61,7 @@ impl Company {
             name: required_name(name)?,
             document,
             kind,
+            assistant_enabled: false,
             version: 1,
             created_at: Utc::now(),
             deleted_at: None,
@@ -94,6 +97,7 @@ impl Company {
             name: required_name(&record.name)?,
             document: record.document,
             kind: record.kind,
+            assistant_enabled: record.assistant_enabled,
             version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
@@ -118,6 +122,10 @@ impl Company {
 
     pub fn kind(&self) -> CompanyKind {
         self.kind
+    }
+
+    pub fn assistant_enabled(&self) -> bool {
+        self.assistant_enabled
     }
 
     pub fn version(&self) -> i64 {
@@ -247,6 +255,10 @@ impl Company {
     pub fn rename(&mut self, name: &str) -> Result<(), DomainError> {
         self.name = required_name(name)?;
         Ok(())
+    }
+
+    pub fn set_assistant_enabled(&mut self, enabled: bool) {
+        self.assistant_enabled = enabled;
     }
 
     pub fn remove(&mut self) {
@@ -621,6 +633,7 @@ mod tests {
                 name: company.name().to_string(),
                 document: company.document().clone(),
                 kind: company.kind(),
+                assistant_enabled: false,
                 version: company.version(),
                 created_at: company.created_at(),
                 deleted_at: None,
@@ -642,6 +655,7 @@ mod tests {
                 name: company.name().to_string(),
                 document: company.document().clone(),
                 kind: company.kind(),
+                assistant_enabled: false,
                 version: company.version(),
                 created_at: company.created_at(),
                 deleted_at: None,
@@ -659,6 +673,18 @@ mod tests {
         assert_eq!(company.version(), 1);
         assert_eq!(company.deleted_at(), None);
         assert_eq!(company.kind(), CompanyKind::GrainMerchant);
+    }
+
+    #[test]
+    fn a_new_company_has_the_assistant_disabled_until_set() {
+        let mut company = company(Uuid::now_v7());
+        assert!(!company.assistant_enabled());
+
+        company.set_assistant_enabled(true);
+        assert!(company.assistant_enabled());
+
+        company.set_assistant_enabled(false);
+        assert!(!company.assistant_enabled());
     }
 
     #[test]
@@ -826,6 +852,7 @@ mod tests {
             name: source.name().to_string(),
             document: source.document().clone(),
             kind: source.kind(),
+            assistant_enabled: true,
             version: 3,
             created_at: source.created_at(),
             deleted_at: Some(Utc::now()),
@@ -835,6 +862,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(restored.version(), 3);
+        assert!(restored.assistant_enabled());
         assert!(restored.deleted_at().is_some());
     }
 
@@ -848,6 +876,7 @@ mod tests {
                 name: " ".to_string(),
                 document: source.document().clone(),
                 kind: source.kind(),
+                assistant_enabled: false,
                 version: 1,
                 created_at: source.created_at(),
                 deleted_at: None,
@@ -1245,6 +1274,7 @@ mod tests {
                 name: source.name().to_string(),
                 document: source.document().clone(),
                 kind: source.kind(),
+                assistant_enabled: false,
                 version: 1,
                 created_at: source.created_at(),
                 deleted_at: None,

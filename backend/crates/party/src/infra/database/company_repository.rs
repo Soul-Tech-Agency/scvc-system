@@ -18,7 +18,7 @@ use crate::enterprise::entities::member::{Member, MemberRecord};
 
 macro_rules! select_companies {
     () => {
-        "SELECT c.id, c.name, c.document, c.kind, c.version, c.created_at, c.deleted_at FROM party.companies c"
+        "SELECT c.id, c.name, c.document, c.kind, c.assistant_enabled, c.version, c.created_at, c.deleted_at FROM party.companies c"
     };
 }
 
@@ -38,6 +38,7 @@ struct CompanyRow {
     name: String,
     document: String,
     kind: String,
+    assistant_enabled: bool,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -154,6 +155,7 @@ impl PgCompanyRepository {
                     name: row.name,
                     document: Document::new(&row.document).map_err(corrupt)?,
                     kind: row.kind.parse::<CompanyKind>().map_err(corrupt)?,
+                    assistant_enabled: row.assistant_enabled,
                     version: row.version,
                     created_at: row.created_at,
                     deleted_at: row.deleted_at,
@@ -177,18 +179,21 @@ pub(super) async fn write_companies(
     let deleted_at: Vec<Option<DateTime<Utc>>> =
         companies.iter().map(Company::deleted_at).collect();
     let versions: Vec<i64> = companies.iter().map(Company::version).collect();
+    let assistant_enabled: Vec<bool> = companies.iter().map(Company::assistant_enabled).collect();
 
     let updated = sqlx::query(
         "UPDATE party.companies AS c
-         SET name = v.name, deleted_at = v.deleted_at, version = c.version + 1
-         FROM UNNEST($1::uuid[], $2::text[], $3::timestamptz[], $4::bigint[])
-              AS v(id, name, deleted_at, version)
+         SET name = v.name, deleted_at = v.deleted_at, assistant_enabled = v.assistant_enabled,
+             version = c.version + 1
+         FROM UNNEST($1::uuid[], $2::text[], $3::timestamptz[], $4::bigint[], $5::boolean[])
+              AS v(id, name, deleted_at, version, assistant_enabled)
          WHERE c.id = v.id AND c.version = v.version",
     )
     .bind(&ids)
     .bind(&names)
     .bind(&deleted_at)
     .bind(&versions)
+    .bind(&assistant_enabled)
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != companies.len() as u64 {

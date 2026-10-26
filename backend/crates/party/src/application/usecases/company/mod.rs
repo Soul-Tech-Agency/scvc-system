@@ -8,6 +8,7 @@ pub mod remove;
 pub mod request_purge;
 pub mod start_scheduled_purges;
 pub mod update;
+pub mod update_assistant;
 
 use std::collections::BTreeSet;
 
