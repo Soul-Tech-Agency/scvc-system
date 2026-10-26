@@ -131,7 +131,11 @@ impl PgShiftRepository {
     }
 }
 
-async fn lock_silos(conn: &mut PgConnection, silo_ids: &[Uuid]) -> Result<(), RepositoryError> {
+async fn lock_silos(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    silo_ids: &[Uuid],
+) -> Result<(), RepositoryError> {
     let mut ids = silo_ids.to_vec();
     ids.sort_unstable();
     ids.dedup();
@@ -139,9 +143,11 @@ async fn lock_silos(conn: &mut PgConnection, silo_ids: &[Uuid]) -> Result<(), Re
         return Ok(());
     }
     let locked: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM drying.silos WHERE id = ANY($1) AND deleted_at IS NULL FOR SHARE",
+        "SELECT id FROM drying.silos
+         WHERE id = ANY($1) AND company_id = $2 AND deleted_at IS NULL FOR SHARE",
     )
     .bind(&ids)
+    .bind(company_id)
     .fetch_all(&mut *conn)
     .await?;
     if locked.len() != ids.len() {
@@ -291,7 +297,7 @@ impl ShiftRepository for PgShiftRepository {
         if dryer.is_none() {
             return Err(conflict("dryer"));
         }
-        lock_silos(&mut tx, silo_ids).await?;
+        lock_silos(&mut tx, shift.company_id(), silo_ids).await?;
         sqlx::query(
             "INSERT INTO drying.shifts (id, company_id, dryer_id, date, period, operator_user_id,
                helper_name, product_id, notes, version, created_at, deleted_at)
@@ -342,7 +348,7 @@ impl ShiftRepository for PgShiftRepository {
         if updated.rows_affected() == 0 {
             return Err(conflict("shift"));
         }
-        lock_silos(&mut tx, new_silo_ids).await?;
+        lock_silos(&mut tx, shift.company_id(), new_silo_ids).await?;
         write_readings(&mut tx, shift).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
@@ -588,6 +594,25 @@ mod tests {
             .register(&twin, &[], &action(twin.id()))
             .await
             .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_companys_silo_is_a_conflict(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let foreign = Silo::new(Uuid::now_v7(), "Silo 9").unwrap();
+        setup
+            .silos
+            .register(&foreign, &action(foreign.id()))
+            .await
+            .unwrap();
+        let opened = shift(&setup, ShiftPeriod::Day);
+        assert!(matches!(
+            setup
+                .repository
+                .register(&opened, &[foreign.id()], &action(opened.id()))
+                .await,
+            Err(RepositoryError::Conflict(_))
+        ));
     }
 
     #[sqlx::test(migrations = false)]
