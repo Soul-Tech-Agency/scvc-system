@@ -13,6 +13,9 @@ import { BUYER, errorJson, renderPage, serveMe, serveNames, serveRequest } from 
 import { EditPurchaseRequestPage, NewPurchaseRequestPage } from "./purchase-request-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+const media = vi.hoisted(() => ({ desktop: true }));
+vi.mock("@/lib/use-media-query", () => ({ useMediaQuery: () => media.desktop }));
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
@@ -35,11 +38,27 @@ async function chooseUnit(user: ReturnType<typeof userEvent.setup>, unit: string
 
 describe("NewPurchaseRequestPage", () => {
   beforeEach(() => {
+    media.desktop = true;
     resetNavigation();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-14T10:00:00-03:00"));
     serveMe("Zé (oficina)");
     serveNames();
+  });
+
+  it("renders on a phone with the 'another' button in the header and registers with it", async () => {
+    media.desktop = false;
+    const bodies = serveWrite("post", { data: aRequest({ number: "014/2026" }) }, 201);
+    const user = userEvent.setup();
+    renderPage(<NewPurchaseRequestPage />, { membership: BUYER });
+    const item = await screen.findByRole("textbox", { name: "Item ou serviço" });
+    expect(screen.getAllByRole("button", { name: "Registrar e pedir outro" })).toHaveLength(1);
+    await user.type(item, "Disco de corte");
+    await user.type(screen.getByRole("textbox", { name: "Quantidade" }), "5");
+    await chooseUnit(user, "Peça");
+    await user.click(screen.getByRole("button", { name: "Registrar e pedir outro" }));
+    expect(await screen.findByText("Pedido 014/2026 registrado. Formulário limpo.")).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
   });
 
   it("validates and registers the request (AC-1, AC-2)", async () => {

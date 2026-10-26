@@ -20,7 +20,7 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
 import { QuantityInput } from "@/components/shared/quantity-input";
-import { SubmitButton } from "@/components/shared/submit-button";
+import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -294,9 +294,11 @@ function NewRequestForm({ me }: { me: string }) {
   };
 
   const another = (
-    <SubmitButton
+    <PendingButton
+      type="submit"
       form={formId}
       variant="outline"
+      pending={form.formState.isSubmitting}
       pendingLabel="Registrando…"
       onClick={() => {
         again.current = true;
@@ -304,7 +306,7 @@ function NewRequestForm({ me }: { me: string }) {
       className="max-md:h-11 max-md:w-full"
     >
       {FORM_TEXTS.registerAnother}
-    </SubmitButton>
+    </PendingButton>
   );
 
   return (
