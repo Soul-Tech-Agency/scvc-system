@@ -27,6 +27,7 @@ macro_rules! text_enum {
     };
 }
 
+pub mod attachment_kind;
 pub mod brasilia;
 pub mod figures;
 pub mod month;

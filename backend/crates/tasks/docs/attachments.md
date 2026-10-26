@@ -37,6 +37,8 @@ The photos and videos of an observation: the evidence the inspection sheet kept 
 
 An upload cut midway stores nothing; the device sends it again.
 
+A body that arrives slower than 16 KB/s, measured over windows of 30 s, is stopped like a cut upload and answers 503 `timeout` ("A requisição demorou demais. Tente novamente em instantes."), so a slow client can't hold an upload slot until the route's time limit. The route takes a body of up to 61 MB (`DefaultBodyLimit`), a video's 60 MB plus the multipart's own bytes. When both kinds are full, the check before reading answers the photos' message.
+
 ## Viewing
 
 `GET /observations/{id}/attachments/{attachment_id}` (the file) and `GET /observations/{id}/attachments/{attachment_id}/preview` (a photo's preview; 404 for a video), for whoever can get the observation (see `docs/observations.md`). A removed attachment, or one of another observation or company, answers 404. The file goes with its stored `Content-Type`, `Content-Disposition: inline; filename="<date>-<n>.<ext>"` (the observation's date and the file's order in it), and `Cache-Control: private, max-age=86400`, since a stored file never changes.

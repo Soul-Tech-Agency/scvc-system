@@ -7,6 +7,7 @@ use shared_kernel::{Actor, UseCaseError};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::attachment::AttachmentData;
 use super::{
     ObservationSituationData, OpenedTaskData, PersonData, RecordKindData, RefData, TasksState,
     area_ref, sector_ref,
@@ -36,6 +37,7 @@ pub struct ReportObservationData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     opened_task: Option<OpenedTaskData>,
+    attachments: Vec<AttachmentData>,
     record_of: ReportRecordData,
 }
 
@@ -62,6 +64,7 @@ impl ReportObservationData {
             opened_task: labels
                 .opened_by(observation.id())
                 .map(|task| OpenedTaskData::new(task, labels)),
+            attachments: AttachmentData::of(observation.id(), labels),
             record_of,
         }
     }
