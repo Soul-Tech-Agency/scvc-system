@@ -70,6 +70,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 | 54 | Alerts on the dryer's temperatures | idea | `drying`, `notification` | #38 | — |
 | 55 | A retention job that clears the payloads of failed outbox events after N days (security review F3) | idea | `shared_kernel`, `app` | — | — |
 | 56 | Split `notification`'s and `finance`'s `CLAUDE.md`, over the ~8 KB index limit, into topic files | idea | `notification`, `finance` (docs only) | — | — |
+| 57 | AI assistant through MCP: the member's Claude reads the company's data for analyses and adds, edits, and removes records through the existing usecases (first: employees from their documents, past punches from the paper notebook) | specified | `auth`, `app`, `audit`, `staff`, then the others | #34, #36; blocked by the questions in the spec | [mcp-assistant](features/mcp-assistant.md) |
 
 ## Why this order
 
