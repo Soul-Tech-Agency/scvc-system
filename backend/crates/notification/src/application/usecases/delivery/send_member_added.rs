@@ -155,6 +155,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac6_a_member_without_email_is_told_by_whatsapp_only() {
+        let company_id = Uuid::now_v7();
+        let mut ana = ana();
+        ana.email = None;
+        let setup =
+            setup(FakeRecipientDirectory::default().with_members(company_id, vec![member(&ana)]));
+        let request = request(ana.user_id);
+        let entry = request.inbox;
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request)
+            .await
+            .unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].channel, Channel::WhatsApp);
+        assert_eq!(sent[0].destination, "+5514999999999");
+        assert_eq!(setup.repository.all().len(), 1);
+        assert!(setup.repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
     async fn each_message_is_a_delivery_audited_with_the_member_as_subject() {
         let company_id = Uuid::now_v7();
         let ana = ana();

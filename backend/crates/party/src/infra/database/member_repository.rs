@@ -1,11 +1,11 @@
 use async_trait::async_trait;
-use shared_kernel::value_objects::{Email, Phone};
+use shared_kernel::value_objects::Phone;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::company_repository::MemberRow;
-use super::corrupt;
+use super::{corrupt, stored_email};
 use crate::application::repositories::traits::member_repository::{
     MemberDetails, MemberRepository,
 };
@@ -26,7 +26,7 @@ struct MemberDetailsRow {
     #[sqlx(flatten)]
     member: MemberRow,
     name: String,
-    email: String,
+    email: Option<String>,
     phone: String,
 }
 
@@ -35,7 +35,7 @@ impl MemberDetailsRow {
         Ok(MemberDetails {
             member: self.member.into_member()?,
             name: self.name,
-            email: Email::new(&self.email).map_err(corrupt)?,
+            email: stored_email(self.email.as_deref())?,
             phone: Phone::new(&self.phone).map_err(corrupt)?,
         })
     }
@@ -157,7 +157,7 @@ mod tests {
         assert_eq!(page.total, 2);
         assert_eq!(page.items[0].member.id(), member_id);
         assert_eq!(page.items[0].name, "Ana");
-        assert_eq!(page.items[0].email, *ana.email());
+        assert_eq!(page.items[0].email.as_ref(), ana.email());
         assert_eq!(page.items[1].member.user_id(), owner.id());
         assert_eq!(found.phone, *ana.phone());
         assert_eq!(found.member.permissions(), &permissions(&["ticket:read"]));

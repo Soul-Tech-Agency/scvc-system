@@ -167,6 +167,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac8_an_owner_without_email_is_warned_by_whatsapp_only_and_the_event_is_done() {
+        let company_id = Uuid::now_v7();
+        let mut ana = ana();
+        ana.email = None;
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&ana), owner(&bruno())]),
+        );
+        let request = request(7);
+        let entry = request.inbox;
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request)
+            .await
+            .unwrap();
+
+        let sent: Vec<(Channel, String)> = setup
+            .gateway
+            .sent()
+            .into_iter()
+            .map(|message| (message.channel, message.destination))
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                (Channel::WhatsApp, "+5514999999999".to_string()),
+                (Channel::Email, "bruno@example.com".to_string()),
+                (Channel::WhatsApp, "+5514988888888".to_string()),
+            ]
+        );
+        assert_eq!(setup.repository.all().len(), 3);
+        assert!(setup.repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
     async fn the_warning_says_when_the_certificate_expires() {
         let company_id = Uuid::now_v7();
         let setup =

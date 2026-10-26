@@ -25,7 +25,7 @@ impl UserDirectory for FakeUserDirectory {
             .users
             .iter()
             .find(|user| match contact {
-                Contact::Email(email) => &user.email == email,
+                Contact::Email(email) => user.email.as_ref() == Some(email),
                 Contact::Phone(phone) => &user.phone == phone,
             })
             .cloned())

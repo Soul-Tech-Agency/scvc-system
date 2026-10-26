@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use chrono::Utc;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use uuid::Uuid;
@@ -91,7 +92,7 @@ impl CredentialRepository for FakeCredentialRepository {
         self.sessions
             .remove_where(|session| session.user_id() == user_id);
         self.login_codes
-            .remove_where(|code| code.user_id() == user_id);
+            .expire_where(|code| code.user_id() == user_id, Utc::now());
         self.login_codes
             .remove_tries_where(|code_try| code_try.user_id == user_id);
         self.actions.lock().unwrap().push(action.clone());

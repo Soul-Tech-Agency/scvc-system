@@ -22,11 +22,14 @@ pub trait UserRepository: Send + Sync {
 
     async fn find_by_contact(&self, contact: &Contact) -> Result<Option<User>, RepositoryError>;
 
+    async fn find_by_document(&self, document: &Document) -> Result<Option<User>, RepositoryError>;
+
     async fn find_taken(
         &self,
-        email: &Email,
+        email: Option<&Email>,
         phone: &Phone,
         document: &Document,
+        except: Option<Uuid>,
     ) -> Result<TakenFields, RepositoryError>;
 
     async fn list_unconfirmed(
@@ -36,6 +39,16 @@ pub trait UserRepository: Send + Sync {
 
     async fn register(
         &self,
+        user: &User,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError>;
+
+    async fn replace_unconfirmed(
+        &self,
+        replaced: &User,
+        purge: &ActionPerformed,
+        purged: &[EventEnvelope],
         user: &User,
         action: &ActionPerformed,
         events: &[EventEnvelope],

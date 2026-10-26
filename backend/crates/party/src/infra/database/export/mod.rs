@@ -85,7 +85,7 @@ struct MemberRow {
     id: Uuid,
     user_id: Uuid,
     name: String,
-    email: String,
+    email: Option<String>,
     phone: String,
     role: String,
     permissions: Vec<String>,
@@ -128,7 +128,7 @@ async fn members(
             CsvField::uuid(row.id),
             CsvField::uuid(row.user_id),
             CsvField::text(row.name),
-            CsvField::text(row.email),
+            row.email.map(CsvField::text).unwrap_or_default(),
             CsvField::text(labels::phone(&row.phone)),
             CsvField::text(labels::role(role)),
             CsvField::text(labels::permissions(role, &row.permissions)),
@@ -660,6 +660,23 @@ mod tests {
                 ),
             ])
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac9_exports_an_empty_email_for_a_member_without_one(pool: PgPool) {
+        let s = scenario(&pool).await;
+        sqlx::query("UPDATE party.users SET email = NULL WHERE id = $1")
+            .bind(s.ana)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let files = export_company(&pool, s.company).await.unwrap();
+
+        assert!(file(&files, "companhia/membros.csv").contains(&format!(
+            "{};{};Ana;;(14) 99999-9999;Dono;Todas;01/03/2026 09:00;",
+            s.ana_member, s.ana
+        )));
     }
 
     #[sqlx::test(migrations = false)]

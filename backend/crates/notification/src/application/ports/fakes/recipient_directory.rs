@@ -20,7 +20,7 @@ pub fn recipient(name: &str, email: &str, phone: &str) -> Recipient {
     Recipient {
         user_id: Uuid::now_v7(),
         name: name.to_string(),
-        email: Email::new(email).unwrap(),
+        email: Some(Email::new(email).unwrap()),
         phone: Phone::new(phone).unwrap(),
     }
 }

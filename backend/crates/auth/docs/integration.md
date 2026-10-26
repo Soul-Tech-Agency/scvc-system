@@ -37,7 +37,7 @@ The first two are used by `app`'s middleware to authenticate every request.
 | `ContactChangeRequested` | `party` | sends a `ContactChange` code to the new contact (see Contact change in `docs/confirmations.md`) |
 | `CompanyPurgeRequested` | `party` | sends a `CompanyPurge` code to the owner (see Company purge confirmation in `docs/confirmations.md`) |
 | `UserRemoved` | `party` | ends all of the user's sessions |
-| `UserPurged` | `party` | deletes the user's sessions, codes, and tries |
+| `UserPurged` | `party` | deletes the user's sessions and tries, and expires their codes (see Security rules in `docs/codes-and-security.md`) |
 | `CompanyRemoved` | `party` | revokes the company's integration keys |
 | `CompanyPurged` | `party` | deletes the company's integration keys, revoked ones included |
 

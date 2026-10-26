@@ -106,7 +106,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::contact_change_repository::FakeContactChangeRepository;
     use crate::application::repositories::fakes::user_repository::FakeUserRepository;
-    use crate::application::usecases::fixtures::{ana, anonymous, bruno, user_caller};
+    use crate::application::usecases::fixtures::{ana, anonymous, bruno, jose, user_caller};
     use crate::enterprise::entities::contact_change::ContactChange;
     use crate::enterprise::value_objects::contact::Contact;
 
@@ -158,12 +158,37 @@ mod tests {
             .data
             .unwrap();
 
-        assert_eq!(applied.email().as_str(), "nova@example.com");
+        assert_eq!(applied.email().unwrap().as_str(), "nova@example.com");
         let stored = setup.users.stored(user.id()).unwrap();
-        assert_eq!(stored.email().as_str(), "nova@example.com");
+        assert_eq!(stored.email().unwrap().as_str(), "nova@example.com");
         assert_eq!(stored.phone(), user.phone());
         assert!(setup.changes.all().is_empty());
         assert_eq!(setup.changes.inbox(), [inbox]);
+    }
+
+    #[tokio::test]
+    async fn ac5_sets_the_first_email_of_a_user_without_one() {
+        let user = jose();
+        let change = pending(&user, "jose@example.com");
+        let setup = setup(vec![user.clone()], vec![change.clone()]);
+
+        let applied = setup
+            .usecase
+            .handle(&Caller::system(None), confirmed(&change))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(applied.email().unwrap().as_str(), "jose@example.com");
+        let stored = setup.users.stored(user.id()).unwrap();
+        assert_eq!(stored.email().unwrap().as_str(), "jose@example.com");
+        assert_eq!(stored.phone(), user.phone());
+        assert!(setup.changes.all().is_empty());
+        let action = setup.changes.actions().pop().unwrap();
+        assert_eq!(action.action, "party.user.change_contact");
+        assert!(action.before.as_ref().unwrap()["email"].is_null());
+        assert_eq!(action.after.as_ref().unwrap()["email"], "jose@example.com");
     }
 
     #[tokio::test]
@@ -284,7 +309,13 @@ mod tests {
 
         assert!(response.data.is_none());
         assert_eq!(
-            setup.users.stored(gone.id()).unwrap().email().as_str(),
+            setup
+                .users
+                .stored(gone.id())
+                .unwrap()
+                .email()
+                .unwrap()
+                .as_str(),
             "ana@example.com"
         );
         assert_eq!(setup.changes.inbox().len(), 1);
@@ -403,7 +434,7 @@ mod tests {
             .data
             .unwrap();
 
-        assert_eq!(applied.email().as_str(), "bruno@example.com");
+        assert_eq!(applied.email().unwrap().as_str(), "bruno@example.com");
         assert!(setup.changes.all().is_empty());
     }
 

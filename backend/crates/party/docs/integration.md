@@ -33,7 +33,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `UserRegistered` | after user `register` | `user_id`, `email: Option` (`None` for a user without e-mail), `phone`, `confirmation_channel` | `auth` (sends the sign-up code) |
 | `ContactChangeRequested` | after `request_contact_change` | `user_id`, `channel`, `destination` (the new contact) | `auth` (sends the code to the new contact) |
 | `UserRemoved` | after user `remove` | `user_id` | `auth` (ends sessions) |
-| `UserPurged` | after user `purge` and `purge_unconfirmed` | `user_id` | `auth` (deletes sessions and codes), `notification` (deletes deliveries), `audit` (anonymizes), and `data_export` (expires the user's exports) |
+| `UserPurged` | after user `purge` and `purge_unconfirmed` | `user_id` | `auth` (deletes sessions, expires codes), `notification` (deletes deliveries), `audit` (anonymizes), and `data_export` (expires the user's exports) |
 | `MemberAdded` | after member `register` | `company_id`, `company_name`, `user_id` | `notification` (tells the person) |
 | `CompanyRemoved` | after company `remove`, and when a scheduled purge starts | `company_id` | `auth` (revokes the company's integration keys) |
 | `CompanyPurgeRequested` | after `request_purge` | `purge_request_id`, `company_id`, `user_id`, `channel`, `destination` (the owner's e-mail or phone) | `auth` (sends the confirmation code) |

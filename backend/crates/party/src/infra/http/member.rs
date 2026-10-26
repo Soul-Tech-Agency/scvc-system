@@ -58,8 +58,8 @@ pub struct MemberDetailsData {
     id: Uuid,
     user_id: Uuid,
     name: String,
-    #[schema(example = "ana@example.com")]
-    email: String,
+    #[schema(example = "ana@example.com", required = true)]
+    email: Option<String>,
     #[schema(example = "+5514999999999")]
     phone: String,
     role: MemberRole,
@@ -107,7 +107,10 @@ impl From<&MemberDetails> for MemberDetailsData {
             id: details.member.id(),
             user_id: details.member.user_id(),
             name: details.name.clone(),
-            email: details.email.as_str().to_string(),
+            email: details
+                .email
+                .as_ref()
+                .map(|email| email.as_str().to_string()),
             phone: details.phone.as_str().to_string(),
             role: details.member.role().into(),
             permissions: permissions_of(&details.member),

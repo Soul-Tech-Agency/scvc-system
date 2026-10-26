@@ -356,7 +356,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        CATALOG, ana, anonymous, bruno, company_owned_by,
+        CATALOG, ana, anonymous, bruno, company_owned_by, jose,
     };
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::entities::user::User;
@@ -572,6 +572,87 @@ mod tests {
             list["meta"],
             json!({ "page": 1, "per_page": 10, "total": 1 })
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac1_a_sign_up_without_email_answers_201_with_a_null_email(pool: PgPool) {
+        migrate(&pool).await;
+        let mut body = sign_up();
+        body.as_object_mut().unwrap().remove("email");
+
+        let (status, body) = send(&pool, As::Anonymous, Method::POST, "/users", Some(body)).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(body["data"]["email"].is_null());
+        assert_eq!(body["data"]["phone"], "+5514955555555");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac2_a_sign_up_without_email_asking_the_code_by_email_answers_422_on_email(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let mut body = sign_up();
+        body["email"] = Value::Null;
+        body["confirmation_channel"] = json!("email");
+
+        let (status, body) = send(&pool, As::Anonymous, Method::POST, "/users", Some(body)).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "email");
+        assert_eq!(
+            body["error"]["message"],
+            "Informe o e-mail para receber o código por e-mail."
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac5_the_profile_of_a_user_without_email_answers_a_null_email(pool: PgPool) {
+        migrate(&pool).await;
+        let jose = jose();
+        let action = ActionPerformed::new(&anonymous(), "test", "user", jose.id());
+        PgUserRepository::new(pool.clone())
+            .register(&jose, &action, &[])
+            .await
+            .unwrap();
+
+        let (status, body) = send(&pool, As::User(jose.id()), Method::GET, "/me", None).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["data"].as_object().unwrap().contains_key("email"));
+        assert!(body["data"]["email"].is_null());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac6_a_member_without_email_is_added_by_phone_and_listed_with_a_null_email(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let jose = jose();
+        let action = ActionPerformed::new(&anonymous(), "test", "user", jose.id());
+        PgUserRepository::new(pool.clone())
+            .register(&jose, &action, &[])
+            .await
+            .unwrap();
+        let who = || As::Owner(owner.id(), company.id());
+        let request =
+            json!({ "contact": "(14) 96666-6666", "role": "restricted", "permissions": [] });
+
+        let (created, member) = send(&pool, who(), Method::POST, "/members", Some(request)).await;
+        let (_, list) = send(&pool, who(), Method::GET, "/members", None).await;
+
+        assert_eq!(created, StatusCode::CREATED);
+        assert_eq!(member["data"]["user_id"], json!(jose.id()));
+        let listed = list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["user_id"] == json!(jose.id()))
+            .unwrap();
+        assert!(listed["email"].is_null());
+        assert_eq!(listed["phone"], "+5514966666666");
     }
 
     #[sqlx::test(migrations = false)]
@@ -2364,7 +2445,7 @@ mod tests {
         let (status, body) = contact_change(
             &pool,
             As::User(ana.id()),
-            json!({ "email": owner.email().as_str() }),
+            json!({ "email": owner.email().unwrap().as_str() }),
         )
         .await;
 

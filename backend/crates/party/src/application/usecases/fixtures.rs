@@ -45,11 +45,27 @@ pub fn permissions(values: &[&str]) -> BTreeSet<Permission> {
 pub fn unconfirmed_user(name: &str, email: &str, phone: &str, document: &str) -> User {
     User::new(
         name,
-        Email::new(email).unwrap(),
+        Some(Email::new(email).unwrap()),
         Phone::new(phone).unwrap(),
         Document::new(document).unwrap(),
     )
     .unwrap()
+}
+
+pub fn unconfirmed_user_without_email(name: &str, phone: &str, document: &str) -> User {
+    User::new(
+        name,
+        None,
+        Phone::new(phone).unwrap(),
+        Document::new(document).unwrap(),
+    )
+    .unwrap()
+}
+
+pub fn jose() -> User {
+    let mut user = unconfirmed_user_without_email("José", "+5514966666666", "39053344705");
+    user.confirm(Utc::now());
+    user
 }
 
 pub fn confirmed_user(name: &str, email: &str, phone: &str, document: &str) -> User {

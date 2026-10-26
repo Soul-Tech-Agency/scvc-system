@@ -36,19 +36,16 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
-    fn by_email_and_whatsapp(recipient: &Recipient, content: Content) -> [Outgoing; 2] {
-        [
-            Outgoing {
-                user_id: recipient.user_id,
-                destination: Destination::Email(recipient.email.clone()),
-                content: content.clone(),
-            },
-            Outgoing {
-                user_id: recipient.user_id,
-                destination: Destination::WhatsApp(recipient.phone.clone()),
-                content,
-            },
-        ]
+    fn by_email_and_whatsapp(recipient: &Recipient, content: Content) -> Vec<Outgoing> {
+        let by_email = recipient.email.as_ref().map(|email| Outgoing {
+            user_id: recipient.user_id,
+            destination: Destination::Email(email.clone()),
+            content: content.clone(),
+        });
+        by_email
+            .into_iter()
+            .chain([Self::by_whatsapp(recipient, content)])
+            .collect()
     }
 
     fn by_whatsapp(recipient: &Recipient, content: Content) -> Outgoing {
@@ -446,7 +443,7 @@ mod tests {
         let saved = Delivery::new(
             entry.event_id,
             ana.user_id,
-            Destination::Email(ana.email.clone()),
+            Destination::Email(ana.email.clone().unwrap()),
             Template::MemberAdded,
             None,
         )
@@ -509,7 +506,7 @@ mod tests {
             &gateway,
             APP_NAME,
             &inbox("notification.TicketsAwaitingStockDetected"),
-            Outgoing::by_email_and_whatsapp(&ana(), alert).into(),
+            Outgoing::by_email_and_whatsapp(&ana(), alert),
         )
         .await;
 
