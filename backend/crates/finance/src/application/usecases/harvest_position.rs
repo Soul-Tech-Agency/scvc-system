@@ -14,7 +14,7 @@ use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
-use crate::enterprise::value_objects::harvest_position::HarvestPosition;
+use crate::enterprise::value_objects::harvest_position::{HarvestPosition, checked_sum};
 use crate::enterprise::value_objects::owner_group::OwnerGroup;
 
 const PER_PAGE: u32 = 100;
@@ -128,14 +128,14 @@ pub async fn compute(
                 .entry(purchase.product_id())
                 .or_default()
                 .bought
-                .add(item.quantity(), item.value());
+                .add(item.quantity(), item.value())?;
         }
     }
     for sale in sales(repositories, company_id, harvest_id).await? {
         if counts(sale.status()) {
             let position = positions.entry(sale.product_id()).or_default();
             for item in sale.items() {
-                position.sold.add(item.quantity(), item.value());
+                position.sold.add(item.quantity(), item.value())?;
             }
         }
     }
@@ -153,8 +153,12 @@ pub async fn compute(
         let remaining = (contract.quantity() - delivered).max(0);
         let position = positions.entry(contract.product_id()).or_default();
         match contract.kind() {
-            ContractKind::Sale => position.to_deliver += remaining,
-            ContractKind::Purchase => position.to_receive += remaining,
+            ContractKind::Sale => {
+                position.to_deliver = checked_sum([position.to_deliver, remaining])?
+            }
+            ContractKind::Purchase => {
+                position.to_receive = checked_sum([position.to_receive, remaining])?
+            }
         }
     }
 
@@ -206,54 +210,58 @@ pub async fn compute(
             .stock
             .quantity(company_id, product_id, None, Some(harvest_id))
             .await?;
-        let balances = settings.as_ref().map(|settings| {
-            let mut owners: Vec<OwnerBalance> = per_product
-                .remove(&product_id)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(owner_id, quantity)| OwnerBalance {
-                    owner_id,
-                    owner_name: owner_id.and_then(|id| names.get(&id).cloned()),
-                    quantity,
-                    group: if settings.is_house(owner_id) {
-                        OwnerGroup::House
-                    } else {
-                        OwnerGroup::ThirdParty
-                    },
+        let balances = match settings.as_ref() {
+            None => None,
+            Some(settings) => {
+                let mut owners: Vec<OwnerBalance> = per_product
+                    .remove(&product_id)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(owner_id, quantity)| OwnerBalance {
+                        owner_id,
+                        owner_name: owner_id.and_then(|id| names.get(&id).cloned()),
+                        quantity,
+                        group: if settings.is_house(owner_id) {
+                            OwnerGroup::House
+                        } else {
+                            OwnerGroup::ThirdParty
+                        },
+                    })
+                    .collect();
+                owners.sort_by(|a, b| {
+                    (
+                        a.group,
+                        a.owner_id.is_some(),
+                        a.owner_name.is_none(),
+                        &a.owner_name,
+                        a.owner_id,
+                    )
+                        .cmp(&(
+                            b.group,
+                            b.owner_id.is_some(),
+                            b.owner_name.is_none(),
+                            &b.owner_name,
+                            b.owner_id,
+                        ))
+                });
+                let total = |group| {
+                    checked_sum(
+                        owners
+                            .iter()
+                            .filter(|owner| owner.group == group)
+                            .map(|owner| owner.quantity),
+                    )
+                };
+                let (house_total, third_party_total) =
+                    (total(OwnerGroup::House)?, total(OwnerGroup::ThirdParty)?);
+                Some(OwnerBalances {
+                    owners,
+                    house_total,
+                    third_party_total,
+                    silo_total: checked_sum([house_total, third_party_total])?,
                 })
-                .collect();
-            owners.sort_by(|a, b| {
-                (
-                    a.group,
-                    a.owner_id.is_some(),
-                    a.owner_name.is_none(),
-                    &a.owner_name,
-                    a.owner_id,
-                )
-                    .cmp(&(
-                        b.group,
-                        b.owner_id.is_some(),
-                        b.owner_name.is_none(),
-                        &b.owner_name,
-                        b.owner_id,
-                    ))
-            });
-            let total = |group| {
-                owners
-                    .iter()
-                    .filter(|owner| owner.group == group)
-                    .map(|owner| owner.quantity)
-                    .sum::<i64>()
-            };
-            let (house_total, third_party_total) =
-                (total(OwnerGroup::House), total(OwnerGroup::ThirdParty));
-            OwnerBalances {
-                owners,
-                house_total,
-                third_party_total,
-                silo_total: house_total + third_party_total,
             }
-        });
+        };
         lines.push(ProductPosition {
             product_id,
             product_name: product.map(|product| product.name.clone()),
@@ -273,18 +281,19 @@ pub async fn compute(
         harvest_id,
         harvest_name: harvest.name,
         closing: None,
-        bought: lines
-            .iter()
-            .map(|line| line.position.bought.quantity())
-            .sum(),
-        sold: lines.iter().map(|line| line.position.sold.quantity()).sum(),
-        silo_total: settings.as_ref().map(|_| {
-            lines
-                .iter()
-                .filter_map(|line| line.balances.as_ref())
-                .map(|balances| balances.silo_total)
-                .sum()
-        }),
+        bought: checked_sum(lines.iter().map(|line| line.position.bought.quantity()))?,
+        sold: checked_sum(lines.iter().map(|line| line.position.sold.quantity()))?,
+        silo_total: settings
+            .as_ref()
+            .map(|_| {
+                checked_sum(
+                    lines
+                        .iter()
+                        .filter_map(|line| line.balances.as_ref())
+                        .map(|balances| balances.silo_total),
+                )
+            })
+            .transpose()?,
         products: lines,
     })
 }
@@ -479,7 +488,7 @@ mod tests {
         assert_eq!(figures.to_deliver, sacks(2_000));
         assert_eq!(figures.to_receive, sacks(500));
         assert_eq!(figures.company_stock, sacks(1_000));
-        assert_eq!(figures.uncovered(), sacks(500));
+        assert_eq!(figures.uncovered().unwrap(), sacks(500));
         assert_eq!(
             (response.bought, response.sold),
             (sacks(4_000), sacks(3_000))
@@ -591,9 +600,12 @@ mod tests {
         };
 
         set_stock(2_000);
-        assert_eq!(soybean(&position(&kit).await).uncovered(), -sacks(500));
+        assert_eq!(
+            soybean(&position(&kit).await).uncovered().unwrap(),
+            -sacks(500)
+        );
         set_stock(1_500);
-        assert_eq!(soybean(&position(&kit).await).uncovered(), 0);
+        assert_eq!(soybean(&position(&kit).await).uncovered().unwrap(), 0);
     }
 
     #[tokio::test]

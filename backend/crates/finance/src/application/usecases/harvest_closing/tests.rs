@@ -771,6 +771,39 @@ async fn a_sobra_needs_its_price_and_left_out_ids_must_be_proposed() {
 }
 
 #[tokio::test]
+async fn a_repeated_product_and_too_many_products_are_invalid_with_their_index() {
+    let example = example();
+    let kit = &example.kit;
+    let other = |_| ClosingInput {
+        product_id: Uuid::now_v7(),
+        surplus_price_per_sack: None,
+        excluded_ticket_ids: Vec::new(),
+    };
+    let mut repeated: Vec<ClosingInput> = (0..11).map(other).collect();
+    repeated.extend(priced(kit, 12_000));
+    repeated.extend(priced(kit, 12_000));
+    let mut beyond_ten: Vec<ClosingInput> = (0..11).map(other).collect();
+    beyond_ten.push(ClosingInput {
+        excluded_ticket_ids: vec![Uuid::now_v7()],
+        ..priced(kit, 12_000).remove(0)
+    });
+
+    assert_eq!(
+        invalid_field(close(kit, &example.owner, repeated).await),
+        "products.12.product_id"
+    );
+    assert_eq!(
+        invalid_field(close(kit, &example.owner, beyond_ten).await),
+        "products.11.excluded_ticket_ids"
+    );
+    assert_eq!(
+        invalid_field(close(kit, &example.owner, (0..101).map(other).collect()).await),
+        "products"
+    );
+    assert!(kit.store.state().harvest_closings.is_empty());
+}
+
+#[tokio::test]
 async fn the_close_permission_previews_and_closes_but_reading_needs_the_report() {
     let example = example();
     let kit = &example.kit;

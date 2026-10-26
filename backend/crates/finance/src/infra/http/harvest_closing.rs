@@ -432,7 +432,7 @@ pub async fn preview(
         (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such harvest in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another closing of the harvest was saved at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The harvest has a closing in force (`harvest_already_closed`); a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); no `harvest_id` (`invalid`)", body = ErrorBody),
+        (status = 422, description = "The harvest has a closing in force (`harvest_already_closed`); a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

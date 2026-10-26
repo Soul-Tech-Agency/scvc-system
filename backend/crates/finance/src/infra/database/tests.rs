@@ -930,6 +930,39 @@ async fn stores_the_shareholders_and_the_payment_terms_and_a_change_of_one_keeps
 }
 
 #[sqlx::test(migrations = false)]
+async fn two_shareholder_saves_at_the_same_time_never_mix_their_lists(pool: PgPool) {
+    use crate::enterprise::entities::settings::Settings;
+
+    let pg = Pg::new(&pool).await;
+    let read = Settings::defaults(pg.company_id());
+    let save = |ids: Vec<Uuid>| {
+        let mut after = read.clone();
+        after.set_shareholders(ids);
+        let mut changes = pg.audited(pg.company_id());
+        changes.settings = Some(SettingsChange {
+            before: read.clone(),
+            after,
+        });
+        pg.repositories.unit_of_work.commit(changes)
+    };
+
+    for round in 0..ROUNDS {
+        let marco = vec![Uuid::now_v7()];
+        let mut others = vec![Uuid::now_v7(), Uuid::now_v7()];
+        others.sort();
+        let (first, second) = tokio::join!(save(marco.clone()), save(others.clone()));
+        first.unwrap();
+        second.unwrap();
+
+        let stored = pg.repositories.settings.get(pg.company_id()).await.unwrap();
+        assert!(
+            stored.shareholder_ids() == marco || stored.shareholder_ids() == others,
+            "round {round}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn two_settings_updates_of_different_fields_at_the_same_time_both_land(pool: PgPool) {
     use crate::application::usecases::settings::update::{
         UpdateSettingsRequest, UpdateSettingsUseCase,

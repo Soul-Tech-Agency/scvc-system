@@ -90,7 +90,7 @@ impl UpdateSettingsUseCase {
             }
         }
         if settings == stored {
-            let shareholders = shareholders(&self.ports, &stored).await?;
+            let shareholders = shareholders(&self.ports, actor, &stored).await?;
             return Ok(UpdateSettingsResponse {
                 data: stored,
                 shareholders,
@@ -177,7 +177,7 @@ impl UpdateSettingsUseCase {
         self.repositories.unit_of_work.commit(changes).await?;
 
         let data = self.repositories.settings.get(actor.company_id()).await?;
-        let shareholders = shareholders(&self.ports, &data).await?;
+        let shareholders = shareholders(&self.ports, actor, &data).await?;
         Ok(UpdateSettingsResponse { data, shareholders })
     }
 }

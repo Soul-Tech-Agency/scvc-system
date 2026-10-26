@@ -29,8 +29,8 @@ pub struct ClosingFigures {
 }
 
 impl ClosingFigures {
-    pub fn of(position: &HarvestPosition) -> Self {
-        Self {
+    pub fn of(position: &HarvestPosition) -> Result<Self, DomainError> {
+        Ok(Self {
             bought: position.bought.quantity(),
             bought_unpriced: position.bought.unpriced(),
             average_purchase_price: position.bought.average_price(),
@@ -42,8 +42,8 @@ impl ClosingFigures {
             to_deliver: position.to_deliver,
             to_receive: position.to_receive,
             company_stock: position.company_stock,
-            uncovered: position.uncovered(),
-        }
+            uncovered: position.uncovered()?,
+        })
     }
 }
 
