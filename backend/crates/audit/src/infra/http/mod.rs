@@ -549,6 +549,7 @@ mod tests {
             "route",
             "status",
             "duration_ms",
+            "assistant_connection_id",
             "occurred_at",
             "anonymized_at",
         ]);
@@ -563,6 +564,7 @@ mod tests {
             "params",
             "status",
             "duration_ms",
+            "assistant_connection_id",
             "ip",
             "user_agent",
             "occurred_at",
@@ -579,6 +581,7 @@ mod tests {
             "entity_id",
             "before",
             "after",
+            "assistant_connection_id",
             "occurred_at",
             "anonymized_at",
         ]);

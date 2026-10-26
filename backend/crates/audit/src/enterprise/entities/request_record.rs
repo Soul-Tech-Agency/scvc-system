@@ -18,6 +18,7 @@ pub struct RequestRecord {
     duration_ms: i32,
     ip: Option<String>,
     user_agent: Option<String>,
+    assistant_connection_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     anonymized_at: Option<DateTime<Utc>>,
 }
@@ -34,6 +35,7 @@ pub struct RequestRecordFields {
     pub duration_ms: i32,
     pub ip: Option<String>,
     pub user_agent: Option<String>,
+    pub assistant_connection_id: Option<Uuid>,
     pub occurred_at: DateTime<Utc>,
 }
 
@@ -77,6 +79,7 @@ impl RequestRecord {
             duration_ms: fields.duration_ms,
             ip: fields.ip,
             user_agent: fields.user_agent,
+            assistant_connection_id: fields.assistant_connection_id,
             occurred_at: fields.occurred_at,
             anonymized_at,
         })
@@ -132,6 +135,10 @@ impl RequestRecord {
 
     pub fn user_agent(&self) -> Option<&str> {
         self.user_agent.as_deref()
+    }
+
+    pub fn assistant_connection_id(&self) -> Option<Uuid> {
+        self.assistant_connection_id
     }
 
     pub fn occurred_at(&self) -> DateTime<Utc> {
@@ -195,6 +202,7 @@ mod tests {
             duration_ms: 12,
             ip: Some("203.0.113.7".to_string()),
             user_agent: Some("Mozilla/5.0".to_string()),
+            assistant_connection_id: None,
             occurred_at: Utc::now(),
         }
     }

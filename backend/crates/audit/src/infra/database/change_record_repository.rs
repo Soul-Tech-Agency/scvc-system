@@ -15,7 +15,7 @@ use crate::enterprise::value_objects::actor_kind::ActorKind;
 
 pub(super) const SELECT: &str =
     "SELECT id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id,
-       before, after, personal_fields, subject_ids, read_permission, occurred_at, anonymized_at
+       before, after, personal_fields, subject_ids, read_permission, assistant_connection_id, occurred_at, anonymized_at
 FROM audit.change_records";
 
 #[derive(FromRow)]
@@ -33,6 +33,7 @@ pub(super) struct ChangeRecordRow {
     personal_fields: Vec<String>,
     subject_ids: Vec<Uuid>,
     read_permission: Option<String>,
+    assistant_connection_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     anonymized_at: Option<DateTime<Utc>>,
 }
@@ -58,6 +59,7 @@ impl ChangeRecordRow {
                 personal_fields: self.personal_fields,
                 subject_ids: self.subject_ids,
                 read_permission: self.read_permission,
+                assistant_connection_id: self.assistant_connection_id,
                 occurred_at: self.occurred_at,
             },
             self.anonymized_at,
@@ -122,9 +124,9 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
         sqlx::query(
             "INSERT INTO audit.change_records
                (id, request_id, company_id, actor_kind, actor_id, action, entity, entity_id,
-                before, after, personal_fields, subject_ids, read_permission, occurred_at,
-                anonymized_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+                before, after, personal_fields, subject_ids, read_permission, assistant_connection_id,
+                occurred_at, anonymized_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
         )
         .bind(record.id())
         .bind(record.request_id())
@@ -139,6 +141,7 @@ impl ChangeRecordRepository for PgChangeRecordRepository {
         .bind(record.personal_fields())
         .bind(record.subject_ids())
         .bind(record.read_permission())
+        .bind(record.assistant_connection_id())
         .bind(record.occurred_at())
         .bind(record.anonymized_at())
         .execute(&mut *tx)
@@ -231,7 +234,8 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn registers_and_reads_back_every_field(pool: PgPool) {
         let repository = repository(&pool).await;
-        let (company_id, partner_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let (company_id, partner_id, connection_id) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let mut fields = change_record_fields(
             Some(company_id),
             CallerKind::Integration(Uuid::now_v7()),
@@ -240,6 +244,7 @@ mod tests {
         fields.subject_ids = vec![partner_id];
         fields.after = Some(json!({ "name": "João", "participants": [{ "name": "Ana" }] }));
         fields.read_permission = Some("partner_payment_account:read".to_string());
+        fields.assistant_connection_id = Some(connection_id);
         let record = ChangeRecord::new(fields).unwrap();
 
         repository
@@ -265,6 +270,7 @@ mod tests {
             found.read_permission(),
             Some("partner_payment_account:read")
         );
+        assert_eq!(found.assistant_connection_id(), Some(connection_id));
         assert_eq!(found.anonymized_at(), None);
     }
 
@@ -295,6 +301,7 @@ mod tests {
         assert_eq!(found.after(), None);
         assert!(found.personal_fields().is_empty());
         assert_eq!(found.read_permission(), None);
+        assert_eq!(found.assistant_connection_id(), None);
     }
 
     const READ_PERMISSION_VERSION: i64 = 20261017210000;
@@ -350,7 +357,7 @@ mod tests {
         crate::migrate(&pool).await.unwrap();
 
         let after: Vec<String> = sqlx::query_scalar(
-            "SELECT (to_jsonb(c) - 'read_permission')::text FROM audit.change_records c ORDER BY id",
+            "SELECT (to_jsonb(c) - 'read_permission' - 'assistant_connection_id')::text FROM audit.change_records c ORDER BY id",
         )
         .fetch_all(&pool)
         .await

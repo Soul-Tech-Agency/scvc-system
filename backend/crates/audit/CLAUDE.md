@@ -36,6 +36,7 @@ One request that reached the API. Fed by the `RequestHandled` event.
 | duration_ms | `i32` | |
 | ip | `Option<String>` | personal data |
 | user_agent | `Option<String>` | personal data |
+| assistant_connection_id | `Option<Uuid>` | the assistant connection that made the request (`RequestHandled.assistant_connection_id`); `None` for a request made by a screen or an integration key, and for every record registered before it existed |
 | occurred_at | `DateTime<Utc>` | |
 | anonymized_at | `Option<DateTime<Utc>>` | set when its personal data is anonymized |
 
@@ -58,6 +59,7 @@ One change to data. Fed by the `ActionPerformed` event.
 | personal_fields | `Vec<String>` | JSON Pointer paths (RFC 6901) of the values in `before`/`after` that hold personal data, e.g., `/name`, `/participants/0/name` |
 | subject_ids | `Vec<Uuid>` | the ids of the people the data is about (users, partners) |
 | read_permission | `Option<String>` | the permission a reader needs to see the values at `personal_fields` (e.g., `partner_payment_account:read`); see Protected values. `None` for the records registered before it existed and for every record whose `ActionPerformed` doesn't set it |
+| assistant_connection_id | `Option<Uuid>` | the assistant connection that made the change (`ActionPerformed.assistant_connection_id`); `None` when a screen or an integration key made it, and for every record registered before it existed. The actor stays the member; the id is the mark "via assistente" (not personal data: it is never anonymized) |
 | occurred_at | `DateTime<Utc>` | |
 | anonymized_at | `Option<DateTime<Utc>>` | set when its personal data is anonymized |
 
@@ -145,6 +147,7 @@ Two more usecases, both `System` only:
 - The period is `from` and `to`, ISO 8601 times with an offset, both included and both optional. `to` before `from` answers 422 `invalid` on `to`. The text filters (`route`, `action`, `entity`) match the whole value, trimmed, up to 200 characters without control characters; `method` is letters only, in any case; `status` is a code from 100 to 599.
 - `get` and `list` embed `actor_name`, the name of the user or integration key who did it, through the `ActorDirectory` port; `null` for `System`, `Anonymous`, and an actor the port doesn't know (a purged user, whose `actor_id` is a random UUID).
 - The request record list leaves out the IP, the user agent, and the parameters; the record itself (`get`) has them.
+- Every request and change record (list and `get`) carries `assistant_connection_id`, `null` unless the assistant made it; a non-null value is the mark "via assistente". There is no filter by it.
 
 ## Ports
 
@@ -158,7 +161,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Query | Returns | Used by |
 |---|---|---|
-| `export_company(company_id)` | The company's change records for its data export, one file per month of `occurred_at` in Brasília time, oldest month first: `auditoria/alteracoes-AAAA-MM.csv`, with `id`, `occurred_at` (with seconds), `request_id`, `actor_kind` (in the screens' words: Pessoa, Chave de integração, Sistema, Sem login), `actor_id`, `action` and `entity` (the stored codes), `entity_id`, and `before` and `after` as JSON text (as stored, anonymized values included), oldest first, in the format of `crates/data_export/docs/contents-and-format.md`. A month without change records has no file; a company without any gets one file with the header only, `auditoria/alteracoes.csv`. Request records aren't exported. It reads every month from one snapshot | none: `data_export` uses `export_company_page`, which holds one month at a time |
+| `export_company(company_id)` | The company's change records for its data export, one file per month of `occurred_at` in Brasília time, oldest month first: `auditoria/alteracoes-AAAA-MM.csv`, with `id`, `occurred_at` (with seconds), `request_id`, `actor_kind` (in the screens' words: Pessoa, Chave de integração, Sistema, Sem login), `actor_id`, `action` and `entity` (the stored codes), `entity_id`, `before` and `after` as JSON text (as stored, anonymized values included), and `assistant_connection_id` (last column, empty unless the assistant made the change), oldest first, in the format of `crates/data_export/docs/contents-and-format.md`. A month without change records has no file; a company without any gets one file with the header only, `auditoria/alteracoes.csv`. Request records aren't exported. It reads every month from one snapshot | none: `data_export` uses `export_company_page`, which holds one month at a time |
 | `export_company_page(company_id, page)` | The same files, one month per page, so memory holds one month at a time: page 1 is the month of the company's first change record, and each next page the next calendar month (a month without records is an empty page), with `has_more` while a later month has records; a company without records gets the header-only file on page 1. Page 0 is an error | `data_export`, through its `CompanyDataSource` port |
 
 - Each page of `export_company_page` reads its month from one snapshot (`REPEATABLE READ, READ ONLY`), and the pages are separate transactions. Records are only added, and anonymization keeps the rows, so a month already handed out loses nothing. But a record registered between two pages (events arrive late) with an `occurred_at` in a month already handed out is not in the export, and an anonymization (`UserPurged`, `PartnerPurged`) between two pages shows only in the months handed out after it.
@@ -183,8 +186,8 @@ All tables live in the `audit` schema (see Migrations in `backend/docs/database.
 
 | Table | Description |
 |---|---|
-| `audit.request_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)` and `(actor_id)` |
-| `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids`; `read_permission` is a nullable `TEXT`, added later (`NULL` in the older rows) |
+| `audit.request_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)` and `(actor_id)`; `assistant_connection_id` is a nullable `UUID`, added later (`NULL` in the older rows) |
+| `audit.change_records` | partitioned by month on `occurred_at`; primary key `(id, occurred_at)`; indexes on `(company_id, occurred_at)`, `(entity, entity_id)`, `(actor_id)`, and a GIN index on `subject_ids`; `read_permission` is a nullable `TEXT`, added later (`NULL` in the older rows); `assistant_connection_id` is a nullable `UUID`, added later (`NULL` in the older rows) |
 | `audit.purged_subjects` | who was purged; primary key `subject_hash` (see Records that arrive late) |
 | `audit.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`); also what makes registering idempotent, since a partitioned table can't have a unique id alone |
 

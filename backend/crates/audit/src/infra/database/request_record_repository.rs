@@ -15,7 +15,7 @@ use crate::enterprise::value_objects::actor_kind::ActorKind;
 
 const SELECT: &str =
     "SELECT id, request_id, company_id, actor_kind, actor_id, method, route, params,
-       status, duration_ms, ip, user_agent, occurred_at, anonymized_at
+       status, duration_ms, ip, user_agent, assistant_connection_id, occurred_at, anonymized_at
 FROM audit.request_records";
 
 #[derive(FromRow)]
@@ -32,6 +32,7 @@ struct RequestRecordRow {
     duration_ms: i32,
     ip: Option<String>,
     user_agent: Option<String>,
+    assistant_connection_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     anonymized_at: Option<DateTime<Utc>>,
 }
@@ -56,6 +57,7 @@ impl RequestRecordRow {
                 duration_ms: self.duration_ms,
                 ip: self.ip,
                 user_agent: self.user_agent,
+                assistant_connection_id: self.assistant_connection_id,
                 occurred_at: self.occurred_at,
             },
             self.anonymized_at,
@@ -117,8 +119,8 @@ impl RequestRecordRepository for PgRequestRecordRepository {
         sqlx::query(
             "INSERT INTO audit.request_records
                (id, request_id, company_id, actor_kind, actor_id, method, route, params,
-                status, duration_ms, ip, user_agent, occurred_at, anonymized_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                status, duration_ms, ip, user_agent, assistant_connection_id, occurred_at, anonymized_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         )
         .bind(record.id())
         .bind(record.request_id())
@@ -132,6 +134,7 @@ impl RequestRecordRepository for PgRequestRecordRepository {
         .bind(record.duration_ms())
         .bind(record.ip())
         .bind(record.user_agent())
+        .bind(record.assistant_connection_id())
         .bind(record.occurred_at())
         .bind(record.anonymized_at())
         .execute(&mut *tx)

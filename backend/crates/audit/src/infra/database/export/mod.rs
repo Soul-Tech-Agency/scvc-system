@@ -18,7 +18,7 @@ const PAGE_SIZE: NonZeroU16 = match NonZeroU16::new(1_000) {
     None => NonZeroU16::MIN,
 };
 
-const HEADER: [&str; 10] = [
+const HEADER: [&str; 11] = [
     "Id",
     "Quando",
     "Id da requisição",
@@ -29,6 +29,7 @@ const HEADER: [&str; 10] = [
     "Id do registro",
     "Antes",
     "Depois",
+    "Id da conexão do assistente",
 ];
 
 pub async fn export_company(
@@ -148,6 +149,7 @@ struct ChangeRecordRow {
     entity_id: Uuid,
     before: Option<String>,
     after: Option<String>,
+    assistant_connection_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
 }
 
@@ -178,6 +180,9 @@ async fn change_records(
                 CsvField::uuid(row.entity_id),
                 row.before.map(CsvField::text).unwrap_or_default(),
                 row.after.map(CsvField::text).unwrap_or_default(),
+                row.assistant_connection_id
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
             ]);
         }
         if last_page {
@@ -201,7 +206,8 @@ async fn page(
 ) -> Result<Vec<ChangeRecordRow>, RepositoryError> {
     let mut query = QueryBuilder::<Postgres>::new(
         "SELECT id, request_id, actor_kind, actor_id, action, entity, entity_id,
-                before::text AS before, after::text AS after, occurred_at
+                before::text AS before, after::text AS after, assistant_connection_id,
+                occurred_at
          FROM audit.change_records
          WHERE company_id = ",
     );
@@ -254,7 +260,7 @@ mod tests {
 
     const BOM: &str = "\u{feff}";
     const HEADER_LINE: &str = "Id;Quando;Id da requisição;Quem fez;Id de quem fez;Ação;\
-                               Tipo do registro;Id do registro;Antes;Depois";
+                               Tipo do registro;Id do registro;Antes;Depois;Id da conexão do assistente";
     const ENTITY_ID: usize = 7;
     const JANUARY: &str = "auditoria/alteracoes-2026-01.csv";
     const FEBRUARY: &str = "auditoria/alteracoes-2026-02.csv";
@@ -267,8 +273,27 @@ mod tests {
 
     fn csv(lines: &[String]) -> String {
         let mut all = vec![HEADER_LINE.to_string()];
-        all.extend_from_slice(lines);
+        all.extend(lines.iter().map(|line| format!("{line};")));
         format!("{BOM}{}\r\n", all.join("\r\n"))
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn exports_the_assistant_connection_of_a_change_made_through_the_assistant(pool: PgPool) {
+        migrate(&pool).await;
+        let company = Uuid::now_v7();
+        let change = Change::of(Some(company), "2026-03-01T10:00:00Z");
+        insert(&pool, &change).await;
+        let connection = Uuid::now_v7();
+        sqlx::query("UPDATE audit.change_records SET assistant_connection_id = $1 WHERE id = $2")
+            .bind(connection)
+            .bind(change.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let files = texts(&export_company(&pool, company).await.unwrap());
+
+        assert_eq!(column(&files[0].1, 10), [connection.to_string()]);
     }
 
     fn texts(entries: &[ExportEntry]) -> Vec<(String, String)> {
