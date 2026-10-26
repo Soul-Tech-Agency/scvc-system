@@ -42,7 +42,7 @@ import { ActorName } from "./actor-name";
 import { Duration, RequestStatusBadge } from "./request-parts";
 import { FilteredEmpty, RecordCount, openPeriod } from "./list-parts";
 import { RouteFilter } from "./route-filter";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const DESCRIPTION =
   "Tudo o que foi aberto ou enviado ao sistema, por pessoas e por programas. Consultar esta página também fica registrado.";

@@ -69,7 +69,7 @@ import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operati
 import { PurchasePriceDialog } from "./purchase-price-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const PURCHASE_TEXTS = {
   list: "Compras de grão",

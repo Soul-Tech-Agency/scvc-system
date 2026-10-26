@@ -15,7 +15,7 @@ export const MEDIA_MESSAGES = {
   empty: "O arquivo está vazio.",
   photoTooLarge: "A foto passa de 10 MB.",
   videoTooLarge: "O vídeo passa de 60 MB. Grave um vídeo mais curto.",
-  unreadablePhoto: "Não foi possível ler esta foto. Envie em JPG ou PNG.",
+  unreadablePhoto: "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP.",
 };
 
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);

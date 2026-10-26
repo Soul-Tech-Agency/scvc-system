@@ -59,7 +59,7 @@ import { EmployeeAccessDialog, type AccessMode } from "./employee-access-dialog"
 import { EmployeeTerminateDialog } from "./employee-terminate-dialog";
 import { RemoveEmployeeDialog } from "./remove-employee-dialog";
 import { KindBadge, SituationBadge } from "./staff-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: "Funcionários", href: EMPLOYEES_PATH }] as const;
 

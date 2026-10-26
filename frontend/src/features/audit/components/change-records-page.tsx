@@ -44,7 +44,7 @@ import { ActorFilter } from "./actor-filter";
 import { ActorName } from "./actor-name";
 import { RecordNameValue } from "./field-value";
 import { FilterChip, FilteredEmpty, RecordCount, openPeriod } from "./list-parts";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const DESCRIPTION =
   "Quem mudou o quê, e quando. Os registros não podem ser editados nem apagados. Consultar esta página também fica registrado.";

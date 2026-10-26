@@ -27,7 +27,7 @@ import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercia
 import { CommercialStatusBadge } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "./list-parts";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 import { WithdrawalFeeDialog } from "./withdrawal-fee-dialog";
 
 export const WITHDRAWALS_TEXTS = {

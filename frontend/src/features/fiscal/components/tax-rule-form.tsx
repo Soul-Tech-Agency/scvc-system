@@ -70,7 +70,7 @@ import {
 import { AlertButton, BlocksSkeleton, ErrorNotice, InfoNotice, ReadOnlyNotice, REFRESH_LABEL, TitleSkeleton } from "./page-parts";
 import { RadioField } from "./radio-field";
 import { TAX_PROFILES_NO_PERMISSION, TaxProfileSelect } from "./tax-profile-select";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/fiscal/regras";
 const TRAIL = [{ label: "Regras fiscais", href: LIST_PATH }] as const;

@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
+import { monthEnd } from "@/lib/month";
 import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -13,7 +14,7 @@ import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { AREA_ID, JOAO, JOAO_ID, aSummary, someFigures } from "../test/factories";
 import { errorJson, type Served } from "../test/helpers";
-import { MonthSummaryPage, monthEnd } from "./month-summary-page";
+import { MonthSummaryPage } from "./month-summary-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 

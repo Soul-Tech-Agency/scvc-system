@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 
 import { IDENTIFIER_COPIED, copyIdentifier } from "../lib/clipboard";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const COPY_LABEL = "Copiar";
 export const COPIED_LABEL = "Copiado";

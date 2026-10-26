@@ -36,7 +36,7 @@ import {
 } from "../lib/labels";
 import { SHIFTS_PATH, auditHref, newReadingHref, readingHref } from "../lib/paths";
 import { isArrived, readingAt, slotsOf, type Slot } from "../lib/slots";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { Missing, Muted } from "./muted-text";
 import { RemoveReadingDialog } from "./remove-reading-dialog";
 import { RemoveShiftDialog } from "./remove-shift-dialog";

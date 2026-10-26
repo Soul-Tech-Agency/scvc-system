@@ -89,7 +89,7 @@ import {
 } from "./movement-form-data";
 import { MOVEMENT_KIND_ICONS } from "./movement-kind-badge";
 import { RadioField } from "./radio-field";
-import { LINK_CLASS } from "./text-link";
+import { LINK_CLASS } from "@/components/shared/text-link";
 
 const LIST_PATH = "/estoque/movimentos";
 const TRAIL = [{ label: "Movimentos", href: LIST_PATH }] as const;

@@ -23,7 +23,7 @@ import { temperatureNames } from "../lib/labels";
 import { auditHref, dryerShiftsHref } from "../lib/paths";
 import { DRYER_TEXTS, DryerDialog } from "./dryer-dialog";
 import { DryingNav } from "./drying-nav";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { CreateButton, FilteredEmpty, ListCount } from "./list-parts";
 
 export const DRYERS_TEXTS = {

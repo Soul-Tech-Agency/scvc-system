@@ -49,7 +49,7 @@ import {
   type SectorFormInput,
   type SectorFormValues,
 } from "../schemas/sector-schema";
-import { ActionsMenu } from "./actions-menu";
+import { ActionsMenu } from "@/components/shared/actions-menu";
 import { AreaSelect } from "./area-select";
 import { RemoveSectorDialog } from "./area-dialog";
 

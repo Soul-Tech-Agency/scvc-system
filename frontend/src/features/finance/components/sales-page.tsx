@@ -37,7 +37,7 @@ import { FilteredEmpty, ListCount } from "./list-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { RowActions, type RowAction } from "./row-actions";
 import { SalePriceDialog } from "./sale-price-dialog";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const SALES_TEXTS = {
   title: "Vendas",

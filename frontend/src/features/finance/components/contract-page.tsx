@@ -64,7 +64,7 @@ import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, 
 import { ContractKindBadge, ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const CONTRACT_PAGE_TEXTS = {
   list: "Contratos",

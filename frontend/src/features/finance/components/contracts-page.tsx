@@ -68,7 +68,7 @@ import { ContractKindBadge, ContractStatusBadge } from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const CONTRACTS_TEXTS = {
   title: "Contratos",

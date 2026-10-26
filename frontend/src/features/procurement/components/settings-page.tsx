@@ -19,7 +19,7 @@ import { notify } from "@/lib/notify";
 
 import { useProcurementSettings, useUpdateProcurementSettings } from "../api/purchase-requests";
 import { MEMBERS_PATH, REQUESTS_PATH } from "../lib/paths";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const SETTINGS_TEXTS = {
   title: "Configurações dos pedidos de compra",

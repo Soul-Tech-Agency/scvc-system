@@ -20,7 +20,7 @@ import { closedMonthText, dayPunchIds, instantDate, longDate, marksOf, punchRole
 import { InfoLine } from "./dialog-parts";
 import { PunchDialog, type PunchAction } from "./punch-dialogs";
 import { MarkBadges } from "./staff-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export type DaySummary = {
   date: string;

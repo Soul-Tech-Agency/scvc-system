@@ -25,13 +25,13 @@ import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, Tabl
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTimeText, formatDuration } from "@/lib/formatters";
-import { currentMonthInBrasilia, isYearMonth, spokenMonth } from "@/lib/month";
+import { currentMonthInBrasilia, isYearMonth, monthEnd, monthTitle, spokenMonth } from "@/lib/month";
 
 import { useTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { EMPLOYEES_PATH, employeeHref, printHref } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { dayLabel, daysOfMonth, isClosed, lastDayOf, marksOf, monthEnded, monthTitle, pairText } from "../lib/time";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { dayLabel, daysOfMonth, isClosed, marksOf, monthEnded, pairText } from "../lib/time";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { DayPunchesSheet } from "./day-punches-sheet";
 import { MonthNav } from "./month-nav";
 import { PunchDialog } from "./punch-dialogs";
@@ -132,7 +132,7 @@ function MonthBlock({
           variant: "info" as const,
           icon: Info,
           title: `Folha de ${monthWord}: o mês ainda não terminou`,
-          text: `A folha só pode ser assinada e fechada depois de ${formatCalendarDate(lastDayOf(sheet.month))}. Você já pode ver como ela está.`,
+          text: `A folha só pode ser assinada e fechada depois de ${formatCalendarDate(monthEnd(sheet.month))}. Você já pode ver como ela está.`,
           actions: print("outline", "Ver a folha"),
         };
   const Icon = state.icon;

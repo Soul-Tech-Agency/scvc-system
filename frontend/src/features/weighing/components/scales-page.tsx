@@ -28,10 +28,10 @@ import {
 } from "../lib/labels";
 import { IDENTIFIER_COPIED, copyIdentifier } from "../lib/clipboard";
 import { isForbidden } from "../lib/page-errors";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { CreateLink } from "./list-parts";
 import { RemoveScaleDialog } from "./remove-scale-dialog";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const NO_TICKET_YET = "Nenhum ticket ainda";
 export const EX_MEMBER_NOTE = "Os avisos vão para os donos.";

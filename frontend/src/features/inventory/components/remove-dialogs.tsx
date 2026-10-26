@@ -7,7 +7,7 @@ import { notify } from "@/lib/notify";
 import { useRemoveHarvest } from "../api/harvests";
 import { useRemoveProduct } from "../api/products";
 import { isNotFound } from "../lib/page-errors";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 type Target = { id: string; name: string };
 

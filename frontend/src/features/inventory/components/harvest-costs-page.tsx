@@ -32,7 +32,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { useHarvest, useHarvestCosts, type HarvestCostItem } from "../api/harvests";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { withQuery } from "../lib/stock-params";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/estoque/safras";
 const REMOVED_PRODUCT = "Produto removido";

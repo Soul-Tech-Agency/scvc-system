@@ -5,7 +5,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { useFixation } from "../api/fixations";
 import { titleOriginLabel } from "../lib/labels";
 import { ORIGIN_READ_PERMISSIONS, contractPath, originPath } from "../lib/paths";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 type OriginOf = { origin: string; origin_id: string | null };
 

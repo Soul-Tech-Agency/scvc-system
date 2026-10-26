@@ -27,7 +27,7 @@ import { methodType, methodWord, paramPairs, requestTitle, statusText } from "..
 import { ActorName } from "./actor-name";
 import { Anonymized } from "./anonymized";
 import { Duration, RequestStatusBadge } from "./request-parts";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: REQUEST_RECORDS_TITLE, href: REQUEST_RECORDS_PATH }] as const;
 const PAGE_TITLE = "Requisição";

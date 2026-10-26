@@ -38,7 +38,7 @@ import {
 } from "../lib/labels";
 import { OperationText, useOperationTarget } from "./operation-link";
 import { SectionHeading } from "./page-parts";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const DETAIL_TEXTS = {
   note: "A nota",

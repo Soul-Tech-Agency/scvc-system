@@ -26,9 +26,17 @@ export async function fetchCostReport(params: CostReportParams, signal?: AbortSi
 }
 
 export async function fetchExpenseCategories(signal?: AbortSignal): Promise<ExpenseCategory[]> {
-  return dataOf(
-    await api.GET("/categories", { params: { query: { kind: "expense", per_page: CATEGORIES_PAGE_SIZE } }, signal }),
-  ).data;
+  const categories: ExpenseCategory[] = [];
+  for (let page = 1; ; page += 1) {
+    const body = dataOf(
+      await api.GET("/categories", {
+        params: { query: { kind: "expense", page, per_page: CATEGORIES_PAGE_SIZE } },
+        signal,
+      }),
+    );
+    categories.push(...body.data);
+    if (body.data.length === 0 || page * CATEGORIES_PAGE_SIZE >= body.meta.total) return categories;
+  }
 }
 
 export function useCostItems() {

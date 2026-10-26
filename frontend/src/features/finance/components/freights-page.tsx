@@ -31,7 +31,7 @@ import { FreightTermsBadge } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { RemoveFreightDialog } from "./remove-freight-dialog";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const DEFAULT_FREIGHT_PERIOD = "30d";
 

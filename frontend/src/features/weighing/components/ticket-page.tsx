@@ -27,7 +27,7 @@ import {
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { LinkAliasDialog, type LinkCode } from "./link-alias-dialog";
 import { DirectionBadge, SituationBadge, TicketMarks } from "./ticket-badges";
 import { TicketDialogs, thirdPartyLabel, type TicketDialog } from "./ticket-dialogs";
@@ -39,7 +39,7 @@ import {
   WeightsSection,
 } from "./ticket-sections";
 import { TicketStatusBlock } from "./ticket-status-block";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: "Tickets", href: TICKETS_PATH }] as const;
 

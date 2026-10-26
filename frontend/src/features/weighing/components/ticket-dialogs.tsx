@@ -11,7 +11,7 @@ import {
   isRepostable,
   ticketHref,
 } from "../lib/labels";
-import type { MenuEntry } from "./actions-menu";
+import type { MenuEntry } from "@/components/shared/actions-menu";
 import { RepostTicketDialog } from "./repost-ticket-dialog";
 import { RemoveTicketDialog, RevertTicketDialog } from "./stock-dialogs";
 import { ThirdPartyDialog } from "./third-party-dialog";

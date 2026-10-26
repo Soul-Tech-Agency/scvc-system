@@ -50,7 +50,7 @@ import {
   statusAnnouncement,
   type StatusAction,
 } from "./task-status-dialogs";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const TASK_PAGE_TEXTS = {
   observations: "Observações da tarefa",

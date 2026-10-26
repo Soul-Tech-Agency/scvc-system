@@ -46,7 +46,7 @@ import { BrokerDueDateDialog } from "./broker-due-date-dialog";
 import { CommissionStatusBadge, ContractKindBadge, OverdueBadge } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "./list-parts";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const COMMISSIONS_TEXTS = {
   title: "Comissões",

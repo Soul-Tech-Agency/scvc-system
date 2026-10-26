@@ -9,7 +9,7 @@ import { notify } from "@/lib/notify";
 import { useCancelEmployeePayment, type EmployeePayment } from "../api/employee-payments";
 import { REMOVED_EMPLOYEE_LABEL, employeePaymentKindLabel } from "../lib/employee-payments";
 import { titleHref } from "../lib/paths";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const CANCEL_EMPLOYEE_PAYMENT_TEXTS = {
   description:

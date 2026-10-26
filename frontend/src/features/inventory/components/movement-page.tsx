@@ -50,7 +50,7 @@ import { isForbidden, isNotFound } from "../lib/page-errors";
 import { MovementBadges } from "./movement-kind-badge";
 import { OriginText, originHref, useOriginLinks } from "./origin-text";
 import { SettledTitleWarning } from "./settled-title-warning";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/estoque/movimentos";
 const TRAIL = [{ label: "Movimentos", href: LIST_PATH }] as const;

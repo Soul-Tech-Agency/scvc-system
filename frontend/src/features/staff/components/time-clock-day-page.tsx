@@ -26,12 +26,12 @@ import { useTimeSheetDay, type DayEmployee, type DayToCheck } from "../api/time-
 import { NEW_EMPLOYEE_PATH, REMOVED_PERSON, employeeCountText, employeeHref, employeeTimeHref, nameOf } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { addDays, marksOf, pairText, spokenPair, todayIn, weekdayLong } from "../lib/time";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { DayPunchesSheet } from "./day-punches-sheet";
 import { CreateLink } from "./list-parts";
 import { PunchDialog, type PunchAction } from "./punch-dialogs";
 import { KindBadge, MarkBadges } from "./staff-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const STRIP_LIMIT = 5;
 

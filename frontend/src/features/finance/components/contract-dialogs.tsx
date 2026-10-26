@@ -13,7 +13,7 @@ import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { contractDeliveriesPath, titleHref } from "../lib/paths";
 import { sacks } from "./contract-parts";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const CONTRACT_DIALOG_TEXTS = {
   closeText:

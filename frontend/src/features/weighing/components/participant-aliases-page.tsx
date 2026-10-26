@@ -35,7 +35,7 @@ import {
   codesFoundText,
 } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import {
   CodesNav,
   InlineLinkButton,
@@ -56,7 +56,7 @@ import {
 } from "./link-alias-dialog";
 import { FilteredEmpty, FoundAnnouncement } from "./list-parts";
 import { NotLinkedBadge } from "./ticket-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const PARTICIPANTS_DESCRIPTION =
   "Cada pessoa ou empresa cadastrada na balança tem um código. Vincule cada código ao parceiro do sistema. A mesma pessoa com dois códigos (Marco e Marco Antonio) tem dois vínculos para o mesmo parceiro.";

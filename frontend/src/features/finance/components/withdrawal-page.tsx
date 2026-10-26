@@ -46,7 +46,7 @@ import {
 } from "./operation-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 import { WithdrawalFeeDialog } from "./withdrawal-fee-dialog";
 
 export const WITHDRAWAL_TEXTS = {

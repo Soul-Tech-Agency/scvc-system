@@ -1,7 +1,7 @@
 import { TZDate } from "@date-fns/tz";
 
 import { TIME_ZONE, formatCalendarDate, formatTime, toCalendarDate } from "@/lib/formatters";
-import { MONTH_NAMES, spokenMonth } from "@/lib/month";
+import { MONTH_NAMES, monthEnd, spokenMonth } from "@/lib/month";
 
 import type { Closing, DisregardedPunch, Pair } from "../api/time-clock";
 
@@ -38,10 +38,6 @@ export function daysOfMonth(month: string): string[] {
   return days;
 }
 
-export function lastDayOf(month: string): string {
-  return daysOfMonth(month).at(-1) ?? `${month}-01`;
-}
-
 export function weekdayShort(date: string): string {
   return SHORT_WEEKDAYS[utcOf(date).getUTCDay()];
 }
@@ -61,11 +57,6 @@ export function longDate(date: string): string {
 export function spokenDay(date: string): string {
   const [, month, day] = date.split("-").map(Number);
   return `${day} de ${MONTH_NAMES[month - 1]}, ${weekdayLong(date)}`;
-}
-
-export function monthTitle(month: string): string {
-  const text = spokenMonth(month);
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function instantDate(at: string): string {
@@ -131,7 +122,7 @@ export function isClosed(closing: Closing | null | undefined): closing is Closin
 }
 
 export function monthEnded(month: string, serverTime: string): boolean {
-  return todayIn(serverTime) > lastDayOf(month);
+  return todayIn(serverTime) > monthEnd(month);
 }
 
 export function closedMonthText(month: string): string {

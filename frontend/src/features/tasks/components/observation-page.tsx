@@ -30,9 +30,9 @@ import {
   personName,
   taskHref,
 } from "../lib/labels";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ObservationSituationBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export function observationTitle(observation: Pick<Observation, "date">): string {
   return `Observação de ${formatCalendarDate(observation.date)}`;

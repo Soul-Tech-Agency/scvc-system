@@ -59,7 +59,7 @@ import {
   type HarvestClosingFormInput,
 } from "../schemas/harvest-closing-schema";
 import { HarvestProductFigures, unpricedListPath } from "./harvest-position-page";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const HARVEST_CLOSING_FORM_TEXTS = {
   title: "Fechar safra",

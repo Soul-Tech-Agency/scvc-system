@@ -1,6 +1,7 @@
 "use client";
 
 import { Info, Percent } from "lucide-react";
+import { useState } from "react";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
@@ -63,10 +64,12 @@ function aliasLabel(alias: DiscountAlias): string {
 function MoistureSwitch({
   alias,
   canUpdate,
+  pending,
   onToggle,
 }: {
   alias: DiscountAlias;
   canUpdate: boolean;
+  pending: boolean;
   onToggle: (alias: DiscountAlias, moisture: boolean) => void;
 }) {
   const word = alias.moisture ? "Sim" : "Não";
@@ -76,7 +79,10 @@ function MoistureSwitch({
       <Switch
         checked={alias.moisture}
         aria-label={aliasLabel(alias)}
-        onCheckedChange={(moisture) => onToggle(alias, moisture)}
+        aria-disabled={pending || undefined}
+        onCheckedChange={(moisture) => {
+          if (!pending) onToggle(alias, moisture);
+        }}
       />
       <span aria-hidden>{word}</span>
     </span>
@@ -89,15 +95,22 @@ function DiscountsList() {
   const scales = useScaleOptions();
   const canUpdate = useCan("discount_alias:update");
   const update = useUpdateDiscountAlias();
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
   const handleToggle = (alias: DiscountAlias, moisture: boolean) => {
-    if (update.isPending) return;
-    update.mutate(
-      { id: alias.id, body: { moisture } },
-      {
-        onSuccess: () => notify.success(moisture ? "Desconto marcado como umidade." : "Desconto desmarcado."),
-        onError: (error) => notify.error(errorMessage(error)),
-      },
-    );
+    setPendingIds((ids) => new Set(ids).add(alias.id));
+    update
+      .mutateAsync({ id: alias.id, body: { moisture } })
+      .then(
+        () => notify.success(moisture ? "Desconto marcado como umidade." : "Desconto desmarcado."),
+        (error: unknown) => notify.error(errorMessage(error)),
+      )
+      .finally(() =>
+        setPendingIds((ids) => {
+          const next = new Set(ids);
+          next.delete(alias.id);
+          return next;
+        }),
+      );
   };
   const params: DiscountAliasListParams = {
     ...pagination.apiParams,
@@ -137,6 +150,7 @@ function DiscountsList() {
         <MoistureSwitch
           alias={info.row.original}
           canUpdate={canUpdate}
+          pending={pendingIds.has(info.row.original.id)}
           onToggle={handleToggle}
         />
       ),
@@ -231,6 +245,7 @@ function DiscountsList() {
               <MoistureSwitch
                 alias={alias}
                 canUpdate={canUpdate}
+                pending={pendingIds.has(alias.id)}
                 onToggle={handleToggle}
               />
             </div>

@@ -49,10 +49,10 @@ import {
   type RequestStatus,
 } from "../lib/labels";
 import { NEW_REQUEST_PATH, SETTINGS_PATH, editRequestHref, historyHref, requestHref } from "../lib/paths";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { RequestStatusBadge } from "./request-badges";
 import { RowDialogs, type OpenedRowAction, type RowAction } from "./row-dialogs";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const REQUESTS_TEXTS = {
   title: "Pedidos de compra",
@@ -196,7 +196,6 @@ function useRowEntries(approvalRequired: boolean | undefined) {
 }
 
 function PersonFilter({ value, onChange, me }: { value: string | null; onChange: (value: string | null) => void; me: string | null }) {
-  // shortcut: offers the first 20 names the API sends for an empty search, filtered here; upgrade to a server search when OptionCombobox takes an onSearch
   const names = useQuery({
     queryKey: procurementKeys.personNames(""),
     queryFn: ({ signal }) => fetchPersonNames("", signal),

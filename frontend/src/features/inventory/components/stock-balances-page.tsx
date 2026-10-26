@@ -34,7 +34,7 @@ import {
   SubcategoryFilter,
   ZeroBalancesSwitch,
 } from "./stock-filters";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const AVERAGE_COST_NOTE =
   "Custo médio: o valor do estoque dividido pela quantidade. Vale para o que não é grão; os preços dos grãos ficam no financeiro.";

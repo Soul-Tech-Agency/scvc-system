@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { useReceivingCapacity, type ReceivingCapacity } from "../api/receiving-capacity";
 import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, FINANCE_PATHS } from "../lib/paths";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const RECEIVING_CAPACITY_TEXTS = {
   title: "Capacidade de recebimento",

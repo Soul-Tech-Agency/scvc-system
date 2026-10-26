@@ -29,7 +29,7 @@ import { FISCAL_OPERATION_LABELS } from "../schemas/tax-rule-schema";
 import { SystemBadge } from "./fiscal-badges";
 import { InfoNotice } from "./page-parts";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const TAX_RULES_TEXTS = {
   title: "Regras fiscais",

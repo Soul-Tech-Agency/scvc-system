@@ -37,7 +37,7 @@ import {
 } from "../schemas/partner-tax-profile-schema";
 import { AlertButton, ErrorNotice, REFRESH_LABEL } from "./page-parts";
 import { TaxProfileSelect } from "./tax-profile-select";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const PARTNER_DIALOG_TEXTS = {
   description: "O perfil decide quais regras fiscais as notas dele usam.",

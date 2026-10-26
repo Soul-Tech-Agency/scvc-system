@@ -38,7 +38,7 @@ import {
   taskCountText,
   taskHref,
 } from "../lib/labels";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import {
@@ -49,7 +49,7 @@ import {
   type StatusAction,
 } from "./task-status-dialogs";
 import { TasksFilters, statusParams, taskFilters, taskListParams, type TaskFilterValues } from "./tasks-filters";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const TASK_PAGES = [
   { href: TASKS_PATH, label: "Lista" },

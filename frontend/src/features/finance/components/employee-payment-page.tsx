@@ -36,7 +36,7 @@ import { employeeLink, isPaymentOverdue, paymentDueOn } from "./employee-payment
 import { EmployeePaymentStatusBadge, TitleBadges } from "./finance-badges";
 import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const EMPLOYEE_PAYMENT_TEXTS = {
   list: "Pagamentos a funcionários",

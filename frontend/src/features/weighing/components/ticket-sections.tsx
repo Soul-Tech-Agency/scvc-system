@@ -38,7 +38,7 @@ import { CodeName } from "./code-text";
 import type { LinkCode } from "./link-alias-dialog";
 import { NotLinkedBadge } from "./ticket-badges";
 import { participantCode, productCode } from "./ticket-status-block";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const DESKTOP = "(min-width: 768px)";
 const HEAD = "bg-muted px-3";

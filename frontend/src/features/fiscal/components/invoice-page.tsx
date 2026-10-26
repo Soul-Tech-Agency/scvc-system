@@ -73,7 +73,7 @@ import { useOperationTarget } from "./operation-link";
 import { AlertButton, ErrorNotice, REFRESH_LABEL, SectionHeading } from "./page-parts";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
 import { StatusBlock } from "./status-block";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/fiscal/notas";
 const TRAIL = [{ label: "Notas", href: LIST_PATH }] as const;

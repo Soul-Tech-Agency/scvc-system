@@ -31,13 +31,13 @@ import {
 import { hasQuotes, lowestAnnouncement, perUnit, quantityText } from "../lib/labels";
 import { REQUESTS_PATH, editRequestHref, historyHref, productHref } from "../lib/paths";
 import { lockedLine, statusBlock, type BlockVariant } from "../lib/status-block";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ApprovalDialog } from "./approval-dialog";
 import { CancelRequestDialog, UndoDialog } from "./cancel-and-undo-dialogs";
 import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { QuoteDialog, RemoveQuoteDialog } from "./quote-dialog";
 import { ChoiceMark, LowestBadge, RequestStatusBadge } from "./request-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 type Opened =
   | { kind: "quote"; quote: Quote | null }

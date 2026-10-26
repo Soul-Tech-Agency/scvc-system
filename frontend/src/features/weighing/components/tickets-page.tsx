@@ -57,12 +57,12 @@ import {
 } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { SENT_BEFORE_RULE, discountsTotal, participantOf, sentBeforeRule } from "../lib/ticket-view";
-import { ActionsMenu } from "./actions-menu";
+import { ActionsMenu } from "@/components/shared/actions-menu";
 import { CodeName } from "./code-text";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
 import { DirectionBadge, SituationWithMarks } from "./ticket-badges";
 import { TicketDialogs, useTicketListEntries, type TicketDialog } from "./ticket-dialogs";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const TICKETS_DESCRIPTION =
   "Cada pesagem que a balança termina chega aqui sozinha. O ticket entra no estoque quando o produto e o produtor estão vinculados ao cadastro do sistema.";

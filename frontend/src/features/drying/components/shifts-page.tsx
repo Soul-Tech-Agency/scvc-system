@@ -39,12 +39,12 @@ import {
   shiftWindowText,
 } from "../lib/labels";
 import { NEW_SHIFT_PATH, auditHref, newReadingHref, shiftHref } from "../lib/paths";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { FilteredEmpty } from "./list-parts";
 import { Missing, Muted } from "./muted-text";
 import { RemoveShiftDialog } from "./remove-shift-dialog";
 import { InProgressBadge, PeriodBadge } from "./shift-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const SHIFTS_TEXTS = {
   title: "Turnos de secagem",

@@ -5,7 +5,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import type { Invoice, InvoiceOperation } from "@/lib/records/invoices";
 
 import { OPERATION_LABELS, asInvoiceOperation, operationHref } from "../lib/labels";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export type OperationTarget = {
   operation: InvoiceOperation;

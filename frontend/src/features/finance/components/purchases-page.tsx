@@ -34,7 +34,7 @@ import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { PurchasePriceDialog } from "./purchase-price-dialog";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const PURCHASES_TEXTS = {
   title: "Compras de grão",

@@ -69,7 +69,7 @@ import {
 } from "../schemas/staff-schemas";
 import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
 import { RadioChoice } from "./radio-choice";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: "Funcionários", href: EMPLOYEES_PATH }] as const;
 const TITLE = "Cadastrar funcionário";

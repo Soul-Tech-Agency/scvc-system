@@ -77,6 +77,17 @@ export function spokenMonth(value: string): string {
   return `${MONTH_NAMES[month - 1]} de ${year}`;
 }
 
+export function monthTitle(value: string): string {
+  const text = spokenMonth(value);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function monthEnd(value: string): string {
+  const { year, month } = yearMonthParts(value);
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${value}-${String(last).padStart(2, "0")}`;
+}
+
 export function addMonths(value: string, months: number): string {
   const { year, month } = yearMonthParts(value);
   const index = year * 12 + (month - 1) + months;

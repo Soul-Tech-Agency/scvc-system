@@ -7,7 +7,7 @@ import { notify } from "@/lib/notify";
 import { useRemoveAccount } from "../api/accounts";
 import { isNotFound } from "../lib/page-errors";
 import { statementPath } from "../lib/paths";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const REMOVE_ACCOUNT_TEXTS = {
   description:

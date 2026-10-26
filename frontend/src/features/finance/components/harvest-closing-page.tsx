@@ -43,7 +43,7 @@ import { CarriedSurplus, TotalResult } from "./harvest-closing-form-page";
 import { HarvestProductFigures } from "./harvest-position-page";
 import { ReopenHarvestClosingDialog } from "./reopen-harvest-closing-dialog";
 import { RowActions } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const HARVEST_CLOSING_TEXTS = {
   crumb: "Fechamento",

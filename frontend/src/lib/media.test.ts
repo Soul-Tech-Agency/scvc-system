@@ -130,7 +130,7 @@ describe("reducePhoto", () => {
 
     await expect(reducePhoto(fileOf("a.heic", "image/heic"))).rejects.toBeInstanceOf(PhotoReadError);
     await expect(reducePhoto(fileOf("b.heic", "image/heic"))).rejects.toThrow(
-      "Não foi possível ler esta foto. Envie em JPG ou PNG.",
+      "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP.",
     );
   });
 

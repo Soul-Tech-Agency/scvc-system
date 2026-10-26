@@ -3,9 +3,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { addMonths } from "@/lib/month";
+import { addMonths, monthTitle } from "@/lib/month";
 
-import { monthTitle } from "../lib/time";
 
 export function MonthNav({
   month,

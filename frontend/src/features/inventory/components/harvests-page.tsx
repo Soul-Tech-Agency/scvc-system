@@ -35,7 +35,7 @@ import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { RemoveHarvestDialog } from "./remove-dialogs";
 import { RowActions, type RowAction } from "./row-actions";
 import { CropFilter } from "./stock-filters";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const IN_PROGRESS = "Em andamento";
 

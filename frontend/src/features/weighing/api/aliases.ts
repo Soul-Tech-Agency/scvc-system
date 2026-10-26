@@ -169,14 +169,14 @@ export function useUpdateDiscountAlias() {
     mutationFn: ({ id, body }: { id: string; body: UpdateDiscountAliasBody }) => updateDiscountAlias(id, body),
     onMutate: async ({ id, body }) => {
       await queryClient.cancelQueries({ queryKey: discountAliasKeys.lists() });
-      const snapshot = queryClient.getQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() });
       queryClient.setQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() }, (page) =>
         page && { ...page, data: page.data.map((row) => (row.id === id && typeof body.moisture === "boolean" ? { ...row, moisture: body.moisture } : row)) },
       );
-      return { snapshot };
     },
-    onError: (_error, _variables, context) => {
-      context?.snapshot.forEach(([key, page]) => queryClient.setQueryData(key, page));
+    onError: (_error, { id, body }) => {
+      queryClient.setQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() }, (page) =>
+        page && { ...page, data: page.data.map((row) => (row.id === id && typeof body.moisture === "boolean" ? { ...row, moisture: !body.moisture } : row)) },
+      );
     },
     onSuccess: (alias) => {
       queryClient.setQueryData(discountAliasKeys.detail(alias.id), alias);
@@ -185,7 +185,10 @@ export function useUpdateDiscountAlias() {
       );
       return queryClient.invalidateQueries({
         queryKey: discountAliasKeys.lists(),
-        predicate: (query) => (query.queryKey[query.queryKey.length - 1] as DiscountAliasListParams).per_page === 1,
+        predicate: (query) => {
+          const params = query.queryKey[query.queryKey.length - 1] as DiscountAliasListParams;
+          return params.per_page === 1 || params.moisture !== undefined;
+        },
       });
     },
   });

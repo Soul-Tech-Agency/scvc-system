@@ -22,7 +22,7 @@ import { SILOS_PAGE_SIZE, useSilos, useRemoveSilo, type Silo } from "../api/drye
 import { auditHref } from "../lib/paths";
 import { SILO_TEXTS, SiloDialog } from "./silo-dialog";
 import { DryingNav } from "./drying-nav";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { CreateButton, FilteredEmpty, ListCount } from "./list-parts";
 
 export const SILOS_TEXTS = {

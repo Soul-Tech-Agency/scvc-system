@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export function WorkItemCard({
   id,

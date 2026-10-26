@@ -68,7 +68,7 @@ import {
 import { RadioField } from "./radio-field";
 import { SectorCombobox, sectorLine } from "./sector-combobox";
 import { TaskSituationBadge, TaskStatusBadge } from "./task-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const INSPECTION_RETURN_PATH = "/tarefas/vistoria";
 export const NEW_TITLE = "Nova observação";

@@ -26,7 +26,7 @@ import { NEW_OBSERVATION_PATH, OBSERVATION_SITUATION_LABELS, observationHref, pe
 import { AreaSelect, SectorSelect } from "./area-select";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
 import { ObservationSituationBadge } from "./task-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const FILTERED_EMPTY_TEXT =
   "Nenhuma observação corresponde aos filtros. Confira o que você escolheu ou limpe os filtros.";

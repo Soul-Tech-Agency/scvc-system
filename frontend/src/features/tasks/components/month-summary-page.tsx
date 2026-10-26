@@ -19,11 +19,11 @@ import { useCan } from "@/lib/account/active-company-context";
 import { isForbidden } from "@/lib/account/refresh-permissions";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCount } from "@/lib/formatters";
-import { addMonths, currentMonthInBrasilia, isYearMonth, spokenMonth, yearMonthParts } from "@/lib/month";
+import { addMonths, currentMonthInBrasilia, isYearMonth, monthEnd, monthTitle, spokenMonth } from "@/lib/month";
 import { cn } from "@/lib/utils";
 
 import { useTaskSummary, type Figures, type TaskSummary } from "../api/tasks";
-import { LINK_CLASS } from "./text-link";
+import { LINK_CLASS } from "@/components/shared/text-link";
 import { CreateLink } from "./list-parts";
 import { TASK_PAGES, TASK_PAGES_LABEL } from "./tasks-page";
 import { NEW_TASK_PATH, TASKS_PATH, personName } from "../lib/labels";
@@ -49,17 +49,6 @@ const COLUMNS: readonly { key: FigureKey; label: string; phrase: string }[] = [
   { key: "concluded_in_month", label: "Concluídas", phrase: "tarefas concluídas no mês" },
   { key: "on_time_percent", label: "% no prazo", phrase: "no prazo" },
 ];
-
-export function monthTitle(month: string): string {
-  const text = spokenMonth(month);
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-export function monthEnd(month: string): string {
-  const { year, month: number } = yearMonthParts(month);
-  const last = new Date(Date.UTC(year, number, 0)).getUTCDate();
-  return `${month}-${String(last).padStart(2, "0")}`;
-}
 
 function linkFor(key: FigureKey, filter: string, month: string): string | null {
   if (key === "open") return `${TASKS_PATH}?${filter}`;

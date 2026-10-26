@@ -37,7 +37,7 @@ import { EMPLOYEE_PAYMENT_KIND_LABELS, REMOVED_EMPLOYEE_LABEL, halfDaysText } fr
 import { isForbidden } from "../lib/page-errors";
 import { OPERATION_PATHS } from "../lib/paths";
 import { EmployeePaymentsNav } from "./employee-payments-nav";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const DEFAULT_SUMMARY_MONTHS = "6m";
 

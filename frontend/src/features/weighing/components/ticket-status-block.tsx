@@ -26,7 +26,7 @@ import {
 import type { LinkCode } from "./link-alias-dialog";
 import { kilos, movementWord } from "./stock-dialogs";
 import { STATUS_LOOK } from "./ticket-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const STATUS_HEADING_ID = "situacao-no-estoque";
 export const STOCK_WHO = "O estoque";

@@ -38,7 +38,7 @@ import { useHarvestClosings, type ClosingProduct } from "../api/harvest-closings
 import { useHarvestPosition, type OwnerBalance, type ProductPosition } from "../api/harvest-position";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, harvestClosingPath, newHarvestClosingPath } from "../lib/paths";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const HARVEST_POSITION_TEXTS = {
   title: "Posição da safra",

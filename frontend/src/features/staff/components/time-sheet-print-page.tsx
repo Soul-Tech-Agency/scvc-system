@@ -15,12 +15,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { documentTypeLabel, formatCalendarDate, formatDate, formatDocument, formatDuration, formatTime } from "@/lib/formatters";
-import { formatYearMonth, isYearMonth, spokenMonth } from "@/lib/month";
+import { formatYearMonth, isYearMonth, monthTitle, spokenMonth } from "@/lib/month";
 
 import { useTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { EMPLOYEES_PATH, KIND_LABELS, employeeHref, employeeTimeHref, startLabel } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { dayLabel, instantDate, isClosed, monthEnded, monthTitle, pairText } from "../lib/time";
+import { dayLabel, instantDate, isClosed, monthEnded, pairText } from "../lib/time";
 import { daysOf, sheetName } from "./employee-time-sheet-page";
 
 const PAPER_CLASS = "time-sheet-paper";

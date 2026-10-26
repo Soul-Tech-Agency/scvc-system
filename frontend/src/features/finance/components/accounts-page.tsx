@@ -25,7 +25,7 @@ import { AccountKindBadge } from "./finance-badges";
 import { CreateLink, ListCount } from "./list-parts";
 import { RemoveAccountDialog } from "./remove-account-dialog";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const PAGE_SIZES = [ACCOUNT_PAGE_SIZE] as const;
 

@@ -22,7 +22,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDuration, formatTime } from "@/lib/formatters";
-import { currentMonthInBrasilia, isYearMonth, spokenMonth } from "@/lib/month";
+import { currentMonthInBrasilia, isYearMonth, monthTitle, spokenMonth } from "@/lib/month";
 
 import { useOwnEmployee } from "../api/employees";
 import { useOwnDayPunches, useOwnTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
@@ -35,7 +35,6 @@ import {
   hasPunches,
   longDate,
   marksOf,
-  monthTitle,
   pairText,
   punchRoles,
   spokenDay,

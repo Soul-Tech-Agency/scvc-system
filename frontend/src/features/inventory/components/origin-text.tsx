@@ -4,7 +4,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import type { Movement } from "@/lib/records/movements";
 
 import { ORIGIN_LABELS } from "../lib/labels";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export function originHref(
   movement: Pick<Movement, "origin" | "origin_id">,
