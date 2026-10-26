@@ -1271,7 +1271,8 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         sqlx::query_scalar(
-            "UPDATE party.users SET confirmed_at = now() WHERE email = 'ana@example.com' RETURNING id",
+            "UPDATE party.users SET confirmed_at = now(), email_proven_at = now()
+             WHERE email = 'ana@example.com' RETURNING id",
         )
         .fetch_one(&api.pool)
         .await
@@ -4363,6 +4364,7 @@ mod tests {
                     &Caller::system(None),
                     &shared_kernel::events::UserConfirmed {
                         user_id: Uuid::now_v7(),
+                        channel: None,
                     },
                 );
                 envelope.event_type = subscriber.event_type().to_string();

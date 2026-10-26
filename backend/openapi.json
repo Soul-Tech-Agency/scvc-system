@@ -18314,7 +18314,7 @@
         ],
         "operationId": "party_user_request_contact_change",
         "requestBody": {
-          "description": "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone",
+          "description": "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone. The user's current e-mail while unproven (`email_proven: false`) is accepted, to prove it",
           "content": {
             "application/json": {
               "schema": {
@@ -18376,7 +18376,7 @@
             }
           },
           "422": {
-            "description": "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current contact (`contact_unchanged`), or the contact of another user (`contact_in_use`)",
+            "description": "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -37451,7 +37451,7 @@
             }
           },
           "409": {
-            "description": "The e-mail (`email_in_use`), the phone (`phone_in_use`), or the document (`document_in_use`) belongs to another user",
+            "description": "The e-mail (`email_in_use`), the phone (`phone_in_use`), or the document (`document_in_use`) belongs to another user; a document held only by unconfirmed users is a claim, registered beside them",
             "content": {
               "application/json": {
                 "schema": {
@@ -37461,7 +37461,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`)",
+            "description": "Invalid data (`invalid`, with `field`); a claim asking for its code by e-mail is `invalid` on `confirmation_channel`",
             "content": {
               "application/json": {
                 "schema": {
@@ -37471,7 +37471,7 @@
             }
           },
           "429": {
-            "description": "Too many requests from this IP (`too_many_requests`), or more than 3 replacements of the same document in an hour (`too_many_sign_ups`)",
+            "description": "Too many requests from this IP (`too_many_requests`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -55593,6 +55593,7 @@
           "id",
           "name",
           "email",
+          "email_proven",
           "phone",
           "document",
           "confirmed_at",
@@ -55628,6 +55629,9 @@
               "null"
             ],
             "example": "ana@example.com"
+          },
+          "email_proven": {
+            "type": "boolean"
           },
           "id": {
             "type": "string",

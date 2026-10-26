@@ -561,6 +561,120 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn ac12_ac16_unproven_and_wrong_channel_contacts_answer_like_an_unknown_one(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let unproven = DirectoryUser {
+            email_proven: false,
+            confirmation_channel: Some(shared_kernel::value_objects::Channel::WhatsApp),
+            ..directory_user("jose@example.com", "+5514999999999", true)
+        };
+        let whatsapp_sign_up = DirectoryUser {
+            confirmation_channel: Some(shared_kernel::value_objects::Channel::WhatsApp),
+            ..directory_user("pedro@example.com", "+5514988888888", false)
+        };
+        let email_sign_up = directory_user("bia@example.com", "+5514977777777", false);
+        let app = app(&pool, vec![unproven, whatsapp_sign_up, email_sign_up]);
+        let hidden = [
+            "ninguem@example.com",
+            "jose@example.com",
+            "pedro@example.com",
+            "+55 14 97777-7777",
+        ];
+
+        let mut asked = Vec::new();
+        let mut tried = Vec::new();
+        for contact in hidden {
+            asked.push(
+                send(
+                    &app,
+                    As::Anonymous,
+                    Method::POST,
+                    "/auth/codes",
+                    Some(json!({ "contact": contact })),
+                )
+                .await,
+            );
+            tried.push(
+                send(
+                    &app,
+                    As::Anonymous,
+                    Method::POST,
+                    "/auth/sessions",
+                    Some(json!({ "contact": contact, "code": "123456" })),
+                )
+                .await,
+            );
+        }
+
+        for reply in &asked {
+            assert_eq!(reply.status, StatusCode::ACCEPTED);
+            assert_eq!(reply.body, asked[0].body);
+        }
+        for reply in &tried {
+            assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(reply.body, tried[0].body);
+            assert!(reply.cookie.is_none());
+        }
+        assert_eq!(tried[0].body["error"]["code"], "invalid_code");
+        let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.login_codes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(codes, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac16_a_whatsapp_sign_up_code_typed_with_its_email_is_invalid_and_counts_no_try(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let pedro = DirectoryUser {
+            confirmation_channel: Some(shared_kernel::value_objects::Channel::WhatsApp),
+            ..directory_user("pedro@example.com", "+5514988888888", false)
+        };
+        let app = app(&pool, vec![pedro]);
+        send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/codes",
+            Some(json!({ "contact": "+55 14 98888-8888" })),
+        )
+        .await;
+        let code = last_code(&pool, "+55 14 98888-8888").await;
+
+        let by_email = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/sessions",
+            Some(json!({ "contact": "pedro@example.com", "code": code })),
+        )
+        .await;
+
+        assert_eq!(by_email.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(by_email.body["error"]["code"], "invalid_code");
+        let attempts: (i16, i64) = sqlx::query_as(
+            "SELECT attempts, (SELECT count(*) FROM auth.login_code_attempts) FROM auth.login_codes",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(attempts, (0, 0));
+        let by_phone = send(
+            &app,
+            As::Anonymous,
+            Method::POST,
+            "/auth/sessions",
+            Some(json!({ "contact": "+55 14 98888-8888", "code": code })),
+        )
+        .await;
+        assert_eq!(by_phone.status, StatusCode::CREATED, "{}", by_phone.body);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn an_invalid_contact_answers_422_on_the_contact_field(pool: PgPool) {
         migrate(&pool).await;
 
@@ -638,7 +752,10 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn a_sign_up_code_confirms_the_account(pool: PgPool) {
         migrate(&pool).await;
-        let user = directory_user("bia@example.com", "+5514988888888", false);
+        let user = DirectoryUser {
+            confirmation_channel: Some(shared_kernel::value_objects::Channel::WhatsApp),
+            ..directory_user("bia@example.com", "+5514988888888", false)
+        };
         let app = app(&pool, vec![user.clone()]);
 
         logged_in(&pool, &app, "+55 14 98888-8888").await;
@@ -650,6 +767,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(confirmed["payload"]["user_id"], json!(user.id));
+        assert_eq!(confirmed["payload"]["channel"], "whatsapp");
     }
 
     #[sqlx::test(migrations = false)]

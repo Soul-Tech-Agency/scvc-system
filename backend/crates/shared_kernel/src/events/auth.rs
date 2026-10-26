@@ -10,6 +10,8 @@ use crate::value_objects::{Channel, LoginCodePurpose};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserConfirmed {
     pub user_id: Uuid,
+    #[serde(default)]
+    pub channel: Option<Channel>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +77,7 @@ mod tests {
     fn every_auth_event_round_trips_through_an_envelope() {
         assert_round_trip(UserConfirmed {
             user_id: Uuid::now_v7(),
+            channel: Some(Channel::Email),
         });
         assert_round_trip(ContactChangeConfirmed {
             user_id: Uuid::now_v7(),
@@ -94,7 +97,16 @@ mod tests {
         let user_id = Uuid::now_v7();
 
         assert!(EventEnvelope::new(&origin, &login_code_requested()).sensitive);
-        assert!(!EventEnvelope::new(&origin, &UserConfirmed { user_id }).sensitive);
+        assert!(
+            !EventEnvelope::new(
+                &origin,
+                &UserConfirmed {
+                    user_id,
+                    channel: None
+                }
+            )
+            .sensitive
+        );
         assert!(
             !EventEnvelope::new(
                 &origin,
@@ -115,6 +127,21 @@ mod tests {
                 }
             )
             .sensitive
+        );
+    }
+
+    #[test]
+    fn a_user_confirmed_stored_without_the_channel_still_decodes() {
+        let user_id = Uuid::now_v7();
+        let payload: UserConfirmed =
+            serde_json::from_value(serde_json::json!({ "user_id": user_id })).unwrap();
+
+        assert_eq!(
+            payload,
+            UserConfirmed {
+                user_id,
+                channel: None
+            }
         );
     }
 

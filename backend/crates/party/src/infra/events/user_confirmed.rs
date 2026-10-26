@@ -39,6 +39,7 @@ impl EventSubscriber for UserConfirmedSubscriber {
                 ConfirmUserRequest {
                     user_id: payload.user_id,
                     confirmed_at: event.occurred_at,
+                    channel: payload.channel,
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),
@@ -73,7 +74,10 @@ mod tests {
         let subscriber = UserConfirmedSubscriber::new(ConfirmUserUseCase::new(repository.clone()));
         let event = EventEnvelope::new(
             &Caller::system(Some(Uuid::now_v7())),
-            &UserConfirmed { user_id: user.id() },
+            &UserConfirmed {
+                user_id: user.id(),
+                channel: None,
+            },
         );
 
         subscriber.handle(&event).await.unwrap();
@@ -109,6 +113,7 @@ mod tests {
             &Caller::system(None),
             &UserConfirmed {
                 user_id: Uuid::now_v7(),
+                channel: None,
             },
         );
         event.payload = serde_json::json!({ "user": "not an id" });
@@ -125,6 +130,7 @@ mod tests {
             &Caller::system(None),
             &UserConfirmed {
                 user_id: Uuid::now_v7(),
+                channel: None,
             },
         );
         event.payload["user_id"] = serde_json::json!(52998224725_i64);
@@ -143,6 +149,7 @@ mod tests {
             &Caller::system(None),
             &UserConfirmed {
                 user_id: Uuid::now_v7(),
+                channel: None,
             },
         );
 
@@ -154,12 +161,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_old_payload_without_the_channel_confirms_and_leaves_the_email_unproven() {
+        let user = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
+        let repository = Arc::new(FakeUserRepository::with(vec![user.clone()]));
+        let subscriber = UserConfirmedSubscriber::new(ConfirmUserUseCase::new(repository.clone()));
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &UserConfirmed {
+                user_id: user.id(),
+                channel: None,
+            },
+        );
+        event.payload = serde_json::json!({ "user_id": user.id() });
+
+        subscriber.handle(&event).await.unwrap();
+
+        let stored = repository.stored(user.id()).unwrap();
+        assert!(stored.is_confirmed());
+        assert_eq!(stored.email_proven_at(), None);
+    }
+
+    #[tokio::test]
+    async fn ac15_an_email_channel_payload_proves_the_email() {
+        let user = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
+        let repository = Arc::new(FakeUserRepository::with(vec![user.clone()]));
+        let subscriber = UserConfirmedSubscriber::new(ConfirmUserUseCase::new(repository.clone()));
+        let mut event = EventEnvelope::new(
+            &Caller::system(None),
+            &UserConfirmed {
+                user_id: user.id(),
+                channel: None,
+            },
+        );
+        event.payload = serde_json::json!({ "user_id": user.id(), "channel": "email" });
+
+        subscriber.handle(&event).await.unwrap();
+
+        assert_eq!(
+            repository.stored(user.id()).unwrap().email_proven_at(),
+            Some(event.occurred_at)
+        );
+    }
+
+    #[tokio::test]
     async fn the_same_inbox_entry_twice_changes_nothing_the_second_time() {
         let user = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
         let repository = Arc::new(FakeUserRepository::with(vec![user.clone()]));
         let subscriber = UserConfirmedSubscriber::new(ConfirmUserUseCase::new(repository.clone()));
-        let event =
-            EventEnvelope::new(&Caller::system(None), &UserConfirmed { user_id: user.id() });
+        let event = EventEnvelope::new(
+            &Caller::system(None),
+            &UserConfirmed {
+                user_id: user.id(),
+                channel: None,
+            },
+        );
 
         subscriber.handle(&event).await.unwrap();
         let after_first = repository.stored(user.id()).unwrap();
@@ -191,8 +246,13 @@ mod tests {
         )
         .await
         .unwrap();
-        let first =
-            EventEnvelope::new(&Caller::system(None), &UserConfirmed { user_id: user.id() });
+        let first = EventEnvelope::new(
+            &Caller::system(None),
+            &UserConfirmed {
+                user_id: user.id(),
+                channel: None,
+            },
+        );
         let mut later = first.clone();
         later.occurred_at += chrono::Duration::hours(1);
 

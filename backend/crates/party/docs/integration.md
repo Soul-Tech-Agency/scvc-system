@@ -20,7 +20,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `find_assistant_companies(user_id)` | `Vec<AssistantCompany>` (`company_id`, `name`, `owner`, `assistant_enabled`) of the companies the user is a current member of (memberships and companies not removed, as `find_membership`), ordered by name, then id | `auth`, through a port, for the AI assistant's connection (`docs/adr/0001-mcp-server.md`, Decision 2) |
 | `find_member_contacts(company_id)` | `Vec<MemberContact>` (`user_id`, `name`, `email: Option`, `phone`, `owner`) of the company's members, users not removed; empty if the company is removed | `notification`, through its `RecipientDirectory` port; `staff`, through its `MembershipDirectory` port (the linked account's phone); `procurement`, through its `MemberDirectory` port (the members, to find who may approve a purchase) |
 | `find_companies(ids)` | `Vec<CompanySummary>` (`id`, `name`, `document`, `kind`) of the companies that exist and are not removed | `app`, for the kind of an integration key's company, and `inventory`, `fiscal`, `staff`, and `procurement`, through their `CompanyDirectory` ports |
-| `find_user_by_contact(contact)` | `Option<UserSummary>` (`id`, `email: Option`, `email_proven`, `phone`, `confirmed`) of a user that is not removed, found by e-mail or phone | `auth`, through its `UserDirectory` port |
+| `find_user_by_contact(contact)` | `Option<UserSummary>` (`id`, `email: Option`, `email_proven`, `phone`, `confirmed`, `confirmation_channel: Option`) of a user that is not removed, found by e-mail or phone | `auth`, through its `UserDirectory` port |
 | `find_user_contacts(ids)` | `Vec<UserContact>` (`user_id`, `name`, `email: Option`, `phone`) of the users that exist and are not removed | `notification`, through its `RecipientDirectory` port, for messages about a company already removed; `audit`, through its `ActorDirectory` port, `procurement`, through its `MemberDirectory` port (who chose and who decided on a purchase), and `staff`, through its `MembershipDirectory` port (who adjusted a punch or closed a month), for the users' names only |
 | `find_owner_contacts(company_id)` | `Vec<UserContact>` (`user_id`, `name`, `email: Option`, `phone`) of the company's owners (memberships and users not removed), even when the company is removed | `notification`, through its `RecipientDirectory` port, to tell the owners of a removed company about its purge |
 | `find_company_document(company_id)` | `Option<Document>` of the company, removed or not; `None` once it is purged | `data_export`, for the .zip's name and `LEIA-ME.txt` |
@@ -51,7 +51,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 
 | Event | Source module | What it does |
 |---|---|---|
-| `UserConfirmed` | `auth` | sets the user's `confirmed_at` |
+| `UserConfirmed` | `auth` | sets the user's `confirmed_at`, and `email_proven_at` when the event's `channel` is `email` |
 | `ContactChangeConfirmed` | `auth` | applies the pending contact change (see Contact change in `docs/users.md`) |
 | `CompanyPurgeConfirmed` | `auth` | schedules the purge (see `docs/company-purge.md`) |
 | `CompanyExportReady` | `data_export` | purges the company (see `docs/company-purge.md`) |

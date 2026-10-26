@@ -46,6 +46,7 @@ pub struct UserData {
     name: String,
     #[schema(example = "ana@example.com", required = true)]
     email: Option<String>,
+    email_proven: bool,
     #[schema(example = "+5514999999999")]
     phone: String,
     #[schema(example = "52998224725")]
@@ -69,6 +70,7 @@ impl From<&User> for UserBody {
                 id: user.id(),
                 name: user.name().to_string(),
                 email: user.email().map(|email| email.as_str().to_string()),
+                email_proven: user.email_proven_at().is_some(),
                 phone: user.phone().as_str().to_string(),
                 document: user.document().as_str().to_string(),
                 confirmed_at: user.confirmed_at(),
@@ -147,9 +149,9 @@ impl From<&ContactChange> for ContactChangeBody {
         (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
         (status = 401, description = "A `session` cookie or a key that does not authenticate (`unauthenticated`); a stale cookie is also cleared", body = ErrorBody),
         (status = 403, description = "Sent with the `session` cookie from an `Origin` that is not allowed (`forbidden`)", body = ErrorBody),
-        (status = 409, description = "The e-mail (`email_in_use`), the phone (`phone_in_use`), or the document (`document_in_use`) belongs to another user", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
-        (status = 429, description = "Too many requests from this IP (`too_many_requests`), or more than 3 replacements of the same document in an hour (`too_many_sign_ups`)", body = ErrorBody),
+        (status = 409, description = "The e-mail (`email_in_use`), the phone (`phone_in_use`), or the document (`document_in_use`) belongs to another user; a document held only by unconfirmed users is a claim, registered beside them", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`); a claim asking for its code by e-mail is `invalid` on `confirmation_channel`", body = ErrorBody),
+        (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -289,7 +291,7 @@ pub async fn purge(
     security(("session" = [])),
     request_body(
         content = RequestContactChangeBody,
-        description = "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone"
+        description = "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone. The user's current e-mail while unproven (`email_proven: false`) is accepted, to prove it"
     ),
     responses(
         (status = 202, description = "The pending change. The user's e-mail or phone changes only after the code sent to the new contact is confirmed (`POST /auth/contact-changes`); a new request replaces the pending one of the same channel and its code. Above 1 code per minute or 5 per hour for the same contact, the answer is the same but no code is sent", body = ContactChangeBody),
@@ -297,7 +299,7 @@ pub async fn purge(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The user no longer exists (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current contact (`contact_unchanged`), or the contact of another user (`contact_in_use`)", body = ErrorBody),
+        (status = 422, description = "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`)", body = ErrorBody),
         (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*` and `POST /users`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

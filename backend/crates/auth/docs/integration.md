@@ -6,7 +6,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `UserDirectory` | `find_by_contact(contact)`: the user's id, e-mail (`None` for a user without one), whether the e-mail is proven, phone, and whether they are confirmed | `party::find_user_by_contact` |
+| `UserDirectory` | `find_by_contact(contact)`: the user's id, e-mail (`None` for a user without one), whether the e-mail is proven, phone, whether they are confirmed, and the channel chosen at sign-up (`None` for users registered before it was kept) | `party::find_user_by_contact` |
 | `AssistantCompanyDirectory` | `companies_of(user_id)`: `Vec<AssistantCompany>` (`company_id`, `name`, `owner`, `assistant_enabled`) of the companies the user is a current member of | `party::find_assistant_companies` |
 
 ## Gateways
@@ -35,7 +35,7 @@ The first two are used by `app`'s middleware to authenticate every request.
 | Event | When | Payload | Consumed by |
 |---|---|---|---|
 | `LoginCodeRequested` | a code is created, of any purpose | `user_id`, `purpose`, `channel`, `destination`, `code`, `expires_at` | `notification` (sends it); a sensitive event (see Events in `backend/docs/events-and-queries.md`) |
-| `UserConfirmed` | a `SignUp` code is confirmed | `user_id` | `party` (confirms the account) |
+| `UserConfirmed` | a `SignUp` code is confirmed | `user_id`, `channel` (the code's) | `party` (confirms the account; an `email` channel also proves the e-mail) |
 | `ContactChangeConfirmed` | a `ContactChange` code is confirmed | `user_id`, `channel`, `destination` | `party` (changes the contact) |
 | `CompanyPurgeConfirmed` | a `CompanyPurge` code is confirmed | `purge_request_id`, `user_id` | `party` (schedules the purge) |
 

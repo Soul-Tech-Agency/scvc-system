@@ -13,7 +13,8 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 | email | `Option<Email>` | optional (decided: "not everyone has e-mail, but everyone has WhatsApp"); unique among users when present |
 | email_proven_at | `Option<DateTime<Utc>>` | when a code sent to the current e-mail was confirmed; `None` for an unproven e-mail and for a user without one (see Proven e-mail) |
 | phone | `Phone` | required; unique among users; the only way in for a user without e-mail |
-| document | `Document` | required; CPF or CNPJ; unique among users |
+| confirmation_channel | `Option<Channel>` | the channel the user chose for the sign-up code (`email` or `whatsapp`), set in `new`; `None` for users registered before it was kept. `auth` sends an unconfirmed user's codes only through it (see Sign-up in `crates/auth/docs/login-and-sessions.md`) |
+| document | `Document` | required; CPF or CNPJ; unique among confirmed users (several unconfirmed users can hold it, see Taking a CPF back from a pending sign-up) |
 | confirmed_at | `Option<DateTime<Utc>>` | set when the user confirms the sign-up code (event `UserConfirmed`); `None` while unconfirmed |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
@@ -26,6 +27,7 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 - A sign-up whose document belongs only to unconfirmed users is a **claim**: it registers the new user unconfirmed, beside them, and publishes `UserRegistered`; the pending users stay as they are, and each one can still ask for codes and confirm.
 - A claim's code always goes by WhatsApp, to the claim's phone: `confirmation_channel` `email` answers 422 `invalid` on `confirmation_channel`, "Este CPF ou CNPJ tem um cadastro esperando confirmação. Receba o código pelo WhatsApp para confirmar que é seu.", and creates nothing.
 - The first of them to confirm a `SignUp` code takes the document. `ConfirmUserUseCase` confirms that user and, in the same transaction, purges every other unconfirmed user with the same document, as `purge_unconfirmed` does (`UserPurged`, so `auth` expires their codes and ends their sessions; the codes stay until `auth`'s cleanup, so the limits per destination still count them, see Security rules in `crates/auth/docs/codes-and-security.md`). Audit: `party.user.purge` of each of them (actor `System`, the purged user in `subject_ids`).
+- `register` and `confirm` take a transaction advisory lock on the document (`pg_advisory_xact_lock(hashtext('party.users.document'), hashtext(document))`), so a claim registered while another user of the document is being confirmed waits for it: if that user ends confirmed, the claim answers the generic 409 `conflict` and is not created; if the claim lands first, the confirmation retries and purges it too (security L-2, 2026-10-26).
 - If two users of the same document confirm at about the same time, the first `UserConfirmed` that `party` applies wins; the other finds the document confirmed by someone else and is purged (`UserPurged`), so the session `auth` gave it ends.
 - The claim's e-mail and phone must still be free: every user's, pending ones included, answers `email_in_use` or `phone_in_use`, as any sign-up.
 - A confirmed user's document still answers `document_in_use`, and a confirmed account is never touched by a claim.
@@ -41,7 +43,7 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 - Changing the e-mail sets the proof of the new one; changing the phone never touches it.
 - An unproven e-mail is not a way in: `auth` treats it as a contact nobody has (see How login works in `crates/auth/docs/login-and-sessions.md`). It still belongs to the user: unique among users, as any e-mail (`email_in_use`, `contact_in_use`; decided 2026-10-26), and shown in `GET /me`.
 - Decided 2026-10-26, a later slice (5 in `docs/product/features/accounts-without-email.md`), not built yet: the company purge code, the notices, and adding a member will treat an unproven e-mail as no e-mail (WhatsApp only). Until then they use it as today.
-- Accounts that exist at the release (decided 2026-10-26): a user whose sign-up code went by e-mail, or whose e-mail came from a confirmed contact change, has it proven; every other e-mail (a WhatsApp sign-up's) is unproven. The migration only fills `email_proven_at`, changes no stored e-mail, phone, or `confirmed_at`, and runs only after the user approves it.
+- Accounts that exist at the release (decided 2026-10-26): a user whose sign-up code went by e-mail, or whose e-mail came from a confirmed contact change, has it proven; every other e-mail (a WhatsApp sign-up's) is unproven. The migration only fills `email_proven_at`, changes no stored e-mail, phone, or `confirmed_at`, and runs only after the user approves it. `party` keeps no record of how an e-mail was proven, so the fill (`20261027120100_fill_user_email_proven_at`, apart from the column's migration) reads `audit.change_records`, the only place it survives: the user's last `auth.login_code.attempt` of purpose `sign_up` up to `confirmed_at` went by `email` to the current e-mail, or a `party.user.change_contact` set the current e-mail; `email_proven_at` takes the latest such time. It does nothing when the audit table doesn't exist. Reading another module's table breaks the boundary rule once, for this fill only.
 - An e-mail sign-up's phone isn't proven either; decided 2026-10-26 that it will follow the same rule (slice 4), not built yet.
 
 ### ContactChange
@@ -114,7 +116,7 @@ A user's e-mail or phone changes only after the user confirms a code sent to the
    - otherwise: it sets the user's e-mail or phone to the destination (for an e-mail, also `email_proven_at`) and deletes the pending change, in one transaction.
 
 - A user without e-mail adds one the same way (`{ "email": ... }`): there is no current e-mail, so never `contact_unchanged`. There is no way to remove an e-mail.
-- A user proves their current unproven e-mail the same way, with that e-mail (`{ "email": <current> }`): it never answers `contact_unchanged`, the code goes to it, and applying the change sets `email_proven_at` (step 4), ending the user's other sessions as any contact change. Proposed route; `backend-dev` may choose another with the same outcome (AC-14 of `docs/product/features/accounts-without-email.md`).
+- A user proves their current unproven e-mail the same way, with that e-mail (`{ "email": <current> }`): it never answers `contact_unchanged`, the code goes to it, and applying the change sets `email_proven_at` (step 4), ending the user's other sessions as any contact change. Built on this route (AC-14 of `docs/product/features/accounts-without-email.md`).
 - A pending change has no expiry of its own: it is applied only with a valid code, which `auth` expires after 10 minutes. For a new code, the user asks for the change again, within `auth`'s limits per destination.
 - A pending change doesn't reserve the contact: sign-up and other users' changes check only the users' contacts.
 - Pending changes are deleted with the user's purge.
@@ -126,5 +128,5 @@ All tables live in the `party` schema (see Migrations in `backend/docs/database.
 
 | Table | Description |
 |---|---|
-| `party.users` | users; `email` is nullable (it was `NOT NULL` until accounts without e-mail; dropping the constraint only widens it), and its unique index lets several users have none; `replacements` is a `TIMESTAMPTZ[]`, empty by default |
+| `party.users` | users; `email` is nullable (it was `NOT NULL` until accounts without e-mail; dropping the constraint only widens it), and its unique index lets several users have none; `email_proven_at` (`TIMESTAMPTZ`) and `confirmation_channel` (`TEXT`, `email` or `whatsapp`) are nullable; the unique index on `document` covers only confirmed users not removed (`users_confirmed_document_key`, which replaced `users_document_key` with the claims); `replacements` is a `TIMESTAMPTZ[]`, empty by default |
 | `party.contact_changes` | pending contact changes; unique `(user_id, channel)`, so a new request replaces the pending one (an upsert); `user_id` references `party.users` with `ON DELETE CASCADE`, so purging a user deletes their pending changes |

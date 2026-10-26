@@ -1,21 +1,23 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
-use shared_kernel::value_objects::{Document, Email, Phone};
+use shared_kernel::value_objects::{Channel, Document, Email, Phone};
 use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::company_repository::write_companies;
 use super::{INBOX, corrupt};
-use crate::application::repositories::traits::user_repository::{TakenFields, UserRepository};
+use crate::application::repositories::traits::user_repository::{
+    Purge, TakenFields, UserRepository,
+};
 use crate::enterprise::entities::company::Company;
 use crate::enterprise::entities::user::{User, UserRecord};
 use crate::enterprise::value_objects::contact::Contact;
 
 macro_rules! select_users {
     () => {
-        "SELECT id, name, email, phone, document, confirmed_at, created_at, deleted_at, replacements FROM party.users"
+        "SELECT id, name, email, email_proven_at, phone, document, confirmation_channel, confirmed_at, created_at, deleted_at, replacements FROM party.users"
     };
 }
 
@@ -24,8 +26,10 @@ struct UserRow {
     id: Uuid,
     name: String,
     email: Option<String>,
+    email_proven_at: Option<DateTime<Utc>>,
     phone: String,
     document: String,
+    confirmation_channel: Option<String>,
     confirmed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -43,8 +47,14 @@ impl UserRow {
                 .map(Email::new)
                 .transpose()
                 .map_err(corrupt)?,
+            email_proven_at: self.email_proven_at,
             phone: Phone::new(&self.phone).map_err(corrupt)?,
             document: Document::new(&self.document).map_err(corrupt)?,
+            confirmation_channel: self
+                .confirmation_channel
+                .map(|channel| channel.parse::<Channel>())
+                .transpose()
+                .map_err(corrupt)?,
             confirmed_at: self.confirmed_at,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
@@ -64,11 +74,23 @@ impl PgUserRepository {
     }
 }
 
+async fn lock_document(
+    conn: &mut PgConnection,
+    document: &Document,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('party.users.document'), hashtext($1))")
+        .bind(document.as_str())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 async fn insert_user(conn: &mut PgConnection, user: &User) -> Result<(), RepositoryError> {
     sqlx::query(
         "INSERT INTO party.users
-           (id, name, email, phone, document, confirmed_at, created_at, deleted_at, replacements)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+           (id, name, email, phone, document, confirmed_at, created_at, deleted_at, replacements,
+            email_proven_at, confirmation_channel)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(user.id())
     .bind(user.name())
@@ -79,6 +101,8 @@ async fn insert_user(conn: &mut PgConnection, user: &User) -> Result<(), Reposit
     .bind(user.created_at())
     .bind(user.deleted_at())
     .bind(user.replacements())
+    .bind(user.email_proven_at())
+    .bind(user.confirmation_channel().map(|channel| channel.as_str()))
     .execute(conn)
     .await?;
     Ok(())
@@ -130,16 +154,17 @@ impl UserRepository for PgUserRepository {
         row.map(UserRow::into_user).transpose()
     }
 
-    async fn find_by_document(&self, document: &Document) -> Result<Option<User>, RepositoryError> {
+    async fn list_by_document(&self, document: &Document) -> Result<Vec<User>, RepositoryError> {
         sqlx::query_as::<_, UserRow>(concat!(
             select_users!(),
-            " WHERE document = $1 AND deleted_at IS NULL"
+            " WHERE document = $1 AND deleted_at IS NULL ORDER BY created_at, id"
         ))
         .bind(document.as_str())
-        .fetch_optional(&self.pool)
+        .fetch_all(&self.pool)
         .await?
+        .into_iter()
         .map(UserRow::into_user)
-        .transpose()
+        .collect()
     }
 
     async fn find_taken(
@@ -147,20 +172,19 @@ impl UserRepository for PgUserRepository {
         email: Option<&Email>,
         phone: &Phone,
         document: &Document,
-        except: Option<Uuid>,
     ) -> Result<TakenFields, RepositoryError> {
-        let (email, phone, document): (bool, bool, bool) = sqlx::query_as(
+        let (email, phone, document, pending_document): (bool, bool, bool, bool) = sqlx::query_as(
             "SELECT COALESCE(bool_or(email = $1), false),
-                    COALESCE(bool_or(phone = $2), false),
-                    COALESCE(bool_or(document = $3), false)
-             FROM party.users
-             WHERE deleted_at IS NULL AND id IS DISTINCT FROM $4
-               AND (email = $1 OR phone = $2 OR document = $3)",
+                        COALESCE(bool_or(phone = $2), false),
+                        COALESCE(bool_or(document = $3 AND confirmed_at IS NOT NULL), false),
+                        COALESCE(bool_or(document = $3 AND confirmed_at IS NULL), false)
+                 FROM party.users
+                 WHERE deleted_at IS NULL
+                   AND (email = $1 OR phone = $2 OR document = $3)",
         )
         .bind(email.map(Email::as_str))
         .bind(phone.as_str())
         .bind(document.as_str())
-        .bind(except)
         .fetch_one(&self.pool)
         .await?;
 
@@ -168,6 +192,7 @@ impl UserRepository for PgUserRepository {
             email,
             phone,
             document,
+            pending_document,
         })
     }
 
@@ -195,31 +220,17 @@ impl UserRepository for PgUserRepository {
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        insert_user(&mut tx, user).await?;
-        outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
-    async fn replace_unconfirmed(
-        &self,
-        replaced: &User,
-        purge: &ActionPerformed,
-        purged: &[EventEnvelope],
-        user: &User,
-        action: &ActionPerformed,
-        events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        let deleted = sqlx::query(
-            "DELETE FROM party.users
-             WHERE id = $1 AND confirmed_at IS NULL AND deleted_at IS NULL",
+        lock_document(&mut tx, user.document()).await?;
+        let confirmed: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM party.users
+             WHERE document = $1 AND deleted_at IS NULL AND confirmed_at IS NOT NULL)",
         )
-        .bind(replaced.id())
-        .execute(&mut *tx)
+        .bind(user.document().as_str())
+        .fetch_one(&mut *tx)
         .await?;
-        unchanged(deleted.rows_affected())?;
-        outbox::enqueue(&mut tx, purge, purged).await?;
+        if confirmed {
+            return Err(RepositoryError::Conflict("party.users".to_string()));
+        }
         insert_user(&mut tx, user).await?;
         outbox::enqueue(&mut tx, action, events).await?;
         tx.commit().await?;
@@ -245,26 +256,55 @@ impl UserRepository for PgUserRepository {
         user: &User,
         action: &ActionPerformed,
         entry: &InboxEntry,
+        purges: &[Purge],
     ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(false);
         }
 
-        let updated = sqlx::query(
-            "UPDATE party.users SET confirmed_at = $2
-             WHERE id = $1 AND confirmed_at IS NULL AND deleted_at IS NULL",
+        lock_document(&mut tx, user.document()).await?;
+        let held: Vec<(Uuid, bool)> = sqlx::query_as(
+            "SELECT id, confirmed_at IS NOT NULL FROM party.users
+             WHERE document = $1 AND deleted_at IS NULL
+             ORDER BY id
+             FOR UPDATE",
         )
-        .bind(user.id())
-        .bind(user.confirmed_at())
-        .execute(&mut *tx)
+        .bind(user.document().as_str())
+        .fetch_all(&mut *tx)
         .await?;
-        let confirmed = updated.rows_affected() == 1;
-        if confirmed {
-            outbox::enqueue(&mut tx, action, &[]).await?;
+        if !held.contains(&(user.id(), false)) {
+            tx.commit().await?;
+            return Ok(false);
+        }
+        let mut others: Vec<Uuid> = held
+            .iter()
+            .map(|(id, _)| *id)
+            .filter(|id| *id != user.id())
+            .collect();
+        let mut purged: Vec<Uuid> = purges.iter().map(|purge| purge.user_id).collect();
+        others.sort();
+        purged.sort();
+        if others != purged || held.iter().any(|(_, confirmed)| *confirmed) {
+            return Err(RepositoryError::Conflict("party.users".to_string()));
+        }
+
+        sqlx::query("UPDATE party.users SET confirmed_at = $2, email_proven_at = $3 WHERE id = $1")
+            .bind(user.id())
+            .bind(user.confirmed_at())
+            .bind(user.email_proven_at())
+            .execute(&mut *tx)
+            .await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        sqlx::query("DELETE FROM party.users WHERE id = ANY($1)")
+            .bind(&purged)
+            .execute(&mut *tx)
+            .await?;
+        for purge in purges {
+            outbox::enqueue(&mut tx, &purge.action, &purge.events).await?;
         }
         tx.commit().await?;
-        Ok(confirmed)
+        Ok(true)
     }
 
     async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError> {
@@ -344,7 +384,8 @@ mod tests {
     use super::*;
     use crate::application::repositories::traits::company_repository::CompanyRepository;
     use crate::application::usecases::fixtures::{
-        ana, anonymous, bruno, company_owned_by, unconfirmed_user, unconfirmed_user_without_email,
+        ana, anonymous, bruno, company_owned_by, confirmed_user, unconfirmed_user,
+        unconfirmed_user_without_email,
     };
     use crate::enterprise::value_objects::member::role::Role;
     use crate::infra::database::company_repository::PgCompanyRepository;
@@ -413,7 +454,7 @@ mod tests {
             .unwrap();
 
         let taken = repository
-            .find_taken(ana.email(), bruno.phone(), bruno.document(), None)
+            .find_taken(ana.email(), bruno.phone(), bruno.document())
             .await
             .unwrap();
 
@@ -421,8 +462,7 @@ mod tests {
             taken,
             TakenFields {
                 email: true,
-                phone: false,
-                document: false
+                ..TakenFields::default()
             }
         );
         assert!(repository.find_by_id(bruno.id()).await.unwrap().is_none());
@@ -461,7 +501,6 @@ mod tests {
                 None,
                 &Phone::new("+5514977777777").unwrap(),
                 &Document::new("12345678909").unwrap(),
-                None,
             )
             .await
             .unwrap();
@@ -470,139 +509,379 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn find_taken_ignores_the_user_to_replace(pool: PgPool) {
+    async fn find_taken_tells_a_confirmed_document_from_a_pending_one(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgUserRepository::new(pool);
         let pending = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
+        let confirmed = bruno();
         registered(&repository, &pending).await;
+        registered(&repository, &confirmed).await;
+        let phone = Phone::new("+5514977777777").unwrap();
 
-        let ignoring = repository
-            .find_taken(
-                pending.email(),
-                pending.phone(),
-                pending.document(),
-                Some(pending.id()),
-            )
+        let claimed = repository
+            .find_taken(None, &phone, pending.document())
             .await
             .unwrap();
-        let counting = repository
-            .find_taken(pending.email(), pending.phone(), pending.document(), None)
+        let taken = repository
+            .find_taken(None, &phone, confirmed.document())
             .await
             .unwrap();
 
-        assert_eq!(ignoring, TakenFields::default());
         assert_eq!(
-            counting,
+            claimed,
             TakenFields {
-                email: true,
-                phone: true,
-                document: true
+                pending_document: true,
+                ..TakenFields::default()
+            }
+        );
+        assert_eq!(
+            taken,
+            TakenFields {
+                document: true,
+                ..TakenFields::default()
             }
         );
     }
 
     #[sqlx::test(migrations = false)]
-    async fn finds_a_user_by_document(pool: PgPool) {
+    async fn lists_the_users_of_a_document(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgUserRepository::new(pool);
-        let user = ana();
-        registered(&repository, &user).await;
+        let first = unconfirmed_user_without_email("José", "+5514999999998", "52998224725");
+        let second = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+        registered(&repository, &first).await;
+        registered(&repository, &second).await;
+        registered(&repository, &bruno()).await;
 
-        let found = repository.find_by_document(user.document()).await.unwrap();
-        let other = repository
-            .find_by_document(&Document::new("11144477735").unwrap())
+        let listed = repository.list_by_document(first.document()).await.unwrap();
+
+        assert_eq!(listed, [first, second]);
+    }
+
+    fn entry() -> InboxEntry {
+        InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "party.UserConfirmed",
+        }
+    }
+
+    fn purge_of(user: &User) -> Purge {
+        Purge {
+            user_id: user.id(),
+            action: action(user),
+            events: vec![EventEnvelope::new(
+                &anonymous(),
+                &UserPurged { user_id: user.id() },
+            )],
+        }
+    }
+
+    async fn count_users(pool: &PgPool, user: &User) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM party.users WHERE id = $1")
+            .bind(user.id())
+            .fetch_one(pool)
             .await
-            .unwrap();
-
-        assert_eq!(found.map(|found| found.id()), Some(user.id()));
-        assert!(other.is_none());
+            .unwrap()
     }
 
     #[sqlx::test(migrations = false)]
-    async fn ac9a_replace_unconfirmed_purges_the_old_user_and_registers_the_new_one(pool: PgPool) {
+    async fn ac9a_confirm_purges_the_other_pending_users_of_the_document(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgUserRepository::new(pool.clone());
         let wrong = unconfirmed_user_without_email("José", "+5514999999998", "52998224725");
-        registered(&repository, &wrong).await;
         let mut user = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
-        user.replace(&wrong);
-        let purged = EventEnvelope::new(
-            &anonymous(),
-            &UserPurged {
-                user_id: wrong.id(),
-            },
-        );
-        let registered_event = EventEnvelope::new(
-            &anonymous(),
-            &UserRegistered {
-                user_id: user.id(),
-                email: None,
-                phone: user.phone().as_str().to_string(),
-                confirmation_channel: Channel::WhatsApp,
-            },
-        );
+        registered(&repository, &wrong).await;
+        registered(&repository, &user).await;
+        user.confirm(Utc::now(), None);
         let before = outbox_types(&pool).await.len();
 
-        repository
-            .replace_unconfirmed(
-                &wrong,
-                &action(&wrong),
-                &[purged],
-                &user,
-                &action(&user),
-                &[registered_event],
-            )
-            .await
-            .unwrap();
-
-        assert!(repository.find_by_id(wrong.id()).await.unwrap().is_none());
-        assert_eq!(
-            repository.find_by_id(user.id()).await.unwrap(),
-            Some(user.clone())
+        assert!(
+            repository
+                .confirm(&user, &action(&user), &entry(), &[purge_of(&wrong)])
+                .await
+                .unwrap()
         );
-        assert_eq!(user.replacements(), [user.created_at()]);
-        let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM party.users WHERE id = $1")
-            .bind(wrong.id())
-            .fetch_one(&pool)
+
+        assert_eq!(count_users(&pool, &wrong).await, 0);
+        assert!(
+            repository
+                .find_by_id(user.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_confirmed()
+        );
+        let added = outbox_types(&pool).await[before..].to_vec();
+        assert_eq!(added, ["ActionPerformed", "ActionPerformed", "UserPurged"]);
+    }
+
+    async fn hold_document_lock(
+        pool: &PgPool,
+        document: &str,
+    ) -> sqlx::Transaction<'static, sqlx::Postgres> {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('party.users.document'), hashtext($1))")
+            .bind(document)
+            .execute(&mut *tx)
             .await
             .unwrap();
-        assert_eq!(rows, 0);
-        let mut added = outbox_types(&pool).await;
-        added.retain(|kind| kind != "ActionPerformed");
-        assert_eq!(added, ["UserPurged", "UserRegistered"]);
-        assert_eq!(outbox_types(&pool).await.len(), before + 4);
+        tx
     }
 
     #[sqlx::test(migrations = false)]
-    async fn ac9a_replace_unconfirmed_never_touches_a_confirmed_user(pool: PgPool) {
+    async fn l2_a_claim_registered_while_the_document_is_confirmed_is_refused(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgUserRepository::new(pool.clone());
-        let confirmed = ana();
-        registered(&repository, &confirmed).await;
-        let user = unconfirmed_user_without_email("Ana", "+5514911111111", "52998224725");
+        let pedro = unconfirmed_user_without_email("Pedro", "+5514988888888", "52998224725");
+        registered(&repository, &pedro).await;
+        let mut confirming = hold_document_lock(&pool, "52998224725").await;
+        let claim = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+        let register = tokio::spawn({
+            let repository = PgUserRepository::new(pool.clone());
+            let claim = claim.clone();
+            async move { repository.register(&claim, &action(&claim), &[]).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!register.is_finished());
+
+        sqlx::query("UPDATE party.users SET confirmed_at = now() WHERE id = $1")
+            .bind(pedro.id())
+            .execute(&mut *confirming)
+            .await
+            .unwrap();
+        confirming.commit().await.unwrap();
+
+        assert!(matches!(
+            register.await.unwrap(),
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert_eq!(count_users(&pool, &claim).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn l2_a_confirm_waits_for_a_claim_being_registered_and_then_refuses(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgUserRepository::new(pool.clone());
+        let mut jose = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+        registered(&repository, &jose).await;
+        let mut registering = hold_document_lock(&pool, "52998224725").await;
+        let claim = unconfirmed_user_without_email("Pedro", "+5514988888888", "52998224725");
+        insert_user(&mut registering, &claim).await.unwrap();
+        jose.confirm(Utc::now(), None);
+        let confirm = tokio::spawn({
+            let repository = PgUserRepository::new(pool.clone());
+            let jose = jose.clone();
+            async move {
+                repository
+                    .confirm(&jose, &action(&jose), &entry(), &[])
+                    .await
+            }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!confirm.is_finished());
+
+        registering.commit().await.unwrap();
+
+        assert!(matches!(
+            confirm.await.unwrap(),
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert!(
+            !repository
+                .find_by_id(jose.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_confirmed()
+        );
+        assert_eq!(count_users(&pool, &claim).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn stores_the_confirmation_channel_and_the_proof_of_the_email(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgUserRepository::new(pool.clone());
+        let mut user = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
+        registered(&repository, &user).await;
+        user.confirm(Utc::now(), Some(Channel::Email));
+
+        repository
+            .confirm(&user, &action(&user), &entry(), &[])
+            .await
+            .unwrap();
+
+        let stored = repository.find_by_id(user.id()).await.unwrap().unwrap();
+        assert_eq!(stored.confirmation_channel(), Some(Channel::Email));
+        assert!(stored.email_proven_at().is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac9b_confirm_refuses_when_the_pending_users_changed(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgUserRepository::new(pool.clone());
+        let pedro = unconfirmed_user_without_email("Pedro", "+5514988888888", "52998224725");
+        let late = unconfirmed_user_without_email("Pedro", "+5514977777777", "52998224725");
+        let mut jose = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+        registered(&repository, &pedro).await;
+        registered(&repository, &jose).await;
+        registered(&repository, &late).await;
+        jose.confirm(Utc::now(), None);
         let before = outbox_types(&pool).await;
 
         let result = repository
-            .replace_unconfirmed(
-                &confirmed,
-                &action(&confirmed),
-                &[],
-                &user,
-                &action(&user),
-                &[],
-            )
+            .confirm(&jose, &action(&jose), &entry(), &[purge_of(&pedro)])
+            .await;
+
+        assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+        assert_eq!(count_users(&pool, &pedro).await, 1);
+        assert!(
+            !repository
+                .find_by_id(jose.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_confirmed()
+        );
+        assert_eq!(outbox_types(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac9b_confirm_refuses_when_another_user_confirmed_the_document(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgUserRepository::new(pool.clone());
+        let pedro = confirmed_user(
+            "Pedro",
+            "pedro@example.com",
+            "+5514988888888",
+            "52998224725",
+        );
+        let mut jose = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+        registered(&repository, &pedro).await;
+        insert_user(&mut pool.acquire().await.unwrap(), &jose)
+            .await
+            .unwrap();
+        jose.confirm(Utc::now(), None);
+
+        let result = repository
+            .confirm(&jose, &action(&jose), &entry(), &[])
             .await;
 
         assert!(matches!(result, Err(RepositoryError::Conflict(_))));
         assert!(
-            repository
-                .find_by_id(confirmed.id())
+            !repository
+                .find_by_id(jose.id())
                 .await
                 .unwrap()
-                .is_some()
+                .unwrap()
+                .is_confirmed()
         );
-        assert!(repository.find_by_id(user.id()).await.unwrap().is_none());
-        assert_eq!(outbox_types(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac9b_two_confirmations_at_the_same_time_leave_one_user_with_the_document(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgUserRepository::new(pool.clone());
+        for round in 0..10 {
+            let document = ["52998224725", "11144477735"][round % 2];
+            let mut jose = unconfirmed_user_without_email("José", "+5514999999999", document);
+            let mut pedro = unconfirmed_user_without_email("Pedro", "+5514988888888", document);
+            registered(&repository, &jose).await;
+            registered(&repository, &pedro).await;
+            jose.confirm(Utc::now(), None);
+            pedro.confirm(Utc::now(), None);
+
+            let (jose_action, pedro_action) = (action(&jose), action(&pedro));
+            let (jose_entry, pedro_entry) = (entry(), entry());
+            let (purge_pedro, purge_jose) = ([purge_of(&pedro)], [purge_of(&jose)]);
+            let (first, second) = tokio::join!(
+                repository.confirm(&jose, &jose_action, &jose_entry, &purge_pedro),
+                repository.confirm(&pedro, &pedro_action, &pedro_entry, &purge_jose),
+            );
+
+            let (first, second) = (first.unwrap(), second.unwrap());
+            assert!(first != second, "round {round}");
+            let left = repository.list_by_document(jose.document()).await.unwrap();
+            assert_eq!(left.len(), 1, "round {round}");
+            assert!(left[0].is_confirmed(), "round {round}");
+            sqlx::query("DELETE FROM party.users")
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    }
+
+    const BEFORE_CONFIRMED_DOCUMENT: i64 = 20261026120000;
+
+    #[sqlx::test(migrations = false)]
+    async fn ac9a_the_document_index_migration_keeps_every_row_and_lets_claims_coexist(
+        pool: PgPool,
+    ) {
+        let migrator = sqlx::migrate!();
+        migrator
+            .run_to(BEFORE_CONFIRMED_DOCUMENT, &pool)
+            .await
+            .unwrap();
+        let insert =
+            "INSERT INTO party.users (id, name, email, phone, document, confirmed_at, created_at)
+                      VALUES ($1, $2, $3, $4, '52998224725', $5, now())";
+        let user = |name: &str, email: Option<&str>, phone: &str, confirmed: bool| {
+            sqlx::query(insert)
+                .bind(Uuid::now_v7())
+                .bind(name.to_string())
+                .bind(email.map(str::to_string))
+                .bind(phone.to_string())
+                .bind(confirmed.then(Utc::now))
+        };
+        user("José", None, "+5514999999998", false)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let snapshot = "SELECT string_agg(concat_ws('|', id, name, email, phone, document, confirmed_at, created_at, deleted_at, replacements), ',' ORDER BY id) FROM party.users";
+        let before: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+
+        migrator.run(&pool).await.unwrap();
+
+        let after: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+        assert_eq!(after, before);
+        user("José", None, "+5514999999999", false)
+            .execute(&pool)
+            .await
+            .unwrap();
+        user("Ana", Some("ana@example.com"), "+5514911111111", true)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            user("Outra", Some("outra@example.com"), "+5514922222222", true)
+                .execute(&pool)
+                .await
+                .is_err()
+        );
+
+        assert!(
+            migrator
+                .undo(&pool, BEFORE_CONFIRMED_DOCUMENT)
+                .await
+                .is_err()
+        );
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM party.users")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(kept, 3);
+
+        sqlx::query("DELETE FROM party.users WHERE phone <> '+5514999999998'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        migrator
+            .undo(&pool, BEFORE_CONFIRMED_DOCUMENT)
+            .await
+            .unwrap();
+        let undone: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+        assert_eq!(undone, before);
     }
 
     const BEFORE_OPTIONAL_EMAIL: i64 = 20261017201232;
@@ -711,7 +990,7 @@ mod tests {
         let repository = PgUserRepository::new(pool.clone());
         let mut user = unconfirmed_user("Ana", "ana@example.com", "+5514999999999", "52998224725");
         registered(&repository, &user).await;
-        user.confirm(Utc::now());
+        user.confirm(Utc::now(), None);
         let entry = InboxEntry {
             event_id: Uuid::now_v7(),
             subscriber: "party.UserConfirmed",
@@ -719,13 +998,13 @@ mod tests {
 
         assert!(
             repository
-                .confirm(&user, &action(&user), &entry)
+                .confirm(&user, &action(&user), &entry, &[])
                 .await
                 .unwrap()
         );
         assert!(
             !repository
-                .confirm(&user, &action(&user), &entry)
+                .confirm(&user, &action(&user), &entry, &[])
                 .await
                 .unwrap()
         );

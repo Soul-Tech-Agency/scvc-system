@@ -84,8 +84,10 @@ pub fn directory_user(email: &str, phone: &str, confirmed: bool) -> DirectoryUse
     DirectoryUser {
         id: Uuid::now_v7(),
         email: Some(Email::new(email).unwrap()),
+        email_proven: confirmed,
         phone: Phone::new(phone).unwrap(),
         confirmed,
+        confirmation_channel: Some(Channel::Email),
     }
 }
 

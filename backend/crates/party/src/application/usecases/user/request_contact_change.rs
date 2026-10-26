@@ -56,14 +56,15 @@ impl RequestContactChangeUseCase {
             .find_by_id(user_id)
             .await?
             .ok_or(UseCaseError::NotFound("user"))?;
-        if user.has_contact(&contact) {
+        let proves_email = matches!(contact, Contact::Email(_)) && user.email_proven_at().is_none();
+        if user.has_contact(&contact) && !proves_email {
             return Err(rule("contact_unchanged", "Este já é o seu contato atual.").into());
         }
         if self
             .user_repository
             .find_by_contact(&contact)
             .await?
-            .is_some()
+            .is_some_and(|holder| holder.id() != user.id())
         {
             return Err(rule(
                 "contact_in_use",
@@ -263,6 +264,36 @@ mod tests {
         assert!(setup.changes.all().is_empty());
         assert!(setup.changes.events().is_empty());
         assert!(setup.changes.actions().is_empty());
+    }
+
+    fn unproven() -> User {
+        let mut user = crate::application::usecases::fixtures::unconfirmed_user(
+            "José",
+            "jose@exemplo.com",
+            "+5514999999999",
+            "52998224725",
+        );
+        user.confirm(chrono::Utc::now(), Some(Channel::WhatsApp));
+        user
+    }
+
+    #[tokio::test]
+    async fn ac14_the_current_unproven_email_gets_a_code_to_prove_it() {
+        let user = unproven();
+        let setup = setup(vec![user.clone()]);
+
+        let change = setup
+            .usecase
+            .handle(&user_caller(user.id()), email("JOSE@exemplo.com"))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(change.channel(), Channel::Email);
+        assert_eq!(change.destination(), "jose@exemplo.com");
+        assert_eq!(setup.users.stored(user.id()), Some(user));
+        let event: ContactChangeRequested = decode(&setup.changes.events()[0]);
+        assert_eq!(event.destination, "jose@exemplo.com");
     }
 
     #[tokio::test]

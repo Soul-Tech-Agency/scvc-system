@@ -7,6 +7,9 @@ pub mod payment_account_repository;
 pub mod queries;
 pub mod user_repository;
 
+#[cfg(test)]
+mod migration_tests;
+
 use shared_kernel::value_objects::{Email, Permission};
 use shared_kernel::{DomainError, RepositoryError};
 
@@ -63,8 +66,8 @@ mod tests {
     use crate::application::repositories::traits::partner_repository::PartnerRepository;
     use crate::application::repositories::traits::user_repository::UserRepository;
     use crate::application::usecases::fixtures::{
-        ana, anonymous, bruno, catalog, company_owned_by, owner_of, partner, permissions,
-        unconfirmed_user,
+        ana, anonymous, bruno, catalog, company_owned_by, confirmed_user, owner_of, partner,
+        permissions, unconfirmed_user,
     };
     use crate::application::usecases::member::register::{
         RegisterMemberRequest, RegisterMemberUseCase,
@@ -236,7 +239,7 @@ mod tests {
             "+5514999999999",
             "11144477735",
         );
-        let same_document = unconfirmed_user(
+        let same_document = confirmed_user(
             "Outra",
             "outra@example.com",
             "+5514911111111",

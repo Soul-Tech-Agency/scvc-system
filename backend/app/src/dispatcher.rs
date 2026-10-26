@@ -818,7 +818,10 @@ mod tests {
         let user_id = insert_unconfirmed_user(&pool).await;
         let event = EventEnvelope::new(
             &Caller::system(None),
-            &shared_kernel::events::UserConfirmed { user_id },
+            &shared_kernel::events::UserConfirmed {
+                user_id,
+                channel: None,
+            },
         );
         let occurred_at = event.occurred_at;
         let id = publish(&pool, event).await;
@@ -846,7 +849,10 @@ mod tests {
         let user_id = insert_unconfirmed_user(&pool).await;
         let event = EventEnvelope::new(
             &Caller::system(None),
-            &shared_kernel::events::UserConfirmed { user_id },
+            &shared_kernel::events::UserConfirmed {
+                user_id,
+                channel: None,
+            },
         );
         let dispatcher = Dispatcher::new(pool.clone(), party::subscribers(pool.clone()));
 
@@ -854,7 +860,10 @@ mod tests {
         dispatcher.dispatch_batch().await.unwrap();
         let later = EventEnvelope::new(
             &Caller::system(None),
-            &shared_kernel::events::UserConfirmed { user_id },
+            &shared_kernel::events::UserConfirmed {
+                user_id,
+                channel: None,
+            },
         );
         assert_ne!(later.id, event.id);
         publish(&pool, later).await;

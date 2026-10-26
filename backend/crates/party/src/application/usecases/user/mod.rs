@@ -34,6 +34,7 @@ fn user_json(user: &User) -> serde_json::Value {
         "id": user.id(),
         "name": user.name(),
         "email": user.email().map(Email::as_str),
+        "email_proven_at": user.email_proven_at(),
         "phone": user.phone().as_str(),
         "document": user.document().as_str(),
         "confirmed_at": user.confirmed_at(),
