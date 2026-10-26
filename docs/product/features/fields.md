@@ -69,14 +69,14 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 ### Slice 1: propriedades, talhões, plantios, the safra's type
 
 - **AC-1** Given a farm, when the manager registers "Talhão A" in the propriedade "Paraúna" typing 100 alqueires paulistas, then it is kept as 2.420.000 m², and the screens show "242,00 ha · 100,00 alq. paulista · 50,00 alq. mineiro"; typing 242 ha or 50 alqueires mineiros keeps the same area. Every area input opens in alqueire paulista and can be switched to ha or alqueire mineiro; storage stays in hectares (m²) ([Area](../../../backend/crates/farming/docs/fields-and-plantings.md#area)).
-- **AC-2** Given an area of zero or below, then 422 `invalid` on `area_m2` ("Informe a área do talhão."); a name empty, with a control character, or past 200 characters is 422 `invalid` ([Errors](../../../backend/crates/farming/docs/fields-and-plantings.md#errors)).
+- **AC-2** Given an area of zero or below, then 422 `invalid` on `area_m2` ("Informe a área do talhão."); names of propriedades and talhões are case-sensitive ("Talhão A" and "talhão a" are different); a name empty, with a control character, or past 200 characters is 422 `invalid` ([Errors](../../../backend/crates/farming/docs/fields-and-plantings.md#errors)).
 - **AC-3** Given "Talhão A" in Paraúna, when another talhão of Paraúna gets that name, then 409 `field_name_in_use`; a "Talhão A" in another propriedade, or without one, is accepted ([Field](../../../backend/crates/farming/docs/fields-and-plantings.md#field)).
 - **AC-4** Given a grain merchant company, then the menu has no Lavoura, and `farming`'s routes answer 404 ([Company kinds](../../../backend/crates/farming/CLAUDE.md#company-kinds)).
 - **AC-5** Given the farm's safras "Milho verão 2025/26" (1ª safra, 01/09/2025 to 31/07/2026) and "Milho safrinha 2026" (2ª safra, 01/01/2026 to 31/08/2026), then both are kept although their periods cross; another corn safra of the 2ª safra crossing "Milho safrinha 2026" answers 422 `harvest_overlap` ("O período se sobrepõe ao da safra Milho safrinha 2026, da mesma cultura e do mesmo tipo."); safras without a type keep the old rule among themselves ([inventory, Harvest](../../../backend/crates/inventory/docs/products-and-harvests.md#harvest)).
 - **AC-6** Given Talhão A and the safras "Soja 2025/26" and "Milho safrinha 2026", when the manager adds both plantios, then Talhão A shows both, each with its crop and type (from the safra) and a planted area that starts as the talhão's and may be lower; a higher one answers 422 `invalid` ("A área plantada não pode passar da área do talhão.") ([Planting](../../../backend/crates/farming/docs/fields-and-plantings.md#planting)).
 - **AC-7** Given Talhão A already in "Soja 2025/26", when another plantio of it in that safra is added, then 409 `planting_exists` ("O talhão já tem plantio nesta safra.").
 - **AC-8** Given a plantio, when the talhão's area changes, then the plantio keeps its planted area, and so do its figures ([Planting](../../../backend/crates/farming/docs/fields-and-plantings.md#planting)).
-- **AC-9** Given a talhão with plantios, when it is removed, then it leaves the lists, its history stays, and its plantios take no new application or colheita (422 `field_removed`); a plantio with applications, colheitas, or `finance` expenses can't be removed (422 `planting_in_use`) ([Usecases](../../../backend/crates/farming/docs/fields-and-plantings.md#usecases)).
+- **AC-9** Given a talhão with plantios, when it is removed, then it leaves the lists, its history stays, and its plantios take no new application or colheita (422 `field_removed`); a plantio with applications, colheitas, or `finance` expenses can't be removed (422 `planting_in_use`); a new plantio on the removed talhão answers 422 `field_removed`, and the plantio list keeps showing the removed talhão's plantios ([Usecases](../../../backend/crates/farming/docs/fields-and-plantings.md#usecases)).
 
 ### Slice 2: aplicações and the talhão's cost
 
@@ -127,7 +127,7 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 
 ## Open questions
 
-None.
+- **Slice 1, dangling planting after purge.** In slice 1, `planting_in_use` looks only at `finance` expenses (applications and colheitas join it in slices 2 and 4). A plantio whose only expense was removed can be purged, leaving that removed title or transaction with a `planting_id` that no longer exists (`planting_name` null). Recommendation: accept; the expense is already removed and its history keeps the amount. Awaiting the user.
 
 ## Notes for the team
 
