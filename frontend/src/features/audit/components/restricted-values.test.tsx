@@ -401,7 +401,7 @@ describe("ChangeRecordsPage with restricted values", () => {
 describe("contrast of the restricted text", () => {
   const css = readFileSync(join(import.meta.dirname, "..", "..", "..", "app", "globals.css"), "utf8");
   const light = parseTokens(blockAfter(css, ":root {"));
-  const dark = parseTokens(blockAfter(blockAfter(css, "@media (prefers-color-scheme: dark) {"), ":root"));
+  const dark = parseTokens(blockAfter(blockAfter(css, "@media screen and (prefers-color-scheme: dark) {"), ":root"));
   const pairs = [
     ["foreground", "background"],
     ["foreground", "accent"],

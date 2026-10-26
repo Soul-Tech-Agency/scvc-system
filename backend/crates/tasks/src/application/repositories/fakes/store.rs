@@ -8,6 +8,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::area_repository::AreaRepository;
+use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
 use crate::application::repositories::traits::company_data_repository::{
     CompanyDataCounts, CompanyDataRepository,
 };
@@ -18,6 +19,7 @@ use crate::application::repositories::traits::sector_repository::{SectorFilter, 
 use crate::application::repositories::traits::task_repository::{TaskFilter, TaskRepository};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::enterprise::entities::area::Area;
+use crate::enterprise::entities::attachment::Attachment;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
@@ -33,6 +35,7 @@ pub struct FakeStore {
     sectors: Mutex<Vec<Sector>>,
     tasks: Mutex<Vec<Task>>,
     observations: Mutex<Vec<Observation>>,
+    attachments: Mutex<Vec<Attachment>>,
     sequences: Mutex<HashMap<Uuid, i64>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
@@ -70,6 +73,14 @@ impl FakeStore {
 
     pub fn add_observation(&self, observation: Observation) {
         self.observations.lock().unwrap().push(observation);
+    }
+
+    pub fn add_attachment(&self, attachment: Attachment) {
+        self.attachments.lock().unwrap().push(attachment);
+    }
+
+    pub fn attachments(&self) -> Vec<Attachment> {
+        self.attachments.lock().unwrap().clone()
     }
 
     pub fn area(&self, id: Uuid) -> Option<Area> {
@@ -612,6 +623,91 @@ impl TaskRepository for FakeStore {
 }
 
 #[async_trait]
+impl AttachmentRepository for FakeStore {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        observation_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Attachment>, RepositoryError> {
+        Ok(self.attachments().into_iter().find(|attachment| {
+            attachment.company_id() == company_id
+                && attachment.observation_id() == observation_id
+                && attachment.id() == id
+        }))
+    }
+
+    async fn of_observations(
+        &self,
+        company_id: Uuid,
+        observation_ids: &[Uuid],
+    ) -> Result<Vec<Attachment>, RepositoryError> {
+        let mut found: Vec<Attachment> = self
+            .attachments()
+            .into_iter()
+            .filter(|attachment| {
+                attachment.company_id() == company_id
+                    && observation_ids.contains(&attachment.observation_id())
+            })
+            .collect();
+        found.sort_by_key(|attachment| (attachment.uploaded_at(), attachment.id()));
+        Ok(found)
+    }
+
+    async fn is_saved(
+        &self,
+        company_id: Uuid,
+        observation_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(
+            AttachmentRepository::find(self, company_id, observation_id, id)
+                .await?
+                .is_some(),
+        )
+    }
+
+    async fn add(
+        &self,
+        attachment: &Attachment,
+        action: ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let mut attachments = self.attachments.lock().unwrap();
+        let taken = attachments
+            .iter()
+            .filter(|other| {
+                other.observation_id() == attachment.observation_id()
+                    && other.kind() == attachment.kind()
+                    && !other.is_removed()
+            })
+            .count();
+        if taken >= attachment.kind().limit() {
+            return Ok(false);
+        }
+        attachments.push(attachment.clone());
+        self.actions.lock().unwrap().push(action);
+        Ok(true)
+    }
+
+    async fn mark_removed(
+        &self,
+        attachment: &Attachment,
+        action: ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let mut attachments = self.attachments.lock().unwrap();
+        let Some(stored) = attachments
+            .iter_mut()
+            .find(|stored| stored.id() == attachment.id() && !stored.is_removed())
+        else {
+            return Ok(false);
+        };
+        *stored = attachment.clone();
+        self.actions.lock().unwrap().push(action);
+        Ok(true)
+    }
+}
+
+#[async_trait]
 impl ObservationRepository for FakeStore {
     async fn find(
         &self,
@@ -734,6 +830,12 @@ impl CompanyDataRepository for FakeStore {
                     .filter(|observation| observation.company_id() == company_id)
                     .count(),
             ),
+            attachments: count(
+                self.attachments()
+                    .iter()
+                    .filter(|attachment| attachment.company_id() == company_id)
+                    .count(),
+            ),
         })
     }
 
@@ -767,6 +869,10 @@ impl CompanyDataRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|observation| observation.company_id() != company_id);
+        self.attachments
+            .lock()
+            .unwrap()
+            .retain(|attachment| attachment.company_id() != company_id);
         self.sequences.lock().unwrap().remove(&company_id);
         self.actions.lock().unwrap().push(action.clone());
         Ok(true)

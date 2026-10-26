@@ -127,9 +127,9 @@ pub fn router(
         purchase_request::CancelBody,
         quote::RegisterQuoteBody,
         quote::UpdateQuoteBody,
-        settings::UpdateSettingsBody,
-        settings::SettingsData,
-        settings::SettingsBody,
+        settings::UpdateProcurementSettingsBody,
+        settings::ProcurementSettingsData,
+        settings::ProcurementSettingsBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "procurement", description = "The company's internal purchases: purchase requests, the stores' quotes, the store chosen, its approval, the purchase, and the approval setting"))

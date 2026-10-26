@@ -64,7 +64,7 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
     let slot = request.extensions().get::<RecordSlot>().cloned();
     let record = |company: RecordedCompany| {
         if let Some(slot) = &slot {
-            slot.fill(*caller.kind(), company);
+            slot.fill(&caller, company);
         }
     };
     if let Identity::Integration { company_id, .. } = &identity {

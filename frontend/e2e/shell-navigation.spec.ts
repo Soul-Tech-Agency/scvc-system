@@ -67,10 +67,13 @@ test.describe("Menu and home by kind of company and permission", () => {
     const groups = await groupsOf(page);
     expect(names(groups)).toEqual([
       "Balança",
+      "Secagem",
       "Estoque",
       "Comercial",
       "Financeiro",
       "Fiscal",
+      "Tarefas",
+      "Equipe",
       "Cadastros",
       "Companhia",
       "Auditoria",
@@ -86,6 +89,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Fretes",
       "Impostos retidos",
       "Comissões",
+      "Pagamentos a funcionários",
       "Categorias",
       "Resumo por categoria",
       "Configurações",
@@ -106,11 +110,13 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Comercial",
       "Financeiro",
       "Fiscal",
+      "Tarefas",
+      "Equipe",
       "Cadastros",
       "Companhia",
       "Auditoria",
     ]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Lousa", "Compras", "Vendas", "Retiradas", "Padrões de classificação"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Lousa", "Compras", "Vendas", "Retiradas", "Posição da safra", "Padrões de classificação"]);
   });
 
   test("tells a farm that the weighing pages are not available, by the address too, and leads it home", async ({
@@ -165,7 +171,7 @@ test.describe("Menu and home by kind of company and permission", () => {
 
     await openMenu(page);
     const groups = await groupsOf(page);
-    expect(names(groups)).toEqual(["Comercial", "Financeiro", "Companhia"]);
+    expect(names(groups)).toEqual(["Comercial", "Financeiro", "Tarefas", "Companhia"]);
     expect(texts(groups, "Comercial")).toEqual(["Contratos", "Vendas"]);
     expect(texts(groups, "Financeiro")).toEqual(["Configurações"]);
     expect(texts(groups, "Companhia")).toEqual(["Dados da companhia"]);
@@ -178,7 +184,7 @@ test.describe("Menu and home by kind of company and permission", () => {
 
     await openMenu(page);
     const groups = await groupsOf(page);
-    expect(names(groups)).toEqual(["Balança", "Comercial", "Financeiro", "Companhia"]);
+    expect(names(groups)).toEqual(["Balança", "Comercial", "Financeiro", "Tarefas", "Companhia"]);
     expect(texts(groups, "Balança")).toEqual(["Balanças"]);
     expect(texts(groups, "Financeiro")).toEqual(["Configurações"]);
   });
@@ -196,13 +202,13 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(texts(groups, "Fiscal")).not.toContain("Perfil fiscal");
   });
 
-  test("starts at the company data when nothing else is allowed", async ({ page }) => {
+  test("starts at Minhas tarefas when nothing else is allowed", async ({ page }) => {
     const company = restricted("k6", "grain_merchant", []);
     await enter(page, company, "/");
-    await expect(page).toHaveURL(/\/companhia$/);
+    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
 
     await openMenu(page);
-    expect(names(await groupsOf(page))).toEqual(["Companhia"]);
+    expect(names(await groupsOf(page))).toEqual(["Tarefas", "Companhia"]);
   });
 
   test("marks the module of the open page in the menu and leaves the other modules unmarked", async ({

@@ -116,13 +116,15 @@ describe("stock params", () => {
   });
 
   it("links an origin only with its permission", () => {
-    const all = { ticket: true, purchase: true, inputPurchase: true };
-    const none = { ticket: false, purchase: false, inputPurchase: false };
+    const all = { ticket: true, purchase: true, inputPurchase: true, harvestClosing: true };
+    const none = { ticket: false, purchase: false, inputPurchase: false, harvestClosing: false };
     expect(originHref({ origin: "ticket", origin_id: "t1" }, all)).toBe("/balanca/tickets/t1");
     expect(originHref({ origin: "purchase", origin_id: "c1" }, all)).toBe("/comercial/compras/c1");
     expect(originHref({ origin: "input_purchase", origin_id: "i1" }, all)).toBe(
       "/financeiro/compras-de-insumos/i1",
     );
+    expect(originHref({ origin: "harvest_closing", origin_id: "f1" }, all)).toBe("/comercial/fechamentos-de-safra/f1");
+    expect(originHref({ origin: "harvest_closing", origin_id: "f1" }, none)).toBeNull();
     expect(originHref({ origin: "ticket", origin_id: "t1" }, none)).toBeNull();
     expect(originHref({ origin: "manual", origin_id: null }, all)).toBeNull();
   });

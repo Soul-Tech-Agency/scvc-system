@@ -873,6 +873,63 @@ async fn a_settings_change_read_before_another_keeps_the_field_the_other_changed
 }
 
 #[sqlx::test(migrations = false)]
+async fn stores_the_shareholders_and_the_payment_terms_and_a_change_of_one_keeps_the_other(
+    pool: PgPool,
+) {
+    use crate::enterprise::entities::settings::Settings;
+
+    let pg = Pg::new(&pool).await;
+    let (marco, carlito) = (Uuid::now_v7(), Uuid::now_v7());
+    let read = Settings::defaults(pg.company_id());
+    let mut partners = read.clone();
+    partners.set_shareholders(vec![marco, carlito]);
+    let mut terms = read.clone();
+    terms.set_buyer_payment_days(Some(2)).unwrap();
+    terms.set_producer_payment_days(Some(3)).unwrap();
+
+    for after in [partners, terms] {
+        let mut changes = pg.audited(pg.company_id());
+        changes.settings = Some(SettingsChange {
+            before: read.clone(),
+            after,
+        });
+        pg.save(changes).await;
+    }
+    let stored = pg.repositories.settings.get(pg.company_id()).await.unwrap();
+    let mut only_marco = stored.clone();
+    only_marco.set_shareholders(vec![marco]);
+    only_marco.set_buyer_payment_days(None).unwrap();
+    let mut changes = pg.audited(pg.company_id());
+    changes.settings = Some(SettingsChange {
+        before: stored.clone(),
+        after: only_marco,
+    });
+    pg.save(changes).await;
+    let changed = pg.repositories.settings.get(pg.company_id()).await.unwrap();
+    let elsewhere = pg.repositories.settings.get(Uuid::now_v7()).await.unwrap();
+
+    let mut both = vec![marco, carlito];
+    both.sort();
+    assert_eq!(stored.shareholder_ids(), both);
+    assert_eq!(
+        (
+            stored.buyer_payment_business_days(),
+            stored.producer_payment_business_days()
+        ),
+        (Some(2), Some(3))
+    );
+    assert_eq!(changed.shareholder_ids(), [marco]);
+    assert_eq!(
+        (
+            changed.buyer_payment_business_days(),
+            changed.producer_payment_business_days()
+        ),
+        (None, Some(3))
+    );
+    assert!(elsewhere.shareholder_ids().is_empty());
+}
+
+#[sqlx::test(migrations = false)]
 async fn two_settings_updates_of_different_fields_at_the_same_time_both_land(pool: PgPool) {
     use crate::application::usecases::settings::update::{
         UpdateSettingsRequest, UpdateSettingsUseCase,
@@ -889,6 +946,9 @@ async fn two_settings_updates_of_different_fields_at_the_same_time_both_land(poo
                 UpdateSettingsRequest {
                     withdrawal_markup_per_sack: Some(2_000 + round),
                     drying_cleaning_fee_per_sack: None,
+                    shareholder_ids: None,
+                    buyer_payment_business_days: None,
+                    producer_payment_business_days: None,
                 }
             ),
             update.handle(
@@ -896,6 +956,9 @@ async fn two_settings_updates_of_different_fields_at_the_same_time_both_land(poo
                 UpdateSettingsRequest {
                     withdrawal_markup_per_sack: None,
                     drying_cleaning_fee_per_sack: Some(300 + round),
+                    shareholder_ids: None,
+                    buyer_payment_business_days: None,
+                    producer_payment_business_days: None,
                 }
             ),
         );
@@ -1469,6 +1532,7 @@ mod purge_and_defaults {
     use crate::enterprise::entities::account::BankDetails;
     use crate::enterprise::entities::board_price::BoardPrice;
     use crate::enterprise::entities::contract_link::ContractLink;
+    use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentDraft};
     use crate::enterprise::entities::freight::{Freight, FreightPayment, FreightTermsDraft};
     use crate::enterprise::entities::input_purchase::{
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
@@ -1483,14 +1547,16 @@ mod purge_and_defaults {
     use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
     use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
+    use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
     use crate::enterprise::value_objects::freight_method::FreightMethod;
     use crate::enterprise::value_objects::freight_terms::FreightTerms;
+    use crate::enterprise::value_objects::paid_days::PaidDays;
     use crate::enterprise::value_objects::system_category::SystemCategory;
     use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 32] = [
+    const TABLES: [&str; 34] = [
         "brokerages",
         "commissions",
         "withholding_taxes",
@@ -1506,6 +1572,7 @@ mod purge_and_defaults {
         "settlements",
         "board_prices",
         "settings",
+        "settings_shareholders",
         "contracts",
         "fixations",
         "contract_links",
@@ -1518,6 +1585,7 @@ mod purge_and_defaults {
         "withdrawal_charges",
         "input_purchases",
         "input_purchase_items",
+        "employee_payments",
         "freights",
         "freight_payments",
         "quality_standard_items",
@@ -1642,6 +1710,7 @@ mod purge_and_defaults {
         changes.board_prices.push(lousa.clone());
         let mut settings = Settings::defaults(company_id);
         settings.set_drying_cleaning_fee(350).unwrap();
+        settings.set_shareholders(vec![producer, buyer]);
         changes.settings = Some(SettingsChange {
             before: Settings::defaults(company_id),
             after: settings,
@@ -1918,6 +1987,37 @@ mod purge_and_defaults {
         changes.withholding_taxes.push(Stored::New(funrural));
         changes.purchases.push(Stored::New(withheld));
 
+        let employee_payment = EmployeePayment::new(EmployeePaymentDraft {
+            company_id,
+            employee_id: Uuid::now_v7(),
+            kind: EmployeePaymentKind::DailyWage,
+            reference_month: date("2026-09-01"),
+            amount: 45_000,
+            days: Some(PaidDays::from_half_days(9).unwrap()),
+            due_on: date("2026-09-12"),
+            category_id: categories[6].id(),
+            notes: Some("Pago no balcão"),
+        })
+        .unwrap();
+        changes.titles.push(Stored::New(
+            Title::new(TitleDraft {
+                company_id,
+                kind: TitleKind::Payable,
+                partner_id: employee_payment.employee_id(),
+                description: &employee_payment.describe(),
+                category_id: employee_payment.category_id(),
+                origin: TitleOrigin::EmployeePayment(employee_payment.id()),
+                installments: vec![InstallmentDraft {
+                    due_on: employee_payment.due_on(),
+                    amount: employee_payment.amount(),
+                }],
+            })
+            .unwrap(),
+        ));
+        changes
+            .employee_payments
+            .push(Stored::New(employee_payment));
+
         pg.save(changes).await;
     }
 
@@ -1976,6 +2076,72 @@ mod purge_and_defaults {
         .await
         .unwrap();
         assert_eq!(audits, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_company_removes_its_harvest_closings_and_keeps_another_ones(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let other = Uuid::now_v7();
+        for company_id in [pg.company_id(), other] {
+            let closing = Uuid::now_v7();
+            let product = Uuid::now_v7();
+            for statement in [
+                "INSERT INTO finance.settings (company_id, withdrawal_markup_per_sack)
+                 VALUES ($1, 1000)",
+                "INSERT INTO finance.harvest_closings
+                   (id, company_id, harvest_id, closed_at, closed_by, partial)
+                 VALUES ($2, $1, gen_random_uuid(), now(), gen_random_uuid(), false)",
+                "INSERT INTO finance.harvest_closing_products
+                   (closing_id, product_id, bought, bought_unpriced, sold, sold_unpriced,
+                    to_deliver, to_receive, company_stock, uncovered, carried_surplus_quantity,
+                    carried_surplus_value, surplus_quantity, surplus_price_per_sack,
+                    surplus_value, surplus_status)
+                 VALUES ($2, $3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60000, 12000, 12000, 'recorded')",
+                "INSERT INTO finance.harvest_closing_owners
+                   (closing_id, product_id, owner_id, quantity, owner_group)
+                 VALUES ($2, $3, NULL, 60000, 'house')",
+                "INSERT INTO finance.harvest_closing_tickets
+                   (closing_id, ticket_id, product_id, quantity, second_weighing_at)
+                 VALUES ($2, gen_random_uuid(), $3, 60000, now())",
+            ] {
+                sqlx::query(statement)
+                    .bind(company_id)
+                    .bind(closing)
+                    .bind(product)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+        }
+        let usecase = PurgeCompanyFinanceUseCase::new(
+            Arc::new(PgCompanyDataRepository::new(pool.clone())),
+            pg.repositories.unit_of_work.clone(),
+        );
+
+        usecase
+            .handle(
+                &pg.kit.system(),
+                PurgeCompanyFinanceRequest {
+                    inbox: inbox("finance.CompanyPurged"),
+                },
+            )
+            .await
+            .unwrap();
+
+        for table in [
+            "harvest_closings",
+            "harvest_closing_products",
+            "harvest_closing_owners",
+            "harvest_closing_tickets",
+        ] {
+            assert_eq!(rows(&pool, table).await, 1, "{table}");
+        }
+        let left: Option<Uuid> =
+            sqlx::query_scalar("SELECT company_id FROM finance.harvest_closings")
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        assert_eq!(left, Some(other));
     }
 
     #[sqlx::test(migrations = false)]
@@ -5264,5 +5430,546 @@ mod brokerages {
                 .await
                 .unwrap();
         assert_eq!(commissions, 2);
+    }
+}
+
+mod employee_payments {
+    use chrono::NaiveDate;
+
+    use super::*;
+    use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentFilter;
+    use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentDraft};
+    use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+    use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
+    use crate::enterprise::value_objects::paid_days::PaidDays;
+
+    fn payment(
+        pg: &Pg,
+        category: &Category,
+        employee_id: Uuid,
+        kind: EmployeePaymentKind,
+        month: &str,
+        amount: i64,
+    ) -> EmployeePayment {
+        EmployeePayment::new(EmployeePaymentDraft {
+            company_id: pg.company_id(),
+            employee_id,
+            kind,
+            reference_month: date(month),
+            amount,
+            days: (kind == EmployeePaymentKind::DailyWage)
+                .then(|| PaidDays::from_half_days(9).unwrap()),
+            due_on: date("2026-10-05"),
+            category_id: category.id(),
+            notes: None,
+        })
+        .unwrap()
+    }
+
+    async fn store(pg: &Pg, payment: &EmployeePayment) {
+        let mut changes = pg.audited(payment.id());
+        changes.employee_payments.push(Stored::New(payment.clone()));
+        pg.save(changes).await;
+        let copy = payment.clone();
+        pg.kit
+            .store
+            .seed(|state| state.employee_payments.push(copy));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_payment_list_of_the_database_matches_the_fake_for_every_filter(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let category = pg.categories().await[6].clone();
+        let (jose, antonio) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut canceled = payment(
+            &pg,
+            &category,
+            jose,
+            EmployeePaymentKind::Advance,
+            "2026-09-01",
+            50_000,
+        );
+        canceled.cancel().unwrap();
+        for stored in [
+            payment(
+                &pg,
+                &category,
+                jose,
+                EmployeePaymentKind::Salary,
+                "2026-09-01",
+                250_000,
+            ),
+            payment(
+                &pg,
+                &category,
+                jose,
+                EmployeePaymentKind::Salary,
+                "2026-10-01",
+                260_000,
+            ),
+            payment(
+                &pg,
+                &category,
+                antonio,
+                EmployeePaymentKind::DailyWage,
+                "2026-09-01",
+                45_000,
+            ),
+            payment(
+                &pg,
+                &category,
+                antonio,
+                EmployeePaymentKind::DailyWage,
+                "2026-11-01",
+                30_000,
+            ),
+            canceled,
+        ] {
+            store(&pg, &stored).await;
+        }
+        let month = |text: &str| Some(date(text));
+        let page = PageRequest::new(Some(1), Some(2)).unwrap();
+        let mut checked = 0;
+        for employee_id in [None, Some(jose), Some(antonio)] {
+            for kind in [
+                None,
+                Some(EmployeePaymentKind::Salary),
+                Some(EmployeePaymentKind::DailyWage),
+            ] {
+                for status in [
+                    None,
+                    Some(EmployeePaymentStatus::Registered),
+                    Some(EmployeePaymentStatus::Canceled),
+                ] {
+                    for (from_month, to_month) in [
+                        (None, None),
+                        (month("2026-09-01"), month("2026-09-01")),
+                        (month("2026-10-01"), None),
+                        (None, month("2026-10-01")),
+                    ] {
+                        let filter = EmployeePaymentFilter {
+                            employee_id,
+                            kind,
+                            status,
+                            from_month,
+                            to_month,
+                        };
+                        for page in [PageRequest::new(None, None).unwrap(), page] {
+                            let real = pg
+                                .repositories
+                                .employee_payments
+                                .list(pg.company_id(), &filter, &page)
+                                .await
+                                .unwrap();
+                            let fake = pg
+                                .kit
+                                .repositories
+                                .employee_payments
+                                .list(pg.company_id(), &filter, &page)
+                                .await
+                                .unwrap();
+                            let ids = |items: &[EmployeePayment]| -> Vec<Uuid> {
+                                items.iter().map(EmployeePayment::id).collect()
+                            };
+                            assert_eq!(ids(&real.items), ids(&fake.items), "{filter:?}");
+                            assert_eq!(
+                                (real.total, real.amount),
+                                (fake.total, fake.amount),
+                                "{filter:?}"
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 216);
+        let all = pg
+            .repositories
+            .employee_payments
+            .list(
+                pg.company_id(),
+                &EmployeePaymentFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(all.total, 5);
+        assert_eq!(all.amount, 585_000);
+        assert_eq!(
+            all.items
+                .iter()
+                .map(EmployeePayment::reference_month)
+                .collect::<Vec<NaiveDate>>()[0],
+            date("2026-11-01")
+        );
+        let other_company = pg
+            .repositories
+            .employee_payments
+            .list(
+                Uuid::now_v7(),
+                &EmployeePaymentFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(other_company.total, 0);
+
+        let real = pg
+            .repositories
+            .employee_payments
+            .registered_between(pg.company_id(), date("2026-09-01"), date("2026-10-01"))
+            .await
+            .unwrap();
+        let fake = pg
+            .kit
+            .repositories
+            .employee_payments
+            .registered_between(pg.company_id(), date("2026-09-01"), date("2026-10-01"))
+            .await
+            .unwrap();
+        let mut real: Vec<Uuid> = real.iter().map(EmployeePayment::id).collect();
+        let mut fake: Vec<Uuid> = fake.iter().map(EmployeePayment::id).collect();
+        real.sort();
+        fake.sort();
+        assert_eq!(real, fake);
+        assert_eq!(real.len(), 3);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_payment_reads_back_as_it_was_written_and_the_database_keeps_days_to_daily_wages(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let category = pg.categories().await[6].clone();
+        let daily = payment(
+            &pg,
+            &category,
+            Uuid::now_v7(),
+            EmployeePaymentKind::DailyWage,
+            "2026-09-01",
+            45_000,
+        );
+        store(&pg, &daily).await;
+
+        let found = pg
+            .repositories
+            .employee_payments
+            .find(pg.company_id(), daily.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.days(), daily.days());
+        assert_eq!(found.kind(), EmployeePaymentKind::DailyWage);
+        assert_eq!(found.reference_month(), date("2026-09-01"));
+        assert!(
+            pg.repositories
+                .employee_payments
+                .find(Uuid::now_v7(), daily.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        for (kind, half_days, month) in [
+            ("salary", Some(4_i16), "2026-09-01"),
+            ("daily_wage", None, "2026-09-01"),
+            ("daily_wage", Some(63), "2026-09-01"),
+            ("salary", None, "2026-09-15"),
+        ] {
+            let inserted = sqlx::query(
+                "INSERT INTO finance.employee_payments
+                   (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
+                    category_id, status, created_at)
+                 VALUES ($1, $2, $3, $4, $5::date, 100, $6, '2026-10-05', $7, 'registered', now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(pg.company_id())
+            .bind(Uuid::now_v7())
+            .bind(kind)
+            .bind(month)
+            .bind(half_days)
+            .bind(category.id())
+            .execute(&pool)
+            .await;
+            assert!(inserted.is_err(), "{kind} {half_days:?} {month}");
+        }
+
+        let title = Title::new(TitleDraft {
+            company_id: pg.company_id(),
+            kind: TitleKind::Payable,
+            partner_id: daily.employee_id(),
+            description: &daily.describe(),
+            category_id: category.id(),
+            origin: TitleOrigin::EmployeePayment(daily.id()),
+            installments: vec![InstallmentDraft {
+                due_on: daily.due_on(),
+                amount: daily.amount(),
+            }],
+        })
+        .unwrap();
+        pg.save_title(&title).await;
+        let origins = pg
+            .repositories
+            .titles
+            .by_origins(pg.company_id(), &[TitleOrigin::EmployeePayment(daily.id())])
+            .await
+            .unwrap();
+        assert_eq!(origins.len(), 1);
+        assert_eq!(origins[0].description(), "Diárias 09/2026 (4,5 dias)");
+    }
+}
+
+mod harvest_closings {
+    use chrono::{Duration, Utc};
+    use shared_kernel::{PageRequest, RepositoryError};
+
+    use super::*;
+    use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingFilter;
+    use crate::enterprise::entities::harvest_closing::{
+        ClosingFigures, ClosingOwner, ClosingProduct, ClosingSurplus, ClosingTicket,
+        HarvestClosing, HarvestClosingDraft, SurplusAnswer,
+    };
+    use crate::enterprise::value_objects::closing_status::ClosingStatus;
+    use crate::enterprise::value_objects::owner_group::OwnerGroup;
+    use crate::enterprise::value_objects::surplus_status::SurplusStatus;
+
+    fn closing(pg: &Pg, harvest_id: Uuid, minutes_ago: i64) -> HarvestClosing {
+        let product_id = pg.kit.soybean.id;
+        HarvestClosing::new(HarvestClosingDraft {
+            company_id: pg.company_id(),
+            harvest_id,
+            closed_at: Utc::now() - Duration::minutes(minutes_ago),
+            closed_by: Uuid::now_v7(),
+            products: vec![ClosingProduct {
+                product_id,
+                figures: ClosingFigures {
+                    bought: 240_000_000,
+                    average_purchase_price: Some(11_550),
+                    sold: 240_000_000,
+                    sold_unpriced: 18_000_000,
+                    average_sale_price: Some(12_025),
+                    gain_per_sack: Some(475),
+                    gross_result: Some(1_900_000),
+                    uncovered: -1,
+                    ..ClosingFigures::default()
+                },
+                carried_surplus_quantity: 1,
+                carried_surplus_value: 2,
+                surplus: ClosingSurplus::new(21_399_000, Some(12_000)).unwrap(),
+            }],
+            owners: vec![
+                ClosingOwner {
+                    product_id,
+                    owner_id: None,
+                    quantity: 5,
+                    group: OwnerGroup::House,
+                },
+                ClosingOwner {
+                    product_id,
+                    owner_id: Some(pg.kit.producer),
+                    quantity: 48_000_000,
+                    group: OwnerGroup::ThirdParty,
+                },
+            ],
+            tickets: vec![ClosingTicket {
+                ticket_id: Uuid::now_v7(),
+                product_id,
+                quantity: 15_000_000,
+                second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+                customer_id: Some(pg.kit.buyer),
+            }],
+        })
+    }
+
+    async fn store(pg: &Pg, closing: &HarvestClosing) -> Result<bool, RepositoryError> {
+        let mut changes = pg.audited(closing.id());
+        changes.harvest_closings.push(Stored::New(closing.clone()));
+        pg.repositories.unit_of_work.commit(changes).await
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closing_comes_back_as_it_was_kept(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let kept = closing(&pg, pg.kit.harvest.id, 0);
+        store(&pg, &kept).await.unwrap();
+
+        let found = pg
+            .repositories
+            .harvest_closings
+            .find(pg.company_id(), kept.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(found.id(), kept.id());
+        assert_eq!(found.products(), kept.products());
+        assert_eq!(found.owners(), kept.owners());
+        assert_eq!(found.tickets(), kept.tickets());
+        assert!(found.partial());
+        assert_eq!(
+            found.closed_at().timestamp_micros(),
+            kept.closed_at().timestamp_micros()
+        );
+        assert!(
+            pg.repositories
+                .harvest_closings
+                .find(Uuid::now_v7(), kept.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_harvest_holds_one_closing_in_force(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let first = closing(&pg, pg.kit.harvest.id, 0);
+        store(&pg, &first).await.unwrap();
+
+        let second = store(&pg, &closing(&pg, pg.kit.harvest.id, 0)).await;
+
+        assert!(matches!(second, Err(RepositoryError::Conflict(_))));
+        store(&pg, &closing(&pg, pg.kit.old_harvest.id, 0))
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn reopening_and_the_stock_answer_are_written_on_the_version_read(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let kept = closing(&pg, pg.kit.harvest.id, 30);
+        store(&pg, &kept).await.unwrap();
+        let movement_id = Uuid::now_v7();
+        let mut recorded = kept.clone();
+        recorded.apply_surplus(SurplusAnswer::Recorded(&[(pg.kit.soybean.id, movement_id)]));
+        let mut changes = pg.audited(kept.id());
+        changes
+            .harvest_closings
+            .push(Stored::Changed(recorded.clone()));
+        pg.save(changes).await;
+        let mut reopened = pg
+            .repositories
+            .harvest_closings
+            .find(pg.company_id(), kept.id())
+            .await
+            .unwrap()
+            .unwrap();
+        reopened
+            .reopen(Uuid::now_v7(), "Compra registrada depois", Utc::now())
+            .unwrap();
+        let mut stale = kept.clone();
+        stale.apply_surplus(SurplusAnswer::Rejected("invalid"));
+
+        let mut changes = pg.audited(kept.id());
+        changes
+            .harvest_closings
+            .push(Stored::Changed(reopened.clone()));
+        pg.save(changes).await;
+        let mut late = pg.audited(kept.id());
+        late.harvest_closings.push(Stored::Changed(stale));
+
+        assert!(matches!(
+            pg.repositories.unit_of_work.commit(late).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        let found = pg
+            .repositories
+            .harvest_closings
+            .find(pg.company_id(), kept.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.status(), ClosingStatus::Reopened);
+        assert_eq!(found.reopen_reason(), Some("Compra registrada depois"));
+        assert_eq!(
+            found.products()[0].surplus.status,
+            Some(SurplusStatus::Recorded)
+        );
+        assert_eq!(found.products()[0].surplus.movement_id, Some(movement_id));
+        assert!(
+            pg.repositories
+                .harvest_closings
+                .in_force(pg.company_id(), pg.kit.harvest.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_closings_list_newest_first_and_filters_by_harvest_and_status(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let mut old = closing(&pg, pg.kit.harvest.id, 60);
+        old.reopen(Uuid::now_v7(), "Motivo antigo", Utc::now())
+            .unwrap_err();
+        old.apply_surplus(SurplusAnswer::Rejected("invalid"));
+        old.reopen(Uuid::now_v7(), "Motivo antigo", Utc::now())
+            .unwrap();
+        store(&pg, &old).await.unwrap();
+        let current = closing(&pg, pg.kit.harvest.id, 0);
+        store(&pg, &current).await.unwrap();
+        let other = closing(&pg, pg.kit.old_harvest.id, 30);
+        store(&pg, &other).await.unwrap();
+        let page = PageRequest::new(None, None).unwrap();
+        let ids = |filter: HarvestClosingFilter| {
+            let pg = &pg;
+            let page = &page;
+            async move {
+                let found = pg
+                    .repositories
+                    .harvest_closings
+                    .list(pg.company_id(), &filter, page)
+                    .await
+                    .unwrap();
+                let fake = pg
+                    .kit
+                    .repositories
+                    .harvest_closings
+                    .list(pg.company_id(), &filter, page)
+                    .await
+                    .unwrap();
+                let listed: Vec<Uuid> = found.items.iter().map(HarvestClosing::id).collect();
+                let faked: Vec<Uuid> = fake.items.iter().map(HarvestClosing::id).collect();
+                assert_eq!(listed, faked);
+                assert_eq!(found.total, listed.len() as i64);
+                listed
+            }
+        };
+        for kept in [&old, &current, &other] {
+            let copy = kept.clone();
+            pg.kit.store.seed(|state| state.harvest_closings.push(copy));
+        }
+
+        assert_eq!(
+            ids(HarvestClosingFilter::default()).await,
+            [current.id(), other.id(), old.id()]
+        );
+        assert_eq!(
+            ids(HarvestClosingFilter {
+                harvest_id: Some(pg.kit.harvest.id),
+                status: None
+            })
+            .await,
+            [current.id(), old.id()]
+        );
+        assert_eq!(
+            ids(HarvestClosingFilter {
+                harvest_id: Some(pg.kit.harvest.id),
+                status: Some(ClosingStatus::Reopened)
+            })
+            .await,
+            [old.id()]
+        );
+        let of_harvest: Vec<Uuid> = pg
+            .repositories
+            .harvest_closings
+            .of_harvest(pg.company_id(), pg.kit.harvest.id)
+            .await
+            .unwrap()
+            .iter()
+            .map(HarvestClosing::id)
+            .collect();
+        assert_eq!(of_harvest, [current.id(), old.id()]);
     }
 }

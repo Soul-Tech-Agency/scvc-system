@@ -35,7 +35,7 @@ This file holds the rules every task in `finance` needs. The rest lives in `docs
 
 ## Money, prices, and quantities
 
-- Money is an integer number of cents (`i64`, `BIGINT`), never floating point. The API receives and returns cents.
+- Money is an integer number of cents (`i64`, `BIGINT`), never floating point. The API receives and returns cents. Every money input (amounts, prices per saca, fees, markups) is capped at R$ 100 bilhões (see Money in `backend/docs/http.md`).
 - Grain prices are per saca of 60 kg, in cents (`price_per_sack`). Quantities are in grams, as in `inventory`.
 - The value of a quantity is `quantity_grams × price_per_sack / 60_000`, computed in `i128` and rounded half up to the cent.
 - Purchases, sales, and contracts exist only for products of the `Grain` category: for movements, by the `category` that comes in `MovementRegistered`; for contracts and board prices, checked with `ProductCatalog`. Input purchases are only for products outside it.

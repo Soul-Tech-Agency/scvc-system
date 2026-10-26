@@ -62,6 +62,7 @@ struct Ids {
     soy: Uuid,
     diesel: Uuid,
     bolt: Uuid,
+    corn: Uuid,
     harvest: Uuid,
     sale_ticket: Uuid,
     withdrawal_ticket: Uuid,
@@ -120,6 +121,15 @@ struct Ids {
     ended_brokerage: Uuid,
     commission: Uuid,
     canceled_commission: Uuid,
+    employee: Uuid,
+    daily_wage: Uuid,
+    canceled_salary: Uuid,
+    first_closing: Uuid,
+    second_closing: Uuid,
+    closer: Uuid,
+    sobra_movement: Uuid,
+    sobra_ticket: Uuid,
+    other_sobra_ticket: Uuid,
 }
 
 impl Ids {
@@ -134,6 +144,7 @@ impl Ids {
             soy: id(),
             diesel: id(),
             bolt: id(),
+            corn: id(),
             harvest: id(),
             sale_ticket: id(),
             withdrawal_ticket: id(),
@@ -192,6 +203,15 @@ impl Ids {
             ended_brokerage: id(),
             commission: id(),
             canceled_commission: id(),
+            employee: id(),
+            daily_wage: id(),
+            canceled_salary: id(),
+            first_closing: id(),
+            second_closing: id(),
+            closer: id(),
+            sobra_movement: id(),
+            sobra_ticket: id(),
+            other_sobra_ticket: id(),
         }
     }
 
@@ -244,6 +264,13 @@ impl Ids {
             self.ended_brokerage,
             self.commission,
             self.canceled_commission,
+            self.employee,
+            self.daily_wage,
+            self.canceled_salary,
+            self.first_closing,
+            self.second_closing,
+            self.sobra_ticket,
+            self.other_sobra_ticket,
         ]
     }
 }
@@ -1036,6 +1063,43 @@ async fn withdrawals(pool: &PgPool, s: &Ids) {
     .await;
 }
 
+async fn employee_payments(pool: &PgPool, s: &Ids) {
+    for (id, kind, half_days, amount, notes, status) in [
+        (
+            s.daily_wage,
+            "daily_wage",
+            Some(9_i16),
+            45_000_i64,
+            Some("Colheita"),
+            "registered",
+        ),
+        (s.canceled_salary, "salary", None, 250_000, None, "canceled"),
+    ] {
+        exec(
+            pool,
+            sqlx::query(
+                "INSERT INTO finance.employee_payments
+                   (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
+                    category_id, notes, status, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            )
+            .bind(id)
+            .bind(s.company)
+            .bind(s.employee)
+            .bind(kind)
+            .bind(day("2026-09-01"))
+            .bind(amount)
+            .bind(half_days)
+            .bind(day("2026-10-05"))
+            .bind(s.energy)
+            .bind(notes)
+            .bind(status)
+            .bind(at("2026-10-01T12:00:00Z")),
+        )
+        .await;
+    }
+}
+
 async fn input_purchases(pool: &PgPool, s: &Ids) {
     for (id, invoice_number, purchased_on, status, created_at) in [
         (
@@ -1406,6 +1470,84 @@ async fn brokerages(pool: &PgPool, s: &Ids) {
     }
 }
 
+async fn harvest_closings(pool: &PgPool, s: &Ids) {
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.harvest_closings
+               (id, company_id, harvest_id, closed_at, closed_by, partial, reopened_at,
+                reopened_by, reopen_reason)
+             VALUES ($1, $3, $4, '2026-04-30T15:00:00Z', $5, false, '2026-05-15T12:00:00Z', $5,
+                     'Compra de 200 sc registrada depois do fechamento'),
+                    ($2, $3, $4, '2026-05-16T13:30:00Z', $5, true, NULL, NULL, NULL)",
+        )
+        .bind(s.first_closing)
+        .bind(s.second_closing)
+        .bind(s.company)
+        .bind(s.harvest)
+        .bind(s.closer),
+    )
+    .await;
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.harvest_closing_products
+               (closing_id, product_id, bought, bought_unpriced, average_purchase_price, sold,
+                sold_unpriced, average_sale_price, gain_per_sack, gross_result, to_deliver,
+                to_receive, company_stock, uncovered, carried_surplus_quantity,
+                carried_surplus_value, surplus_quantity, surplus_price_per_sack, surplus_value,
+                surplus_status, surplus_movement_id, surplus_rejection_code)
+             VALUES
+               ($1, $3, 240000000, 0, 11550, 240000000, 0, 12025, 475, 1900000, 60000000,
+                30000000, 0, 30000000, 0, 0, 21399000, 12000, 4279800, 'recorded', $5, NULL),
+               ($1, $4, 6000000, 1500500, 6000, 0, 0, NULL, NULL, NULL, 0, 0, 4500000, 0, 0, 0,
+                600000, 5500, 55000, 'rejected', NULL, 'product_not_found'),
+               ($2, $3, 252000000, 0, 11600, 261399000, 0, 12030, 430, -12345, 0, 0, 0, 0,
+                21399000, 4279800, 0, NULL, 0, NULL, NULL, NULL),
+               ($2, $4, 0, 0, NULL, 0, 0, NULL, NULL, NULL, 0, 0, 0, 0, 0, 0, 1000000, 5600,
+                93333, 'requested', NULL, NULL)",
+        )
+        .bind(s.first_closing)
+        .bind(s.second_closing)
+        .bind(s.soy)
+        .bind(s.corn)
+        .bind(s.sobra_movement),
+    )
+    .await;
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.harvest_closing_owners
+               (closing_id, product_id, owner_id, quantity, owner_group)
+             VALUES ($1, $3, NULL, 0, 'house'),
+                    ($1, $3, $4, 1212600000, 'house'),
+                    ($1, $3, $5, 48000000, 'third_party'),
+                    ($2, $3, NULL, 120000, 'house')",
+        )
+        .bind(s.first_closing)
+        .bind(s.second_closing)
+        .bind(s.soy)
+        .bind(s.producer)
+        .bind(s.supplier),
+    )
+    .await;
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.harvest_closing_tickets
+               (closing_id, ticket_id, product_id, quantity, second_weighing_at, customer_id)
+             VALUES ($1, $2, $4, 12000000, '2026-04-20T14:05:00Z', $5),
+                    ($1, $3, $4, 9399000, '2026-04-21T10:30:00Z', NULL)",
+        )
+        .bind(s.first_closing)
+        .bind(s.sobra_ticket)
+        .bind(s.other_sobra_ticket)
+        .bind(s.soy)
+        .bind(s.buyer),
+    )
+    .await;
+}
+
 async fn seed(pool: &PgPool) -> Ids {
     let s = Ids::new();
     categories(pool, &s).await;
@@ -1422,14 +1564,26 @@ async fn seed(pool: &PgPool) -> Ids {
     withholdings(pool, &s).await;
     brokerages(pool, &s).await;
     quality(pool, &s).await;
+    employee_payments(pool, &s).await;
+    harvest_closings(pool, &s).await;
     exec(
         pool,
         sqlx::query(
             "INSERT INTO finance.settings
-               (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack)
-             VALUES ($1, 1000, 250)",
+               (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
+                buyer_payment_business_days, producer_payment_business_days)
+             VALUES ($1, 1000, 250, 2, 3)",
         )
         .bind(s.company),
+    )
+    .await;
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.settings_shareholders (company_id, partner_id) VALUES ($1, $2)",
+        )
+        .bind(s.company)
+        .bind(s.producer),
     )
     .await;
     s
@@ -1485,7 +1639,9 @@ const FREIGHTS_HEADER: &str = "Id;Id do ticket;Id da transportadora;Condição d
                                Valor do frete;Vencimento;Valor informado pela transportadora;\
                                Criado em;Removido em";
 const SETTINGS_HEADER: &str = "Id da companhia;Acréscimo na compra para retirada (por saca);\
-                               Taxa de secagem e limpeza (por saca)";
+                               Taxa de secagem e limpeza (por saca);\
+                               Prazo do comprador (dias úteis);Prazo do produtor (dias úteis)";
+const SHAREHOLDERS_HEADER: &str = "Id do sócio";
 const WITHHOLDING_TAXES_HEADER: &str = "Id;Nome;Percentual;Retido por padrão;Ativo;\
                                         Id do favorecido;Dia de vencimento;Criado em;Removido em";
 const PRODUCER_WITHHOLDINGS_HEADER: &str = "Id do produtor;Id do imposto;Retido";
@@ -1500,8 +1656,26 @@ const QUALITY_STANDARDS_HEADER: &str =
     "Id do produto;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
 const CONTRACT_QUALITY_ITEMS_HEADER: &str =
     "Id do contrato;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
+const EMPLOYEE_PAYMENTS_HEADER: &str = "Id;Id do funcionário;Tipo;Mês de referência;Valor;Dias;\
+                                        Vencimento;Id da categoria;Observações;Situação;Criado em";
+const HARVEST_CLOSINGS_HEADER: &str = "Id do fechamento;Id da safra;Id do produto;Comprado (kg);\
+                                       Comprado sem preço (kg);Preço médio de compra por saca;\
+                                       Vendido (kg);Vendido sem preço (kg);\
+                                       Preço médio de venda por saca;Ganho por saca;\
+                                       Resultado bruto;A entregar (kg);A receber (kg);\
+                                       Estoque da companhia (kg);\
+                                       Falta para cobrir as vendas (kg);Sobra já lançada (kg);\
+                                       Valor da sobra já lançada;Sobra técnica (kg);\
+                                       Preço da sobra por saca;Valor da sobra;Situação da sobra;\
+                                       Id do movimento da sobra;Código da recusa da sobra;\
+                                       Parcial;Fechado em;Fechado por;Reaberto em;Reaberto por;\
+                                       Motivo da reabertura";
+const HARVEST_CLOSING_OWNERS_HEADER: &str =
+    "Id do fechamento;Id do produto;Id do dono;Quantidade (kg);Grupo";
+const HARVEST_CLOSING_TICKETS_HEADER: &str = "Id do fechamento;Id do ticket;Id do produto;\
+                                              Quantidade (kg);Data da 2ª pesagem;Id do comprador";
 
-fn headers() -> [(&'static str, &'static str); 27] {
+fn headers() -> [(&'static str, &'static str); 32] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1548,6 +1722,23 @@ fn headers() -> [(&'static str, &'static str); 27] {
             "financeiro/classificacao_dos_contratos.csv",
             CONTRACT_QUALITY_ITEMS_HEADER,
         ),
+        (
+            "financeiro/pagamentos_a_funcionarios.csv",
+            EMPLOYEE_PAYMENTS_HEADER,
+        ),
+        ("financeiro/socios.csv", SHAREHOLDERS_HEADER),
+        (
+            "financeiro/fechamentos_de_safra.csv",
+            HARVEST_CLOSINGS_HEADER,
+        ),
+        (
+            "financeiro/saldos_dos_fechamentos.csv",
+            HARVEST_CLOSING_OWNERS_HEADER,
+        ),
+        (
+            "financeiro/tickets_das_sobras.csv",
+            HARVEST_CLOSING_TICKETS_HEADER,
+        ),
     ]
 }
 
@@ -1558,7 +1749,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 27] = [
+    let rows: [Vec<String>; 32] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -1780,7 +1971,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.fixed, s.carrier
             ),
         ],
-        vec![format!("{};10,00;2,50", s.company)],
+        vec![format!("{};10,00;2,50;2;3", s.company)],
         vec![
             format!(
                 "{};Funrural;1,63;Sim;Sim;{};20;01/03/2026 09:00;",
@@ -1838,6 +2029,64 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!("{};1;Temperatura;Máximo;30,5;°C;;", s.sale_contract),
             format!("{};2;Sementes tóxicas;Máximo;1;unidades;;", s.sale_contract),
+        ],
+        vec![
+            format!(
+                "{};{};Diária;09/2026;450,00;4,5;05/10/2026;{};Colheita;Registrado;\
+                 01/10/2026 09:00",
+                s.daily_wage, s.employee, s.energy
+            ),
+            format!(
+                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00",
+                s.canceled_salary, s.employee, s.energy
+            ),
+        ],
+        vec![s.producer.to_string()],
+        vec![
+            format!(
+                "{};{};{};240000;0;115,50;240000;0;120,25;4,75;19000,00;60000;30000;0;30000;0;\
+                 0,00;21399;120,00;42798,00;Lançada no estoque;{};;Não;30/04/2026 12:00;{};\
+                 15/05/2026 09:00;{};Compra de 200 sc registrada depois do fechamento",
+                s.first_closing, s.harvest, s.soy, s.sobra_movement, s.closer, s.closer
+            ),
+            format!(
+                "{};{};{};6000;1500,5;60,00;0;0;;;;0;0;4500;0;0;0,00;600;55,00;550,00;\
+                 Recusada pelo estoque;;product_not_found;Não;30/04/2026 12:00;{};\
+                 15/05/2026 09:00;{};Compra de 200 sc registrada depois do fechamento",
+                s.first_closing, s.harvest, s.corn, s.closer, s.closer
+            ),
+            format!(
+                "{};{};{};252000;0;116,00;261399;0;120,30;4,30;-123,45;0;0;0;0;21399;42798,00;\
+                 0;;0,00;;;;Sim;16/05/2026 10:30;{};;;",
+                s.second_closing, s.harvest, s.soy, s.closer
+            ),
+            format!(
+                "{};{};{};0;0;;0;0;;;;0;0;0;0;0;0,00;1000;56,00;933,33;Aguardando o estoque;;;\
+                 Sim;16/05/2026 10:30;{};;;",
+                s.second_closing, s.harvest, s.corn, s.closer
+            ),
+        ],
+        vec![
+            format!("{};{};;0;Da casa", s.first_closing, s.soy),
+            format!(
+                "{};{};{};1212600;Da casa",
+                s.first_closing, s.soy, s.producer
+            ),
+            format!(
+                "{};{};{};48000;Terceiros",
+                s.first_closing, s.soy, s.supplier
+            ),
+            format!("{};{};;120;Da casa", s.second_closing, s.soy),
+        ],
+        vec![
+            format!(
+                "{};{};{};12000;20/04/2026 11:05;{}",
+                s.first_closing, s.sobra_ticket, s.soy, s.buyer
+            ),
+            format!(
+                "{};{};{};9399;21/04/2026 07:30;",
+                s.first_closing, s.other_sobra_ticket, s.soy
+            ),
         ],
     ];
     headers()
@@ -2015,7 +2264,40 @@ async fn exports_the_freights_with_their_payment_and_the_removed_ones(pool: PgPo
 async fn exports_the_settings(pool: PgPool) {
     let (company, _) = scenario(&pool).await;
 
-    assert_files(&pool, &company, &["financeiro/configuracoes.csv"]).await;
+    assert_files(
+        &pool,
+        &company,
+        &["financeiro/configuracoes.csv", "financeiro/socios.csv"],
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_employee_payments_with_the_days_of_a_daily_wage(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(
+        &pool,
+        &company,
+        &["financeiro/pagamentos_a_funcionarios.csv"],
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_harvest_closings_with_their_sobra_balances_and_tickets(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(
+        &pool,
+        &company,
+        &[
+            "financeiro/fechamentos_de_safra.csv",
+            "financeiro/saldos_dos_fechamentos.csv",
+            "financeiro/tickets_das_sobras.csv",
+        ],
+    )
+    .await;
 }
 
 #[sqlx::test(migrations = false)]
@@ -2048,7 +2330,7 @@ async fn a_company_without_finance_data_gets_its_header_only_files_and_the_defau
             .map(|(path, header)| {
                 let mut lines = vec![header.to_string()];
                 if path == "financeiro/configuracoes.csv" {
-                    lines.push(format!("{company};10,00;"));
+                    lines.push(format!("{company};10,00;;;"));
                 }
                 (path.to_string(), csv(&lines))
             })
@@ -2080,7 +2362,10 @@ async fn a_company_that_never_saved_its_settings_exports_what_get_answers(pool: 
     );
     assert_eq!(
         file(&files, "financeiro/configuracoes.csv"),
-        with_header(SETTINGS_HEADER, vec![format!("{};10,00;", company.company)])
+        with_header(
+            SETTINGS_HEADER,
+            vec![format!("{};10,00;;;", company.company)]
+        )
     );
 }
 

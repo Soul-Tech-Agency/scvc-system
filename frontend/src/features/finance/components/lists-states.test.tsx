@@ -250,11 +250,11 @@ describe("FinanceSettingsPage: failures", () => {
 
     const markup = await screen.findByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ });
     await userEvent.type(markup, "5");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
 
     await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
     expect(markup).toHaveValue("100,05");
-    expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Salvar retirada" })).toBeEnabled();
   });
 
   it("shows a 403 on saving in a toast with the API's message", async () => {
@@ -268,7 +268,7 @@ describe("FinanceSettingsPage: failures", () => {
     renderPage(<FinanceSettingsPage />);
 
     await userEvent.type(await screen.findByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ }), "5");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
 
     await waitFor(() => expect(error).toHaveBeenCalledWith("Você não tem permissão para esta ação."));
   });
@@ -288,12 +288,12 @@ describe("FinanceSettingsPage: failures", () => {
 
     const fee = await screen.findByRole("textbox", { name: /^Taxa de secagem e limpeza por saca/ });
     await userEvent.type(fee, "1");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
     await waitFor(() => expect(fee).toHaveAccessibleDescription(/A taxa não pode ser negativa\./));
 
     const markup = screen.getByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ });
     await userEvent.type(markup, "1");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
     await waitFor(() => expect(markup).toHaveAccessibleDescription(/O acréscimo não pode ser negativo\./));
   });
 
@@ -311,7 +311,7 @@ describe("FinanceSettingsPage: failures", () => {
     const fee = await screen.findByRole("textbox", { name: /^Taxa de secagem e limpeza por saca/ });
     await userEvent.clear(fee);
     await userEvent.type(fee, "0");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
 
     await waitFor(() => expect(bodies).toEqual([{ drying_cleaning_fee_per_sack: 0 }]));
   });
@@ -329,7 +329,7 @@ describe("FinanceSettingsPage: failures", () => {
 
     const fee = await screen.findByRole("textbox", { name: /^Taxa de secagem e limpeza por saca/ });
     await userEvent.type(fee, "300");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("4 retiradas estão sem taxa. Ao definir, cada uma é cobrada com essa taxa e gera uma conta a receber do produtor.");
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
@@ -354,7 +354,7 @@ describe("FinanceSettingsPage: failures", () => {
     const markup = screen.getByRole("textbox", { name: /^Acréscimo na compra para retirada por saca/ });
     await userEvent.clear(markup);
     await userEvent.type(markup, "1500");
-    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
     const dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir taxa" }));
 

@@ -13,9 +13,10 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
-    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
-    PartyPartnerDirectory, PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
+    FinanceCostDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
+    InventoryStockDirectory, PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory,
+    PartyMembershipDirectory, PartyPartnerDirectory, PartyUserDirectory, WeighingTicketDirectory,
+    fiscal_ports,
 };
 use crate::config::{Config, Environment};
 use crate::gateways::Gateways;
@@ -112,6 +113,8 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .chain(fiscal::PERMISSIONS)
         .chain(tasks::PERMISSIONS)
         .chain(staff::PERMISSIONS)
+        .chain(procurement::PERMISSIONS)
+        .chain(drying::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
         .copied()
         .collect()
@@ -164,16 +167,18 @@ fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
             finance::router(
                 pool.clone(),
                 partners.clone(),
-                products,
+                products.clone(),
                 harvests,
                 Arc::new(WeighingTicketDirectory::new(pool.clone())),
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
             tasks::router(
                 pool.clone(),
+                gateways.file_storage.clone(),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
             ),
             tasks::COMPANY_KINDS,
@@ -186,6 +191,25 @@ fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
             ),
             staff::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            procurement::router(
+                pool.clone(),
+                products.clone(),
+                memberships.clone(),
+                Arc::new(PartyCompanyDirectory::new(pool.clone())),
+            ),
+            procurement::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            drying::router(
+                pool.clone(),
+                Arc::new(FinanceCostDirectory::new(pool.clone())),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                products,
+                memberships.clone(),
+            ),
+            drying::COMPANY_KINDS,
         ))
         .merge(data_export::router(
             pool.clone(),
@@ -756,6 +780,8 @@ mod tests {
                 + fiscal::PERMISSIONS.len()
                 + tasks::PERMISSIONS.len()
                 + staff::PERMISSIONS.len()
+                + procurement::PERMISSIONS.len()
+                + drying::PERMISSIONS.len()
                 + data_export::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
@@ -768,6 +794,8 @@ mod tests {
         assert!(catalog.contains(&"invoice:create"));
         assert!(catalog.contains(&"partner_payment_account:read"));
         assert!(catalog.contains(&"withholding_tax:create"));
+        assert!(catalog.contains(&"purchase_approval:create"));
+        assert!(catalog.contains(&"drying_shift:create"));
     }
 
     #[test]
@@ -803,7 +831,7 @@ mod tests {
         pool: PgPool,
         dispatcher: crate::dispatcher::Dispatcher,
         messages: Arc<SentMessages>,
-        file_storage: Arc<dyn data_export::FileStorage>,
+        file_storage: Arc<dyn shared_kernel::storage::FileStorage>,
     }
 
     impl Running {
@@ -818,6 +846,8 @@ mod tests {
             fiscal::migrate(&pool).await.unwrap();
             tasks::migrate(&pool).await.unwrap();
             staff::migrate(&pool).await.unwrap();
+            procurement::migrate(&pool).await.unwrap();
+            drying::migrate(&pool).await.unwrap();
             data_export::migrate(&pool).await.unwrap();
             let config = config(Environment::Production);
             let gateways = gateways();
@@ -2695,7 +2725,8 @@ mod tests {
         let tables: Vec<String> = sqlx::query_scalar(
             "SELECT table_schema || '.' || table_name FROM information_schema.columns
              WHERE column_name = 'company_id'
-               AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks', 'staff')
+               AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks', 'staff',
+                                    'procurement', 'drying')
              ORDER BY 1",
         )
         .fetch_all(pool)
@@ -2810,6 +2841,11 @@ mod tests {
                 json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-09-01" }),
             ),
             ("/areas", json!({ "name": "Barracão" })),
+            ("/dryers", json!({ "name": "Secador 1" })),
+            (
+                "/purchase-requests",
+                json!({ "item": "Lona", "quantity": "2", "unit": "unit", "requested_by": "Zé" }),
+            ),
         ];
         for (path, body) in created {
             let (status, _, answer) = api
@@ -2848,6 +2884,12 @@ mod tests {
         assert!(own_rows.iter().any(|(table, _)| table == "fiscal.profiles"));
         assert!(own_rows.iter().any(|(table, _)| table == "tasks.areas"));
         assert!(own_rows.iter().any(|(table, _)| table == "staff.employees"));
+        assert!(own_rows.iter().any(|(table, _)| table == "drying.dryers"));
+        assert!(
+            own_rows
+                .iter()
+                .any(|(table, _)| table == "procurement.purchase_requests")
+        );
 
         let (status, _, requested) = api
             .call(
@@ -3018,8 +3060,10 @@ mod tests {
                 "balanca",
                 "financeiro",
                 "fiscal",
+                "compras_internas",
                 "tarefas",
                 "funcionarios",
+                "secagem",
                 "auditoria",
                 "LEIA-ME.txt"
             ]
@@ -3033,6 +3077,8 @@ mod tests {
             "fiscal/perfil_fiscal.csv",
             "tarefas/areas.csv",
             "funcionarios/funcionarios.csv",
+            "compras_internas/pedidos_de_compra.csv",
+            "secagem/secadores.csv",
         ] {
             assert!(entries.contains(&file.to_string()), "{file}");
         }
@@ -3939,6 +3985,114 @@ mod tests {
         assert_eq!(areas_of_anonymous, StatusCode::UNAUTHORIZED);
         assert_eq!(employees_of_farm, StatusCode::OK);
         assert_eq!(employees_of_anonymous, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn drying_exists_only_for_grain_merchants_and_procurement_for_both_kinds(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let grain_merchant = api.company_of(&token).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Rita",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let farm = body["data"]["id"].as_str().unwrap().to_string();
+
+        let (dryers_of_merchant, _, _) = api
+            .call("GET", "/dryers", Some(&token), Some(&grain_merchant), None)
+            .await;
+        let (dryers_of_farm, _, dryers_body) = api
+            .call("GET", "/dryers", Some(&token), Some(&farm), None)
+            .await;
+        let (dryers_of_anonymous, _, _) = api.call("GET", "/dryers", None, None, None).await;
+        let (requests_of_merchant, _, _) = api
+            .call(
+                "GET",
+                "/purchase-requests",
+                Some(&token),
+                Some(&grain_merchant),
+                None,
+            )
+            .await;
+        let (requests_of_farm, _, _) = api
+            .call("GET", "/purchase-requests", Some(&token), Some(&farm), None)
+            .await;
+        let (requests_of_anonymous, _, _) = api
+            .call("GET", "/purchase-requests", None, None, None)
+            .await;
+
+        assert_eq!(dryers_of_merchant, StatusCode::OK);
+        assert_eq!(dryers_of_farm, StatusCode::NOT_FOUND);
+        assert_eq!(dryers_body["error"]["code"], "not_found");
+        assert_eq!(dryers_of_anonymous, StatusCode::UNAUTHORIZED);
+        assert_eq!(requests_of_merchant, StatusCode::OK);
+        assert_eq!(requests_of_farm, StatusCode::OK);
+        assert_eq!(requests_of_anonymous, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn a_40_mb_video_passes_the_app_to_its_observation(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let mut ids = Vec::new();
+        for (path, body) in [
+            ("/areas", json!({ "name": "Barracão" })),
+            (
+                "/sectors",
+                json!({ "name": "Oficina", "caretaker_ids": [], "frequency_days": 7 }),
+            ),
+            (
+                "/observations",
+                json!({ "text": "Visto na ronda", "situation": "ok" }),
+            ),
+        ] {
+            let mut body = body;
+            match path {
+                "/sectors" => body["area_id"] = json!(ids[0]),
+                "/observations" => body["sector_id"] = json!(ids[1]),
+                _ => {}
+            }
+            let (status, _, answer) = api
+                .call("POST", path, Some(&token), Some(&company), Some(body))
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{path} {answer}");
+            ids.push(answer["data"]["id"].as_str().unwrap().to_string());
+        }
+        let mut video = b"\0\0\0\x18ftypisom\0\0\0\0isomavc1".to_vec();
+        video.resize(40 * 1024 * 1024, 7);
+        let mut form = b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"ronda.mp4\"\r\nContent-Type: video/mp4\r\n\r\n".to_vec();
+        form.extend_from_slice(&video);
+        form.extend_from_slice(b"\r\n--b--\r\n");
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/observations/{}/attachments", ids[2]))
+            .header("origin", "https://app.example.com")
+            .header("content-type", "multipart/form-data; boundary=b")
+            .header("content-length", form.len())
+            .header("cookie", format!("session={token}"))
+            .header("x-company-id", &company)
+            .body(Body::from(form))
+            .unwrap();
+
+        let response = api.router.clone().oneshot(request).await.unwrap();
+
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["data"]["kind"], "video");
+        assert_eq!(body["data"]["size_bytes"], video.len());
     }
 
     #[sqlx::test]

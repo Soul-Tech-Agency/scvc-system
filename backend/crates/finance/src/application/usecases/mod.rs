@@ -7,16 +7,20 @@ pub mod commission;
 pub mod company;
 pub mod contract;
 pub mod contract_link;
+pub mod employee_payment;
 pub mod fixation;
 #[cfg(test)]
 pub(crate) mod fixtures;
 pub mod freight;
+pub mod harvest_closing;
+pub mod harvest_position;
 pub mod input_purchase;
 pub mod movement;
 pub mod producer_withholding;
 pub mod purchase;
 pub mod purchase_withholding;
 pub mod quality_standard;
+pub mod receiving_capacity;
 pub mod sale;
 pub mod settings;
 pub mod settlement;
@@ -35,6 +39,7 @@ use shared_kernel::{Actor, CallerKind, DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
 use crate::application::ports::stock_directory::StockDirectory;
@@ -46,8 +51,10 @@ use crate::application::repositories::traits::category_repository::CategoryRepos
 use crate::application::repositories::traits::commission_repository::CommissionRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
 use crate::application::repositories::traits::contract_repository::ContractRepository;
+use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentRepository;
 use crate::application::repositories::traits::fixation_repository::FixationRepository;
 use crate::application::repositories::traits::freight_repository::FreightRepository;
+use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingRepository;
 use crate::application::repositories::traits::input_purchase_repository::InputPurchaseRepository;
 use crate::application::repositories::traits::monthly_withholding_repository::MonthlyWithholdingRepository;
 use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
@@ -88,6 +95,7 @@ pub struct Repositories {
     pub sales: Arc<dyn SaleRepository>,
     pub withdrawals: Arc<dyn WithdrawalRepository>,
     pub input_purchases: Arc<dyn InputPurchaseRepository>,
+    pub employee_payments: Arc<dyn EmployeePaymentRepository>,
     pub freights: Arc<dyn FreightRepository>,
     pub withholding_taxes: Arc<dyn WithholdingTaxRepository>,
     pub monthly_withholdings: Arc<dyn MonthlyWithholdingRepository>,
@@ -95,6 +103,7 @@ pub struct Repositories {
     pub brokerages: Arc<dyn BrokerageRepository>,
     pub commissions: Arc<dyn CommissionRepository>,
     pub quality_standards: Arc<dyn QualityStandardRepository>,
+    pub harvest_closings: Arc<dyn HarvestClosingRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 
@@ -105,6 +114,7 @@ pub struct Ports {
     pub harvests: Arc<dyn HarvestCatalog>,
     pub tickets: Arc<dyn TicketDirectory>,
     pub stock: Arc<dyn StockDirectory>,
+    pub members: Arc<dyn MemberDirectory>,
 }
 
 pub fn rule(code: &'static str, message: &str) -> UseCaseError {

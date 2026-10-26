@@ -1,0 +1,576 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::common::FinanceState;
+use crate::application::usecases::harvest_closing::close::{
+    CloseHarvestRequest, CloseHarvestUseCase,
+};
+use crate::application::usecases::harvest_closing::get::{
+    GetHarvestClosingRequest, GetHarvestClosingUseCase,
+};
+use crate::application::usecases::harvest_closing::list::{
+    ListHarvestClosingsRequest, ListHarvestClosingsUseCase,
+};
+use crate::application::usecases::harvest_closing::preview::{
+    PreviewHarvestClosingRequest, PreviewHarvestClosingUseCase,
+};
+use crate::application::usecases::harvest_closing::reopen::{
+    ReopenHarvestClosingRequest, ReopenHarvestClosingUseCase,
+};
+use crate::application::usecases::harvest_closing::{
+    ClosingInput, ClosingOwnerView, ClosingProductView, ClosingTicketView, ClosingView,
+};
+use crate::enterprise::value_objects::owner_group::OwnerGroup;
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ClosingOwnerData {
+    product_id: Uuid,
+    #[schema(required = true)]
+    owner_id: Option<Uuid>,
+    #[schema(required = true, example = "Marco Antonio Martins Ramos")]
+    owner_name: Option<String>,
+    #[schema(example = 1_212_600_000)]
+    quantity: i64,
+    #[schema(example = "house")]
+    group: String,
+}
+
+impl From<&ClosingOwnerView> for ClosingOwnerData {
+    fn from(view: &ClosingOwnerView) -> Self {
+        Self {
+            product_id: view.owner.product_id,
+            owner_id: view.owner.owner_id,
+            owner_name: view.owner_name.clone(),
+            quantity: view.owner.quantity,
+            group: view.owner.group.as_str().to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ClosingTicketData {
+    ticket_id: Uuid,
+    product_id: Uuid,
+    #[schema(required = true, example = "1201")]
+    ticket_scale_code: Option<String>,
+    #[schema(example = 15_000_000)]
+    quantity: i64,
+    second_weighing_at: DateTime<Utc>,
+    #[schema(required = true)]
+    customer_id: Option<Uuid>,
+    #[schema(required = true, example = "Agro Comércio")]
+    customer_name: Option<String>,
+}
+
+impl From<&ClosingTicketView> for ClosingTicketData {
+    fn from(view: &ClosingTicketView) -> Self {
+        Self {
+            ticket_id: view.ticket.ticket_id,
+            product_id: view.ticket.product_id,
+            ticket_scale_code: view.scale_code.clone(),
+            quantity: view.ticket.quantity,
+            second_weighing_at: view.ticket.second_weighing_at,
+            customer_id: view.ticket.customer_id,
+            customer_name: view.customer_name.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ClosingProductData {
+    product_id: Uuid,
+    #[schema(required = true, example = "Soja")]
+    product_name: Option<String>,
+    #[schema(example = 240_000_000)]
+    bought: i64,
+    bought_unpriced: i64,
+    #[schema(required = true, example = 11_550)]
+    average_purchase_price: Option<i64>,
+    #[schema(example = 240_000_000)]
+    sold: i64,
+    sold_unpriced: i64,
+    #[schema(required = true, example = 12_025)]
+    average_sale_price: Option<i64>,
+    #[schema(required = true, example = 475)]
+    gain_per_sack: Option<i64>,
+    #[schema(required = true, example = 1_900_000)]
+    gross_result: Option<i64>,
+    to_deliver: i64,
+    to_receive: i64,
+    company_stock: i64,
+    #[schema(example = 30_000_000)]
+    uncovered: i64,
+    carried_surplus_quantity: i64,
+    carried_surplus_value: i64,
+    #[schema(example = 21_399_000)]
+    surplus_quantity: i64,
+    #[schema(required = true, example = 12_000)]
+    surplus_price_per_sack: Option<i64>,
+    #[schema(example = 4_279_800)]
+    surplus_value: i64,
+    #[schema(required = true, example = "requested")]
+    surplus_status: Option<String>,
+    #[schema(required = true)]
+    surplus_movement_id: Option<Uuid>,
+    #[schema(required = true)]
+    surplus_rejection_code: Option<String>,
+    #[schema(required = true)]
+    owners: Option<Vec<ClosingOwnerData>>,
+    #[schema(required = true)]
+    house_total: Option<i64>,
+    #[schema(required = true)]
+    third_party_total: Option<i64>,
+    #[schema(required = true)]
+    silo_total: Option<i64>,
+    tickets: Vec<ClosingTicketData>,
+}
+
+impl ClosingProductData {
+    fn new(view: &ClosingProductView, closing: &ClosingView) -> Self {
+        let product = &view.product;
+        let figures = &product.figures;
+        let surplus = &product.surplus;
+        let owners: Option<Vec<ClosingOwnerData>> = closing.owners.as_ref().map(|owners| {
+            owners
+                .iter()
+                .filter(|owner| owner.owner.product_id == product.product_id)
+                .map(Into::into)
+                .collect()
+        });
+        let total = |group: Option<OwnerGroup>| {
+            closing.owners.as_ref().map(|owners| {
+                owners
+                    .iter()
+                    .filter(|owner| {
+                        owner.owner.product_id == product.product_id
+                            && group.is_none_or(|group| owner.owner.group == group)
+                    })
+                    .map(|owner| owner.owner.quantity)
+                    .sum()
+            })
+        };
+        Self {
+            product_id: product.product_id,
+            product_name: view.product_name.clone(),
+            bought: figures.bought,
+            bought_unpriced: figures.bought_unpriced,
+            average_purchase_price: figures.average_purchase_price,
+            sold: figures.sold,
+            sold_unpriced: figures.sold_unpriced,
+            average_sale_price: figures.average_sale_price,
+            gain_per_sack: figures.gain_per_sack,
+            gross_result: figures.gross_result,
+            to_deliver: figures.to_deliver,
+            to_receive: figures.to_receive,
+            company_stock: figures.company_stock,
+            uncovered: figures.uncovered,
+            carried_surplus_quantity: product.carried_surplus_quantity,
+            carried_surplus_value: product.carried_surplus_value,
+            surplus_quantity: surplus.quantity,
+            surplus_price_per_sack: surplus.price_per_sack,
+            surplus_value: surplus.value,
+            surplus_status: surplus.status.map(|status| status.as_str().to_string()),
+            surplus_movement_id: surplus.movement_id,
+            surplus_rejection_code: surplus.rejection_code.clone(),
+            owners,
+            house_total: total(Some(OwnerGroup::House)),
+            third_party_total: total(Some(OwnerGroup::ThirdParty)),
+            silo_total: total(None),
+            tickets: closing
+                .tickets
+                .iter()
+                .filter(|ticket| ticket.ticket.product_id == product.product_id)
+                .map(Into::into)
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ClosingTotals {
+    bought: i64,
+    sold: i64,
+    #[schema(required = true)]
+    silo_total: Option<i64>,
+    #[schema(required = true, example = 6_179_800)]
+    total_result: Option<i64>,
+}
+
+fn totals(view: &ClosingView) -> ClosingTotals {
+    let products = view.closing.products();
+    ClosingTotals {
+        bought: products.iter().map(|product| product.figures.bought).sum(),
+        sold: products.iter().map(|product| product.figures.sold).sum(),
+        silo_total: view
+            .owners
+            .as_ref()
+            .map(|owners| owners.iter().map(|owner| owner.owner.quantity).sum()),
+        total_result: view.closing.total_result(),
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestClosingData {
+    id: Uuid,
+    harvest_id: Uuid,
+    #[schema(required = true, example = "Soja 2025/26")]
+    harvest_name: Option<String>,
+    #[schema(required = true)]
+    harvest_starts_on: Option<NaiveDate>,
+    #[schema(required = true)]
+    harvest_ends_on: Option<NaiveDate>,
+    #[schema(example = "closed")]
+    status: String,
+    partial: bool,
+    closed_at: DateTime<Utc>,
+    closed_by: Uuid,
+    #[schema(required = true, example = "Marco Antonio Martins Ramos")]
+    closed_by_name: Option<String>,
+    #[schema(required = true)]
+    reopened_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    reopened_by: Option<Uuid>,
+    #[schema(required = true)]
+    reopened_by_name: Option<String>,
+    #[schema(required = true)]
+    reopen_reason: Option<String>,
+    products: Vec<ClosingProductData>,
+    totals: ClosingTotals,
+    #[schema(required = true, example = 6_179_800)]
+    total_result: Option<i64>,
+}
+
+impl From<&ClosingView> for HarvestClosingData {
+    fn from(view: &ClosingView) -> Self {
+        let closing = &view.closing;
+        Self {
+            id: closing.id(),
+            harvest_id: closing.harvest_id(),
+            harvest_name: view.harvest_name.clone(),
+            harvest_starts_on: view.harvest_starts_on,
+            harvest_ends_on: view.harvest_ends_on,
+            status: closing.status().as_str().to_string(),
+            partial: closing.partial(),
+            closed_at: closing.closed_at(),
+            closed_by: closing.closed_by(),
+            closed_by_name: view.closed_by_name.clone(),
+            reopened_at: closing.reopened_at(),
+            reopened_by: closing.reopened_by(),
+            reopened_by_name: view.reopened_by_name.clone(),
+            reopen_reason: closing.reopen_reason().map(str::to_string),
+            products: view
+                .products
+                .iter()
+                .map(|product| ClosingProductData::new(product, view))
+                .collect(),
+            totals: totals(view),
+            total_result: closing.total_result(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PreviewProductData {
+    #[serde(flatten)]
+    product: ClosingProductData,
+    #[schema(required = true)]
+    board_price_id: Option<Uuid>,
+    #[schema(required = true, example = 12_000)]
+    price_per_sack: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestClosingPreviewData {
+    harvest_id: Uuid,
+    #[schema(required = true, example = "Soja 2025/26")]
+    harvest_name: Option<String>,
+    #[schema(required = true)]
+    harvest_starts_on: Option<NaiveDate>,
+    #[schema(required = true)]
+    harvest_ends_on: Option<NaiveDate>,
+    partial: bool,
+    products: Vec<PreviewProductData>,
+    totals: ClosingTotals,
+    #[schema(required = true, example = 6_179_800)]
+    total_result: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestClosingBody {
+    data: HarvestClosingData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestClosingPreviewBody {
+    data: HarvestClosingPreviewData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestClosingListBody {
+    data: Vec<HarvestClosingData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HarvestClosingPreviewQuery {
+    #[param(value_type = Uuid)]
+    harvest_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HarvestClosingListQuery {
+    page: Option<u32>,
+    per_page: Option<u32>,
+    harvest_id: Option<Uuid>,
+    #[param(example = "closed")]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClosingProductBody {
+    product_id: Uuid,
+    #[schema(example = 12_000)]
+    surplus_price_per_sack: Option<i64>,
+    #[serde(default)]
+    excluded_ticket_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CloseHarvestBody {
+    #[schema(value_type = Uuid)]
+    harvest_id: Option<Uuid>,
+    #[serde(default)]
+    products: Vec<ClosingProductBody>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReopenHarvestClosingBody {
+    #[schema(example = "Compra de 200 sc registrada depois do fechamento")]
+    reason: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/harvest-closings/preview",
+    operation_id = "finance_harvest_closing_preview",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(HarvestClosingPreviewQuery),
+    responses(
+        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents", body = HarvestClosingPreviewBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such harvest in the company (`not_found`)", body = ErrorBody),
+        (status = 422, description = "The harvest has a closing in force (`harvest_already_closed`), or no `harvest_id` (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn preview(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<HarvestClosingPreviewQuery>,
+) -> Result<Json<HarvestClosingPreviewBody>, UseCaseError> {
+    let response =
+        PreviewHarvestClosingUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                PreviewHarvestClosingRequest {
+                    harvest_id: query.harvest_id,
+                },
+            )
+            .await?;
+    let view = &response.data;
+    Ok(Json(HarvestClosingPreviewBody {
+        data: HarvestClosingPreviewData {
+            harvest_id: view.closing.harvest_id(),
+            harvest_name: view.harvest_name.clone(),
+            harvest_starts_on: view.harvest_starts_on,
+            harvest_ends_on: view.harvest_ends_on,
+            partial: view.closing.partial(),
+            products: view
+                .products
+                .iter()
+                .map(|product| PreviewProductData {
+                    product: ClosingProductData::new(product, view),
+                    board_price_id: product.board_price.as_ref().map(|lousa| lousa.id()),
+                    price_per_sack: product
+                        .board_price
+                        .as_ref()
+                        .map(|lousa| lousa.price_per_sack()),
+                })
+                .collect(),
+            totals: totals(view),
+            total_result: view.closing.total_result(),
+        },
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/harvest-closings",
+    operation_id = "finance_harvest_closing_close",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    request_body = CloseHarvestBody,
+    responses(
+        (status = 201, description = "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras", body = HarvestClosingBody),
+        (status = 400, description = "Malformed body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such harvest in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another closing of the harvest was saved at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The harvest has a closing in force (`harvest_already_closed`); a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); no `harvest_id` (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn close(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiJson(body): ApiJson<CloseHarvestBody>,
+) -> Result<(StatusCode, Json<HarvestClosingBody>), UseCaseError> {
+    let response = CloseHarvestUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            CloseHarvestRequest {
+                harvest_id: body.harvest_id,
+                products: body
+                    .products
+                    .into_iter()
+                    .map(|product| ClosingInput {
+                        product_id: product.product_id,
+                        surplus_price_per_sack: product.surplus_price_per_sack,
+                        excluded_ticket_ids: product.excluded_ticket_ids,
+                    })
+                    .collect(),
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(HarvestClosingBody {
+            data: (&response.data).into(),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/harvest-closings",
+    operation_id = "finance_harvest_closing_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(HarvestClosingListQuery),
+    responses(
+        (status = 200, description = "The company's closings, the one in force and the reopened ones, newest first (`closed_at`, then `id`); `status` is `closed` or `reopened`", body = HarvestClosingListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page or status (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<HarvestClosingListQuery>,
+) -> Result<Json<HarvestClosingListBody>, UseCaseError> {
+    let response =
+        ListHarvestClosingsUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                ListHarvestClosingsRequest {
+                    harvest_id: query.harvest_id,
+                    status: query.status,
+                    page: query.page,
+                    per_page: query.per_page,
+                },
+            )
+            .await?;
+    Ok(Json(HarvestClosingListBody {
+        data: response.data.iter().map(Into::into).collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/harvest-closings/{id}",
+    operation_id = "finance_harvest_closing_get",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The closing's id")),
+    responses(
+        (status = 200, description = "The closing, as it was kept", body = HarvestClosingBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such closing in the company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<HarvestClosingBody>, UseCaseError> {
+    let response =
+        GetHarvestClosingUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(&actor, GetHarvestClosingRequest { id })
+            .await?;
+    Ok(Json(HarvestClosingBody {
+        data: (&response.data).into(),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/harvest-closings/{id}/reopen",
+    operation_id = "finance_harvest_closing_reopen",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The closing's id")),
+    request_body = ReopenHarvestClosingBody,
+    responses(
+        (status = 200, description = "The closing, reopened and kept as history; the sobra and its sales stay; the harvest can be closed again", body = HarvestClosingBody),
+        (status = 400, description = "Malformed body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only the owner reopens (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such closing in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Already reopened (`harvest_closing_reopened`), its sobra is still waiting for the stock (`harvest_closing_surplus_pending`), or a reason outside 3 to 500 characters (`invalid`, field `reason`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reopen(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ReopenHarvestClosingBody>,
+) -> Result<Json<HarvestClosingBody>, UseCaseError> {
+    let response =
+        ReopenHarvestClosingUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                ReopenHarvestClosingRequest {
+                    id,
+                    reason: body.reason,
+                },
+            )
+            .await?;
+    Ok(Json(HarvestClosingBody {
+        data: (&response.data).into(),
+    }))
+}

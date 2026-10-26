@@ -10,7 +10,7 @@ import { formatCount } from "@/lib/formatters";
 import { WITHOUT_HARVEST_TEXT } from "../lib/commercial";
 import { harvestPath, partnerPath, productPath, titleHref } from "../lib/paths";
 import { TitleBadges } from "./finance-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export function DetailSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (

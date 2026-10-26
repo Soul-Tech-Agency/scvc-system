@@ -42,7 +42,7 @@ import { CategorySelect } from "./category-select";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { RemoveTransactionDialog } from "./remove-transaction-dialog";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const DEFAULT_PERIOD = "mes";
 

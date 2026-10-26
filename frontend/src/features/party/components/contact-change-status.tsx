@@ -27,7 +27,9 @@ const UPDATED_TO: Readonly<Record<ContactChannel, string>> = {
   phone: "Celular atualizado para",
 };
 
-export type ApplyingChange = { destination: string; stalled: boolean };
+export const EMAIL_ADDED_TOAST = "E-mail adicionado.";
+
+export type ApplyingChange = { destination: string; stalled: boolean; adding: boolean };
 
 type ApplyingChanges = Readonly<Record<ContactChannel, ApplyingChange | null>>;
 
@@ -53,38 +55,38 @@ export function useContactChangeProgress() {
   const settle = (channel: ContactChannel, destination: string, stalled: boolean | null) => {
     setApplying((previous) =>
       previous[channel]?.destination === destination
-        ? { ...previous, [channel]: stalled === null ? null : { destination, stalled } }
+        ? { ...previous, [channel]: stalled === null ? null : { destination, stalled, adding: previous[channel]?.adding ?? false } }
         : previous,
     );
   };
 
-  const check = async (channel: ContactChannel, destination: string): Promise<boolean> => {
+  const check = async (channel: ContactChannel, destination: string, adding: boolean): Promise<boolean> => {
     const changed = await hasContact(queryClient, channel, destination);
     if (!changed || !alive.current) return changed;
     settle(channel, destination, null);
-    setAnnouncement(`${UPDATED_TO[channel]} ${formatContact(destination)}`);
-    notify.success(CONTACT_CHANGED_TOAST[channel]);
+    setAnnouncement(adding ? `E-mail adicionado: ${destination}` : `${UPDATED_TO[channel]} ${formatContact(destination)}`);
+    notify.success(adding ? EMAIL_ADDED_TOAST : CONTACT_CHANGED_TOAST[channel]);
     return true;
   };
 
-  const watch = async (channel: ContactChannel, destination: string) => {
+  const watch = async (channel: ContactChannel, destination: string, adding: boolean) => {
     for (let attempt = 0; attempt < POLL_TRIES; attempt += 1) {
       await wait(POLL_INTERVAL_MS);
       if (!alive.current) return;
-      if (await check(channel, destination)) return;
+      if (await check(channel, destination, adding)) return;
     }
     if (alive.current) settle(channel, destination, true);
   };
 
-  const start = (channel: ContactChannel, destination: string) => {
+  const start = (channel: ContactChannel, destination: string, adding = false) => {
     setAnnouncement("");
-    setApplying((previous) => ({ ...previous, [channel]: { destination, stalled: false } }));
-    void watch(channel, destination);
+    setApplying((previous) => ({ ...previous, [channel]: { destination, stalled: false, adding } }));
+    void watch(channel, destination, adding);
   };
 
   const retry = (channel: ContactChannel) => {
     const change = applying[channel];
-    if (change) void check(channel, change.destination);
+    if (change) void check(channel, change.destination, change.adding);
   };
 
   return { applying, announcement, start, retry };
@@ -99,7 +101,7 @@ export function ContactChangeStatus({
 }: {
   channel: ContactChannel;
   change: ApplyingChange | null;
-  current: string;
+  current: string | null;
   onRetry: () => void;
   onRestart: () => void;
 }) {
@@ -110,7 +112,29 @@ export function ContactChangeStatus({
     return (
       <Alert variant="info" role="status">
         <Spinner aria-hidden="true" role={undefined} aria-label={undefined} />
-        <AlertDescription>{`Código confirmado. Estamos atualizando seu ${noun}.`}</AlertDescription>
+        <AlertDescription>{`Código confirmado. Estamos ${change.adding ? "adicionando" : "atualizando"} seu ${noun}.`}</AlertDescription>
+      </Alert>
+    );
+  }
+
+  if (change.adding || current === null) {
+    return (
+      <Alert variant="warning" role="status">
+        <TriangleAlert aria-hidden="true" />
+        <AlertTitle>Seu e-mail ainda não foi adicionado</AlertTitle>
+        <AlertDescription className="flex flex-col items-start gap-3">
+          <p>
+            Confirmamos o código, mas a conta continua sem e-mail. Pode ser só uma demora. Se não mudar, outra conta pode ter ficado com o e-mail no meio do caminho, ou você pediu outra troca depois desta: peça de novo.
+          </p>
+          <span className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRetry}>
+              Atualizar
+            </Button>
+            <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRestart}>
+              Adicionar e-mail
+            </Button>
+          </span>
+        </AlertDescription>
       </Alert>
     );
   }

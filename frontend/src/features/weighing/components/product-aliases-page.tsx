@@ -19,7 +19,7 @@ import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-pa
 import { useProductAliases, type ProductAlias, type ProductAliasListParams } from "../api/aliases";
 import { REMOVED_PRODUCT, TICKETS_PATH, auditHref, codeCountText, codesFoundText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
-import { ActionsMenu, type MenuEntry } from "./actions-menu";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import {
   CodesNav,
   InlineLinkButton,
@@ -40,7 +40,7 @@ import {
 } from "./link-alias-dialog";
 import { FilteredEmpty, FoundAnnouncement } from "./list-parts";
 import { NotLinkedBadge } from "./ticket-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const PRODUCTS_DESCRIPTION =
   "Cada produto cadastrado na balança tem um código. Vincule cada código ao produto do estoque. Dois códigos do mesmo produto são dois vínculos para o mesmo produto.";

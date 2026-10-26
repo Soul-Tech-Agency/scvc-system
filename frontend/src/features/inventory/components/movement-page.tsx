@@ -50,7 +50,7 @@ import { isForbidden, isNotFound } from "../lib/page-errors";
 import { MovementBadges } from "./movement-kind-badge";
 import { OriginText, originHref, useOriginLinks } from "./origin-text";
 import { SettledTitleWarning } from "./settled-title-warning";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/estoque/movimentos";
 const TRAIL = [{ label: "Movimentos", href: LIST_PATH }] as const;
@@ -257,6 +257,12 @@ function HowToFix({ movement }: { movement: Movement }) {
     if (canRegister) {
       actions = [{ label: "Registrar outra correção", href: `${LIST_PATH}/novo?tipo=transfer` }];
     }
+  } else if (movement.origin === "harvest_closing") {
+    text =
+      "Este ajuste vem do fechamento da safra e não pode ser estornado. Se estiver errado, registre outro ajuste.";
+    const href = originHref(movement, links);
+    if (href) actions.push({ label: "Ver o fechamento", href });
+    if (canRegister) actions.push({ label: "Registrar ajuste", href: `${LIST_PATH}/novo?tipo=adjustment` });
   } else if (movement.origin === "ticket") {
     text =
       "Este movimento veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket.";

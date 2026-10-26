@@ -3,22 +3,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use futures_util::StreamExt;
 use serde_json::Value;
 use shared_kernel::events::{ActionPerformed, CompanyExportReady, EventEnvelope};
-use shared_kernel::export::ExportEntry;
+use shared_kernel::export::{ExportContent, ExportEntry};
 use shared_kernel::{Actor, Caller, DomainError, RepositoryError, UseCaseError};
 use tokio::sync::mpsc;
 use tracing::Instrument;
 
 use super::archive::{Archive, Command, Halt, unexpected};
 use super::{ENTITY, expire_file, file_state, require_system};
-use crate::application::gateways::file_storage::FileStorage;
 use crate::application::ports::company_data_source::{CompanyDataSource, FIRST_PAGE};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::repositories::traits::company_export_repository::CompanyExportRepository;
 use crate::enterprise::entities::company_export::CompanyExport;
 use crate::enterprise::value_objects::company_export::export_file::ExportFile;
 use crate::enterprise::value_objects::company_export::readme::Readme;
+use shared_kernel::storage::FileStorage;
 
 const ACTION: &str = "data_export.company_export.build";
 const ALERT_EVERY_ATTEMPTS: i32 = 10;
@@ -37,6 +38,7 @@ enum Cause {
     Timeout,
     TooManyPages,
     DuplicatePath,
+    MissingFile,
 }
 
 struct Failure {
@@ -65,6 +67,7 @@ impl Failure {
             Cause::Timeout => "timeout".to_string(),
             Cause::TooManyPages => "too_many_pages".to_string(),
             Cause::DuplicatePath => "duplicate_path".to_string(),
+            Cause::MissingFile => "missing_file".to_string(),
         };
         format!("{step}/{kind}")
     }
@@ -350,6 +353,15 @@ impl BuildCompanyExportsUseCase {
                     if !folders.contains(&folder) {
                         folders.push(folder);
                     }
+                    if let ExportContent::Stored { key } = entry.content() {
+                        if key.split('/').nth(1) != Some(export.company_id().to_string().as_str()) {
+                            return Err(failed(Cause::Error(other_company_key())));
+                        }
+                        let key = key.clone();
+                        let (path, _) = entry.into_content();
+                        self.stream_stored(path, &key, &entries, folder).await?;
+                        continue;
+                    }
                     entries
                         .send(Command::Entry(entry))
                         .await
@@ -378,6 +390,47 @@ impl BuildCompanyExportsUseCase {
             .map_err(|_| Stop::Closed)?;
         Ok(())
     }
+}
+
+impl BuildCompanyExportsUseCase {
+    async fn stream_stored(
+        &self,
+        path: String,
+        key: &str,
+        entries: &mpsc::Sender<Command>,
+        folder: &'static str,
+    ) -> Result<(), Stop> {
+        let failed = |cause| Stop::Failed(Failure::of(Step::Source(folder), cause));
+        let file = self
+            .file_storage
+            .get(key)
+            .await
+            .map_err(|error| failed(Cause::Error(error)))?
+            .ok_or_else(|| failed(Cause::MissingFile))?;
+        entries
+            .send(Command::File {
+                path,
+                size_bytes: file.size_bytes,
+            })
+            .await
+            .map_err(|_| Stop::Closed)?;
+        let mut body = file.body;
+        while let Some(chunk) = body.next().await {
+            let chunk = chunk.map_err(|error| failed(Cause::Error(error)))?;
+            entries
+                .send(Command::Chunk(chunk))
+                .await
+                .map_err(|_| Stop::Closed)?;
+        }
+        Ok(())
+    }
+}
+
+fn other_company_key() -> UseCaseError {
+    UseCaseError::Domain(DomainError::Invalid {
+        field: "key",
+        message: "A chave do arquivo da exportação é inválida.".to_string(),
+    })
 }
 
 fn alarms(attempts: i32) -> bool {
@@ -429,8 +482,6 @@ mod tests {
     use zip::{CompressionMethod, ZipArchive};
 
     use super::*;
-    use crate::application::gateways::fakes::file_storage::FakeFileStorage;
-    use crate::application::gateways::file_storage::{ByteStream, StoredFile};
     use crate::application::ports::company_data_source::ExportBatch;
     use crate::application::ports::fakes::company_data_source::FakeCompanyDataSource;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
@@ -442,6 +493,8 @@ mod tests {
     use crate::enterprise::entities::company_export::NewCompanyExport;
     use crate::enterprise::entities::company_export::tests::building;
     use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
+    use shared_kernel::storage::InMemoryFileStorage;
+    use shared_kernel::storage::{ByteStream, StoredFile};
 
     mod captured {
         use std::fmt::{self, Write};
@@ -503,7 +556,7 @@ mod tests {
     struct Setup {
         repository: Arc<FakeCompanyExportRepository>,
         directory: Arc<FakeCompanyDirectory>,
-        storage: Arc<FakeFileStorage>,
+        storage: Arc<InMemoryFileStorage>,
         sources: Vec<Arc<FakeCompanyDataSource>>,
     }
 
@@ -516,7 +569,7 @@ mod tests {
             Self {
                 repository: Arc::new(FakeCompanyExportRepository::with(exports)),
                 directory: Arc::new(directory),
-                storage: Arc::new(FakeFileStorage::default()),
+                storage: Arc::new(InMemoryFileStorage::default()),
                 sources: modules(),
             }
         }
@@ -907,7 +960,7 @@ mod tests {
         );
         assert_eq!(
             last_error(&setup_storage, &storage),
-            "storage/gateway:fake_storage"
+            "storage/gateway:file_storage"
         );
         assert_eq!(
             last_error(&setup_folder, &folder),
@@ -1235,7 +1288,7 @@ mod tests {
     }
 
     struct StalledStorage {
-        inner: FakeFileStorage,
+        inner: InMemoryFileStorage,
         gate: Semaphore,
     }
 
@@ -1256,6 +1309,10 @@ mod tests {
 
         async fn delete(&self, key: &str) -> Result<(), UseCaseError> {
             self.inner.delete(key).await
+        }
+
+        async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError> {
+            self.inner.delete_prefix(prefix).await
         }
     }
 
@@ -1284,6 +1341,122 @@ mod tests {
             owner_ids: Vec::new(),
         })
         .unwrap()
+    }
+
+    fn photo_key(company_id: Uuid) -> String {
+        format!("tasks/{company_id}/{}", Uuid::now_v7())
+    }
+
+    fn with_stored(setup: &mut Setup, entries: Vec<ExportEntry>) {
+        setup
+            .sources
+            .push(Arc::new(FakeCompanyDataSource::with_entries(
+                "tarefas",
+                vec![entries],
+            )));
+    }
+
+    #[tokio::test]
+    async fn stored_photos_and_videos_are_streamed_from_the_bucket_into_the_zip() {
+        let export = building();
+        let mut setup = Setup::new(vec![export.clone()]);
+        let (photo, video) = (
+            photo_key(export.company_id()),
+            photo_key(export.company_id()),
+        );
+        let video_bytes: Vec<u8> = (0..3 * 1024 * 1024)
+            .map(|index| (index % 251) as u8)
+            .collect();
+        setup.storage.insert(&photo, b"\xff\xd8\xffphoto");
+        setup.storage.insert(&video, &video_bytes);
+        with_stored(
+            &mut setup,
+            vec![
+                ExportEntry::new("tarefas/tarefas.csv", b"Id\r\n".to_vec()).unwrap(),
+                ExportEntry::stored("tarefas/fotos-e-videos/17-10-2026/1.jpg", &photo).unwrap(),
+                ExportEntry::stored("tarefas/fotos-e-videos/17-10-2026/2.mp4", &video).unwrap(),
+            ],
+        );
+
+        let ready = setup.run().await;
+
+        assert_eq!(ready[0].status(), ExportStatus::Ready);
+        let zip = setup.zip_of(&export);
+        assert_eq!(
+            zip["tarefas/fotos-e-videos/17-10-2026/1.jpg"].1,
+            b"\xff\xd8\xffphoto"
+        );
+        assert_eq!(
+            zip["tarefas/fotos-e-videos/17-10-2026/2.mp4"].1,
+            video_bytes
+        );
+        assert!(zip.contains_key("tarefas/tarefas.csv"));
+        assert!(setup.storage.object(&photo).is_some());
+    }
+
+    #[tokio::test]
+    async fn a_stored_file_missing_from_the_bucket_fails_the_build_as_missing_file() {
+        let export = building();
+        let mut setup = Setup::new(vec![export.clone()]);
+        with_stored(
+            &mut setup,
+            vec![
+                ExportEntry::stored(
+                    "tarefas/fotos-e-videos/1.jpg",
+                    photo_key(export.company_id()),
+                )
+                .unwrap(),
+            ],
+        );
+
+        setup.run().await;
+
+        let failed = setup.repository.find(export.id()).unwrap();
+        assert_eq!(failed.status(), ExportStatus::Building);
+        assert_eq!(failed.last_error(), Some("source:tarefas/missing_file"));
+        assert_eq!(setup.storage.aborted(), [export.storage_key()]);
+        assert!(setup.storage.object(&export.storage_key()).is_none());
+        assert!(setup.repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_bucket_failure_while_reading_a_stored_file_fails_the_build_in_its_folder() {
+        let export = building();
+        let mut setup = Setup::new(vec![export.clone()]);
+        let photo = photo_key(export.company_id());
+        setup.storage.insert(&photo, b"photo");
+        setup.storage.fail_gets(true);
+        with_stored(
+            &mut setup,
+            vec![ExportEntry::stored("tarefas/fotos-e-videos/1.jpg", &photo).unwrap()],
+        );
+
+        setup.run().await;
+
+        let failed = setup.repository.find(export.id()).unwrap();
+        assert_eq!(
+            failed.last_error(),
+            Some("source:tarefas/gateway:file_storage")
+        );
+        assert!(setup.storage.object(&export.storage_key()).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_stored_file_of_another_company_fails_the_build_and_is_never_read() {
+        let export = building();
+        let mut setup = Setup::new(vec![export.clone()]);
+        let other = photo_key(Uuid::now_v7());
+        setup.storage.insert(&other, b"someone else's photo");
+        with_stored(
+            &mut setup,
+            vec![ExportEntry::stored("tarefas/fotos-e-videos/1.jpg", &other).unwrap()],
+        );
+
+        setup.run().await;
+
+        let failed = setup.repository.find(export.id()).unwrap();
+        assert_eq!(failed.last_error(), Some("source:tarefas/invalid:key"));
+        assert!(setup.storage.object(&export.storage_key()).is_none());
     }
 
     #[tokio::test]
@@ -1333,7 +1506,7 @@ mod tests {
         let setup = Setup::new(vec![export.clone()]);
         let notes = Arc::new(PagedNoise::new("fiscal", PAGES, 64 * 1024));
         let storage = Arc::new(StalledStorage {
-            inner: FakeFileStorage::default(),
+            inner: InMemoryFileStorage::default(),
             gate: Semaphore::new(0),
         });
         let usecase = Arc::new(BuildCompanyExportsUseCase::new(

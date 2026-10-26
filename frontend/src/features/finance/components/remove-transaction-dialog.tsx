@@ -8,7 +8,7 @@ import { useRemoveTransaction, type Transaction } from "../api/transactions";
 import { REMOVED_ACCOUNT_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { titlePath } from "../lib/paths";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const REMOVE_TRANSACTION_TEXTS = {
   manualDescription:

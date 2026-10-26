@@ -141,6 +141,15 @@ describe("ProfilePage", () => {
     expect(getActiveCompanyId()).toBeNull();
   });
 
+  it("says only the celular in the removal of an account without e-mail", async () => {
+    server.use(http.get("/me", ({ response }) => response(200).json({ data: aUser({ email: null }) })));
+    renderWithProviders(<ProfilePage />);
+
+    expect(await openRemoval()).toHaveAccessibleDescription(
+      "Você perde o acesso a todas as companhias e não consegue mais entrar com este celular.",
+    );
+  });
+
   it("explains last_owner with the way out when there is an active company", async () => {
     me();
     server.use(

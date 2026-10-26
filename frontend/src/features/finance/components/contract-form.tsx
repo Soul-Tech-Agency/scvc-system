@@ -1241,6 +1241,7 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
         pendingLabel={CONTRACT_FORM_TEXTS.saving}
         apiErrors={contractApiErrors(isRateKind(rateKind) ? rateKind : "per_sack")}
         submitDisabled={blockers.length > 0}
+        errorSummary
         className="flex flex-col gap-6"
         onCancel={() => router.push(contractPath(current.id))}
         onSubmit={onSubmit}

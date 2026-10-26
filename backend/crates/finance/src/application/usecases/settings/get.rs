@@ -1,21 +1,27 @@
 use shared_kernel::{Actor, UseCaseError};
 
-use crate::application::usecases::Repositories;
+use super::{Shareholder, shareholders};
+use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::settings::Settings;
 
 pub struct GetSettingsRequest;
 
 pub struct GetSettingsResponse {
     pub data: Settings,
+    pub shareholders: Vec<Shareholder>,
 }
 
 pub struct GetSettingsUseCase {
     repositories: Repositories,
+    ports: Ports,
 }
 
 impl GetSettingsUseCase {
-    pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
     }
 
     pub async fn handle(
@@ -24,7 +30,11 @@ impl GetSettingsUseCase {
         _request: GetSettingsRequest,
     ) -> Result<GetSettingsResponse, UseCaseError> {
         let settings = self.repositories.settings.get(actor.company_id()).await?;
-        Ok(GetSettingsResponse { data: settings })
+        let shareholders = shareholders(&self.ports, &settings).await?;
+        Ok(GetSettingsResponse {
+            data: settings,
+            shareholders,
+        })
     }
 }
 
@@ -37,7 +47,7 @@ mod tests {
     async fn any_member_reads_the_defaults_before_anything_is_set() {
         let kit = Kit::new();
 
-        let settings = GetSettingsUseCase::new(kit.repositories.clone())
+        let settings = GetSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.member(&[]), GetSettingsRequest)
             .await
             .unwrap()
@@ -54,7 +64,7 @@ mod tests {
         let other = Kit::new();
         other.settings(Some(500));
 
-        let settings = GetSettingsUseCase::new(kit.repositories.clone())
+        let settings = GetSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(&kit.owner(), GetSettingsRequest)
             .await
             .unwrap()

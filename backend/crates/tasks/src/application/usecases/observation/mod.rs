@@ -9,10 +9,13 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::observation_repository::ObservationRepository;
 use crate::application::repositories::traits::unit_of_work::TaskToNumber;
 use crate::application::usecases::labels::{Labels, Lookups, Needs};
 use crate::application::usecases::require_members;
-use crate::application::usecases::task::{PERSONAL_FIELDS as TASK_PERSONAL_FIELDS, task_state};
+use crate::application::usecases::task::{
+    PERSONAL_FIELDS as TASK_PERSONAL_FIELDS, task_state, visible_task,
+};
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
@@ -178,4 +181,30 @@ async fn labels_of(
         needs.observation(observation);
     }
     lookups.labels(company_id, &needs, today()).await
+}
+
+async fn may_see(lookups: &Lookups, actor: &Actor, observation: &Observation) -> bool {
+    if actor.user_id() == Some(observation.author_id()) {
+        return true;
+    }
+    match observation.record_of().task_id() {
+        Some(task_id) => visible_task(&*lookups.tasks, actor, task_id).await.is_ok(),
+        None => false,
+    }
+}
+
+pub(crate) async fn visible_observation(
+    lookups: &Lookups,
+    observations: &dyn ObservationRepository,
+    actor: &Actor,
+    id: Uuid,
+) -> Result<Observation, UseCaseError> {
+    let found = observations.find(actor.company_id(), id).await?;
+    if actor.has("observation:read") {
+        return found.ok_or(UseCaseError::NotFound("observation"));
+    }
+    match found {
+        Some(observation) if may_see(lookups, actor, &observation).await => Ok(observation),
+        _ => Err(UseCaseError::Forbidden("observation:read")),
+    }
 }

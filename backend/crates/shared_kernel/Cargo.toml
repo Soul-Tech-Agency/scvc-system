@@ -10,12 +10,15 @@ default = []
 postgres = ["dep:sqlx"]
 http = ["dep:axum", "dep:tracing", "dep:utoipa"]
 export = ["dep:chrono-tz", "dep:rust_decimal"]
+storage = ["dep:bytes", "dep:futures-util"]
 
 [dependencies]
 async-trait.workspace = true
 axum = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
 chrono.workspace = true
 chrono-tz = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
 rust_decimal = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
@@ -26,7 +29,7 @@ utoipa = { workspace = true, optional = true }
 uuid.workspace = true
 
 [dev-dependencies]
-shared_kernel = { path = ".", features = ["export", "http", "postgres"] }
+shared_kernel = { path = ".", features = ["export", "http", "postgres", "storage"] }
 sqlx.workspace = true
 tokio.workspace = true
 tower.workspace = true

@@ -1,0 +1,52 @@
+"use client";
+
+import { useState } from "react";
+
+import { usePurchaseRequest } from "../api/purchase-requests";
+import { ApprovalDialog } from "./approval-dialog";
+import { CancelRequestDialog } from "./cancel-and-undo-dialogs";
+import { ChooseBuyDialog } from "./choose-buy-dialog";
+import { QuoteDialog } from "./quote-dialog";
+
+export type RowAction =
+  | { id: string; kind: "quote" | "approve" | "reject" | "cancel" }
+  | { id: string; kind: "buy-free"; approvalRequired: boolean };
+
+export type OpenedRowAction = RowAction & { seq: number };
+
+function LoadedDialogs({ action, onClose }: { action: RowAction; onClose: () => void }) {
+  const request = usePurchaseRequest(action.id);
+  const [open, setOpen] = useState(true);
+  const data = request.data ?? null;
+  const shown = open && data !== null;
+  const changeOpen = (next: boolean) => setOpen(next);
+  const closed = () => onClose();
+  const refresh = () => void request.refetch();
+  switch (action.kind) {
+    case "quote":
+      return <QuoteDialog request={data} open={shown} onOpenChange={changeOpen} onRefresh={refresh} onCloseAutoFocus={closed} />;
+    case "buy-free":
+      return (
+        <ChooseBuyDialog
+          request={data}
+          face={action.approvalRequired ? "choose-free" : "buy-free"}
+          open={shown}
+          onOpenChange={changeOpen}
+          onRefresh={refresh}
+          onCloseAutoFocus={closed}
+        />
+      );
+    case "approve":
+    case "reject":
+      return (
+        <ApprovalDialog request={data} approve={action.kind === "approve"} open={shown} onOpenChange={changeOpen} onRefresh={refresh} onCloseAutoFocus={closed} />
+      );
+    case "cancel":
+      return <CancelRequestDialog request={data} open={shown} onOpenChange={changeOpen} onRefresh={refresh} onCloseAutoFocus={closed} />;
+  }
+}
+
+export function RowDialogs({ action, onClose }: { action: OpenedRowAction | null; onClose: () => void }) {
+  if (!action) return null;
+  return <LoadedDialogs key={action.seq} action={action} onClose={onClose} />;
+}

@@ -51,6 +51,7 @@ import {
   type MemberFormValues,
 } from "../schemas/member-schema";
 import { MEMBERS_PATH } from "./member-labels";
+import { NoEmail } from "./no-email";
 import { RadioChoice } from "./radio-choice";
 
 export const ADD_MEMBER_TITLE = "Adicionar membro";
@@ -58,7 +59,7 @@ export const READ_ONLY_TEXT = "Você pode ver estes dados, mas não pode alterá
 export const OWNER_ONLY_TEXT = "Só um dono pode tornar alguém dono.";
 export const OWNERS_HAVE_ALL = "Donos têm todas as permissões.";
 const CONTACT_HELP =
-  "A pessoa precisa ter uma conta confirmada. Se ainda não tem, peça para ela se cadastrar primeiro.";
+  "A pessoa precisa ter uma conta confirmada. Se ainda não tem, peça para ela se cadastrar primeiro. Quem não tem e-mail usa só o celular.";
 const ROLE_ANNOUNCEMENTS: Record<MemberRole, string> = {
   owner: "Donos têm todas as permissões",
   restricted: "Permissões escolhidas pela pessoa",
@@ -121,7 +122,7 @@ function IdentityRows({ member }: { member: Member }) {
   return (
     <LabeledValueList>
       <LabeledValue label="Nome" value={member.name} />
-      <LabeledValue label="E-mail" value={member.email} />
+      <LabeledValue label="E-mail" value={member.email ?? <NoEmail />} />
       <LabeledValue label="Celular" value={<Phone value={member.phone} />} />
     </LabeledValueList>
   );
@@ -316,7 +317,7 @@ function ReadOnlyMember({ member }: { member: Member }) {
       </Alert>
       <LabeledValueList>
         <LabeledValue label="Nome" value={member.name} />
-        <LabeledValue label="E-mail" value={member.email} />
+        <LabeledValue label="E-mail" value={member.email ?? <NoEmail />} />
         <LabeledValue label="Celular" value={<Phone value={member.phone} />} />
         <LabeledValue label="Perfil" value={<RoleBadge role={member.role} />} />
         <LabeledValue

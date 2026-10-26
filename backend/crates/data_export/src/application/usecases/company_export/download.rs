@@ -4,9 +4,9 @@ use chrono::Utc;
 use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::gateways::file_storage::{FileStorage, StoredFile};
 use crate::application::repositories::traits::company_export_repository::CompanyExportRepository;
 use crate::enterprise::entities::company_export::CompanyExport;
+use shared_kernel::storage::{FileStorage, StoredFile};
 
 pub struct DownloadCompanyExportRequest {
     pub id: Uuid,
@@ -73,17 +73,17 @@ mod tests {
     use shared_kernel::CallerKind;
 
     use super::*;
-    use crate::application::gateways::fakes::file_storage::FakeFileStorage;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::application::usecases::company_export::fixtures::user;
     use crate::enterprise::entities::company_export::tests::{building, ready_at};
+    use shared_kernel::storage::InMemoryFileStorage;
 
     const ZIP: &[u8] = b"PK\x03\x04 the zip";
 
     fn usecase(export: &CompanyExport) -> DownloadCompanyExportUseCase {
         DownloadCompanyExportUseCase::new(
             Arc::new(FakeCompanyExportRepository::with(vec![export.clone()])),
-            Arc::new(FakeFileStorage::with(&export.storage_key(), ZIP)),
+            Arc::new(InMemoryFileStorage::with(&export.storage_key(), ZIP)),
         )
     }
 
@@ -176,7 +176,7 @@ mod tests {
         let export = ready_at(Utc::now());
         let usecase = DownloadCompanyExportUseCase::new(
             Arc::new(FakeCompanyExportRepository::with(vec![export.clone()])),
-            Arc::new(FakeFileStorage::default()),
+            Arc::new(InMemoryFileStorage::default()),
         );
 
         let result = usecase
@@ -245,7 +245,7 @@ mod tests {
     #[tokio::test]
     async fn a_storage_failure_is_a_gateway_error_not_a_not_found() {
         let export = ready_at(Utc::now());
-        let storage = Arc::new(FakeFileStorage::with(&export.storage_key(), ZIP));
+        let storage = Arc::new(InMemoryFileStorage::with(&export.storage_key(), ZIP));
         storage.fail_gets(true);
         let usecase = DownloadCompanyExportUseCase::new(
             Arc::new(FakeCompanyExportRepository::with(vec![export.clone()])),
@@ -265,7 +265,7 @@ mod tests {
     #[tokio::test]
     async fn the_storage_is_not_touched_for_anyone_but_the_requester() {
         let export = ready_at(Utc::now());
-        let storage = Arc::new(FakeFileStorage::with(&export.storage_key(), ZIP));
+        let storage = Arc::new(InMemoryFileStorage::with(&export.storage_key(), ZIP));
         storage.fail_gets(true);
         let usecase = DownloadCompanyExportUseCase::new(
             Arc::new(FakeCompanyExportRepository::with(vec![export.clone()])),

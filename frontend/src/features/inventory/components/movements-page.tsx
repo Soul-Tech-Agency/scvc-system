@@ -42,7 +42,7 @@ import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { MovementBadges } from "./movement-kind-badge";
 import { OriginText } from "./origin-text";
 import { HarvestFilter, OwnerFilter, ProductFilter } from "./stock-filters";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const DESCRIPTION =
   "Tudo o que entrou, saiu ou mudou de dono no estoque. Um movimento não é editado nem apagado: um erro se corrige com um novo movimento ou um estorno.";

@@ -31,7 +31,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { useUpdateTicket, type Ticket } from "../api/tickets";
 import { NETWORK_TEXT, REFRESH_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
-import { missingLinks } from "../lib/ticket-view";
+import { missingLinks, stockWeightOf } from "../lib/ticket-view";
 import {
   REASON_MAX_LENGTH,
   reasonLength,
@@ -44,7 +44,7 @@ import { kilos } from "./stock-dialogs";
 export const REASON_HELP = "Fica registrado com o seu nome, a data e o que mudou.";
 
 export function thirdPartyPreview(
-  ticket: Pick<Ticket, "stock_status" | "product" | "participants" | "net_weight_kg" | "direction">,
+  ticket: Pick<Ticket, "stock_status" | "product" | "participants" | "net_weight_kg" | "final_weight_kg" | "stock_weight_kg" | "direction">,
   mark: boolean,
 ): string {
   if (mark) {
@@ -73,7 +73,7 @@ export function thirdPartyPreview(
     return `Falta vincular ${lacking.join(" e ")}: ao salvar, o ticket fica aguardando vínculo.`;
   }
   const kind = ticket.direction === "inbound" ? "entrada" : "saída";
-  return `O produto e o produtor estão vinculados: ao salvar, o ticket vai para o estoque (${kind} de ${kilos(ticket.net_weight_kg)}).`;
+  return `O produto e o produtor estão vinculados: ao salvar, o ticket vai para o estoque (${kind} de ${kilos(stockWeightOf(ticket))}).`;
 }
 
 type Problem = {

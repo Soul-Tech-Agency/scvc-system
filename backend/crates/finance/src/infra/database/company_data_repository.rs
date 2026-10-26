@@ -9,7 +9,14 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyFinanceCounts,
 };
 
-const PURGE_ORDER: [&str; 22] = [
+const PURGE_ORDER: [&str; 28] = [
+    "DELETE FROM finance.harvest_closing_tickets t USING finance.harvest_closings c
+     WHERE t.closing_id = c.id AND c.company_id = $1",
+    "DELETE FROM finance.harvest_closing_owners o USING finance.harvest_closings c
+     WHERE o.closing_id = c.id AND c.company_id = $1",
+    "DELETE FROM finance.harvest_closing_products p USING finance.harvest_closings c
+     WHERE p.closing_id = c.id AND c.company_id = $1",
+    "DELETE FROM finance.harvest_closings WHERE company_id = $1",
     "DELETE FROM finance.settlements WHERE company_id = $1",
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.titles WHERE company_id = $1",
@@ -26,11 +33,13 @@ const PURGE_ORDER: [&str; 22] = [
     "DELETE FROM finance.contracts WHERE company_id = $1",
     "DELETE FROM finance.withdrawals WHERE company_id = $1",
     "DELETE FROM finance.input_purchases WHERE company_id = $1",
+    "DELETE FROM finance.employee_payments WHERE company_id = $1",
     "DELETE FROM finance.freights WHERE company_id = $1",
     "DELETE FROM finance.board_prices WHERE company_id = $1",
     "DELETE FROM finance.quality_standard_items WHERE company_id = $1",
     "DELETE FROM finance.accounts WHERE company_id = $1",
     "DELETE FROM finance.categories WHERE company_id = $1",
+    "DELETE FROM finance.settings_shareholders WHERE company_id = $1",
     "DELETE FROM finance.settings WHERE company_id = $1",
 ];
 
@@ -95,10 +104,11 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let quality: (i64, i64) = sqlx::query_as(
+        let quality: (i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.quality_standard_items WHERE company_id = $1),
-               (SELECT count(*) FROM finance.contract_quality_items WHERE company_id = $1)",
+               (SELECT count(*) FROM finance.contract_quality_items WHERE company_id = $1),
+               (SELECT count(*) FROM finance.employee_payments WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -111,6 +121,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             commissions: withholdings.4,
             quality_standard_items: quality.0,
             contract_quality_items: quality.1,
+            employee_payments: quality.2,
             accounts: row.0,
             transactions: row.1,
             categories: row.2,

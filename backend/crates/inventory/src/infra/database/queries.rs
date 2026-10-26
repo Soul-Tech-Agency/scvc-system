@@ -5,7 +5,7 @@ use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::application::queries::balance::BalanceKey;
+use crate::application::queries::balance::{BalanceKey, GrainBalanceSummary};
 use crate::application::queries::harvest::HarvestSummary;
 use crate::application::queries::product::ProductSummary;
 
@@ -102,5 +102,36 @@ pub async fn find_balances(
                 quantity,
             )
         })
+        .collect())
+}
+
+pub async fn find_grain_balances(
+    pool: &PgPool,
+    company_id: Uuid,
+    harvest_id: Option<Uuid>,
+) -> Result<Vec<GrainBalanceSummary>, RepositoryError> {
+    let rows: Vec<(Uuid, Option<Uuid>, Option<Uuid>, i64)> = sqlx::query_as(
+        "SELECT b.product_id, b.owner_id, b.harvest_id, b.quantity
+         FROM inventory.stock_balances b
+         JOIN inventory.products p ON p.id = b.product_id AND p.company_id = b.company_id
+         WHERE b.company_id = $1 AND p.category = 'grain' AND b.quantity > 0
+           AND ($2::uuid IS NULL OR b.harvest_id = $2)
+         ORDER BY b.product_id, b.harvest_id NULLS LAST, b.owner_id NULLS FIRST",
+    )
+    .bind(company_id)
+    .bind(harvest_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(
+            |(product_id, owner_id, harvest_id, quantity)| GrainBalanceSummary {
+                product_id,
+                owner_id,
+                harvest_id,
+                quantity,
+            },
+        )
         .collect())
 }

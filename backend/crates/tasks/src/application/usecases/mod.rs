@@ -1,4 +1,5 @@
 pub mod area;
+pub mod attachment;
 pub mod company_data;
 pub mod daily_report;
 #[cfg(test)]

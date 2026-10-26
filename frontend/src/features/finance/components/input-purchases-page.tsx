@@ -41,7 +41,7 @@ import { InputPurchaseStatusBadge } from "./finance-badges";
 import { InputPurchaseReverse } from "./input-purchase-reverse";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const DEFAULT_INPUT_PURCHASE_PERIOD = "30d";
 

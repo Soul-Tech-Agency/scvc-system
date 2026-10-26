@@ -50,6 +50,12 @@ describe("permissionsForKind (Q66)", () => {
     expect(servesKind("ticket", "farm")).toBe(false);
     expect(servesKind("ticket", "grain_merchant")).toBe(true);
   });
+
+  it("hides the receiving capacity from a farm, although finance serves both kinds", () => {
+    expect(servesKind("receiving_capacity", "farm")).toBe(false);
+    expect(servesKind("receiving_capacity", "grain_merchant")).toBe(true);
+    expect(servesKind("finance_report", "farm")).toBe(true);
+  });
 });
 
 describe("hasPermission", () => {
@@ -137,6 +143,7 @@ describe("resource labels of the design system (6.10)", () => {
     ["input_purchase", "Compras de insumos"],
     ["category", "Categorias"],
     ["finance_report", "Relatórios financeiros"],
+    ["receiving_capacity", "Capacidade de recebimento"],
     ["withholding_tax", "Impostos retidos"],
   ])("names %s as %s", (resource, label) => {
     expect(resourceLabel(resource)).toBe(label);

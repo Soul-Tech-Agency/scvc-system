@@ -40,7 +40,9 @@ export function AppShell({
   return (
     <SidebarProvider open={userChoice ?? isWide} onOpenChange={setUserChoice}>
       <SkipLink />
-      <AppSidebar kind={kind} membership={membership} />
+      <div className="contents print:hidden">
+        <AppSidebar kind={kind} membership={membership} />
+      </div>
       <div className="relative flex min-w-0 flex-1 flex-col bg-background">
         <AppHeader companySwitcher={companySwitcher} userMenu={userMenu} />
         <AppBanner>{banner}</AppBanner>

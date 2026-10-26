@@ -25,3 +25,21 @@ export function settingsFormSchema({ feeRequired }: { feeRequired: boolean }) {
 }
 
 export type SettingsFormValues = z.output<ReturnType<typeof settingsFormSchema>>;
+
+export const MAX_SHAREHOLDERS = 50;
+
+export const TERMS_MESSAGES = {
+  term: "Informe um número inteiro de 0 a 365.",
+  shareholders: "Informe no máximo 50 sócios.",
+};
+
+const termSchema = z
+  .string()
+  .trim()
+  .refine((value) => value === "" || (/^\d{1,3}$/.test(value) && Number(value) <= 365), TERMS_MESSAGES.term)
+  .transform((value) => (value === "" ? null : Number(value)));
+
+export const termsFormSchema = z.object({ buyer: termSchema, producer: termSchema });
+
+export type TermsFormInput = z.input<typeof termsFormSchema>;
+export type TermsFormValues = z.output<typeof termsFormSchema>;

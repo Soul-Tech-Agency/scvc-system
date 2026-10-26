@@ -1916,3 +1916,23 @@ async fn twelve_registrations_at_once_all_answer_created_with_consecutive_number
 
     assert_eq!(numbers, (1..=12).map(number).collect::<Vec<_>>());
 }
+
+#[test]
+fn the_settings_schemas_are_the_procurement_ones_with_approval_required() {
+    let document = serde_json::to_value(ApiDoc::openapi()).unwrap();
+    let schemas = &document["components"]["schemas"];
+
+    assert!(schemas["ProcurementSettingsData"]["properties"]["approval_required"].is_object());
+    assert!(
+        schemas["UpdateProcurementSettingsBody"]["properties"]["approval_required"].is_object()
+    );
+    let settings = &document["paths"]["/procurement/settings"];
+    assert_eq!(
+        settings["get"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ProcurementSettingsBody"
+    );
+    assert_eq!(
+        settings["patch"]["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/UpdateProcurementSettingsBody"
+    );
+}

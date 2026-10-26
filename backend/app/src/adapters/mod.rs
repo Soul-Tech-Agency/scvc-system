@@ -1,5 +1,7 @@
 mod audit_company_data;
+mod drying_company_data;
 mod finance_company_data;
+mod finance_cost_directory;
 mod finance_operation_directory;
 mod fiscal_company_data;
 mod inventory_company_data;
@@ -16,6 +18,7 @@ mod party_partner_details;
 mod party_partner_directory;
 mod party_recipient_directory;
 mod party_user_directory;
+mod procurement_company_data;
 mod staff_company_data;
 mod tasks_company_data;
 #[cfg(test)]
@@ -28,7 +31,9 @@ use std::sync::Arc;
 use sqlx::PgPool;
 
 pub use audit_company_data::AuditCompanyData;
+pub use drying_company_data::DryingCompanyData;
 pub use finance_company_data::FinanceCompanyData;
+pub use finance_cost_directory::FinanceCostDirectory;
 pub use finance_operation_directory::FinanceOperationDirectory;
 pub use fiscal_company_data::FiscalCompanyData;
 pub use inventory_company_data::InventoryCompanyData;
@@ -45,6 +50,7 @@ pub use party_partner_details::PartyPartnerDetails;
 pub use party_partner_directory::PartyPartnerDirectory;
 pub use party_recipient_directory::PartyRecipientDirectory;
 pub use party_user_directory::PartyUserDirectory;
+pub use procurement_company_data::ProcurementCompanyData;
 pub use staff_company_data::StaffCompanyData;
 pub use tasks_company_data::TasksCompanyData;
 pub use weighing_company_data::WeighingCompanyData;
@@ -67,8 +73,10 @@ pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDa
         Arc::new(WeighingCompanyData::new(pool.clone())),
         Arc::new(FinanceCompanyData::new(pool.clone())),
         Arc::new(FiscalCompanyData::new(pool.clone())),
+        Arc::new(ProcurementCompanyData::new(pool.clone())),
         Arc::new(TasksCompanyData::new(pool.clone())),
         Arc::new(StaffCompanyData::new(pool.clone())),
+        Arc::new(DryingCompanyData::new(pool.clone())),
         Arc::new(AuditCompanyData::new(pool.clone())),
     ]
 }
@@ -92,8 +100,10 @@ mod tests {
                 "balanca",
                 "financeiro",
                 "fiscal",
+                "compras_internas",
                 "tarefas",
                 "funcionarios",
+                "secagem",
                 "auditoria"
             ]
         );

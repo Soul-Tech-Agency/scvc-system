@@ -9,12 +9,14 @@ publish.workspace = true
 audit.workspace = true
 auth.workspace = true
 data_export.workspace = true
+drying.workspace = true
 finance.workspace = true
 fiscal.workspace = true
 inventory.workspace = true
 notification.workspace = true
 party.workspace = true
-shared_kernel = { workspace = true, features = ["export", "http", "postgres"] }
+procurement.workspace = true
+shared_kernel = { workspace = true, features = ["export", "http", "postgres", "storage"] }
 staff.workspace = true
 tasks.workspace = true
 weighing.workspace = true
@@ -30,6 +32,8 @@ dotenvy.workspace = true
 futures-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+reqwest = { workspace = true, features = ["stream"] }
+rusty-s3.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_urlencoded.workspace = true

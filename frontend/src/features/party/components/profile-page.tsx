@@ -37,6 +37,7 @@ import {
   useContactChangeProgress,
   type ApplyingChange,
 } from "./contact-change-status";
+import { NO_EMAIL } from "./no-email";
 import { SaveButton } from "./save-button";
 
 const CONTACT_CHANGE_HELP =
@@ -74,24 +75,26 @@ const CHANGE_LABEL: Readonly<Record<ContactChannel, string>> = {
 function ChangeContactButton({
   channel,
   waiting,
+  adding,
   onChangeContact,
 }: {
   channel: ContactChannel;
   waiting: boolean;
+  adding: boolean;
   onChangeContact: (channel: ContactChannel) => void;
 }) {
   return (
     <Button
       type="button"
       variant="outline"
-      aria-label={CHANGE_LABEL[channel]}
+      aria-label={adding ? undefined : CHANGE_LABEL[channel]}
       aria-disabled={waiting || undefined}
       onClick={() => {
         if (!waiting) onChangeContact(channel);
       }}
       className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:h-11"
     >
-      Alterar
+      {adding ? "Adicionar e-mail" : "Alterar"}
     </Button>
   );
 }
@@ -109,6 +112,7 @@ function ContactRows({ me, applying, onChangeContact, onRetry }: ContactRowsProp
               <ChangeContactButton
                 channel={channel}
                 waiting={change !== null && !change.stalled}
+                adding={contactOf(me, channel) === null}
                 onChangeContact={onChangeContact}
               />
             }
@@ -127,7 +131,16 @@ function ContactRows({ me, applying, onChangeContact, onRetry }: ContactRowsProp
 
   return (
     <div className="flex flex-col gap-3">
-      {row("email", "E-mail", me.email)}
+      {row(
+        "email",
+        "E-mail",
+        me.email ?? (
+          <>
+            <span className="block text-muted-foreground">{NO_EMAIL}</span>
+            <span className="block text-sm text-muted-foreground">Com um e-mail você também recebe códigos e avisos por ele.</span>
+          </>
+        ),
+      )}
       {row("phone", "Celular", <span className="tabular-nums">{formatPhone(me.phone)}</span>)}
       <LabeledValueList>
         <LabeledValue
@@ -241,7 +254,7 @@ export function ProfilePage() {
           current={contactOf(me.data, channel)}
           open={changing}
           onOpenChange={setChanging}
-          onConfirmed={(destination) => progress.start(channel, destination)}
+          onConfirmed={(destination) => progress.start(channel, destination, contactOf(me.data, channel) === null)}
         />
         <Separator />
         <section aria-labelledby="remover-conta" className="flex flex-col gap-4">
@@ -268,7 +281,7 @@ export function ProfilePage() {
           open={confirming}
           onOpenChange={setConfirming}
           title="Remover sua conta?"
-          description="Você perde o acesso a todas as companhias e não consegue mais entrar com este e-mail ou celular."
+          description={`Você perde o acesso a todas as companhias e não consegue mais entrar com ${me.data.email === null ? "este celular" : "este e-mail ou celular"}.`}
           confirmText="REMOVER"
           confirmLabel="Remover minha conta"
           pendingLabel="Removendo…"

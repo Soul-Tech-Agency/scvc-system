@@ -3,15 +3,34 @@ use std::fmt;
 use crate::error::DomainError;
 
 #[derive(Clone, PartialEq, Eq)]
+pub enum ExportContent {
+    Bytes(Vec<u8>),
+    Stored { key: String },
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub struct ExportEntry {
     path: String,
-    bytes: Vec<u8>,
+    content: ExportContent,
 }
 
 impl ExportEntry {
     pub fn new(path: impl Into<String>, bytes: Vec<u8>) -> Result<Self, DomainError> {
-        let path = path.into();
+        Self::checked(path.into(), ExportContent::Bytes(bytes))
+    }
 
+    pub fn stored(path: impl Into<String>, key: impl Into<String>) -> Result<Self, DomainError> {
+        let key = key.into();
+        if !crate::file_key::is_company_file_key(&key) {
+            return Err(DomainError::Invalid {
+                field: "key",
+                message: "A chave do arquivo da exportação é inválida.".to_string(),
+            });
+        }
+        Self::checked(path.into(), ExportContent::Stored { key })
+    }
+
+    fn checked(path: String, content: ExportContent) -> Result<Self, DomainError> {
         if !is_valid(&path) {
             return Err(DomainError::Invalid {
                 field: "path",
@@ -19,29 +38,54 @@ impl ExportEntry {
             });
         }
 
-        Ok(Self { path, bytes })
+        Ok(Self { path, content })
     }
 
     pub fn path(&self) -> &str {
         &self.path
     }
 
+    pub fn content(&self) -> &ExportContent {
+        &self.content
+    }
+
     pub fn bytes(&self) -> &[u8] {
-        &self.bytes
+        match &self.content {
+            ExportContent::Bytes(bytes) => bytes,
+            ExportContent::Stored { .. } => &[],
+        }
     }
 
     pub fn into_parts(self) -> (String, Vec<u8>) {
-        (self.path, self.bytes)
+        match self.content {
+            ExportContent::Bytes(bytes) => (self.path, bytes),
+            ExportContent::Stored { .. } => (self.path, Vec::new()),
+        }
+    }
+
+    pub fn into_content(self) -> (String, ExportContent) {
+        (self.path, self.content)
+    }
+}
+
+impl fmt::Debug for ExportContent {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bytes(bytes) => write!(formatter, "Bytes({})", bytes.len()),
+            Self::Stored { .. } => formatter.write_str("Stored"),
+        }
     }
 }
 
 impl fmt::Debug for ExportEntry {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ExportEntry")
-            .field("path", &self.path)
-            .field("size", &self.bytes.len())
-            .finish()
+        let mut debug = formatter.debug_struct("ExportEntry");
+        debug.field("path", &self.path);
+        match &self.content {
+            ExportContent::Bytes(bytes) => debug.field("size", &bytes.len()),
+            ExportContent::Stored { .. } => debug.field("stored", &true),
+        };
+        debug.finish()
     }
 }
 
@@ -140,5 +184,65 @@ mod tests {
         assert!(debug.contains("companhia/membros.csv"));
         assert!(debug.contains("size: 17"));
         assert!(!debug.contains("maria"));
+    }
+
+    const KEY: &str =
+        "tasks/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/0192f1c2-7a3b-7c4d-8e5f-60718293a4b6";
+
+    #[test]
+    fn a_stored_entry_keeps_only_the_key_of_the_file() {
+        let entry = ExportEntry::stored("tarefas/fotos-e-videos/1.jpg", KEY).unwrap();
+
+        assert_eq!(entry.path(), "tarefas/fotos-e-videos/1.jpg");
+        assert_eq!(
+            entry.content(),
+            &ExportContent::Stored {
+                key: KEY.to_string()
+            }
+        );
+        assert!(entry.bytes().is_empty());
+        assert_eq!(
+            entry.into_content(),
+            (
+                "tarefas/fotos-e-videos/1.jpg".to_string(),
+                ExportContent::Stored {
+                    key: KEY.to_string()
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn a_stored_entry_refuses_a_key_outside_a_company_folder() {
+        for key in [
+            "",
+            "company-exports/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5.zip",
+            "tasks/../0192f1c2-7a3b-7c4d-8e5f-60718293a4b6",
+            "tasks/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/foto.jpg",
+        ] {
+            assert!(
+                matches!(
+                    ExportEntry::stored("tarefas/1.jpg", key),
+                    Err(DomainError::Invalid { field: "key", .. })
+                ),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stored_entry_follows_the_path_rules() {
+        assert!(matches!(
+            ExportEntry::stored("../1.jpg", KEY),
+            Err(DomainError::Invalid { field: "path", .. })
+        ));
+    }
+
+    #[test]
+    fn debug_of_a_stored_entry_never_shows_the_key() {
+        let debug = format!("{:?}", ExportEntry::stored("tarefas/1.jpg", KEY).unwrap());
+
+        assert!(debug.contains("tarefas/1.jpg"));
+        assert!(!debug.contains("0192f1c2"));
     }
 }

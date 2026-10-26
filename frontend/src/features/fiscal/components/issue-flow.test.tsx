@@ -1,4 +1,4 @@
-import { act, configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -119,23 +119,44 @@ describe("issuing a note from the sale", () => {
   });
 
   it("lists the note as processing, follows it, and says when it settles without a second toast", async () => {
-    const success = vi.spyOn(notify, "success");
-    const list = serveList([]);
-    issueReply(() => {
-      list.set([processing]);
-      return Response.json({ data: processing }, { status: 201 });
-    });
-    renderSale();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
+      const success = vi.spyOn(notify, "success");
+      const list = serveList([]);
+      issueReply(() => {
+        list.set([processing]);
+        return Response.json({ data: processing }, { status: 201 });
+      });
+      renderSale();
 
-    const dialog = await openDialog();
-    await send(dialog);
+      const pump = async (done: () => boolean) => {
+        for (let step = 0; step < 200 && !done(); step += 1) {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(50);
+          });
+        }
+      };
+      await pump(() => screen.queryByRole("button", { name: "Emitir nota fiscal" }) !== null);
+      fireEvent.click(screen.getByRole("button", { name: "Emitir nota fiscal" }));
+      await pump(() => screen.queryByRole("dialog", { name: "Emitir nota fiscal" }) !== null);
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Emitir nota fiscal" })).getByRole("button", { name: "Emitir nota" }));
 
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Nota enviada. Aguardando a SEFAZ."));
-    expect(await screen.findByText("Processando")).toBeInTheDocument();
-    list.set([authorized]);
+      await pump(() => screen.queryByText("Processando") !== null);
+      expect(success).toHaveBeenCalledWith("Nota enviada. Aguardando a SEFAZ.");
+      expect(screen.getByText("Processando")).toBeInTheDocument();
+      list.set([authorized]);
 
-    expect(await screen.findByText("Situação da nota 12: Autorizada.", {}, { timeout: 8_000 })).toBeInTheDocument();
-    expect(success).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      await pump(() => screen.queryByText("Situação da nota 12: Autorizada.") !== null);
+
+      expect(screen.getByText("Situação da nota 12: Autorizada.")).toBeInTheDocument();
+      expect(success).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the rejected note in the result view and then as an alert with the way to the note", async () => {
@@ -464,13 +485,20 @@ describe("the block of a sale", () => {
       const list = serveList([processing]);
       renderSale();
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(50);
-      });
+      for (let step = 0; step < 100 && screen.queryByText("Processando") === null; step += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(50);
+        });
+      }
       expect(screen.getByText("Processando")).toBeInTheDocument();
       for (let step = 0; step < 45; step += 1) {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(3_000);
+        });
+      }
+      for (let step = 0; step < 100 && screen.queryByText("A SEFAZ ainda não respondeu. Isso pode levar alguns minutos.") === null; step += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(50);
         });
       }
 

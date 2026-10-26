@@ -2,14 +2,17 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart } from "lucide-react";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { AttentionButton, AttentionStrip } from "@/components/shared/attention-strip";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
+import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { PurchaseTabs } from "@/components/shared/purchase-tabs";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatCount, formatMoney } from "@/lib/formatters";
@@ -31,7 +34,7 @@ import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { PurchasePriceDialog } from "./purchase-price-dialog";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const PURCHASES_TEXTS = {
   title: "Compras de grão",
@@ -240,6 +243,7 @@ function PurchasesList() {
         description={PURCHASES_TEXTS.description}
         primaryAction={createLink}
       />
+      <PurchaseTabs />
       <AttentionStrip title={PURCHASES_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
       <div className="mb-4 flex min-w-0 flex-col gap-3">
         {list.filterArea}
@@ -307,7 +311,19 @@ function PurchasesList() {
   );
 }
 
+export const PURCHASE_REQUESTS_PATH = "/comercial/compras/pedidos";
+
+function PurchaseRequestsRedirect() {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(PURCHASE_REQUESTS_PATH);
+  }, [router]);
+  return <LoadingState />;
+}
+
 export function PurchasesPage() {
   const canRead = useCan("purchase:read");
-  return canRead ? <PurchasesList /> : <ForbiddenState />;
+  const canReadRequests = useCan("purchase_request:read");
+  if (canRead) return <PurchasesList />;
+  return canReadRequests ? <PurchaseRequestsRedirect /> : <ForbiddenState />;
 }

@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::usecases::labels::Lookups;
 use crate::infra::database::area_repository::PgAreaRepository;
+use crate::infra::database::attachment_repository::PgAttachmentRepository;
 use crate::infra::database::sector_repository::PgSectorRepository;
 use crate::infra::database::task_repository::PgTaskRepository;
 
@@ -17,6 +18,7 @@ fn lookups(pool: &PgPool, members: Arc<dyn MemberDirectory>) -> Lookups {
         areas: Arc::new(PgAreaRepository::new(pool.clone())),
         sectors: Arc::new(PgSectorRepository::new(pool.clone())),
         tasks: Arc::new(PgTaskRepository::new(pool.clone())),
+        attachments: Arc::new(PgAttachmentRepository::new(pool.clone())),
         members,
     }
 }

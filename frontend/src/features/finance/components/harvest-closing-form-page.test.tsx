@@ -1,0 +1,280 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { seriousAxeViolations } from "@/test/axe";
+import { aCompany } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { renderInCompany, restrictedTo } from "@/test/render";
+import { resetNavigation, router } from "@/test/navigation";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+
+import { POSITION_HARVEST_ID, POSITION_PRODUCT_ID } from "../test/employee-payments";
+import { renderPage } from "../test/helpers";
+import {
+  CLOSING_ID,
+  TICKET_1202,
+  aClosing,
+  aPreview,
+  aPreviewProduct,
+  serveClose,
+  serveClosings,
+  servePreview,
+} from "../test/harvest-closings";
+import { HarvestClosingFormPage, ticketCodes, unpricedText } from "./harvest-closing-form-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const SEARCH = `?safra=${POSITION_HARVEST_ID}`;
+
+function text(element: Element | null | undefined): string {
+  return (element?.textContent ?? "").replace(/[\u00a0\u202f]/g, " ");
+}
+
+function errorBody(code: string, message: string, field?: string) {
+  return { error: { code, message, ...(field ? { field } : {}) } };
+}
+
+afterEach(() => {
+  resetNavigation();
+  vi.restoreAllMocks();
+});
+
+describe("HarvestClosingFormPage", () => {
+  it("proposes the refused loads, the lousa as the price, and the total (AC-1)", async () => {
+    servePreview(() => aPreview());
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Fechar safra Soja 2025/26" })).toBeInTheDocument();
+    expect(screen.getByText("01/09/2025 a 30/04/2026")).toBeInTheDocument();
+    const loads = screen.getByRole("table", { name: "Cargas recusadas por falta de saldo, de Soja" });
+    expect(within(loads).getByRole("checkbox", { name: "Incluir o ticket 1201" })).toBeChecked();
+    expect(within(loads).getByRole("checkbox", { name: "Incluir todas as cargas de Soja" })).toBeChecked();
+    expect(screen.getByText("2 de 2 cargas incluídas. As que você tirar continuam recusadas pelo estoque.")).toBeInTheDocument();
+    expect(text(screen.getByText("Sobra técnica", { selector: "dt" }).parentElement)).toBe("Sobra técnica356,65 sc (21.399 kg)");
+    expect(screen.getByLabelText("Preço da sobra")).toHaveValue("120,00");
+    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 42.798,00");
+    const total = screen.getByRole("heading", { name: "Resultado total" }).parentElement;
+    expect(text(total)).toContain("R$ 61.798,00");
+    expect(text(total)).toContain("Resultado bruto R$ 19.000,00  +  Sobra técnica R$ 42.798,00");
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("recomputes the sobra when a load is left out and closes with it (AC-6)", async () => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(notify, "success");
+    servePreview(() => aPreview());
+    serveClosings(() => []);
+    const close = serveClose(() => aClosing());
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await user.click(await screen.findByRole("checkbox", { name: "Incluir o ticket 1202" }));
+    expect(screen.getByRole("checkbox", { name: "Incluir todas as cargas de Soja" })).toHaveAttribute("aria-checked", "mixed");
+    expect(text(screen.getByText("Sobra técnica", { selector: "dt" }).parentElement)).toBe("Sobra técnica250,00 sc (15.000 kg)");
+    expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 30.000,00");
+
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Fechar a safra Soja 2025/26?" });
+    expect(within(dialog).getByText("O estoque da companhia ganha 250,00 sc de Soja (sobra técnica).")).toBeInTheDocument();
+    expect(within(dialog).getByText("O ticket 1201 volta para o estoque e vira venda para o comprador.")).toBeInTheDocument();
+    expect(within(dialog).getByText(/Um dono pode reabrir a safra depois/)).toHaveTextContent(
+      "O ajuste da sobra não tem estorno; se estiver errado, corrija com outro ajuste.",
+    );
+    expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus();
+
+    await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/comercial/fechamentos-de-safra/${CLOSING_ID}`));
+    expect(close.bodies[0]).toEqual({
+      harvest_id: POSITION_HARVEST_ID,
+      products: [{ product_id: POSITION_PRODUCT_ID, surplus_price_per_sack: 12_000, excluded_ticket_ids: [TICKET_1202] }],
+    });
+    expect(success).toHaveBeenCalledWith("Safra fechada.");
+  });
+
+  it("asks for the sobra's price and asks before the harvest's end (AC-14, AC-16)", async () => {
+    const user = userEvent.setup();
+    servePreview(() =>
+      aPreview({ harvest_ends_on: "2099-04-30", products: [aPreviewProduct({ price_per_sack: null, board_price_id: null })] }),
+    );
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText(/Não há lousa de Soja em vigor. Digite o preço da sobra./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    expect(await screen.findByText("Informe o preço da sobra por saca.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Preço da sobra")).toHaveFocus();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Preço da sobra"), "11000");
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "A safra termina em 30/04/2099. Fechar mesmo assim?" });
+    expect(within(dialog).getByText("Você está fechando antes do fim da safra.")).toBeInTheDocument();
+  });
+
+  it("puts a price refused by the API under its field (AC-16)", async () => {
+    const user = userEvent.setup();
+    servePreview(() => aPreview());
+    serveClosings(() => []);
+    serveClose(() => ({ status: 422, body: errorBody("invalid", "O preço é grande demais.", "products.0.surplus_price_per_sack") }));
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await user.click(await screen.findByRole("button", { name: "Fechar safra" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
+    expect(await screen.findByText("O preço é grande demais.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText("Preço da sobra")).toHaveFocus());
+  });
+
+  it("refreshes the loads when the proposal changed", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    servePreview(() => {
+      reads += 1;
+      return reads === 1 ? aPreview() : aPreview({ products: [aPreviewProduct({ tickets: aPreview().products[0]?.tickets.slice(0, 1) ?? [] })] });
+    });
+    serveClosings(() => []);
+    serveClose(() => ({ status: 422, body: errorBody("invalid", "Ticket não proposto.", "products.0.excluded_ticket_ids") }));
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await user.click(await screen.findByRole("checkbox", { name: "Incluir o ticket 1202" }));
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
+    expect(
+      await within(dialog).findByText("As cargas propostas mudaram. A lista foi atualizada: confira e feche de novo."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Incluir o ticket 1202" })).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("button", { name: "Fechar safra" })).toBeDisabled();
+  });
+
+  it("shows a conflict and a lost connection inside the confirmation (AC-13)", async () => {
+    const user = userEvent.setup();
+    servePreview(() => aPreview());
+    serveClosings(() => []);
+    serveClose(() => ({ status: 409, body: errorBody("conflict", "Outra pessoa fechou a safra agora.") }));
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await user.click(await screen.findByRole("button", { name: "Fechar safra" }));
+    let dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
+    expect(await within(dialog).findByText("Outra pessoa fechou a safra agora.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Ver a posição" })).toHaveAttribute(
+      "href",
+      `/comercial/posicao-da-safra?safra=${POSITION_HARVEST_ID}`,
+    );
+    expect(within(dialog).getByRole("button", { name: "Fechar safra" })).toBeDisabled();
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    server.use(http.post("/harvest-closings", () => HttpResponse.error()));
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
+    expect(
+      await within(dialog).findByText("Sem conexão com o servidor. Confira a internet e tente de novo."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Fechar safra" })).toBeEnabled();
+  });
+
+  it("offers the closing in force when the harvest is already closed (AC-13)", async () => {
+    const message = "A safra Soja 2025/26 já foi fechada em 30/04/2026. Reabra o fechamento para fechar de novo.";
+    servePreview(() => ({ status: 422, body: errorBody("harvest_already_closed", message) }));
+    serveClosings(() => [aClosing()]);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Ver o fechamento" })).toHaveAttribute(
+      "href",
+      `/comercial/fechamentos-de-safra/${CLOSING_ID}`,
+    );
+    expect(screen.queryByRole("button", { name: "Fechar safra" })).not.toBeInTheDocument();
+  });
+
+  it("says when there is no refused load and warns about unpriced grain (AC-8, AC-15)", async () => {
+    servePreview(() => aPreview({ partial: true, products: [aPreviewProduct({ tickets: [], sold_unpriced: 18_000_000 })] }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(
+      await screen.findByText("Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Há 300,00 sc vendidas sem preço: o resultado fica parcial./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Ver vendas sem preço.*abre em outra aba/ })).toHaveAttribute("target", "_blank");
+    expect(screen.queryByLabelText("Preço da sobra")).not.toBeInTheDocument();
+  });
+
+  it("tells a harvest closed and reopened before, with its history", async () => {
+    servePreview(() => aPreview({ products: [aPreviewProduct({ carried_surplus_quantity: 21_399_000, carried_surplus_value: 4_279_800 })] }));
+    serveClosings(() => [aClosing({ status: "reopened" })]);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText("Esta safra já foi fechada e reaberta")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Ver o histórico de fechamentos" })).toHaveAttribute(
+      "href",
+      `/comercial/fechamentos-de-safra/${CLOSING_ID}`,
+    );
+    expect(screen.getByText("Sobra já lançada: 356,65 sc (21.399 kg) · R$ 42.798,00")).toBeInTheDocument();
+  });
+
+  it("hides the sobra on a farm", async () => {
+    servePreview(() => aPreview({ products: [aPreviewProduct({ tickets: [] })] }));
+    serveClosings(() => []);
+    renderInCompany(
+      <NuqsTestingAdapter searchParams={SEARCH}>
+        <HarvestClosingFormPage />
+      </NuqsTestingAdapter>,
+      { company: aCompany({ kind: "farm" }) },
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: "Fechar safra Soja 2025/26" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Sobra técnica de Soja" })).not.toBeInTheDocument();
+  });
+
+  it("sends a member without the reports to a notice after closing", async () => {
+    const user = userEvent.setup();
+    servePreview(() => aPreview());
+    serveClose(() => aClosing());
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH, membership: restrictedTo("harvest_closing:create") });
+
+    await user.click(await screen.findByRole("button", { name: "Fechar safra" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Fechar safra" }));
+    expect(await screen.findByText("Peça a quem pode ver os relatórios financeiros para abrir o fechamento.")).toBeInTheDocument();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("refuses without the permission and goes to the position without a harvest", async () => {
+    const { unmount } = renderPage(<HarvestClosingFormPage />, {
+      searchParams: SEARCH,
+      membership: restrictedTo("finance_report:read"),
+    });
+    expect(await screen.findByRole("heading", { name: /permissão/i })).toBeInTheDocument();
+    unmount();
+
+    renderPage(<HarvestClosingFormPage />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/comercial/posicao-da-safra"));
+  });
+
+  it("shows a removed harvest as not found", async () => {
+    servePreview(() => ({ status: 404, body: errorBody("not_found", "Não encontrado.") }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+    expect(await screen.findByRole("heading", { name: "Safra não encontrada" })).toBeInTheDocument();
+  });
+});
+
+describe("closing texts", () => {
+  it("lists ticket codes and unpriced sacas", () => {
+    expect(ticketCodes(["1201"])).toBe("1201");
+    expect(ticketCodes(["1201", "1202"])).toBe("1201 e 1202");
+    expect(ticketCodes(["1", "2", "3"])).toBe("1, 2 e 3");
+    expect(ticketCodes(["1", "2", "3", "4", "5"])).toBe("1, 2, 3 e mais 2");
+    expect(text({ textContent: unpricedText(60_000, "sold") } as Element)).toBe("1,00 sc vendida sem preço");
+    expect(text({ textContent: unpricedText(18_000_000, "bought") } as Element)).toBe("300,00 sc compradas sem preço");
+  });
+});

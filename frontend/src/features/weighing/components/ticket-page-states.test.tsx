@@ -224,7 +224,9 @@ describe("TicketPage status block by situation", () => {
     show(aTicket({ stock_status: "requested", direction: "outbound" }));
 
     const block = await findStatus("Aguardando o estoque");
-    expect(block).toHaveTextContent("O estoque está registrando a saída de 18.000 kg. Costuma levar poucos segundos.");
+    expect(block).toHaveTextContent(
+      "O estoque está registrando a saída de 17.460 kg. Costuma levar poucos segundos.",
+    );
     expect(within(block).queryByRole("button")).not.toBeInTheDocument();
     expect(block).toHaveAttribute("role", "status");
   });
@@ -272,13 +274,13 @@ describe("TicketPage status block by situation", () => {
   it("names the product and the owner of a posted entry and of a posted exit", async () => {
     const entry = show(aTicket());
     expect(await findStatus("No estoque")).toHaveTextContent(
-      "O estoque registrou a entrada de 18.000 kg de Milho para João da Silva.",
+      "O estoque registrou a entrada de 17.460 kg de Milho para João da Silva.",
     );
     entry.unmount();
 
     const exit = show(aTicket({ direction: "outbound" }));
     expect(await findStatus("No estoque")).toHaveTextContent(
-      "O estoque registrou a saída de 18.000 kg de Milho de João da Silva.",
+      "O estoque registrou a saída de 17.460 kg de Milho de João da Silva.",
     );
     exit.unmount();
 
@@ -299,7 +301,7 @@ describe("TicketPage status block by situation", () => {
     );
 
     expect(await findStatus("No estoque")).toHaveTextContent(
-      "O estoque registrou a entrada de 18.000 kg de MILHO EM GRAO para João da Silva.",
+      "O estoque registrou a entrada de 17.460 kg de MILHO EM GRAO para João da Silva.",
     );
   });
 
@@ -624,7 +626,13 @@ describe("TicketPage content", () => {
   });
 
   it("shows '0 kg' for the discounts of a ticket without them, in kilos and sacas, and no discounts section", async () => {
-    show(aTicket({ discounts: [], discount_weight_kg: 0, final_weight_kg: 18_000 }));
+    show(
+      aTicket({
+        discounts: [],
+        discount_weight_kg: "0",
+        final_weight_kg: "18000",
+      }),
+    );
 
     const weights = await screen.findByRole("table", { name: "Pesos do ticket" });
     expect(weights).toHaveTextContent("Descontos0 kg0,00 sc");
@@ -646,10 +654,10 @@ describe("TicketPage content", () => {
       "Tara14.500 kg241,67 sc",
       "Peso líquido18.000 kg300,00 sc",
       "Descontos−540 kg−9,00 sc",
-      "Peso final17.460 kg291,00 sc",
+      "Peso finalPeso do estoque17.460 kg291,00 sc",
     ]);
     expect(within(weights).getByRole("rowheader", { name: "Peso líquido" }).closest("tr")).toHaveClass("font-semibold");
-    expect(within(weights).getByRole("rowheader", { name: "Peso final" }).closest("tr")).toHaveClass("font-semibold");
+    expect(within(weights).getByRole("rowheader", { name: /^Peso final/ }).closest("tr")).toHaveClass("font-semibold");
   });
 
   it("shows a decimal measured value with a comma, never through a float, and a dash for none", async () => {

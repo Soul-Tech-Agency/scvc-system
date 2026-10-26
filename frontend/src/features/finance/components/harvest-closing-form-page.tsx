@@ -1,0 +1,861 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { CircleAlert, CircleCheck, Info, Sprout, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { parseAsString, useQueryState } from "nuqs";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Controller, useForm, useWatch, type Control } from "react-hook-form";
+
+import { DocumentTitle } from "@/components/shared/document-title";
+import { EmptyState } from "@/components/shared/empty-state";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { FormField } from "@/components/shared/form-field";
+import { DateTime, Money, Quantity } from "@/components/shared/formatted-values";
+import { MoneyInput } from "@/components/shared/money-input";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { PendingButton } from "@/components/shared/pending-button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { errorMessage, isApiError, isHandledByTheShell, isNetworkError } from "@/lib/api/api-error";
+import { EMPTY_VALUE, formatCalendarDate, formatDate, formatMoney, toCalendarDate } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
+import { formatQuantity } from "@/lib/units";
+import { useReturnFocus } from "@/lib/use-return-focus";
+
+import {
+  useCloseHarvest,
+  useHarvestClosingPreview,
+  useHarvestClosings,
+  type CloseHarvestBody,
+  type HarvestClosingPreview,
+  type PreviewProduct,
+} from "../api/harvest-closings";
+import { valueOf } from "../lib/grain-value";
+import { isForbidden, isNotFound } from "../lib/page-errors";
+import { COMMERCIAL_PATHS, HARVEST_POSITION_PATH, harvestClosingPath, harvestPositionPath, ticketPath } from "../lib/paths";
+import { usePoliteText } from "../lib/use-polite-text";
+import {
+  closingDefaults,
+  harvestClosingSchema,
+  includedQuantity,
+  surplusOf,
+  type HarvestClosingFormInput,
+} from "../schemas/harvest-closing-schema";
+import { HarvestProductFigures, unpricedListPath } from "./harvest-position-page";
+import { TextLink } from "@/components/shared/text-link";
+
+export const HARVEST_CLOSING_FORM_TEXTS = {
+  title: "Fechar safra",
+  position: "Posição da safra",
+  intro:
+    "O fechamento guarda a posição da safra como ela está agora. Depois dele, compras, vendas, retiradas e tickets continuam sendo aceitos, mas o que foi guardado não muda.",
+  surplusExplanation:
+    "O grão que saiu do silo da companhia além do que o estoque tinha: cargas do estoque da companhia que o estoque recusou por falta de saldo.",
+  noLoads: "Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra.",
+  noneIncluded: "Nenhuma carga incluída: não há sobra técnica.",
+  included: "Cargas incluídas",
+  minusStock: "Menos o estoque da companhia na safra",
+  surplus: "Sobra técnica",
+  price: "Preço da sobra",
+  perSack: "por saca",
+  priceHelp: "Entra no resultado do fechamento; o dinheiro de verdade vem das vendas das cargas.",
+  surplusValue: "Valor da sobra",
+  totalResult: "Resultado total",
+  notComputed: "não calculado",
+  carriedHelp: "Vem de um fechamento reaberto. Continua como está e não é lançada de novo; entra no resultado total.",
+  newTab: "abre em outra aba",
+  cancel: "Cancelar",
+  submit: "Fechar safra",
+  pending: "Fechando…",
+  success: "Safra fechada.",
+  successNoAccess: "Peça a quem pode ver os relatórios financeiros para abrir o fechamento.",
+  viewClosing: "Ver o fechamento",
+  viewPosition: "Ver a posição",
+  ticketsChanged: "As cargas propostas mudaram. A lista foi atualizada: confira e feche de novo.",
+  network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
+  notFoundTitle: "Safra não encontrada",
+  notFoundText: "Ela pode ter sido removida. Escolha outra safra.",
+  backToPosition: "Voltar para a posição",
+  reopenedTitle: "Esta safra já foi fechada e reaberta",
+  reopenedText:
+    "A sobra e as vendas do fechamento anterior continuam como estão e entram no resultado total como «Sobra já lançada». Este fechamento guarda os números de agora e só inclui as cargas recusadas depois do anterior.",
+  history: "Ver o histórico de fechamentos",
+  accepted: "Compras, vendas, retiradas e tickets da safra continuam sendo aceitos depois.",
+  reopenable:
+    "Um dono pode reabrir a safra depois: o fechamento fica no histórico, e a sobra e as vendas das cargas continuam como estão.",
+  noReversal: "O ajuste da sobra não tem estorno; se estiver errado, corrija com outro ajuste.",
+  early: "Você está fechando antes do fim da safra.",
+  kept: "A posição de agora fica guardada e não muda mais.",
+};
+
+const TWO_SACKS = 120_000;
+const STACKED = "max-sm:block max-sm:[&_tbody]:block max-sm:[&_thead]:sr-only";
+
+function sacks(grams: number): string {
+  return formatQuantity(grams, "sc");
+}
+
+export function ticketCodes(codes: readonly string[]): string {
+  if (codes.length > 3) return `${codes.slice(0, 3).join(", ")} e mais ${codes.length - 3}`;
+  if (codes.length <= 1) return codes.join("");
+  return `${codes.slice(0, -1).join(", ")} e ${codes[codes.length - 1]}`;
+}
+
+export function unpricedText(grams: number, kind: "sold" | "bought"): string {
+  const word = kind === "sold" ? "vendida" : "comprada";
+  return `${sacks(grams)} ${grams < TWO_SACKS ? word : `${word}s`} sem preço`;
+}
+
+function codeOf(code: string | null): string {
+  return code ?? EMPTY_VALUE;
+}
+
+type Totals = { gross: number | null; carried: number; surplus: number };
+
+export function resultParts({ gross, carried, surplus }: Totals): string {
+  const parts = [
+    ...(gross !== null ? [`Resultado bruto ${formatMoney(gross)}`] : []),
+    ...(carried > 0 ? [`Sobra já lançada ${formatMoney(carried)}`] : []),
+    ...(surplus > 0 ? [`Sobra técnica ${formatMoney(surplus)}`] : []),
+  ];
+  return parts.join("  +  ");
+}
+
+export function TotalResult({ totals, total }: { totals: Totals; total: number | null }) {
+  return (
+    <section aria-labelledby="resultado-total" className="flex flex-col gap-1">
+      <h2 id="resultado-total" className="text-lg font-semibold">
+        {HARVEST_CLOSING_FORM_TEXTS.totalResult}
+      </h2>
+      <p className="text-3xl font-semibold tabular-nums">
+        {total === null ? (
+          <>
+            <span aria-hidden="true">{EMPTY_VALUE}</span>
+            <span className="sr-only">{HARVEST_CLOSING_FORM_TEXTS.notComputed}</span>
+          </>
+        ) : (
+          <Money value={total} />
+        )}
+      </p>
+      {total !== null ? <p className="text-sm text-muted-foreground tabular-nums">{resultParts(totals)}</p> : null}
+    </section>
+  );
+}
+
+export function CarriedSurplus({ product, help }: { product: Pick<PreviewProduct, "carried_surplus_quantity" | "carried_surplus_value">; help: string }) {
+  if (product.carried_surplus_quantity <= 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="tabular-nums">
+        {`Sobra já lançada: ${sacks(product.carried_surplus_quantity)} (${formatQuantity(product.carried_surplus_quantity, "kg")}) · ${formatMoney(product.carried_surplus_value)}`}
+      </p>
+      <p className="text-sm text-muted-foreground">{help}</p>
+    </div>
+  );
+}
+
+type FormControl = Control<HarvestClosingFormInput, unknown, CloseHarvestBody>;
+
+function LoadsTable({ product, control }: { product: PreviewProduct; control: FormControl }) {
+  const canReadTickets = useCan("ticket:read");
+  const name = product.product_name ?? "Produto";
+  const total = product.tickets.length;
+  return (
+    <Controller
+      control={control}
+      name={`products.${product.product_id}.included`}
+      render={({ field }) => {
+        const included: string[] = field.value;
+        const toggle = (id: string, checked: boolean) =>
+          field.onChange(checked ? [...included, id] : included.filter((value) => value !== id));
+        const all = included.length === total;
+        return (
+          <div className="flex flex-col gap-2">
+            <div className="rounded-lg border">
+              <Table className={STACKED}>
+                <caption className="sr-only">{`Cargas recusadas por falta de saldo, de ${name}`}</caption>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead scope="col" className="w-10 bg-muted px-3">
+                      <Checkbox
+                        aria-label={`Incluir todas as cargas de ${name}`}
+                        checked={all ? true : included.length === 0 ? false : "indeterminate"}
+                        onCheckedChange={() => field.onChange(all ? [] : product.tickets.map((ticket) => ticket.ticket_id))}
+                      />
+                    </TableHead>
+                    <TableHead scope="col" className="bg-muted px-3">
+                      Ticket
+                    </TableHead>
+                    <TableHead scope="col" className="bg-muted px-3">
+                      Pesado em
+                    </TableHead>
+                    <TableHead scope="col" className="bg-muted px-3">
+                      Comprador
+                    </TableHead>
+                    <TableHead scope="col" className="bg-muted px-3 text-right">
+                      Quantidade
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {product.tickets.map((ticket) => {
+                    const code = codeOf(ticket.ticket_scale_code);
+                    return (
+                      <TableRow key={ticket.ticket_id} className="hover:bg-transparent max-sm:grid max-sm:grid-cols-[auto_1fr] max-sm:gap-x-3 max-sm:py-2">
+                        <TableCell className="px-3 max-sm:row-span-3 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center">
+                          <Checkbox
+                            aria-label={`Incluir o ticket ${code}`}
+                            checked={included.includes(ticket.ticket_id)}
+                            onCheckedChange={(checked) => toggle(ticket.ticket_id, checked === true)}
+                          />
+                        </TableCell>
+                        <TableCell className="px-3 font-medium max-sm:py-1">
+                          {canReadTickets ? (
+                            <a href={ticketPath(ticket.ticket_id)} target="_blank" rel="noopener" className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                              <span className="sm:hidden">Ticket </span>
+                              {code}
+                              {" "}<span className="sr-only">{`(${HARVEST_CLOSING_FORM_TEXTS.newTab})`}</span>
+                            </a>
+                          ) : (
+                            code
+                          )}
+                        </TableCell>
+                        <TableCell className="px-3 max-sm:py-0 max-sm:text-sm">
+                          <DateTime value={ticket.second_weighing_at} />
+                        </TableCell>
+                        <TableCell className="px-3 whitespace-normal max-sm:py-0 max-sm:text-sm">{ticket.customer_name ?? EMPTY_VALUE}</TableCell>
+                        <TableCell className="px-3 text-right max-sm:col-start-2 max-sm:py-1">
+                          <Quantity value={ticket.quantity} unit="sc" also="kg" layout="inline" />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {`${included.length} de ${total} ${total === 1 ? "carga incluída" : "cargas incluídas"}. As que você tirar continuam recusadas pelo estoque.`}
+            </p>
+          </div>
+        );
+      }}
+    />
+  );
+}
+
+function SurplusSection({
+  product,
+  control,
+  harvestStart,
+  onBackToBoard,
+}: {
+  product: PreviewProduct;
+  control: FormControl;
+  harvestStart: string | null;
+  onBackToBoard: () => void;
+}) {
+  const name = product.product_name ?? "Produto";
+  const id = product.product_id;
+  const included = useWatch({ control, name: `products.${id}.included` });
+  const price = useWatch({ control, name: `products.${id}.price` });
+  const surplus = surplusOf(product, included);
+  const value = typeof price === "number" && price > 0 ? valueOf(surplus, price) : null;
+  const polite = usePoliteText(`Sobra de ${name}: ${sacks(surplus)}.`);
+  const board = product.price_per_sack;
+
+  return (
+    <section aria-labelledby={`sobra-${id}`} className="flex flex-col gap-4">
+      <h3 id={`sobra-${id}`} className="font-semibold">{`Sobra técnica de ${name}`}</h3>
+      <CarriedSurplus product={product} help={HARVEST_CLOSING_FORM_TEXTS.carriedHelp} />
+      {product.tickets.length === 0 ? (
+        <p>{HARVEST_CLOSING_FORM_TEXTS.noLoads}</p>
+      ) : (
+        <>
+          <div className="flex flex-col gap-1">
+            <p>{HARVEST_CLOSING_FORM_TEXTS.surplusExplanation}</p>
+            {harvestStart ? (
+              <p className="text-sm text-muted-foreground">
+                {`Entram só cargas de saída do estoque da companhia, pesadas desde ${formatCalendarDate(harvestStart)} e recusadas por falta de saldo. Retiradas de produtores e de sócios, pesagens avulsas e tickets recusados por outro motivo não entram.`}
+              </p>
+            ) : null}
+          </div>
+          <LoadsTable product={product} control={control} />
+          <dl className="flex flex-col gap-1 tabular-nums">
+            {[
+              [HARVEST_CLOSING_FORM_TEXTS.included, includedQuantity(product, included)],
+              [HARVEST_CLOSING_FORM_TEXTS.minusStock, product.company_stock],
+              [HARVEST_CLOSING_FORM_TEXTS.surplus, surplus],
+            ].map(([label, grams]) => (
+              <div key={label} className="flex items-baseline justify-between gap-3 last:font-semibold">
+                <dt>{label}</dt>
+                <dd>
+                  <Quantity value={Number(grams)} unit="sc" also="kg" layout="inline" />
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p role="status" className="sr-only">
+            {polite}
+          </p>
+          {included.length === 0 ? <p>{HARVEST_CLOSING_FORM_TEXTS.noneIncluded}</p> : null}
+          {surplus > 0 ? (
+            <div className="flex flex-col gap-2">
+              <FormField
+                control={control}
+                name={`products.${id}.price`}
+                label={HARVEST_CLOSING_FORM_TEXTS.price}
+                description={
+                  board === null
+                    ? `Não há lousa de ${name} em vigor. Digite o preço da sobra.`
+                    : `Começa pela lousa de agora (${formatMoney(board)} / sc). ${HARVEST_CLOSING_FORM_TEXTS.priceHelp}`
+                }
+                render={({ field, controlProps }) => (
+                  <MoneyInput
+                    {...controlProps}
+                    ref={field.ref}
+                    name={field.name}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    suffix={HARVEST_CLOSING_FORM_TEXTS.perSack}
+                    className="sm:max-w-56"
+                  />
+                )}
+              />
+              {board !== null && price !== board ? (
+                <Button type="button" variant="link" className="h-auto self-start p-0 max-md:min-h-11" onClick={onBackToBoard}>
+                  {`Voltar para a lousa (${formatMoney(board)})`}
+                </Button>
+              ) : null}
+              <div className="flex items-baseline justify-between gap-3">
+                <span>{HARVEST_CLOSING_FORM_TEXTS.surplusValue}</span>
+                <span className="font-semibold tabular-nums">{value === null ? EMPTY_VALUE : formatMoney(value)}</span>
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+function FormTotal({ preview, control }: { preview: HarvestClosingPreview; control: FormControl }) {
+  const products = useWatch({ control, name: "products" });
+  const grossKnown = preview.products.filter((product) => product.gross_result !== null);
+  const gross = grossKnown.length > 0 ? grossKnown.reduce((sum, product) => sum + (product.gross_result ?? 0), 0) : null;
+  const carried = preview.products.reduce((sum, product) => sum + product.carried_surplus_value, 0);
+  const surplus = preview.products.reduce((sum, product) => {
+    const input = products[product.product_id];
+    if (!input || typeof input.price !== "number") return sum;
+    return sum + valueOf(surplusOf(product, input.included), input.price);
+  }, 0);
+  const hasPart = gross !== null || carried > 0 || surplus > 0;
+  const total = hasPart ? (gross ?? 0) + carried + surplus : null;
+  const polite = usePoliteText(total === null ? "" : `Resultado total: ${formatMoney(total)}.`);
+  return (
+    <>
+      <TotalResult totals={{ gross, carried, surplus }} total={total} />
+      <p role="status" className="sr-only">
+        {polite}
+      </p>
+    </>
+  );
+}
+
+type Refusal = { kind: "closed" | "conflict" | "tickets" | "network"; message: string };
+
+function confirmationLines(
+  preview: HarvestClosingPreview,
+  values: HarvestClosingFormInput,
+  reopenedOn: string | null,
+): { lines: string[]; withSurplus: boolean } {
+  const lines: string[] = [];
+  const carried = preview.products.some((product) => product.carried_surplus_quantity > 0);
+  if (reopenedOn !== null || carried) {
+    lines.push(
+      reopenedOn
+        ? `Este fechamento só inclui as cargas recusadas depois do fechamento de ${reopenedOn}. A sobra já lançada continua como está e entra no resultado total.`
+        : "Este fechamento só inclui as cargas recusadas depois do fechamento anterior. A sobra já lançada continua como está e entra no resultado total.",
+    );
+  }
+  let withSurplus = false;
+  for (const product of preview.products) {
+    const input = values.products[product.product_id];
+    const included = input?.included ?? [];
+    const surplus = surplusOf(product, included);
+    const name = product.product_name ?? "Produto";
+    if (surplus > 0) {
+      withSurplus = true;
+      lines.push(`O estoque da companhia ganha ${sacks(surplus)} de ${name} (sobra técnica).`);
+    }
+    const codes = product.tickets.filter((ticket) => included.includes(ticket.ticket_id)).map((ticket) => codeOf(ticket.ticket_scale_code));
+    if (codes.length === 1) {
+      lines.push(
+        surplus > 0
+          ? `O ticket ${codes[0]} volta para o estoque e vira venda para o comprador.`
+          : `O ticket ${codes[0]} é lançado de novo e vira venda: o estoque da companhia já cobre essa carga.`,
+      );
+    } else if (codes.length > 1) {
+      lines.push(
+        surplus > 0
+          ? `Os tickets ${ticketCodes(codes)} voltam para o estoque e viram vendas para os compradores.`
+          : `Os tickets ${ticketCodes(codes)} são lançados de novo e viram vendas: o estoque da companhia já cobre essas cargas.`,
+      );
+    }
+    if (product.sold_unpriced > 0) lines.push(`O resultado fica parcial: há ${unpricedText(product.sold_unpriced, "sold")}.`);
+    if (product.bought_unpriced > 0) lines.push(`O resultado fica parcial: há ${unpricedText(product.bought_unpriced, "bought")}.`);
+  }
+  lines.push(HARVEST_CLOSING_FORM_TEXTS.accepted);
+  lines.push(
+    withSurplus ? `${HARVEST_CLOSING_FORM_TEXTS.reopenable} ${HARVEST_CLOSING_FORM_TEXTS.noReversal}` : HARVEST_CLOSING_FORM_TEXTS.reopenable,
+  );
+  return { lines, withSurplus };
+}
+
+function ConfirmClosing({
+  open,
+  preview,
+  values,
+  reopenedOn,
+  closingId,
+  canReadReports,
+  onOpenChange,
+  onConfirm,
+  refusal,
+  onCloseAutoFocus,
+}: {
+  open: boolean;
+  preview: HarvestClosingPreview;
+  values: HarvestClosingFormInput | null;
+  reopenedOn: string | null;
+  closingId: string | null;
+  canReadReports: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => Promise<void>;
+  refusal: Refusal | null;
+  onCloseAutoFocus: (event: Event) => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const name = preview.harvest_name ?? "";
+  const today = toCalendarDate(new Date());
+  const early = preview.harvest_ends_on !== null && today < preview.harvest_ends_on;
+  const { lines } = values ? confirmationLines(preview, values, reopenedOn) : { lines: [] };
+  const blocked = refusal !== null && refusal.kind !== "network";
+
+  const confirm = async () => {
+    if (pending) return;
+    setPending(true);
+    try {
+      await onConfirm();
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!pending) onOpenChange(next);
+      }}
+    >
+      <AlertDialogContent
+        onEscapeKeyDown={(event) => {
+          if (pending) event.preventDefault();
+        }}
+        onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {early && preview.harvest_ends_on
+              ? `A safra termina em ${formatCalendarDate(preview.harvest_ends_on)}. Fechar mesmo assim?`
+              : `Fechar a safra ${name}?`}
+          </AlertDialogTitle>
+          <AlertDialogDescription className="max-w-prose">
+            {early ? HARVEST_CLOSING_FORM_TEXTS.early : HARVEST_CLOSING_FORM_TEXTS.kept}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <ul className="ml-5 flex list-disc flex-col gap-1 text-sm">
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        {refusal ? (
+          <Alert variant={refusal.kind === "tickets" ? "warning" : "destructive"} role="alert">
+            {refusal.kind === "tickets" ? <TriangleAlert aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
+            <AlertDescription className="flex flex-col items-start gap-3">
+              <p>{refusal.message}</p>
+              {refusal.kind === "closed" && canReadReports && closingId ? (
+                <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+                  <Link href={harvestClosingPath(closingId)}>{HARVEST_CLOSING_FORM_TEXTS.viewClosing}</Link>
+                </Button>
+              ) : null}
+              {refusal.kind === "conflict" && canReadReports ? (
+                <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+                  <Link href={harvestPositionPath(preview.harvest_id)}>{HARVEST_CLOSING_FORM_TEXTS.viewPosition}</Link>
+                </Button>
+              ) : null}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending} className="max-sm:h-11">
+            {HARVEST_CLOSING_FORM_TEXTS.cancel}
+          </AlertDialogCancel>
+          <PendingButton
+            type="button"
+            pending={pending}
+            pendingLabel={HARVEST_CLOSING_FORM_TEXTS.pending}
+            disabled={blocked}
+            className="max-sm:h-11"
+            onClick={() => void confirm()}
+          >
+            {HARVEST_CLOSING_FORM_TEXTS.submit}
+          </PendingButton>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function UnpricedWarning({ preview }: { preview: HarvestClosingPreview }) {
+  const canReadPurchases = useCan("purchase:read");
+  const canReadSales = useCan("sale:read");
+  const lines: { key: string; text: string; label: string; href: string | null }[] = [];
+  for (const product of preview.products) {
+    if (product.sold_unpriced > 0) {
+      lines.push({
+        key: `${product.product_id}-sold`,
+        text: `Há ${unpricedText(product.sold_unpriced, "sold")}: o resultado fica parcial.`,
+        label: "Ver vendas sem preço",
+        href: canReadSales ? unpricedListPath(COMMERCIAL_PATHS.sales, preview.harvest_id, product.product_id) : null,
+      });
+    }
+    if (product.bought_unpriced > 0) {
+      lines.push({
+        key: `${product.product_id}-bought`,
+        text: `Há ${unpricedText(product.bought_unpriced, "bought")}: o resultado fica parcial.`,
+        label: "Ver compras sem preço",
+        href: canReadPurchases ? unpricedListPath(COMMERCIAL_PATHS.purchases, preview.harvest_id, product.product_id) : null,
+      });
+    }
+  }
+  if (lines.length === 0) return null;
+  return (
+    <Alert variant="warning" role="status">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription className="flex flex-col gap-2">
+        {lines.map((line) => (
+          <p key={line.key} className="flex flex-wrap items-center gap-x-3">
+            {line.text}
+            {line.href ? (
+              <a href={line.href} target="_blank" rel="noopener" className="font-medium underline underline-offset-4 max-md:inline-flex max-md:min-h-11 max-md:items-center">
+                {line.label}
+                {" "}<span className="sr-only">{`(${HARVEST_CLOSING_FORM_TEXTS.newTab})`}</span>
+              </a>
+            ) : null}
+          </p>
+        ))}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function ClosingForm({
+  preview,
+  onRefreshPreview,
+  onClosedWithoutAccess,
+}: {
+  preview: HarvestClosingPreview;
+  onRefreshPreview: () => Promise<HarvestClosingPreview | undefined>;
+  onClosedWithoutAccess: () => void;
+}) {
+  const router = useRouter();
+  const company = useActiveCompany();
+  const canReadReports = useCan("finance_report:read");
+  const isMerchant = company?.company.kind === "grain_merchant";
+  const close = useCloseHarvest();
+  const closings = useHarvestClosings(preview.harvest_id, 1, { enabled: canReadReports });
+  const [confirming, setConfirming] = useState<{ values: HarvestClosingFormInput; body: CloseHarvestBody } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const focusAfterClose = useRef<string | null>(null);
+  const form = useForm<HarvestClosingFormInput, unknown, CloseHarvestBody>({
+    resolver: zodResolver(harvestClosingSchema(preview)),
+    defaultValues: closingDefaults(preview),
+  });
+
+  const latest = closings.data?.data[0];
+  const reopenedBefore = canReadReports
+    ? (closings.data?.meta.total ?? 0) > 0
+    : preview.products.some((product) => product.carried_surplus_quantity > 0);
+  const reopenedOn = reopenedBefore ? (latest ? formatDate(latest.closed_at) : null) : null;
+
+  const openConfirmation = (body: CloseHarvestBody) => {
+    setRefusal(null);
+    setConfirming({ values: form.getValues(), body });
+    setOpen(true);
+  };
+
+  const submitClosing = async () => {
+    if (!confirming) return;
+    setRefusal(null);
+    try {
+      const closing = await close.mutateAsync(confirming.body);
+      notify.success(HARVEST_CLOSING_FORM_TEXTS.success);
+      setOpen(false);
+      if (canReadReports) router.push(harvestClosingPath(closing.id));
+      else onClosedWithoutAccess();
+    } catch (error) {
+      if (isNetworkError(error)) {
+        setRefusal({ kind: "network", message: HARVEST_CLOSING_FORM_TEXTS.network });
+        return;
+      }
+      if (!isApiError(error) || isHandledByTheShell(error)) return;
+      if (error.code === "harvest_already_closed") {
+        setRefusal({ kind: "closed", message: error.message });
+        void closings.refetch();
+        return;
+      }
+      if (error.code === "conflict") {
+        setRefusal({ kind: "conflict", message: error.message });
+        return;
+      }
+      const priceMatch = error.code === "invalid" ? /^products\.(\d+)\.surplus_price_per_sack$/.exec(error.field ?? "") : null;
+      const ticketsMatch = error.code === "invalid" ? /^products\.(\d+)\.excluded_ticket_ids/.exec(error.field ?? "") : null;
+      const productId = (priceMatch ?? ticketsMatch) ? confirming.body.products?.[Number((priceMatch ?? ticketsMatch)?.[1])]?.product_id : undefined;
+      if (priceMatch && productId) {
+        const path = `products.${productId}.price` as const;
+        form.setError(path, { type: "server", message: error.message });
+        focusAfterClose.current = path;
+        setOpen(false);
+        return;
+      }
+      if (ticketsMatch) {
+        setRefusal({ kind: "tickets", message: HARVEST_CLOSING_FORM_TEXTS.ticketsChanged });
+        const prices = Object.fromEntries(
+          Object.entries(form.getValues().products).map(([id, input]) => [id, input.price]),
+        );
+        const next = await onRefreshPreview();
+        if (next) form.reset(closingDefaults(next, prices));
+        return;
+      }
+      setOpen(false);
+      notify.error(errorMessage(error));
+    }
+  };
+
+  return (
+    <>
+      <form
+        noValidate
+        onSubmit={(event) => void form.handleSubmit(openConfirmation)(event)}
+        className="flex flex-col gap-8 [&_*]:scroll-mt-16 max-md:[&_*]:scroll-mb-24"
+      >
+        <Alert variant="info" role="status">
+          <Info aria-hidden="true" />
+          <AlertDescription>{HARVEST_CLOSING_FORM_TEXTS.intro}</AlertDescription>
+        </Alert>
+        {reopenedBefore ? (
+          <Alert variant="info" role="status">
+            <Info aria-hidden="true" />
+            <AlertTitle>{HARVEST_CLOSING_FORM_TEXTS.reopenedTitle}</AlertTitle>
+            <AlertDescription className="flex flex-col items-start gap-2">
+              <p>{HARVEST_CLOSING_FORM_TEXTS.reopenedText}</p>
+              {latest ? <TextLink href={harvestClosingPath(latest.id)}>{HARVEST_CLOSING_FORM_TEXTS.history}</TextLink> : null}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <UnpricedWarning preview={preview} />
+        {preview.products.map((product) => (
+          <div key={product.product_id} className="flex flex-col gap-8">
+            <HarvestProductFigures
+              product={product}
+              harvestId={preview.harvest_id}
+              harvestName={preview.harvest_name ?? ""}
+              mode="preview"
+            />
+            {isMerchant ? (
+              <SurplusSection
+                product={product}
+                control={form.control}
+                harvestStart={preview.harvest_starts_on}
+                onBackToBoard={() =>
+                  form.setValue(`products.${product.product_id}.price`, product.price_per_sack, { shouldValidate: true, shouldDirty: true })
+                }
+              />
+            ) : null}
+          </div>
+        ))}
+        <FormTotal preview={preview} control={form.control} />
+        <div className="flex gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-background max-md:p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            className="max-md:h-11 max-md:flex-1"
+            onClick={() => (canReadReports ? router.push(harvestPositionPath(preview.harvest_id)) : router.back())}
+          >
+            {HARVEST_CLOSING_FORM_TEXTS.cancel}
+          </Button>
+          <Button type="submit" className="max-md:h-11 max-md:flex-1">
+            {HARVEST_CLOSING_FORM_TEXTS.submit}
+          </Button>
+        </div>
+      </form>
+      <ConfirmClosing
+        open={open}
+        preview={preview}
+        values={confirming?.values ?? null}
+        reopenedOn={reopenedOn}
+        closingId={latest?.status === "closed" ? latest.id : null}
+        canReadReports={canReadReports}
+        onOpenChange={setOpen}
+        onConfirm={submitClosing}
+        refusal={refusal}
+        onCloseAutoFocus={(event) => {
+          const path = focusAfterClose.current;
+          if (!path) return;
+          focusAfterClose.current = null;
+          event.preventDefault();
+          form.setFocus(path as `products.${string}.price`);
+        }}
+      />
+    </>
+  );
+}
+
+function FormSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-4">
+      <span className="sr-only">Carregando…</span>
+      <Skeleton className="h-16" />
+      <Skeleton className="h-40" />
+      <Skeleton className="h-28" />
+      <Skeleton className="h-32" />
+    </div>
+  );
+}
+
+function AlreadyClosed({ message, harvestId }: { message: string; harvestId: string }) {
+  const canReadReports = useCan("finance_report:read");
+  const closings = useHarvestClosings(harvestId, 1, { enabled: canReadReports });
+  const latest = closings.data?.data[0];
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p>{message}</p>
+        {canReadReports && latest?.status === "closed" ? (
+          <Button asChild variant="outline" className="text-foreground max-sm:h-11">
+            <Link href={harvestClosingPath(latest.id)}>{HARVEST_CLOSING_FORM_TEXTS.viewClosing}</Link>
+          </Button>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function ClosingFormLoader({ harvestId }: { harvestId: string }) {
+  const preview = useHarvestClosingPreview(harvestId);
+  const canReadReports = useCan("finance_report:read");
+  const [closedWithoutAccess, setClosedWithoutAccess] = useState(false);
+  const data = preview.data;
+
+  if (isForbidden(preview.error)) return <ForbiddenState />;
+
+  const name = data?.harvest_name ?? null;
+  const title = name ? `${HARVEST_CLOSING_FORM_TEXTS.title} ${name}` : HARVEST_CLOSING_FORM_TEXTS.title;
+  const breadcrumb = canReadReports ? (
+    <PageBreadcrumb
+      trail={[{ label: HARVEST_CLOSING_FORM_TEXTS.position, href: harvestPositionPath(harvestId) }]}
+      current={HARVEST_CLOSING_FORM_TEXTS.title}
+    />
+  ) : undefined;
+  const period =
+    data?.harvest_starts_on && data.harvest_ends_on
+      ? `${formatCalendarDate(data.harvest_starts_on)} a ${formatCalendarDate(data.harvest_ends_on)}`
+      : undefined;
+
+  let content: ReactNode;
+  if (closedWithoutAccess) {
+    content = (
+      <Alert variant="success" role="status">
+        <CircleCheck aria-hidden="true" />
+        <AlertTitle>{HARVEST_CLOSING_FORM_TEXTS.success}</AlertTitle>
+        <AlertDescription>{HARVEST_CLOSING_FORM_TEXTS.successNoAccess}</AlertDescription>
+      </Alert>
+    );
+  } else if (isNotFound(preview.error)) {
+    content = (
+      <div className="rounded-lg border">
+        <EmptyState
+          icon={Sprout}
+          title={HARVEST_CLOSING_FORM_TEXTS.notFoundTitle}
+          description={HARVEST_CLOSING_FORM_TEXTS.notFoundText}
+          action={
+            <Button asChild variant="outline">
+              <Link href={HARVEST_POSITION_PATH}>{HARVEST_CLOSING_FORM_TEXTS.backToPosition}</Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  } else if (isApiError(preview.error) && preview.error.code === "harvest_already_closed") {
+    content = <AlreadyClosed message={preview.error.message} harvestId={harvestId} />;
+  } else if (data) {
+    content = (
+      <ClosingForm
+        preview={data}
+        onRefreshPreview={async () => (await preview.refetch()).data}
+        onClosedWithoutAccess={() => setClosedWithoutAccess(true)}
+      />
+    );
+  } else if (preview.isPending) {
+    content = <FormSkeleton />;
+  } else {
+    content = <ErrorAlert message={errorMessage(preview.error)} onRetry={() => void preview.refetch()} />;
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col">
+      <DocumentTitle title={title} />
+      <PageHeader title={title} description={period} breadcrumb={breadcrumb} />
+      <div className="flex flex-col gap-8">{content}</div>
+    </div>
+  );
+}
+
+function RedirectToPosition() {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(HARVEST_POSITION_PATH);
+  }, [router]);
+  return null;
+}
+
+export function HarvestClosingFormPage() {
+  const canClose = useCan("harvest_closing:create");
+  const [harvestId] = useQueryState("safra", parseAsString);
+  if (!canClose) return <ForbiddenState />;
+  if (harvestId === null) return <RedirectToPosition />;
+  return <ClosingFormLoader key={harvestId} harvestId={harvestId} />;
+}

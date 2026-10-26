@@ -50,7 +50,7 @@ The page says what each setting does and what saving it will cause, because sett
 | ---------------------------------------------------------------- |
 | Prazos de pagamento                                (cerealista)  |
 | Servem só para calcular a folga na capacidade de recebimento.    |
-| Contam de segunda a sexta, sem feriados.                         |
+| Contam de segunda a sexta, sem os feriados nacionais.            |
 |                                                                  |
 | Prazo do comprador                                               |
 | [ 2 ] dias úteis                                                 |
@@ -68,7 +68,7 @@ The page says what each setting does and what saving it will cause, because sett
 
 `max-w-2xl`, the Settings template: one section per subject, each with its `h2`, a sentence, and its fields. There are three forms, each with its own "Salvar" (the template's rule): the first holds the two withdrawal settings, which are one record and keep one button as before; "Sócios" and "Prazos de pagamento" each save alone, because they do different things and the API writes only the fields the request changes, so two saves never undo each other. Sections are separated by a `Separator` and `gap-8`. Without permission to change them, the fields are `LabeledValue`s ("R$ 3,00 por saca", "Não definida"; the sócios as a list; "2 dias úteis", "Não informado"), the buttons are absent, and an `Alert` info says "Você pode ver estes valores, mas só um dono da companhia pode alterá-los."
 
-On a farm the section "Prazos de pagamento" is absent (the receiving capacity is a cerealista's), and "Sócios" stays, because the harvest position uses it on both kinds.
+**Page description (`PageHeader`):** on a grain merchant "Valores da retirada, quem são os sócios e os prazos de pagamento."; on a farm "Valores da retirada e quem são os sócios." (no payment terms there). On a farm the section "Prazos de pagamento" is absent (the receiving capacity is a cerealista's), and "Sócios" stays, because the harvest position uses it on both kinds.
 
 When the address has `#socios` or `#prazos` the page scrolls to that section and moves focus to its `h2` (`tabindex="-1"`): the panel and the position link here.
 
@@ -93,8 +93,9 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 | Adicionar sócio | `PartnerCombobox` (any type of partner; the search is "Buscar parceiro"); choosing one adds it to the list and clears the field; a partner already in the list is shown disabled with the second line "Já é sócio" | no | empty | none | adds to `shareholder_ids` |
 
 - **The list is edited in the form and sent whole on "Salvar".** Add and remove only change the page until then; a line in `text-muted-foreground` says "Mudanças ainda não salvas." while the list differs from the stored one, and "Salvar" is disabled while it does not.
-- **Whose names:** `GET` and `PATCH /finance/settings` answer `shareholders`, each with `partner_id` and `partner_name`, ordered by name; the page sends the ids back as `shareholder_ids`. A partner that no longer exists (`partner_name` is `null`) reads "Parceiro removido" in `text-muted-foreground`, and "Remover" takes it off.
-- **No limit of sócios** is in the module; the list grows as needed. A partner chosen twice is kept once by the API; the picker prevents it.
+- **Whose names:** `GET` and `PATCH /finance/settings` answer `shareholders`, each with `partner_id` and `partner_name`, ordered by name; the page sends the ids back as `shareholder_ids`. A partner that no longer exists (`partner_name` is `null` for a caller who may see names) reads "Parceiro removido" in `text-muted-foreground`, and "Remover" takes it off.
+- **At most 50 sócios.** At 50 the combobox is disabled and the line under the list says "Informe no máximo 50 sócios." (`text-muted-foreground`; `text-destructive` with `role="alert"` if the API answers 422 `invalid` on `shareholder_ids`). A partner chosen twice is kept once by the API; the picker prevents it.
+- **Names the member may not see.** `partner_name` is `null` also for a caller without `partner:read` and `receiving_capacity:read` who is not an owner (the API fills the names only for those). That reader sees the sócios as a read-only list in which each row reads "Sócio (nome não disponível)" in `text-muted-foreground`, in the API's order; the page does not call it "Parceiro removido". A reader with `partner:read` or `receiving_capacity:read` (and an owner) keeps "Parceiro removido" for a `null`. The empty list is unaffected ("Nenhum sócio informado.").
 - **Needs `partner:read`** to search; an owner always has it. A non-owner never edits.
 - **Empty list** (every company at first): the section's sentence adds "Nenhum sócio informado: todo o grão guardado para outras pessoas conta como de terceiros." in `text-muted-foreground`.
 
@@ -109,6 +110,7 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 
 - **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the panel.
 - **Both are needed for the folga:** while either is empty the panel says "Informe os prazos de pagamento nas configurações do financeiro." (`receiving-capacity.md`), and the section says so: "O painel só calcula a folga quando os dois prazos estão informados."
+- **Business days skip the national holidays:** the section says "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi)." under its title, in `text-muted-foreground` (the layout's short line is its first half; the helper may wrap).
 - **They change nothing else:** "Os prazos não mudam o vencimento das contas." is always in the section (the terms are not used to change real due dates).
 - A value outside 0 to 365 is also refused by the API with 422 `invalid` on the field; the screen's message is the same.
 
@@ -142,7 +144,7 @@ Any field outside this list is a 400 `bad_request`; an unknown partner id is a 4
 | 404 `not_found` on the sócios (a partner was removed meanwhile) | an `Alert` destructive in the section with the API's message and the line "Tire da lista quem não está mais no cadastro e salve de novo."; the settings are read again, and the removed partner reads "Parceiro removido" |
 | 409 `conflict` (a waiting retirada changed at the same time) | toast with the API's message; the page reads the settings again and the person saves again |
 | 403 `forbidden` | toast with the API's message ("Você não tem permissão para esta ação."); the member's permissions are refreshed (section 8) |
-| Read-only (not an owner) | as described above; the "Fee not set" `Alert` shows here too, and each value reads "R$ 3,00 por saca", "Não definida", "2 dias úteis", "Não informado"; the sócios as a list or "Nenhum sócio informado." |
+| Read-only (not an owner) | as described above (the sócios without names for a reader who lacks `partner:read` and `receiving_capacity:read`); the "Fee not set" `Alert` shows here too, and each value reads "R$ 3,00 por saca", "Não definida", "2 dias úteis", "Não informado"; the sócios as a list or "Nenhum sócio informado." |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
 | Success | the toasts above |
 

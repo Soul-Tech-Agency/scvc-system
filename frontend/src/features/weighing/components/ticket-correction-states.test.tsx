@@ -556,8 +556,18 @@ describe("TicketCorrectionPage codes and discounts", () => {
       expect(bodies).toEqual([
         {
           discounts: [
-            { alias_id: "01960000-0000-7000-8000-000000000c01", measured_value: "18.5", discount_percentage: "3", weight_kg: 540 },
-            { alias_id: "d2", measured_value: "2.5", discount_percentage: "0.1", weight_kg: 100 },
+            {
+              alias_id: "01960000-0000-7000-8000-000000000c01",
+              measured_value: "18.5",
+              discount_percentage: "3",
+              weight_kg: "540",
+            },
+            {
+              alias_id: "d2",
+              measured_value: "2.5",
+              discount_percentage: "0.1",
+              weight_kg: "100",
+            },
           ],
           reason: "Impureza esquecida",
         },
@@ -602,9 +612,11 @@ describe("TicketCorrectionPage codes and discounts", () => {
     await typeReason("Desconto");
     await save();
 
-    const message = await screen.findByText(/^Os descontos somam .* kg e passam do peso líquido \(.* kg\)\. Confira os pesos\.$/);
-    expect(message.textContent).toMatch(/20\.?000 kg/);
-    expect(message.textContent).toMatch(/18\.?000 kg/);
+    const message = await screen.findByText(
+      /^Os descontos somam .* kg e passam do peso líquido \(.* kg\)\. Confira os pesos\.$/,
+    );
+    expect(message.textContent).toMatch(/20\.?000\skg/);
+    expect(message.textContent).toMatch(/18\.?000\skg/);
   });
 });
 

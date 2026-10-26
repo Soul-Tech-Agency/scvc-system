@@ -25,11 +25,12 @@ function renderForm(returnPath: string | null = null) {
 }
 
 const field = (name: string) => screen.getByRole("textbox", { name });
+const EMAIL = "E-mail (opcional)";
 
 async function fillValid() {
   await userEvent.type(field("Nome completo"), "Ana Souza");
   await userEvent.type(field("CPF ou CNPJ"), "529.982.247-25");
-  await userEvent.type(field("E-mail"), "Ana@Fazenda.com.br");
+  await userEvent.type(field(EMAIL), "Ana@Fazenda.com.br");
   await userEvent.type(field("Celular"), "14999991111");
 }
 
@@ -56,11 +57,11 @@ describe("SignUpForm", () => {
       "Pessoa física usa CPF; pessoa jurídica usa CNPJ.",
     );
     expect(field("Celular")).toHaveAccessibleDescription(
-      "Também é onde o código chega, se você escolher WhatsApp.",
+      "É por ele que você entra e recebe o código. Confira os números.",
     );
-    const group = screen.getByRole("group", { name: "Receber o código por" });
-    expect(within(group).getByRole("radio", { name: "WhatsApp" })).toBeChecked();
-    expect(within(group).getByRole("radio", { name: "E-mail" })).not.toBeChecked();
+    expect(field(EMAIL)).toHaveAccessibleDescription("Sem e-mail? Deixe em branco. Enviaremos o código pelo WhatsApp.");
+    expect(field(EMAIL)).not.toBeRequired();
+    expect(screen.queryByRole("group", { name: "Receber o código por" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Entrar" })).toHaveAttribute(
       "href",
       "/entrar?retorno=%2Fparceiros",
@@ -71,7 +72,7 @@ describe("SignUpForm", () => {
     renderForm();
 
     await userEvent.type(field("Celular"), "14999991111");
-    await userEvent.type(field("E-mail"), "ana@fazenda.com.br");
+    await userEvent.type(field(EMAIL), "ana@fazenda.com.br");
 
     expect(screen.getByRole("radio", { name: "WhatsApp" })).toHaveAccessibleDescription(
       "Enviar para (14) 99999-1111",
@@ -81,6 +82,54 @@ describe("SignUpForm", () => {
     );
   });
 
+  it("shows the channel choice only while the e-mail has text, with WhatsApp chosen, and announces it", async () => {
+    renderForm();
+
+    await userEvent.type(field(EMAIL), "a");
+    const group = screen.getByRole("group", { name: "Receber o código por" });
+    expect(within(group).getByRole("radio", { name: "WhatsApp" })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: "E-mail" })).not.toBeChecked();
+    expect(field(EMAIL)).not.toHaveAccessibleDescription(/Sem e-mail\?/);
+    expect(screen.getByText("Campos do canal do código mostrados")).toBeInTheDocument();
+    await userEvent.click(within(group).getByRole("radio", { name: "E-mail" }));
+
+    await userEvent.clear(field(EMAIL));
+    expect(screen.queryByRole("group", { name: "Receber o código por" })).not.toBeInTheDocument();
+    expect(screen.getByText("Campos do canal do código ocultos")).toBeInTheDocument();
+    await userEvent.type(field(EMAIL), "a");
+    expect(screen.getByRole("radio", { name: "WhatsApp" })).toBeChecked();
+  });
+
+  it("creates an account without e-mail: the e-mail is left out, the code goes by WhatsApp, and there is no other contact", async () => {
+    const sent = registering();
+    renderForm();
+
+    await userEvent.type(field("Nome completo"), "José Lima");
+    await userEvent.type(field("CPF ou CNPJ"), "529.982.247-25");
+    await userEvent.type(field("Celular"), "14999999999");
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar"));
+    expect(sent).toEqual([{ name: "José Lima", document: "52998224725", phone: "+5514999999999", confirmation_channel: "whatsapp" }]);
+    expect(flowOf(screen.getByTestId("flow"))).toEqual({
+      contact: "+5514999999999",
+      purpose: "sign_up",
+      alternate: null,
+      codeRequestedAt: 0,
+    });
+  });
+
+  it("shows too_many_sign_ups in an alert with the API's message", async () => {
+    const message = "Muitos cadastros com este CPF ou CNPJ. Tente de novo em uma hora.";
+    server.use(http.post("/users", ({ response }) => response(429).json(errorBody("too_many_sign_ups", message))));
+    renderForm();
+
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+
   it("validates every field and focuses the first invalid", async () => {
     renderForm();
 
@@ -88,7 +137,7 @@ describe("SignUpForm", () => {
 
     expect(await screen.findByText("Informe seu nome.")).toBeInTheDocument();
     expect(screen.getByText("Informe um CPF ou CNPJ.")).toBeInTheDocument();
-    expect(screen.getByText("Informe seu e-mail.")).toBeInTheDocument();
+    expect(screen.queryByText("Informe seu e-mail.")).not.toBeInTheDocument();
     expect(screen.getByText("Informe o celular com DDD.")).toBeInTheDocument();
     expect(field("Nome completo")).toHaveFocus();
   });
@@ -97,7 +146,7 @@ describe("SignUpForm", () => {
     renderForm();
 
     await userEvent.type(field("CPF ou CNPJ"), "111.111.111-11");
-    await userEvent.type(field("E-mail"), "ana.fazenda");
+    await userEvent.type(field(EMAIL), "ana.fazenda");
     await userEvent.type(field("Celular"), "0499999");
     await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 
@@ -148,7 +197,7 @@ describe("SignUpForm", () => {
   });
 
   it.each([
-    ["email_in_use", "Este e-mail já está em uso por outra conta.", "E-mail"],
+    ["email_in_use", "Este e-mail já está em uso por outra conta.", EMAIL],
     ["phone_in_use", "Este telefone já está em uso por outra conta.", "Celular"],
     ["document_in_use", "Este CPF ou CNPJ já está em uso por outra conta.", "CPF ou CNPJ"],
   ])("puts the 409 %s under its field with the way to sign in", async (code, message, label) => {

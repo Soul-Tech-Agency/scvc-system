@@ -24,7 +24,7 @@ import { ActorName } from "./actor-name";
 import { ChangeDiff } from "./change-diff";
 import { RecordNameValue } from "./field-value";
 import { SupportData } from "./support-data";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: CHANGE_RECORDS_TITLE, href: CHANGE_RECORDS_PATH }] as const;
 const PAGE_TITLE = "Alteração";

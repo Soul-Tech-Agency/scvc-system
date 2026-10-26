@@ -25,6 +25,8 @@ export type WithholdingTaxListParams = ListParams<"finance_withholding_tax_list"
 export type PurchaseWithholdingListParams = ListParams<"finance_purchase_withholding_list">;
 export type CommissionListParams = ListParams<"finance_commission_list">;
 export type QualityStandardListParams = ListParams<"finance_quality_standard_list">;
+export type EmployeePaymentListParams = ListParams<"finance_employee_payment_list">;
+export type EmployeePaymentSummaryParams = ListParams<"finance_employee_payment_summary">;
 
 function resourceKeys<TParams>(resource: string) {
   const all = [FINANCE_SCOPE, resource] as const;
@@ -59,6 +61,26 @@ export const withholdingTaxKeys = resourceKeys<WithholdingTaxListParams>("withho
 export const purchaseWithholdingKeys = resourceKeys<PurchaseWithholdingListParams>("purchase-withholdings");
 export const commissionKeys = resourceKeys<CommissionListParams>("commissions");
 export const qualityStandardKeys = resourceKeys<QualityStandardListParams>("quality-standards");
+export const employeePaymentKeys = resourceKeys<EmployeePaymentListParams>("employee-payments");
+
+export const employeePaymentSummaryKeys = {
+  all: [FINANCE_SCOPE, "employee-payment-summary"] as const,
+  summary: (params: EmployeePaymentSummaryParams) => [FINANCE_SCOPE, "employee-payment-summary", params] as const,
+};
+
+export const harvestPositionKeys = {
+  all: [FINANCE_SCOPE, "harvest-position"] as const,
+  detail: (harvestId: string) => [FINANCE_SCOPE, "harvest-position", harvestId] as const,
+};
+
+export const receivingCapacityKeys = {
+  all: [FINANCE_SCOPE, "receiving-capacity"] as const,
+};
+
+export const employmentKindKeys = {
+  all: [FINANCE_SCOPE, "employment-kind"] as const,
+  detail: (partnerId: string) => [FINANCE_SCOPE, "employment-kind", partnerId] as const,
+};
 
 export const contractNumberKeys = {
   all: [FINANCE_SCOPE, "contract-numbers"] as const,
@@ -84,4 +106,11 @@ export const financeTicketKeys = {
   all: [FINANCE_SCOPE, "tickets"] as const,
   byCode: (code: string) => [FINANCE_SCOPE, "tickets", "code", code] as const,
   detail: (id: string) => [FINANCE_SCOPE, "tickets", "detail", id] as const,
+};
+
+export const harvestClosingKeys = {
+  all: [FINANCE_SCOPE, "harvest-closings"] as const,
+  preview: (harvestId: string) => [FINANCE_SCOPE, "harvest-closings", "preview", harvestId] as const,
+  detail: (id: string) => [FINANCE_SCOPE, "harvest-closings", "detail", id] as const,
+  list: (harvestId: string, perPage: number) => [FINANCE_SCOPE, "harvest-closings", "list", harvestId, perPage] as const,
 };

@@ -13,7 +13,7 @@ import { useCancelWithdrawal, type Withdrawal } from "../api/withdrawals";
 import { sacksText } from "../lib/commercial";
 import { isNotFound } from "../lib/page-errors";
 import { titleHref } from "../lib/paths";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const CANCEL_SALE_TEXTS = {
   title: "Cancelar esta venda?",

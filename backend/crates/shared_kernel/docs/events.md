@@ -55,6 +55,7 @@ pub struct ActionPerformed {
     pub personal_fields: Vec<String>,
     pub subject_ids: Vec<Uuid>,
     pub read_permission: Option<String>,
+    pub assistant_connection_id: Option<Uuid>,
 }
 
 impl ActionPerformed {
@@ -78,12 +79,15 @@ pub struct RequestHandled {
     pub duration_ms: u64,
     pub ip: Option<String>,
     pub user_agent: Option<String>,
+    pub assistant_connection_id: Option<Uuid>,
 }
 ```
 
 `ActionPerformed::new` takes `request_id`, `actor`, and `company_id` from the origin; `envelope()` wraps it with its own `request_id` and `actor`.
 
 `read_permission` is the permission a reader of the audit needs to see the record's personal values (see `backend/docs/gateways-and-audit.md`); `None` by `new`. It is optional in the payload: `#[serde(default)]`, and left out of the JSON when `None` (`skip_serializing_if`), so the events stored before it existed decode as `None` and every other record's payload is unchanged.
+
+`assistant_connection_id` is the origin's `Caller::assistant_connection_id`: `ActionPerformed::new` copies it, and `app`'s middleware sets it on `RequestHandled` from the request's `Caller`. Optional in the payload the same way as `read_permission`, so the events stored before it existed decode as `None`.
 
 ## Catalog
 

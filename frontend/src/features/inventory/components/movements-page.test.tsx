@@ -135,6 +135,16 @@ describe("MovementsPage", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Movimentos" })).toHaveFocus();
   });
 
+  it("opens a harvest closing's movements", async () => {
+    const served = serveMovements(() => [ticketEntry]);
+    renderPage(<MovementsPage />, { searchParams: "?origem=harvest_closing&origem_id=f1" });
+
+    await screen.findByRole("table", { name: "Movimentos de estoque" });
+    expect(lastQuery(served).get("origin")).toBe("harvest_closing");
+    expect(lastQuery(served).get("origin_id")).toBe("f1");
+    expect(screen.getByText("Origem: Fechamento de safra")).toBeInTheDocument();
+  });
+
   it("filters by kind and goes back to page 1", async () => {
     const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
     const served = serveMovements(() => [dieselExit]);

@@ -52,11 +52,28 @@ pub struct PurchaseRequestExpenseChanged {
     pub recorded: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarvestSurplus {
+    pub product_id: Uuid,
+    pub quantity: i64,
+    pub ticket_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarvestClosed {
+    pub closing_id: Uuid,
+    pub company_id: Uuid,
+    pub harvest_id: Uuid,
+    pub occurred_at: DateTime<Utc>,
+    pub surplus: Vec<HarvestSurplus>,
+}
+
 impl_event!(
     PurchaseRegistered,
     InputPurchaseRegistered,
     WithholdingTaxPaymentChanged,
-    PurchaseRequestExpenseChanged
+    PurchaseRequestExpenseChanged,
+    HarvestClosed
 );
 
 #[cfg(test)]
@@ -113,6 +130,17 @@ mod tests {
             origin_id: Uuid::now_v7(),
             amount: i64::MAX,
             recorded: false,
+        });
+        assert_round_trip(HarvestClosed {
+            closing_id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            harvest_id: Uuid::now_v7(),
+            occurred_at: Utc::now(),
+            surplus: vec![HarvestSurplus {
+                product_id: Uuid::now_v7(),
+                quantity: 21_399_000,
+                ticket_ids: vec![Uuid::now_v7(), Uuid::now_v7()],
+            }],
         });
     }
 

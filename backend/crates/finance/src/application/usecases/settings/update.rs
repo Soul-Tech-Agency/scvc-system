@@ -2,10 +2,10 @@ use std::collections::HashMap;
 
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::settings_json;
+use super::{Shareholder, settings_json, shareholders};
 use crate::application::repositories::traits::unit_of_work::{Changes, SettingsChange, Stored};
 use crate::application::usecases::commercial::withdrawal_title;
 use crate::application::usecases::withdrawal::withdrawal_json;
@@ -13,13 +13,19 @@ use crate::application::usecases::{Ports, Repositories, system_category};
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
+const MAX_SHAREHOLDERS: usize = 50;
+
 pub struct UpdateSettingsRequest {
     pub withdrawal_markup_per_sack: Option<i64>,
     pub drying_cleaning_fee_per_sack: Option<i64>,
+    pub shareholder_ids: Option<Vec<Uuid>>,
+    pub buyer_payment_business_days: Option<Option<i32>>,
+    pub producer_payment_business_days: Option<Option<i32>>,
 }
 
 pub struct UpdateSettingsResponse {
     pub data: Settings,
+    pub shareholders: Vec<Shareholder>,
 }
 
 pub struct UpdateSettingsUseCase {
@@ -50,9 +56,55 @@ impl UpdateSettingsUseCase {
         if let Some(fee) = request.drying_cleaning_fee_per_sack {
             settings.set_drying_cleaning_fee(fee)?;
         }
-        if settings == stored {
-            return Ok(UpdateSettingsResponse { data: stored });
+        if let Some(days) = request.buyer_payment_business_days {
+            settings.set_buyer_payment_days(days)?;
         }
+        if let Some(days) = request.producer_payment_business_days {
+            settings.set_producer_payment_days(days)?;
+        }
+        if let Some(ids) = request.shareholder_ids {
+            settings.set_shareholders(ids);
+            if settings.shareholder_ids().len() > MAX_SHAREHOLDERS {
+                return Err(DomainError::Invalid {
+                    field: "shareholder_ids",
+                    message: format!("Informe no máximo {MAX_SHAREHOLDERS} sócios."),
+                }
+                .into());
+            }
+            let new_ids: Vec<Uuid> = settings
+                .shareholder_ids()
+                .iter()
+                .filter(|id| !stored.shareholder_ids().contains(id))
+                .copied()
+                .collect();
+            if !new_ids.is_empty()
+                && self
+                    .ports
+                    .partners
+                    .names(actor.company_id(), &new_ids)
+                    .await?
+                    .len()
+                    != new_ids.len()
+            {
+                return Err(UseCaseError::NotFound("partner"));
+            }
+        }
+        if settings == stored {
+            let shareholders = shareholders(&self.ports, &stored).await?;
+            return Ok(UpdateSettingsResponse {
+                data: stored,
+                shareholders,
+            });
+        }
+
+        let mut subjects: Vec<Uuid> = stored
+            .shareholder_ids()
+            .iter()
+            .chain(settings.shareholder_ids())
+            .copied()
+            .collect();
+        subjects.sort();
+        subjects.dedup();
 
         let mut changes = Changes::audited(
             ActionPerformed::new(
@@ -62,7 +114,8 @@ impl UpdateSettingsUseCase {
                 actor.company_id(),
             )
             .before(settings_json(&stored))
-            .after(settings_json(&settings)),
+            .after(settings_json(&settings))
+            .subject_ids(subjects),
         );
         if let Some(fee) = request.drying_cleaning_fee_per_sack {
             let pending = self
@@ -124,14 +177,13 @@ impl UpdateSettingsUseCase {
         self.repositories.unit_of_work.commit(changes).await?;
 
         let data = self.repositories.settings.get(actor.company_id()).await?;
-        Ok(UpdateSettingsResponse { data })
+        let shareholders = shareholders(&self.ports, &data).await?;
+        Ok(UpdateSettingsResponse { data, shareholders })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
-
     use super::*;
     use crate::application::usecases::fixtures::{Kit, moment, sacks};
     use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
@@ -142,6 +194,9 @@ mod tests {
         UpdateSettingsRequest {
             withdrawal_markup_per_sack: markup,
             drying_cleaning_fee_per_sack: fee,
+            shareholder_ids: None,
+            buyer_payment_business_days: None,
+            producer_payment_business_days: None,
         }
     }
 
@@ -212,6 +267,173 @@ mod tests {
             usecase.handle(&kit.owner(), request(None, Some(-1))).await,
             Err(UseCaseError::Domain(DomainError::Invalid {
                 field: "drying_cleaning_fee_per_sack",
+                ..
+            }))
+        ));
+    }
+
+    fn shareholders_request(ids: Vec<Uuid>) -> UpdateSettingsRequest {
+        UpdateSettingsRequest {
+            shareholder_ids: Some(ids),
+            ..request(None, None)
+        }
+    }
+
+    #[tokio::test]
+    async fn the_owner_sets_the_shareholders_answered_with_their_names_by_name() {
+        let kit = Kit::new();
+        let marco = Uuid::now_v7();
+        let carlito = Uuid::now_v7();
+        kit.partners
+            .set(kit.company_id, marco, "Marco Antonio Martins Ramos");
+        kit.partners
+            .set(kit.company_id, carlito, "Carlos Ribeiro da Silva Neto");
+
+        let response = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                shareholders_request(vec![marco, carlito, marco]),
+            )
+            .await
+            .unwrap();
+
+        let names: Vec<_> = response
+            .shareholders
+            .iter()
+            .map(|shareholder| (shareholder.partner_id, shareholder.partner_name.as_deref()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                (carlito, Some("Carlos Ribeiro da Silva Neto")),
+                (marco, Some("Marco Antonio Martins Ramos")),
+            ]
+        );
+        assert_eq!(kit.store.state().settings[0].shareholder_ids().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_shareholder_who_isnt_a_partner_of_the_company_is_not_found() {
+        let kit = Kit::new();
+        let other = Kit::new();
+
+        let refused = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), shareholders_request(vec![other.producer]))
+            .await;
+
+        assert!(matches!(refused, Err(UseCaseError::NotFound("partner"))));
+        assert!(kit.store.state().settings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn more_than_fifty_shareholders_are_refused() {
+        let kit = Kit::new();
+        let ids = (0..51).map(|_| Uuid::now_v7()).collect();
+
+        let refused = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), shareholders_request(ids))
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "shareholder_ids",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn one_unknown_shareholder_among_several_is_not_found() {
+        let kit = Kit::new();
+        let known = Uuid::now_v7();
+        kit.partners.set(kit.company_id, known, "Marco");
+
+        let refused = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                shareholders_request(vec![known, Uuid::now_v7()]),
+            )
+            .await;
+
+        assert!(matches!(refused, Err(UseCaseError::NotFound("partner"))));
+        assert!(kit.store.state().settings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_audit_names_the_shareholders_before_and_after() {
+        let kit = Kit::new();
+        let usecase = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        usecase
+            .handle(&kit.owner(), shareholders_request(vec![kit.producer]))
+            .await
+            .unwrap();
+
+        usecase
+            .handle(&kit.owner(), shareholders_request(vec![kit.buyer]))
+            .await
+            .unwrap();
+
+        let actions = kit.store.actions();
+        let mut last = actions.last().unwrap().subject_ids.clone();
+        last.sort();
+        let mut expected = vec![kit.producer, kit.buyer];
+        expected.sort();
+        assert_eq!(last, expected);
+        assert_eq!(kit.store.state().settings[0].shareholder_ids(), [kit.buyer]);
+    }
+
+    #[tokio::test]
+    async fn the_payment_terms_are_set_cleared_and_kept_between_0_and_365() {
+        let kit = Kit::new();
+        let usecase = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let terms =
+            |buyer: Option<Option<i32>>, producer: Option<Option<i32>>| UpdateSettingsRequest {
+                buyer_payment_business_days: buyer,
+                producer_payment_business_days: producer,
+                ..request(None, None)
+            };
+
+        let set = usecase
+            .handle(&kit.owner(), terms(Some(Some(2)), Some(Some(3))))
+            .await
+            .unwrap()
+            .data;
+        let cleared = usecase
+            .handle(&kit.owner(), terms(Some(None), None))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            (
+                set.buyer_payment_business_days(),
+                set.producer_payment_business_days()
+            ),
+            (Some(2), Some(3))
+        );
+        assert_eq!(
+            (
+                cleared.buyer_payment_business_days(),
+                cleared.producer_payment_business_days()
+            ),
+            (None, Some(3))
+        );
+        assert!(matches!(
+            usecase
+                .handle(&kit.owner(), terms(Some(Some(366)), None))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "buyer_payment_business_days",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(&kit.owner(), terms(None, Some(Some(-1))))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "producer_payment_business_days",
                 ..
             }))
         ));

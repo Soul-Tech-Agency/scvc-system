@@ -326,6 +326,10 @@ describe("InvoicePage polling", () => {
     });
   }
 
+  async function settleUntil(done: () => boolean) {
+    for (let step = 0; step < 100 && !done(); step += 1) await tick(50);
+  }
+
   it("reads a processing note every 3 seconds, stops after 40 tries, and offers Atualizar", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
@@ -374,7 +378,8 @@ describe("InvoicePage polling", () => {
     renderPage(<InvoicePage id={ID} />);
 
     await tick(50);
-    await tick(3_100);
+    await tick(3_000);
+    await settleUntil(() => screen.queryByRole("region", { name: "Situação: Autorizada" }) !== null);
 
     expect(screen.getByRole("region", { name: "Situação: Autorizada" })).toBeInTheDocument();
     expect(screen.getByText("Situação da nota: Autorizada.")).toBeInTheDocument();

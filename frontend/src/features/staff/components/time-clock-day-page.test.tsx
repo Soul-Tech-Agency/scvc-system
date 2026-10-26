@@ -1,0 +1,161 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { components } from "@/lib/api/schema";
+import { seriousAxeViolations } from "@/test/axe";
+import { errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+
+import { OCT_16_PAIRS, aDayEmployee, aPair, aPunch, anAdjustment, anEmployee } from "../test/factories";
+import { SERVER_TIME, jsonOf, renderPage, serveEmployees, servePunches } from "../test/helpers";
+import { TimeClockDayPage } from "./time-clock-day-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+type Day = components["schemas"]["TimeSheetDayData"];
+
+function serveDay(day: Partial<Day> = {}) {
+  const dates: string[] = [];
+  server.use(
+    http.get("/time-sheets/day", ({ request, response }) => {
+      const date = new URL(request.url).searchParams.get("date") ?? "2026-10-16";
+      dates.push(date);
+      return response(200).json({
+        data: { date, employees: [], days_to_check: [], ...day },
+        meta: { server_time: SERVER_TIME },
+      });
+    }),
+  );
+  return dates;
+}
+
+const jose = aDayEmployee();
+const maria = aDayEmployee({ employee_id: "e2", employee_name: "Maria Souza", pairs: [] });
+const antonio = aDayEmployee({
+  employee_id: "e3",
+  employee_name: "Antônio Lima",
+  kind: "day_laborer",
+  pairs: [aPair("2026-10-16T09:00:00Z", null, { in_progress: true })],
+});
+
+describe("TimeClockDayPage", () => {
+  beforeEach(() => {
+    resetNavigation();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(SERVER_TIME));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("shows each employee's pairs, hours, and situation for today, with the days to check", async () => {
+    const dates = serveDay({
+      employees: [jose, maria, antonio],
+      days_to_check: [
+        { employee_id: jose.employee_id, employee_name: "José da Silva", date: "2026-10-13", reasons: ["long_pair"] },
+        { employee_id: "e5", employee_name: "Pedro Alves", date: "2026-10-09", reasons: ["incomplete"] },
+      ],
+    });
+    serveEmployees([anEmployee({ id: "e8", partner_name: "Luís Diarista", kind: "day_laborer", admitted_on: "2026-05-01" })]);
+    renderPage(<TimeClockDayPage />);
+
+    const table = await screen.findByRole("table", { name: "Ponto de 16/10/2026" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("José da Silva");
+    expect(rows[1]).toHaveTextContent("07:58 → 11:30");
+    expect(rows[1]).toHaveTextContent("8h04");
+    expect(rows[2]).toHaveTextContent("Sem marcação ainda");
+    expect(rows[3]).toHaveTextContent("06:00 → …");
+    expect(rows[3]).toHaveTextContent("Em andamento");
+    expect(screen.getByText("3 funcionários · 1 em andamento · 1 sem marcação")).toBeInTheDocument();
+    expect(screen.getByText("José da Silva · 13/10/2026 · jornada com mais de 12 horas")).toBeInTheDocument();
+    expect(screen.getByText("Pedro Alves · 09/10/2026 · uma Entrada sem Saída")).toBeInTheDocument();
+    expect(dates[0]).toBe("2026-10-16");
+    expect(screen.getByRole("button", { name: "Próximo dia" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Mostrar os diaristas sem marcação neste dia (1)" })).toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Ver o dia 13/10/2026 de José da Silva" }));
+    await waitFor(() => expect(dates.at(-1)).toBe("2026-10-13"));
+  });
+
+  it("closes the page without time_punch:read", async () => {
+    serveDay();
+    renderPage(<TimeClockDayPage />, { membership: restrictedTo("employee:read") });
+    expect(await screen.findByText(/permissão/i)).toBeInTheDocument();
+  });
+
+  it("includes a forgotten punch in Brasília time with a reason", async () => {
+    serveDay({ employees: [jose] });
+    serveEmployees([]);
+    servePunches([]);
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/employees/{id}/time-punches", async ({ request, response }) => {
+        bodies.push(await jsonOf(request));
+        return response(201).json({ data: aPunch("new", "2026-10-16T20:30:00Z", { origin: "manager" }) });
+      }),
+    );
+    renderPage(<TimeClockDayPage />);
+    const user = userEvent.setup();
+    await user.click((await screen.findAllByRole("button", { name: "Ações de José da Silva" }))[0]);
+    await user.click(screen.getByRole("menuitem", { name: "Incluir marcação" }));
+    const dialog = await screen.findByRole("dialog", { name: "Incluir marcação para José da Silva" });
+    await user.click(within(dialog).getByRole("button", { name: "Incluir marcação" }));
+    expect(await within(dialog).findByText("Informe a hora.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Informe o motivo do ajuste.")).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Hora"), "1730");
+    await user.type(within(dialog).getByLabelText("Motivo"), "Esqueceu de bater a saída");
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Incluir marcação" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(Date.parse(String(bodies[0]?.punched_at))).toBe(Date.parse("2026-10-16T20:30:00Z"));
+    expect(bodies[0]?.reason).toBe("Esqueceu de bater a saída");
+  });
+
+  it("opens the day's punches with their history and refuses a change into a closed month", async () => {
+    const entrada = OCT_16_PAIRS[0].entrada.punch_id;
+    serveDay({ employees: [jose] });
+    serveEmployees([]);
+    servePunches([
+      aPunch(entrada, "2026-10-16T10:58:00Z"),
+      aPunch(OCT_16_PAIRS[0].saida?.punch_id ?? "", "2026-10-16T14:30:00Z", { adjusted: true, adjustments: [anAdjustment({ before: "2026-10-16T14:40:00Z", after: "2026-10-16T14:30:00Z" })] }),
+    ]);
+    server.use(
+      http.patch("/time-punches/{id}", ({ response }) =>
+        response(422).json(errorBody("month_closed", "Este mês já foi fechado. Reabra o mês para ajustar.")),
+      ),
+    );
+    renderPage(<TimeClockDayPage />);
+    const user = userEvent.setup();
+    await user.click((await screen.findAllByRole("button", { name: "Ações de José da Silva" }))[0]);
+    await user.click(screen.getByRole("menuitem", { name: "Ver as marcações do dia" }));
+
+    const sheet = await screen.findByRole("dialog", { name: "Marcações de José da Silva em 16/10/2026" });
+    expect(await within(sheet).findByText("Marcada às 07:58 pelo funcionário.")).toBeInTheDocument();
+    expect(within(sheet).getByText("11:40 → 11:30 · Ana Souza · 17/10/2026 14:32. Motivo: Relógio do celular atrasado.")).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Alterar a marcação das 07:58" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Alterar a marcação das 07:58" });
+    await user.type(within(dialog).getByLabelText("Motivo"), "Relógio atrasado");
+    await user.click(within(dialog).getByRole("button", { name: "Alterar marcação" }));
+    expect(await within(dialog).findByText("Informe um horário diferente do atual.")).toBeInTheDocument();
+    const time = within(dialog).getByLabelText("Hora");
+    await user.clear(time);
+    await user.type(time, "0750");
+    await user.click(within(dialog).getByRole("button", { name: "Alterar marcação" }));
+    expect(
+      await within(dialog).findByText(
+        "Este mês já foi fechado. Reabra o mês para ajustar.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Alterar marcação" })).toBeDisabled();
+  });
+});

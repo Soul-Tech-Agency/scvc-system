@@ -32,7 +32,7 @@ import { isNotFound } from "../lib/page-errors";
 import { contractEditPath } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
 import { RefreshAlert } from "./detail-parts";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const BROKER_DATE_TEXTS = {
   setTitle: "Data de pagamento ao corretor",
@@ -190,7 +190,7 @@ function DateForm({
         )}
       />
       {sentence ? (
-        <Alert variant="info">
+        <Alert variant="info" role="note">
           <Info aria-hidden="true" />
           <AlertDescription>{sentence}</AlertDescription>
         </Alert>

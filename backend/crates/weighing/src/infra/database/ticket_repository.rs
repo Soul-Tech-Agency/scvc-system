@@ -15,7 +15,8 @@ use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern};
 use crate::application::repositories::traits::ticket_repository::{
-    Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    Admission, Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey,
+    TicketRepository,
 };
 use crate::enterprise::entities::ticket::{
     Discount, Participant, Ticket, TicketCorrection, TicketProduct, TicketRecord, TicketStock,
@@ -660,7 +661,7 @@ async fn resolve(
         .execute(&mut *conn)
         .await?;
         resolved.discounts = sqlx::query_as::<_, DiscountAliasRow>(
-            "SELECT id, company_id, scale_id, external_id, name, created_at
+            "SELECT id, company_id, scale_id, external_id, name, moisture, created_at
              FROM weighing.discount_aliases
              WHERE scale_id = $1 AND external_id = ANY($2)",
         )
@@ -906,6 +907,23 @@ impl TicketRepository for PgTicketRepository {
         if let Some(change) = change {
             update_ticket(&mut tx, change.ticket).await?;
             outbox::enqueue(&mut tx, change.action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn answer_reposts(
+        &self,
+        entry: &InboxEntry,
+        reposts: &[Admission],
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+        for repost in reposts {
+            update_ticket(&mut tx, &repost.ticket).await?;
+            outbox::enqueue(&mut tx, &repost.action, &repost.events).await?;
         }
         tx.commit().await?;
         Ok(true)

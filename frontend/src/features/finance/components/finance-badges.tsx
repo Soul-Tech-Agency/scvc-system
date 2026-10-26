@@ -125,6 +125,11 @@ export function InputPurchaseStatusBadge({ status }: { status: string }) {
   return <StatusBadge variant="success" icon={CircleCheck} label="Registrada" />;
 }
 
+export function EmployeePaymentStatusBadge({ status }: { status: string }) {
+  if (status === "canceled") return <StatusBadge variant="outline" icon={Ban} label="Cancelado" />;
+  return <StatusBadge variant="success" icon={CircleCheck} label="Registrado" />;
+}
+
 export function FreightTermsBadge({ terms }: { terms: string }) {
   if (!isFreightTerms(terms)) return <StatusBadge variant="outline" icon={Truck} label={terms} />;
   return (

@@ -13,6 +13,7 @@ pub struct DiscountAlias {
     external_id: String,
     name: Option<String>,
     normalized_name: NormalizedName,
+    moisture: bool,
     created_at: DateTime<Utc>,
 }
 
@@ -22,6 +23,7 @@ pub struct DiscountAliasRecord {
     pub scale_id: Uuid,
     pub external_id: String,
     pub name: Option<String>,
+    pub moisture: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -40,6 +42,7 @@ impl DiscountAlias {
             external_id: DISCOUNT_CODE.required(external_id)?,
             normalized_name: NormalizedName::new(name.as_deref().unwrap_or_default()),
             name,
+            moisture: false,
             created_at: Utc::now(),
         })
     }
@@ -53,6 +56,7 @@ impl DiscountAlias {
             external_id: DISCOUNT_CODE.required(&record.external_id)?,
             normalized_name: NormalizedName::new(name.as_deref().unwrap_or_default()),
             name,
+            moisture: record.moisture,
             created_at: record.created_at,
         })
     }
@@ -81,8 +85,16 @@ impl DiscountAlias {
         &self.normalized_name
     }
 
+    pub fn moisture(&self) -> bool {
+        self.moisture
+    }
+
     pub fn created_at(&self) -> DateTime<Utc> {
         self.created_at
+    }
+
+    pub fn mark_moisture(&mut self, moisture: bool) {
+        self.moisture = moisture;
     }
 
     #[cfg(test)]
@@ -105,6 +117,7 @@ mod tests {
 
         assert_eq!(alias.external_id(), "1");
         assert_eq!(alias.normalized_name().as_str(), "umidade n");
+        assert!(!alias.moisture());
     }
 
     #[test]

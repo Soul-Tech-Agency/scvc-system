@@ -9,11 +9,16 @@ pub struct CompanyDataCounts {
     pub sectors: i64,
     pub tasks: i64,
     pub observations: i64,
+    pub attachments: i64,
 }
 
 impl CompanyDataCounts {
     pub fn is_empty(&self) -> bool {
-        self.areas == 0 && self.sectors == 0 && self.tasks == 0 && self.observations == 0
+        self.areas == 0
+            && self.sectors == 0
+            && self.tasks == 0
+            && self.observations == 0
+            && self.attachments == 0
     }
 }
 

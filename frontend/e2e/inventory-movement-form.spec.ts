@@ -221,7 +221,7 @@ test.describe("Registrar movimento, the draft of this tab", () => {
     await open(page, "/estoque/movimentos/novo");
 
     await expect(page.getByRole("heading", { level: 2, name: PRODUCT_STEP })).toBeVisible();
-    await expect(page.getByText("Recuperamos o que você digitou.")).toBeVisible();
+    await expect(page.getByText("Recuperamos o que você digitou.", { exact: true })).toBeVisible();
     await expect(page.getByText(/^Guardado em \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}\.$/)).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Motivo" })).toHaveValue("Vazamento no tanque");
     await expect(page.getByRole("combobox", { name: "Produto", exact: true })).toHaveText(/Diesel S10/);
@@ -234,7 +234,7 @@ test.describe("Registrar movimento, the draft of this tab", () => {
     await dialog.getByRole("button", { name: "Começar de novo" }).click();
 
     await expect(page.getByRole("heading", { level: 2, name: "Tipo" })).toBeVisible();
-    await expect(page.getByText("Recuperamos o que você digitou.")).toHaveCount(0);
+    await expect(page.getByText("Recuperamos o que você digitou.", { exact: true })).toHaveCount(0);
     expect(await page.evaluate((key) => window.sessionStorage.getItem(key), DRAFT_KEY)).toBeNull();
   });
 
@@ -248,7 +248,7 @@ test.describe("Registrar movimento, the draft of this tab", () => {
 
     await expect(page.getByRole("heading", { level: 2, name: PRODUCT_STEP })).toBeVisible();
     await expect(page.getByRole("button", { name: "Registrar entrada" })).toBeVisible();
-    await expect(page.getByText("Recuperamos o que você digitou.")).toHaveCount(0);
+    await expect(page.getByText("Recuperamos o que você digitou.", { exact: true })).toHaveCount(0);
   });
 
   test("throws the draft away with Cancelar and Descartar", async ({ page }) => {

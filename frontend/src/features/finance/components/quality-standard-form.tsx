@@ -47,7 +47,7 @@ import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton
 import { QualityItemsField } from "./quality-items-field";
 import { QualityItemsList } from "./quality-items-list";
 import { QUALITY_STANDARDS_TEXTS, RemoveStandardDialog } from "./quality-standards-page";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const QUALITY_STANDARD_FORM_TEXTS = {
   newTitle: "Novo padrão",

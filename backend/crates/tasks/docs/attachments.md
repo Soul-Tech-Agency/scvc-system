@@ -32,10 +32,12 @@ The photos and videos of an observation: the evidence the inspection sheet kept 
 `POST /observations/{id}/attachments` (`multipart/form-data`, one part `file`; 201 with the attachment), one file per request:
 
 1. Before reading the body: the caller is the observation's author, the owner, or a member with `observation:update` (otherwise 403); the observation exists in the company (otherwise 404); it hasn't reached the limits for both kinds.
-2. The kind and type come from the first bytes; the size is counted while the body streams to the bucket, and reading stops at the kind's limit. A photo is read whole to make its preview; a video is never held in memory.
-3. The object (and the preview) is stored, then the attachment is saved, checking the limit again with the observation locked. If the save fails or the limit was reached meanwhile, the stored objects are deleted (a failure there is logged at `warn` with the attachment's id; the company purge clears what is left).
+2. The kind and type come from the first bytes; the size is counted while the body streams to the bucket, and reading stops at the kind's limit. A photo is read whole to make its preview; a video is never held in memory. At most 2 photos are decoded at once in the process (the others wait their turn), and a decode refuses a photo wider or taller than 6000 px or that needs more than 96 MiB, so a 24 MP phone photo (6000 × 4000) still gets its preview.
+3. The object (and the preview) is stored, then the attachment is saved, checking the limit again with the observation locked. If the save fails or the limit was reached meanwhile, the stored objects are deleted (a failure there is logged at `warn` with the attachment's id; the company purge clears what is left). A request dropped midway (the client gone, the route's time limit) does the same: the storage aborts the open upload (S3 `AbortMultipartUpload`, the local folder's `.partial` file), and objects stored but not yet saved are deleted in the background, only after the repository answers that the attachment was not saved (`is_saved` waits on the observation's lock, so an insert still in flight settles first; when it can't answer, the objects are kept and logged at `warn`). A drop can never delete the objects of a saved attachment.
 
 An upload cut midway stores nothing; the device sends it again.
+
+A body that arrives slower than its kind's floor, measured over windows of 30 s, is stopped like a cut upload and answers 503 `timeout` ("A requisição demorou demais. Tente novamente em instantes."), so a slow client can't hold an upload slot. The floor is 18 KB/s for a photo (10 MB in at most about 9.5 min) and 128 KB/s for a video (61 MB in at most about 8 min), both before the route's 10-minute time limit cuts it. The kind is known after the sniff (the first 64 bytes); until then the photo's lower floor applies (decision, PROVISÓRIA). Waiting for the next part of the form is limited to 30 s, with the same 503. The route takes a body of up to 61 MB (`DefaultBodyLimit`), a video's 60 MB plus the multipart's own bytes. A body past that limit answers 422 `invalid` on `file` with the video's size message ("O vídeo passa de 60 MB. Grave um vídeo mais curto."): a photo stops at its 10 MB long before, so only a video, or a body whose first bytes never arrived, reaches it (decision, PROVISÓRIA). When both kinds are full, the check before reading answers the photos' message.
 
 ## Viewing
 
@@ -45,7 +47,7 @@ The observation's response lists its attachments, removed ones included: `{ id, 
 
 ## Removal
 
-`DELETE /observations/{id}/attachments/{attachment_id}`, by whoever sent it, the owner, or a member with `observation:update`: the object and its preview are deleted from the bucket (a missing object is fine), then the attachment is marked removed. A failure leaves it as it was, and trying again finishes it. There is no trash and no way back. A removed attachment answers 404 to another removal.
+`DELETE /observations/{id}/attachments/{attachment_id}`, by whoever sent it, the owner, or a member with `observation:update`: the attachment is marked removed, then its object and preview are deleted from the bucket (a missing object is fine). A failure to delete is logged at `warn` with the attachment's id and the removal still succeeds; the company purge clears what is left. Marking first keeps the export, which lists only attachments not removed, from asking for a file already deleted. There is no trash and no way back. A removed attachment answers 404 to another removal.
 
 ## Errors
 
@@ -53,7 +55,7 @@ The observation's response lists its attachments, removed ones included: `{ id, 
 |---|---|---|---|
 | `attachment_limit` | 422 | Esta observação já tem 10 fotos. · Esta observação já tem 3 vídeos. | a photo or video beyond the limits per observation |
 
-The file's own errors are `invalid` on `file`, with the kernel's messages (see `crates/shared_kernel/docs/file-storage.md`). An unknown part, or a body that isn't multipart, answers 400 `bad_request`.
+The file's own errors are `invalid` on `file`, with the kernel's messages (see `crates/shared_kernel/docs/file-storage.md`). An unknown part, before or after `file`, or a body that isn't multipart, answers 400 `bad_request`, and nothing is stored.
 
 ## Tables
 

@@ -94,6 +94,7 @@ test.describe("Anexar nota recebida, step by step", () => {
     await page.keyboard.press("Tab");
     await page.keyboard.type("14102026");
     await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
     await page.keyboard.type("2196000");
     await page.keyboard.press("Enter");
 
@@ -185,7 +186,7 @@ test.describe("Anexar nota recebida, step by step", () => {
     await open(page, "/fiscal/notas/anexar");
 
     await expect(page.getByRole("heading", { level: 2, name: "Emitente e valor" })).toBeVisible();
-    await expect(page.getByText("Recuperamos o que você digitou.")).toBeVisible();
+    await expect(page.getByText("Recuperamos o que você digitou.", { exact: true })).toBeVisible();
     await expect(
       page.getByText(
         "Por segurança, não guardamos: CPF ou CNPJ de quem emitiu, CPF ou CNPJ do destinatário. Preencha de novo.",
@@ -213,7 +214,7 @@ test.describe("Anexar nota recebida, step by step", () => {
     });
 
     await expect(page.getByRole("heading", { level: 2, name: "Arquivos" })).toBeVisible();
-    await expect(page.getByText("Recuperamos o que você digitou.")).toHaveCount(0);
+    await expect(page.getByText("Recuperamos o que você digitou.", { exact: true })).toHaveCount(0);
   });
 });
 

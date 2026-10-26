@@ -6,9 +6,11 @@ pub mod commission_repository;
 pub mod company_data_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
+pub mod employee_payment_repository;
 pub mod export;
 pub mod fixation_repository;
 pub mod freight_repository;
+pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod monthly_withholding_repository;
 pub mod purchase_repository;
@@ -62,6 +64,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         input_purchases: Arc::new(input_purchase_repository::PgInputPurchaseRepository::new(
             pool.clone(),
         )),
+        employee_payments: Arc::new(
+            employee_payment_repository::PgEmployeePaymentRepository::new(pool.clone()),
+        ),
         freights: Arc::new(freight_repository::PgFreightRepository::new(pool.clone())),
         withholding_taxes: Arc::new(withholding_tax_repository::PgWithholdingTaxRepository::new(
             pool.clone(),
@@ -81,6 +86,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         quality_standards: Arc::new(
             quality_standard_repository::PgQualityStandardRepository::new(pool.clone()),
         ),
+        harvest_closings: Arc::new(harvest_closing_repository::PgHarvestClosingRepository::new(
+            pool.clone(),
+        )),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }

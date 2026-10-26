@@ -137,7 +137,7 @@ function LaudoPicker({
   );
 
   const content = (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-h-0 flex-col gap-2">
       <Command label={QUALITY_FIELD_TEXTS.laudoSearch} shouldFilter={false} className="rounded-none bg-transparent p-0">
         <CommandInput
           value={search}
@@ -207,7 +207,7 @@ function LaudoPicker({
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-96 p-2"
+        className="max-h-(--radix-popover-content-available-height) w-96 p-2"
         aria-label={QUALITY_FIELD_TEXTS.fromLaudo}
         aria-describedby={undefined}
       >

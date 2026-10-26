@@ -1,0 +1,525 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { ClipboardList, Package, Plus, Settings } from "lucide-react";
+import Link from "next/link";
+import { parseAsString, useQueryStates } from "nuqs";
+import { useState, type ReactNode } from "react";
+
+import { AttentionButton, AttentionStrip, type AttentionLine } from "@/components/shared/attention-strip";
+import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
+import { EmptyState } from "@/components/shared/empty-state";
+import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { FilterSelect } from "@/components/shared/filter-select";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { EmptyValue, Money } from "@/components/shared/formatted-values";
+import { LoadingState } from "@/components/shared/loading-state";
+import { OptionCombobox } from "@/components/shared/option-combobox";
+import { PageHeader } from "@/components/shared/page-header";
+import { PeriodFilter } from "@/components/shared/period-filter";
+import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
+import { PurchaseTabs } from "@/components/shared/purchase-tabs";
+import { SearchInput } from "@/components/shared/search-input";
+import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/account/active-company-context";
+import { useMe } from "@/lib/account/queries";
+import { isApiError } from "@/lib/api/api-error";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { periodDateParams, todayInBrasilia, usePeriodParams } from "@/lib/period";
+
+import { procurementKeys, type PurchaseRequestListParams } from "../api/keys";
+import {
+  PURCHASE_REQUESTS_PAGE_SIZE,
+  fetchPersonNames,
+  usePurchaseRequestCount,
+  usePurchaseRequests,
+  useProcurementSettings,
+  type PurchaseRequestListItem,
+} from "../api/purchase-requests";
+import {
+  APPROVAL_STATUSES,
+  OPEN_STATUSES,
+  STATUS_LABELS,
+  choiceSource,
+  isRequestStatus,
+  quantityText,
+  requestCountText,
+  storeCountText,
+  type RequestStatus,
+} from "../lib/labels";
+import { NEW_REQUEST_PATH, SETTINGS_PATH, editRequestHref, historyHref, requestHref } from "../lib/paths";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
+import { RequestStatusBadge } from "./request-badges";
+import { RowDialogs, type OpenedRowAction, type RowAction } from "./row-dialogs";
+import { TextLink } from "@/components/shared/text-link";
+
+export const REQUESTS_TEXTS = {
+  title: "Pedidos de compra",
+  description: "O que a companhia precisa comprar: quem pediu, o que cada loja cotou e onde foi comprado.",
+  caption: "Lista de pedidos de compra",
+  create: "Novo pedido",
+  settings: "Configurações",
+  stripTitle: "Pedidos que precisam de você",
+  seeRequests: "Ver pedidos",
+  noneTitle: "Nenhum pedido de compra ainda",
+  noneText:
+    "Aqui ficam os pedidos de quem precisa de algo para a lavoura, a oficina ou o escritório, o que cada loja cotou e onde foi comprado.",
+  openEmptyTitle: "Nenhum pedido em andamento",
+  openEmptyText: "Todos os pedidos foram comprados ou cancelados. Veja-os em «Situação: Todas».",
+  seeAll: "Ver todos",
+  filteredText:
+    "Nenhum pedido corresponde à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+};
+
+const DEFAULT_SITUATION = "em-andamento";
+const ALL_SITUATIONS = "todas";
+
+const requestFilters = {
+  busca: parseAsString,
+  situacao: parseAsString,
+  solicitante: parseAsString,
+  produto: parseAsString,
+};
+const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
+
+type SheetValues = { solicitante: string | null; produto: string | null };
+
+export function awaitingLine(count: number): string {
+  return count === 1 ? "1 pedido espera a sua aprovação." : `${count} pedidos esperam a sua aprovação.`;
+}
+
+export function approvedLine(count: number): string {
+  return count === 1 ? "1 pedido aprovado espera a compra." : `${count} pedidos aprovados esperam a compra.`;
+}
+
+export function rejectedLine(count: number): string {
+  return count === 1
+    ? "1 pedido não foi aprovado e espera outra loja."
+    : `${count} pedidos não foram aprovados e esperam outra loja.`;
+}
+
+export function statusParam(situation: string | null): string | undefined {
+  if (situation === null || situation === DEFAULT_SITUATION) return OPEN_STATUSES.join(",");
+  if (situation === ALL_SITUATIONS) return undefined;
+  return isRequestStatus(situation) ? situation : OPEN_STATUSES.join(",");
+}
+
+function ValueCell({ row, align = "end" }: { row: PurchaseRequestListItem; align?: "start" | "end" }) {
+  const alignment = align === "end" ? "items-end" : "items-start";
+  if (row.status === "canceled") return <EmptyValue />;
+  if (row.choice) {
+    return (
+      <span className={`flex flex-col ${alignment}`}>
+        <Money value={row.choice.amount} />
+        <span className="text-sm text-muted-foreground wrap-anywhere">{choiceSource(row.choice)}</span>
+      </span>
+    );
+  }
+  if (row.lowest_total !== null && (row.quotes_count ?? 0) > 0) {
+    return (
+      <span className={`flex flex-col ${alignment}`}>
+        <span className="text-muted-foreground tabular-nums">{`a partir de ${formatMoney(row.lowest_total)}`}</span>
+        <span className="text-sm text-muted-foreground">{storeCountText(row.quotes_count ?? 0)}</span>
+      </span>
+    );
+  }
+  return <EmptyValue />;
+}
+
+function moneyLine(row: PurchaseRequestListItem): string | null {
+  if (row.status === "canceled") return null;
+  if (row.choice) {
+    return row.choice.quote_id === null
+      ? `${row.choice.store_name}, ${formatMoney(row.choice.amount)}, sem cotação`
+      : `${row.choice.store_name}, cotação de ${formatMoney(row.choice.amount)}`;
+  }
+  if (row.lowest_total !== null && (row.quotes_count ?? 0) > 0) {
+    return `a partir de ${formatMoney(row.lowest_total)} · ${storeCountText(row.quotes_count ?? 0)}`;
+  }
+  return null;
+}
+
+function ItemCell({ row }: { row: PurchaseRequestListItem }) {
+  return (
+    <span className="flex flex-col">
+      <span className="flex items-center gap-1 wrap-anywhere">
+        {row.item}
+        {row.product_id ? (
+          <>
+            <Package aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="sr-only">Produto do estoque</span>
+          </>
+        ) : null}
+      </span>
+      <span className="text-sm text-muted-foreground">{quantityText(row)}</span>
+    </span>
+  );
+}
+
+function useRowEntries(approvalRequired: boolean | undefined) {
+  const can = {
+    quoteCreate: useCan("quote:create"),
+    quoteUpdate: useCan("quote:update"),
+    approve: useCan("purchase_approval:create"),
+    edit: useCan("purchase_request:update"),
+    history: useCan("change_record:read"),
+    cancel: useCan("purchase_request:delete"),
+  };
+  return (row: PurchaseRequestListItem, act: (action: RowAction) => void): MenuEntry[] => {
+    const status = row.status;
+    const noQuote = (row.quotes_count ?? 0) === 0;
+    const entries: MenuEntry[] = [{ kind: "link", label: "Ver pedido", href: requestHref(row.id) }];
+    if (can.quoteCreate && ["waiting", "quoting", "rejected"].includes(status)) {
+      entries.push({ kind: "action", label: "Adicionar cotação", onSelect: () => act({ id: row.id, kind: "quote" }) });
+    }
+    if (can.quoteUpdate && approvalRequired !== undefined && ["waiting", "rejected"].includes(status) && noQuote) {
+      entries.push({
+        kind: "action",
+        label: approvalRequired ? "Escolher loja sem cotação" : "Marcar compra sem cotação",
+        onSelect: () => act({ id: row.id, kind: "buy-free", approvalRequired }),
+      });
+    }
+    if (can.approve && status === "awaiting_approval") {
+      entries.push({ kind: "action", label: "Aprovar", onSelect: () => act({ id: row.id, kind: "approve" }) });
+      entries.push({ kind: "action", label: "Não aprovar", onSelect: () => act({ id: row.id, kind: "reject" }) });
+    }
+    if (can.edit && status !== "canceled") {
+      entries.push({ kind: "link", label: "Editar", href: editRequestHref(row.id) });
+    }
+    if (can.history) entries.push({ kind: "link", label: "Ver histórico", href: historyHref(row.id) });
+    if (can.cancel && status !== "bought" && status !== "canceled") {
+      entries.push({ kind: "destructive", label: "Cancelar pedido", onSelect: () => act({ id: row.id, kind: "cancel" }) });
+    }
+    return entries;
+  };
+}
+
+function PersonFilter({ value, onChange, me }: { value: string | null; onChange: (value: string | null) => void; me: string | null }) {
+  const names = useQuery({
+    queryKey: procurementKeys.personNames(""),
+    queryFn: ({ signal }) => fetchPersonNames("", signal),
+  });
+  const options = [
+    ...(me ? [{ value: me, label: `Meus pedidos (${me})` }] : []),
+    ...(names.data ?? []).filter((name) => name !== me).map((name) => ({ value: name, label: name })),
+  ];
+  return (
+    <OptionCombobox
+      variant="filter"
+      label="Solicitado por"
+      allLabel="Todos"
+      value={value}
+      onChange={onChange}
+      options={options}
+      selectedLabel={value}
+      searchLabel="Buscar quem pediu"
+      emptyText="Nenhum nome encontrado."
+      countText={(count) => (count === 1 ? "1 nome" : `${count} nomes`)}
+      isLoading={names.isPending}
+      isError={names.isError}
+      onRetry={() => void names.refetch()}
+      className="md:w-56"
+    />
+  );
+}
+
+function RequestsList() {
+  const canCreate = useCan("purchase_request:create");
+  const canSeePrices = useCan("quote:read");
+  const canProduct = useCan("product:read");
+  const canApprove = useCan("purchase_approval:create");
+  const canBuy = useCan("quote:update");
+  const me = useMe().data?.name ?? null;
+  const pagination = usePaginationParams();
+  const { filters, setFilters, clearFilters } = useListFilters(requestFilters);
+  const [, setPeriodKeys] = useQueryStates(periodKeys);
+  const period = usePeriodParams({ defaultPreset: "todos", allowAll: true });
+  const [today] = useState(() => todayInBrasilia());
+  const settings = useProcurementSettings();
+  const approvalRequired = settings.data?.approval_required;
+  const entriesFor = useRowEntries(approvalRequired);
+  const [action, setAction] = useState<OpenedRowAction | null>(null);
+
+  const situation = filters.situacao ?? DEFAULT_SITUATION;
+  const params: PurchaseRequestListParams = {
+    page: pagination.page,
+    per_page: PURCHASE_REQUESTS_PAGE_SIZE,
+    ...periodDateParams(period.value, today),
+    ...(statusParam(situation) ? { status: statusParam(situation) } : {}),
+    ...(filters.busca ? { search: filters.busca } : {}),
+    ...(filters.solicitante ? { requested_by: filters.solicitante } : {}),
+    ...(filters.produto ? { product_id: filters.produto } : {}),
+  };
+  const requests = usePurchaseRequests(params);
+  const awaiting = usePurchaseRequestCount({ status: "awaiting_approval" }, canApprove);
+  const approved = usePurchaseRequestCount({ status: "approved" }, canBuy);
+  const rejected = usePurchaseRequestCount({ status: "rejected" }, canBuy);
+
+  const isDefault =
+    situation === DEFAULT_SITUATION &&
+    !filters.busca &&
+    !filters.solicitante &&
+    !filters.produto &&
+    period.value.preset === "todos";
+  const total = requests.data?.meta.total;
+  const anyRequest = usePurchaseRequestCount({}, isDefault && total === 0);
+
+  if (isApiError(requests.error) && requests.error.status === 403) return <ForbiddenState />;
+
+  const isFiltered = !isDefault;
+  const clearAll = () => {
+    clearFilters();
+    void setPeriodKeys(null);
+  };
+  const showSituation = (value: string) => {
+    setFilters({ situacao: value });
+    void setPeriodKeys({ periodo: "todos", de: null, ate: null });
+  };
+
+  const lines: AttentionLine[] = [];
+  const addLine = (id: RequestStatus, count: number | undefined, text: (count: number) => string) => {
+    if (count && count > 0 && situation !== id) {
+      lines.push({
+        id,
+        text: text(count),
+        actions: <AttentionButton onClick={() => showSituation(id)}>{REQUESTS_TEXTS.seeRequests}</AttentionButton>,
+      });
+    }
+  };
+  if (canApprove) addLine("awaiting_approval", awaiting.count, awaitingLine);
+  if (canBuy) addLine("approved", approved.count, approvedLine);
+  if (canBuy) addLine("rejected", rejected.count, rejectedLine);
+  const stripReady = [canApprove ? awaiting : null, canBuy ? approved : null, canBuy ? rejected : null].every(
+    (count) => count === null || !count.isPending || count.isError,
+  );
+
+  const listedStatuses = Object.keys(STATUS_LABELS).filter(
+    (status) =>
+      !APPROVAL_STATUSES.includes(status as RequestStatus) || approvalRequired === true || situation === status,
+  ) as RequestStatus[];
+  const situationOptions = [
+    { value: ALL_SITUATIONS, label: "Todas" },
+    ...listedStatuses.map((status) => ({ value: status, label: STATUS_LABELS[status] })),
+  ];
+
+  const createButton = (variant: "default" | "outline" = "default") =>
+    canCreate ? (
+      <Button asChild variant={variant} className="max-sm:h-11 max-sm:w-full">
+        <Link href={NEW_REQUEST_PATH}>
+          <Plus aria-hidden="true" data-icon="inline-start" />
+          {REQUESTS_TEXTS.create}
+        </Link>
+      </Button>
+    ) : null;
+
+  const menuLabel = (row: PurchaseRequestListItem) => `Ações do pedido ${row.number}`;
+  const menu = (row: PurchaseRequestListItem) => (
+    <ActionsMenu label={menuLabel(row)} entries={entriesFor(row, (next) => setAction({ ...next, seq: Date.now() }))} />
+  );
+  const numberLink = (row: PurchaseRequestListItem, className?: string) => (
+    <TextLink href={requestHref(row.id)} className={className}>
+      <span className="sr-only">Pedido</span> {row.number}
+    </TextLink>
+  );
+
+  const helper = createDataTableColumnHelper<PurchaseRequestListItem>();
+  const columns = helper.columns([
+    helper.display({
+      id: "number",
+      header: "Pedido",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => (
+        <span className="flex flex-col">
+          {numberLink(info.row.original, "tabular-nums")}
+          <span className="text-sm text-muted-foreground wrap-anywhere">
+            {`${formatCalendarDate(info.row.original.requested_on)} · ${info.row.original.requested_by}`}
+          </span>
+        </span>
+      ),
+    }),
+    helper.display({
+      id: "item",
+      header: "Item",
+      meta: { className: "whitespace-normal" },
+      cell: (info) => <ItemCell row={info.row.original} />,
+    }),
+    helper.display({
+      id: "status",
+      header: "Situação",
+      cell: (info) => <RequestStatusBadge status={info.row.original.status} />,
+    }),
+    ...(canSeePrices
+      ? [
+          helper.display({
+            id: "value",
+            header: "Valor",
+            meta: { align: "right", className: "whitespace-normal tabular-nums" },
+            cell: (info) => <ValueCell row={info.row.original} />,
+          }),
+        ]
+      : []),
+    helper.display({
+      id: "actions",
+      header: "Ações",
+      meta: { align: "right", hiddenHeader: true },
+      cell: (info) => menu(info.row.original),
+    }),
+  ]);
+
+  let empty: ReactNode;
+  if (isDefault && anyRequest.count === 0) {
+    empty = (
+      <EmptyState icon={ClipboardList} title={REQUESTS_TEXTS.noneTitle} description={REQUESTS_TEXTS.noneText} action={createButton()} />
+    );
+  } else if (isDefault) {
+    empty = (
+      <EmptyState
+        icon={ClipboardList}
+        title={REQUESTS_TEXTS.openEmptyTitle}
+        description={REQUESTS_TEXTS.openEmptyText}
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button type="button" variant="outline" onClick={() => setFilters({ situacao: ALL_SITUATIONS })}>
+              {REQUESTS_TEXTS.seeAll}
+            </Button>
+            {createButton()}
+          </div>
+        }
+      />
+    );
+  } else {
+    empty = (
+      <EmptyState
+        icon={ClipboardList}
+        title="Nada encontrado"
+        description={REQUESTS_TEXTS.filteredText}
+        action={
+          <Button type="button" variant="outline" onClick={clearAll}>
+            {CLEAR_FILTERS_LABEL}
+          </Button>
+        }
+      />
+    );
+  }
+
+  const sheetValues: SheetValues = { solicitante: filters.solicitante, produto: filters.produto };
+  const loading = !stripReady || (requests.isPending && !requests.data) || (isDefault && total === 0 && anyRequest.isPending);
+
+  return (
+    <div className="flex min-w-0 flex-col">
+      <PageHeader
+        title={REQUESTS_TEXTS.title}
+        count={total === undefined ? undefined : <span aria-live="polite">{requestCountText(total)}</span>}
+        description={REQUESTS_TEXTS.description}
+        actions={
+          <Button asChild variant="outline" className="max-sm:h-11">
+            <Link href={SETTINGS_PATH}>
+              <Settings aria-hidden="true" data-icon="inline-start" />
+              {REQUESTS_TEXTS.settings}
+            </Link>
+          </Button>
+        }
+        primaryAction={createButton()}
+      />
+      <PurchaseTabs />
+      <AttentionStrip title={REQUESTS_TEXTS.stripTitle} lines={stripReady ? lines : []} className="mb-4" />
+      <div className="mb-4">
+        <FilterBar<SheetValues>
+          search={
+            <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+              <SearchInput
+                value={filters.busca ?? ""}
+                onSearch={(busca) => setFilters({ busca: busca || null })}
+                label="Buscar pedidos"
+                placeholder="Buscar por item ou número (12/2026)"
+                className="md:w-80"
+              />
+              <FilterSelect
+                label="Situação"
+                allLabel="Em andamento"
+                options={situationOptions}
+                value={situation === DEFAULT_SITUATION ? null : situation}
+                onChange={(next) => setFilters({ situacao: next })}
+              />
+              <PeriodFilter value={period.value} allowAll onChange={(next) => period.setValue(next)} />
+            </div>
+          }
+          values={sheetValues}
+          onChange={(next) => setFilters(next)}
+          renderFilters={(draft, change) => (
+            <>
+              <PersonFilter value={draft.solicitante} onChange={(solicitante) => change({ solicitante })} me={me} />
+              {canProduct ? (
+                <ProductCombobox
+                  variant="filter"
+                  label="Produto"
+                  allLabel="Todos"
+                  allOptionLabel="Todos os produtos"
+                  value={draft.produto}
+                  onChange={(produto) => change({ produto })}
+                  className="md:w-56"
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">{PRODUCTS_NO_PERMISSION}</p>
+              )}
+            </>
+          )}
+          filterCount={2}
+          sheetFrom={2}
+          activeCount={[filters.solicitante, filters.produto].filter(Boolean).length}
+          isFiltered={isFiltered}
+          onClear={clearAll}
+        />
+      </div>
+      {loading ? (
+        <LoadingState rows={8} mobileRows={5} />
+      ) : (
+        <DataTable<PurchaseRequestListItem>
+          caption={REQUESTS_TEXTS.caption}
+          columns={columns}
+          data={requests.data?.data}
+          total={total}
+          getRowId={(row) => row.id}
+          isPending={requests.isPending}
+          isFetching={requests.isFetching}
+          error={requests.error}
+          onRetry={() => void requests.refetch()}
+          empty={empty}
+          pagination={{
+            page: pagination.page,
+            perPage: PURCHASE_REQUESTS_PAGE_SIZE,
+            onPageChange: pagination.setPage,
+            onPerPageChange: () => undefined,
+            pageSizes: [PURCHASE_REQUESTS_PAGE_SIZE],
+          }}
+          mobileRow={(row) => {
+            const money = canSeePrices ? moneyLine(row) : null;
+            return (
+              <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex items-start justify-between gap-3">
+                  {numberLink(row, "inline-flex min-h-11 items-center tabular-nums")}
+                  {menu(row)}
+                </div>
+                <span className="wrap-anywhere">{row.item}</span>
+                <span className="text-sm text-muted-foreground wrap-anywhere">
+                  {`${quantityText(row)} · ${row.requested_by} · ${formatCalendarDate(row.requested_on)}`}
+                </span>
+                {money ? <span className="text-sm tabular-nums wrap-anywhere">{money}</span> : null}
+                <span>
+                  <RequestStatusBadge status={row.status} />
+                </span>
+              </div>
+            );
+          }}
+        />
+      )}
+      <RowDialogs action={action} onClose={() => setAction(null)} />
+    </div>
+  );
+}
+
+export function PurchaseRequestsPage() {
+  const canRead = useCan("purchase_request:read");
+  return canRead ? <RequestsList /> : <ForbiddenState />;
+}

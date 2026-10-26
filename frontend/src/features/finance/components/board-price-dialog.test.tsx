@@ -39,7 +39,7 @@ function Harness({ productId = null, onPosted }: { productId?: string | null; on
   );
 }
 
-function setup(inEffect = [aBoardPrice({ effective_at: new Date(Date.now() - 3_600_000).toISOString() })]) {
+function setup(inEffect = [aBoardPrice({ effective_at: `${todayInBrasilia()}T00:00:00-03:00` })]) {
   serveProducts([soy, corn]);
   serveBoardPrices((query) => (query.has("in_effect_at") ? inEffect : []));
   const bodies: unknown[] = [];
@@ -71,7 +71,7 @@ describe("BoardPriceDialog", () => {
     await userEvent.type(price, "12150");
     await waitFor(() =>
       expect(plain(within(dialog).getAllByText(/^Agora vale/)[0]?.textContent)).toMatch(
-        /^Agora vale R\$ 120,00 desde as \d{2}:\d{2}\. A mudança é de \+R\$ 1,50\.$/,
+        /^Agora vale R\$ 120,00 desde as 00:00\. A mudança é de \+R\$ 1,50\.$/,
       ),
     );
     expect(within(dialog).getByText("Vendas a produtores que esperavam por uma lousa passam a ter preço.")).toBeInTheDocument();

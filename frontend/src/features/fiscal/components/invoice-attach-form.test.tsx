@@ -349,6 +349,35 @@ describe("InvoiceEditPage", () => {
     await waitFor(() => expect(bodies).toEqual([{ number: "4822" }]));
   });
 
+  it("shows the summary of a form with more than 8 fields when a note without XML fails to save", async () => {
+    const bodies = serveNote({ ...withXml, files: [{ kind: "received_pdf", content_type: "application/pdf", size: 9 }] });
+    renderPage(<InvoiceEditPage id="r1" />);
+
+    await userEvent.clear(await screen.findByRole("textbox", { name: "Número" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    expect(await screen.findByText("Corrija os campos marcados para continuar.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+  });
+
+  it("keeps the summary of fields hidden when a note with a received XML fails to save", async () => {
+    serveNote(withXml);
+    const sent: unknown[] = [];
+    server.use(
+      http.patch("/invoices/{id}", async ({ request }) => {
+        sent.push(await request.json());
+        return Response.json(errorBody("invalid", "Vínculo inválido.", "operation_id"), { status: 422 });
+      }),
+    );
+    renderPage(<InvoiceEditPage id="r1" />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(await screen.findByText("Vínculo inválido.")).toBeInTheDocument();
+    expect(screen.queryByText("Corrija os campos marcados para continuar.")).toBeNull();
+  });
+
   it("is read-only without invoice:update", async () => {
     serveNote(withXml);
     renderPage(<InvoiceEditPage id="r1" />, { membership: restrictedTo("invoice:read") });

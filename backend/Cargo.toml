@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "crates/audit", "crates/auth", "crates/data_export", "crates/farming", "crates/finance", "crates/fiscal", "crates/inventory", "crates/notification", "crates/party", "crates/procurement", "crates/shared_kernel", "crates/staff", "crates/tasks", "crates/weighing"]
+members = ["app", "crates/audit", "crates/auth", "crates/data_export", "crates/drying", "crates/farming", "crates/finance", "crates/fiscal", "crates/inventory", "crates/notification", "crates/party", "crates/procurement", "crates/shared_kernel", "crates/staff", "crates/tasks", "crates/weighing"]
 
 [workspace.package]
 edition = "2024"
@@ -11,11 +11,13 @@ publish = false
 audit = { path = "crates/audit" }
 auth = { path = "crates/auth" }
 data_export = { path = "crates/data_export" }
+drying = { path = "crates/drying" }
 finance = { path = "crates/finance" }
 fiscal = { path = "crates/fiscal" }
 inventory = { path = "crates/inventory" }
 notification = { path = "crates/notification" }
 party = { path = "crates/party" }
+procurement = { path = "crates/procurement" }
 shared_kernel = { path = "crates/shared_kernel" }
 staff = { path = "crates/staff" }
 tasks = { path = "crates/tasks" }
@@ -43,6 +45,7 @@ hex = "0.4"
 hmac = "0.13"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["http1", "server", "server-graceful", "service", "tokio"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 krilla = { version = "0.8", default-features = false, features = ["simple-text"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls-tls"] }
 pbkdf2 = "0.12"

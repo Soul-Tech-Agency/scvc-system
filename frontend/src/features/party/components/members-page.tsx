@@ -38,6 +38,7 @@ import {
   memberPath,
   permissionCountText,
 } from "./member-labels";
+import { NoEmail } from "./no-email";
 
 export const MEMBERS_TITLE = "Membros";
 const SELF_LABEL = "Você";
@@ -176,7 +177,7 @@ function MembersList() {
       id: "email",
       header: "E-mail",
       meta: { className: "whitespace-normal wrap-anywhere" },
-      cell: (info) => info.row.original.email,
+      cell: (info) => info.row.original.email ?? <NoEmail />,
     }),
     helper.display({
       id: "phone",
@@ -258,9 +259,9 @@ function MembersList() {
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-col gap-1">
                   <MemberName member={member} access={access} />
-                  <span className="text-sm wrap-anywhere text-muted-foreground">
-                    {member.email}
-                  </span>
+                  {member.email === null ? null : (
+                    <span className="text-sm wrap-anywhere text-muted-foreground">{member.email}</span>
+                  )}
                   <Phone value={member.phone} className="text-sm text-muted-foreground" />
                   <span className="flex flex-wrap items-center gap-2 text-sm">
                     <RoleBadge role={member.role} />

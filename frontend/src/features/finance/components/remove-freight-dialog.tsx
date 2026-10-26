@@ -8,7 +8,7 @@ import { useRemoveFreight, type Freight } from "../api/freights";
 import { REMOVED_CARRIER_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { titleHref } from "../lib/paths";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const REMOVE_FREIGHT_TEXTS = {
   paid: "Ele sai da lista de fretes e a conta a pagar dele também é removida. Só é possível enquanto a conta não tem baixa. Esta ação não pode ser desfeita.",

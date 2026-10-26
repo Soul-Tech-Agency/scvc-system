@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ReceiptText, Scale as ScaleIcon, X } from "lucide-react";
+import { Gauge, ReceiptText, Scale as ScaleIcon, X } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState } from "react";
@@ -20,7 +20,7 @@ import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { SearchInput } from "@/components/shared/search-input";
 import { Button } from "@/components/ui/button";
-import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
@@ -56,13 +56,13 @@ import {
   type PartnerType,
 } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
-import { participantOf } from "../lib/ticket-view";
-import { ActionsMenu } from "./actions-menu";
+import { SENT_BEFORE_RULE, discountsTotal, participantOf, sentBeforeRule } from "../lib/ticket-view";
+import { ActionsMenu } from "@/components/shared/actions-menu";
 import { CodeName } from "./code-text";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
 import { DirectionBadge, SituationWithMarks } from "./ticket-badges";
 import { TicketDialogs, useTicketListEntries, type TicketDialog } from "./ticket-dialogs";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const TICKETS_DESCRIPTION =
   "Cada pesagem que a balança termina chega aqui sozinha. O ticket entra no estoque quando o produto e o produtor estão vinculados ao cadastro do sistema.";
@@ -145,7 +145,7 @@ function ProducerText({ ticket }: { ticket: Ticket }) {
   );
 }
 
-function Kilos({ value }: { value: number }) {
+function Kilos({ value }: { value: number | string }) {
   return <Quantity value={value} unit="kg" base="kg" />;
 }
 
@@ -199,6 +199,8 @@ function chipText(label: string, name: string | null): string {
 function TicketsList() {
   const canReadScales = useCan("scale:read");
   const canCreateScale = useCan("scale:create");
+  const merchant = useActiveCompany()?.company.kind === "grain_merchant";
+  const canSeeCapacity = useCan("receiving_capacity:read") && merchant;
   const canSeeCodes = useCanAny(["participant_alias:read", "product_alias:read"]);
   const canSeeParticipants = useCan("participant_alias:read");
   const filtersRef = useRef<HTMLDivElement>(null);
@@ -357,9 +359,31 @@ function TicketsList() {
     }),
     helper.display({
       id: "final",
-      header: "Final",
+      header: () => (
+        <>
+          Final<span className="sr-only">, peso que vai para o estoque</span>
+        </>
+      ),
       meta: { align: "right", className: "max-lg:hidden" },
-      cell: (info) => <Kilos value={info.row.original.final_weight_kg} />,
+      cell: (info) => {
+        const ticket = info.row.original;
+        const before = sentBeforeRule(ticket) && discountsTotal(ticket) > 0;
+        return (
+          <span className="flex flex-col items-end">
+            <span className="font-medium">
+              <Kilos value={ticket.final_weight_kg} />
+            </span>
+            {before ? (
+              <span
+                className="text-xs text-muted-foreground"
+                title={SENT_BEFORE_RULE}
+              >
+                lançado pelo líquido
+              </span>
+            ) : null}
+          </span>
+        );
+      },
     }),
     helper.display({
       id: "situation",
@@ -420,6 +444,16 @@ function TicketsList() {
         title="Tickets"
         count={total === undefined ? undefined : ticketCountText(total)}
         description={TICKETS_DESCRIPTION}
+        actions={
+          canSeeCapacity ? (
+            <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
+              <Link href="/comercial/capacidade-de-recebimento">
+                <Gauge aria-hidden="true" />
+                Ver capacidade de recebimento
+              </Link>
+            </Button>
+          ) : null
+        }
       />
       <FoundAnnouncement text={isFiltered && total !== undefined && !tickets.isFetching ? ticketsFoundText(total) : ""} />
       {countsSettled ? (
@@ -591,6 +625,11 @@ function TicketsList() {
           }}
         />
       )}
+      {countsSettled ? (
+        <p className="text-sm text-muted-foreground">
+          Final: o peso que vai para o estoque (o líquido menos os descontos).
+        </p>
+      ) : null}
       {target ? (
         <TicketDialogs
           ticket={target.ticket}

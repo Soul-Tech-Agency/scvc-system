@@ -25,7 +25,7 @@ The reading has 7 questions (time, the two moistures, three temperatures, the si
 2. **On a phone the short numeric fields sit side by side:** the two moistures in a row, the three temperatures in a row, each at least 100 px wide and 44 px high. The whole form is four rows and fits above the keyboard on a 640 px-high screen.
 3. **Enter moves to the next field** and submits only from the last control, because an operator who presses the keyboard's "next" key must not save a half reading.
 
-A fourth, small one: "Hora" is a `Select` with 25 options (the slots of a shift), where 5.1 says up to 7 options. The list is fixed, ordered, and searched by typing the hour, so it stays a `Select` (a bottom sheet on phones, 6.12).
+A fourth, small one: "Hora" is a `Select` with 25 options (the slots of a shift), where 5.1 says up to 7 options. The list is fixed, ordered, and searched by typing the hour, so it stays a `Select` (on phones too it opens as a popper list under the field, not as a bottom sheet: decided, to keep it simple).
 
 The system files record these exceptions in 6.3 (the dense numeric form, Q151), in the table of conversions of 6.20, and in 5.1 (the `Select` of more than 7 options, with 6.12).
 
@@ -141,7 +141,7 @@ A `?hora=HH:mm` in the address (the button "Adicionar" of an empty row in `shift
 
 | Action | What it does | Call |
 |---|---|---|
-| Salvar leitura (submit) | on 201: toast "Leitura salva.", back to `/secagem/turnos/{id}`, where the new row is in view (`shift.md`) | `POST /drying-shifts/{id}/readings` `{ read_at, moisture_in?, moisture_out?, temperatures?, silo_id? }` (`drying_reading_add`) → 201 with the shift |
+| Salvar leitura (submit) | on 200: toast "Leitura salva.", back to `/secagem/turnos/{id}`, where the new row is in view (`shift.md`) | `POST /drying-shifts/{id}/readings` `{ read_at, moisture_in?, moisture_out?, temperatures?, silo_id? }` (`drying_reading_add`) → 200 with the shift |
 | Salvar e adicionar outra | saves, shows the toast, **keeps the silo**, clears the values, puts the next empty slot in "Hora" (after the one just saved: 07:30 gives 08:00), and puts focus on "Umidade de entrada"; the polite status says "Leitura das 07:30 salva. Próxima hora sem leitura: 08:00." (or "…As leituras até agora já foram registradas." when there is none) | `POST /drying-shifts/{id}/readings` |
 | Salvar (edit) | sends only the fields that changed; toast "Alterações salvas."; back to the shift | `PATCH /drying-shifts/{id}/readings/{reading_id}` (`drying_reading_update`); a value cleared goes as `null` |
 | Remover leitura (edit) | the confirmation of `shift.md`; toast "Leitura removida." and back to the shift | `DELETE /drying-shifts/{id}/readings/{reading_id}` (`drying_reading_remove`) |

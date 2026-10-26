@@ -34,7 +34,7 @@ import {
   type CancelInvoiceValues,
 } from "../schemas/cancel-invoice-schema";
 import { AlertButton, ErrorNotice, REFRESH_LABEL } from "./page-parts";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const CANCEL_TEXTS = {
   description:

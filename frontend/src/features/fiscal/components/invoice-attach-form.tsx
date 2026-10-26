@@ -56,7 +56,7 @@ import { OperationText, useOperationTarget } from "./operation-link";
 import { BlocksSkeleton, ErrorNotice, ReadOnlyNotice, REFRESH_LABEL, AlertButton, TitleSkeleton } from "./page-parts";
 import { OperationPicker } from "./operation-picker";
 import { RadioField } from "./radio-field";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/fiscal/notas";
 const TRAIL = [{ label: "Notas", href: LIST_PATH }] as const;
@@ -620,6 +620,7 @@ function EditForm({ invoice }: { invoice: Invoice }) {
         onSubmit={(values) => onSubmit(values)}
         onCancel={back}
         apiErrors={EDIT_API_ERRORS}
+        errorSummary={typedAllowed}
       />
     </div>
   );

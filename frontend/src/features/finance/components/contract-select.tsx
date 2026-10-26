@@ -14,7 +14,7 @@ import { formatQuantity } from "@/lib/units";
 import { contractQueryOptions, useContractCandidates, type CandidateFilters, type Contract } from "../api/contracts";
 import { TO_BE_FIXED_LABEL, contractCountText, contractTitle } from "../lib/contracts";
 import { newContractPath } from "../lib/paths";
-import { LINK_CLASS } from "./text-link";
+import { LINK_CLASS } from "@/components/shared/text-link";
 import type { PickerAriaProps } from "./picker-select";
 
 export const CONTRACT_SELECT_TEXTS = {

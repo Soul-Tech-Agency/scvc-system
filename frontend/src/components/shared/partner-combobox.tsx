@@ -45,6 +45,22 @@ export const TYPE_FIRST_TEXTS: Readonly<Partial<Record<string, TypeFirstTexts>>>
   },
 };
 
+export type TypeTexts = {
+  emptyText: string;
+  createLabel: string;
+  createHref: string;
+  createPermission: string;
+};
+
+export const TYPE_TEXTS: Readonly<Partial<Record<string, TypeTexts>>> = {
+  employee: {
+    emptyText: "Nenhum funcionário encontrado.",
+    createLabel: "Cadastrar funcionário",
+    createHref: "/funcionarios/novo",
+    createPermission: "employee:create",
+  },
+};
+
 export type PartnerComboboxProps = RecordPickerProps<Partner> & {
   type?: PartnerType;
   typeFirst?: PartnerType;
@@ -64,6 +80,7 @@ export function PartnerCombobox({
 }: PartnerComboboxProps) {
   const scope = { companyId };
   const first = typeFirst ? TYPE_FIRST_TEXTS[typeFirst] : undefined;
+  const fixed = type ? TYPE_TEXTS[type] : undefined;
   const listsFirst = (search: string) => Boolean(typeFirst) && search === "";
   const params = (search: string) => {
     const listType = type ?? (listsFirst(search) ? typeFirst : undefined);
@@ -76,13 +93,16 @@ export function PartnerCombobox({
   const firstCreateHref = typeFirst ? `${PARTNER_CREATE_HREF}?tipo=${typeFirst}` : PARTNER_CREATE_HREF;
   const source: RecordSource<Partner> = {
     readPermission: "partner:read",
-    createPermission: "partner:create",
+    createPermission: fixed?.createPermission ?? "partner:create",
     createHref: (search) =>
-      createHref ?? (first && listsFirst(search) ? firstCreateHref : PARTNER_CREATE_HREF),
+      createHref ??
+      fixed?.createHref ??
+      (first && listsFirst(search) ? firstCreateHref : PARTNER_CREATE_HREF),
     createLabel: (search) =>
-      first && listsFirst(search) ? first.createLabel : PARTNER_CREATE_LABEL,
+      fixed?.createLabel ?? (first && listsFirst(search) ? first.createLabel : PARTNER_CREATE_LABEL),
     noPermissionText: PARTNERS_NO_PERMISSION,
-    emptyText: (search) => (first && listsFirst(search) ? first.emptyText : PARTNER_EMPTY_TEXT),
+    emptyText: (search) =>
+      fixed?.emptyText ?? (first && listsFirst(search) ? first.emptyText : PARTNER_EMPTY_TEXT),
     footer: (search, count) =>
       typeFirst && listsFirst(search) && count > 0 ? SEARCH_ALL_PARTNERS : null,
     searchLabel: PARTNER_SEARCH_LABEL,

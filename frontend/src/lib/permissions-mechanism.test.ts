@@ -40,7 +40,11 @@ describe("the mechanisms of the permissions matrix (6.10)", () => {
     );
     expect(resourceHint("partner", hints)).toBeNull();
     expect(resourceHint("toString")).toBeNull();
-    expect(RESOURCE_HINTS).toEqual({});
+    expect(resourceHint("quote")).toBe(
+      "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
+    );
+    expect(resourceHint("purchase_approval")).toBe("Criar aprova ou não aprova a compra.");
+    expect(Object.keys(RESOURCE_HINTS)).toEqual(["purchase_request", "quote", "purchase_approval"]);
   });
 
   it("names the third action Cancelar for the payments to employees", () => {

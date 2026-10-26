@@ -181,6 +181,9 @@ export function someSettings(overrides: Partial<SettingsData> = {}): SettingsDat
   return {
     drying_cleaning_fee_per_sack: 300,
     withdrawal_markup_per_sack: 1_000,
+    shareholders: [],
+    buyer_payment_business_days: null,
+    producer_payment_business_days: null,
     ...overrides,
   };
 }
@@ -340,10 +343,10 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     created_at: "2026-10-14T13:00:00Z",
     deleted_at: null,
     direction: "outbound",
-    discount_weight_kg: 0,
+    discount_weight_kg: "0",
     discounts: [],
     external_id: "9001",
-    final_weight_kg: 18_000,
+    final_weight_kg: "18000",
     first_weighing_at: "2026-10-14T12:00:00Z",
     gross_weight_kg: 33_000,
     harvest_id: null,
@@ -379,6 +382,7 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     stock_movement_id: null,
     stock_rejection: null,
     stock_status: "skipped",
+    stock_weight_kg: null,
     tare_weight_kg: 15_000,
     third_party: false,
     tractor_plate: null,

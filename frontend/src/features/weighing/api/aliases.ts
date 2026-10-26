@@ -26,6 +26,7 @@ export type ProductAliasPage = components["schemas"]["ProductAliasListBody"];
 export type DiscountAlias = components["schemas"]["DiscountAliasData"];
 export type DiscountAliasPage = components["schemas"]["DiscountAliasListBody"];
 export type UpdateParticipantAliasBody = components["schemas"]["UpdateParticipantAliasBody"];
+export type UpdateDiscountAliasBody = components["schemas"]["UpdateDiscountAliasBody"];
 export type UpdateProductAliasBody = components["schemas"]["UpdateProductAliasBody"];
 
 export type { DiscountAliasListParams, ParticipantAliasListParams, ProductAliasListParams };
@@ -72,6 +73,10 @@ export async function fetchDiscountAliases(
 
 export async function fetchDiscountAlias(id: string, signal?: AbortSignal): Promise<DiscountAlias> {
   return dataOf(await api.GET("/discount-aliases/{id}", { params: { path: { id } }, signal })).data;
+}
+
+export async function updateDiscountAlias(id: string, body: UpdateDiscountAliasBody): Promise<DiscountAlias> {
+  return dataOf(await api.PATCH("/discount-aliases/{id}", { params: { path: { id } }, body })).data;
 }
 
 export function participantAliasListQueryOptions(params: ParticipantAliasListParams) {
@@ -154,6 +159,37 @@ export function useUpdateProductAlias() {
         queryClient.invalidateQueries({ queryKey: productAliasKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: ticketKeys.all }),
       ]);
+    },
+  });
+}
+
+export function useUpdateDiscountAlias() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateDiscountAliasBody }) => updateDiscountAlias(id, body),
+    onMutate: async ({ id, body }) => {
+      await queryClient.cancelQueries({ queryKey: discountAliasKeys.lists() });
+      queryClient.setQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() }, (page) =>
+        page && { ...page, data: page.data.map((row) => (row.id === id && typeof body.moisture === "boolean" ? { ...row, moisture: body.moisture } : row)) },
+      );
+    },
+    onError: (_error, { id, body }) => {
+      queryClient.setQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() }, (page) =>
+        page && { ...page, data: page.data.map((row) => (row.id === id && typeof body.moisture === "boolean" ? { ...row, moisture: !body.moisture } : row)) },
+      );
+    },
+    onSuccess: (alias) => {
+      queryClient.setQueryData(discountAliasKeys.detail(alias.id), alias);
+      queryClient.setQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() }, (page) =>
+        page && { ...page, data: page.data.map((row) => (row.id === alias.id ? alias : row)) },
+      );
+      return queryClient.invalidateQueries({
+        queryKey: discountAliasKeys.lists(),
+        predicate: (query) => {
+          const params = query.queryKey[query.queryKey.length - 1] as DiscountAliasListParams;
+          return params.per_page === 1 || params.moisture !== undefined;
+        },
+      });
     },
   });
 }

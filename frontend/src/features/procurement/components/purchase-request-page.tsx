@@ -1,0 +1,653 @@
+"use client";
+
+import { CheckCircle2, Clock, Info, Store, TriangleAlert, XCircle } from "lucide-react";
+import Link from "next/link";
+import { useRef, useState } from "react";
+
+import { DocumentTitle } from "@/components/shared/document-title";
+import { EmptyState } from "@/components/shared/empty-state";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { EmptyValue, Money } from "@/components/shared/formatted-values";
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { NotFoundState } from "@/components/shared/not-found-state";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCan } from "@/lib/account/active-company-context";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { useMediaQuery } from "@/lib/use-media-query";
+
+import {
+  useProcurementSettings,
+  usePurchaseRequest,
+  type PurchaseRequest,
+  type Quote,
+} from "../api/purchase-requests";
+import { hasQuotes, lowestAnnouncement, perUnit, quantityText } from "../lib/labels";
+import { REQUESTS_PATH, editRequestHref, historyHref, productHref } from "../lib/paths";
+import { lockedLine, statusBlock, type BlockVariant } from "../lib/status-block";
+import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
+import { ApprovalDialog } from "./approval-dialog";
+import { CancelRequestDialog, UndoDialog } from "./cancel-and-undo-dialogs";
+import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
+import { QuoteDialog, RemoveQuoteDialog } from "./quote-dialog";
+import { ChoiceMark, LowestBadge, RequestStatusBadge } from "./request-badges";
+import { TextLink } from "@/components/shared/text-link";
+
+type Opened =
+  | { kind: "quote"; quote: Quote | null }
+  | { kind: "remove"; quote: Quote }
+  | { kind: "buy"; face: BuyFace; quote: Quote | null }
+  | { kind: "approval"; approve: boolean }
+  | { kind: "cancel" }
+  | { kind: "undo"; step: "choice" | "buy" };
+
+const BLOCK_ICON: Record<BlockVariant, typeof Info> = {
+  default: Info,
+  info: Store,
+  warning: Clock,
+  success: CheckCircle2,
+};
+
+const EDITABLE_QUOTES = ["quoting", "rejected"];
+
+function freeFace(approvalRequired: boolean): BuyFace {
+  return approvalRequired ? "choose-free" : "buy-free";
+}
+
+function freeLabel(approvalRequired: boolean): string {
+  return approvalRequired ? "Escolher loja sem cotação" : "Marcar compra sem cotação";
+}
+
+function usePermissions() {
+  return {
+    seePrices: useCan("quote:read"),
+    quoteCreate: useCan("quote:create"),
+    quoteUpdate: useCan("quote:update"),
+    quoteDelete: useCan("quote:delete"),
+    approve: useCan("purchase_approval:create"),
+    edit: useCan("purchase_request:update"),
+    cancel: useCan("purchase_request:delete"),
+    history: useCan("change_record:read"),
+    product: useCan("product:read"),
+  };
+}
+
+type Permissions = ReturnType<typeof usePermissions>;
+
+function blockButtons(
+  request: PurchaseRequest,
+  can: Permissions,
+  approvalRequired: boolean | undefined,
+  open: (opened: Opened) => void,
+  placement: "block" | "header",
+) {
+  const known = approvalRequired !== undefined;
+  const full = placement === "header" ? "h-11 w-full" : "";
+  const addQuote = can.quoteCreate ? (
+    <Button key="add" type="button" className={full} onClick={() => open({ kind: "quote", quote: null })}>
+      Adicionar cotação
+    </Button>
+  ) : null;
+  const free =
+    can.quoteUpdate && known && !hasQuotes(request) ? (
+      <Button
+        key="free"
+        type="button"
+        variant={addQuote ? "outline" : "default"}
+        className={full}
+        onClick={() => open({ kind: "buy", face: freeFace(Boolean(approvalRequired)), quote: null })}
+      >
+        {freeLabel(Boolean(approvalRequired))}
+      </Button>
+    ) : null;
+  switch (request.status) {
+    case "waiting":
+    case "rejected":
+      return [addQuote, free].filter(Boolean);
+    case "quoting":
+      return [addQuote].filter(Boolean);
+    case "awaiting_approval":
+      return can.approve
+        ? [
+            <Button key="approve" type="button" className={full} onClick={() => open({ kind: "approval", approve: true })}>
+              Aprovar
+            </Button>,
+            <Button
+              key="reject"
+              type="button"
+              variant="outline"
+              className={full}
+              onClick={() => open({ kind: "approval", approve: false })}
+            >
+              Não aprovar
+            </Button>,
+          ]
+        : [];
+    case "approved":
+      return can.quoteUpdate
+        ? [
+            <Button key="buy" type="button" className={full} onClick={() => open({ kind: "buy", face: "approved", quote: null })}>
+              Marcar compra
+            </Button>,
+          ]
+        : [];
+    default:
+      return [];
+  }
+}
+
+function StatusBlockView({
+  request,
+  approvalRequired,
+  can,
+  buttons,
+  headingRef,
+}: {
+  request: PurchaseRequest;
+  approvalRequired: boolean | undefined;
+  can: Permissions;
+  buttons: React.ReactNode[];
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+}) {
+  const block = statusBlock(request, {
+    approvalRequired,
+    canSeePrices: can.seePrices,
+    canUndoChoice: can.quoteUpdate,
+  });
+  const Icon = request.status === "rejected" ? XCircle : BLOCK_ICON[block.variant];
+  return (
+    <Alert variant={block.variant}>
+      <Icon aria-hidden="true" />
+      <AlertTitle>
+        <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold focus-visible:outline-none">
+          <span className="sr-only">Situação:</span> {block.title}
+        </h2>
+      </AlertTitle>
+      <AlertDescription className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1 text-foreground">
+          {block.lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+        {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function RequestDetails({ request, canSeeProduct }: { request: PurchaseRequest; canSeeProduct: boolean }) {
+  return (
+    <section aria-labelledby="request-details" className="flex flex-col gap-3">
+      <h2 id="request-details" className="text-lg font-semibold">
+        O pedido
+      </h2>
+      <LabeledValueList>
+        <LabeledValue label="Item" value={request.item} />
+        {request.product_id ? (
+          <LabeledValue
+            label="Produto do estoque"
+            value={
+              request.product_name === null ? (
+                "Produto removido"
+              ) : canSeeProduct ? (
+                <TextLink href={productHref(request.product_id)}>{request.product_name}</TextLink>
+              ) : (
+                request.product_name
+              )
+            }
+          />
+        ) : null}
+        <LabeledValue label="Quantidade" value={quantityText(request)} />
+        <LabeledValue label="Solicitado por" value={request.requested_by} />
+        <LabeledValue label="Data do pedido" value={formatCalendarDate(request.requested_on)} />
+        <LabeledValue label="Observações" value={request.notes ? request.notes : <EmptyValue hiddenText="não informado" />} />
+      </LabeledValueList>
+    </section>
+  );
+}
+
+function rowButton(
+  request: PurchaseRequest,
+  quote: Quote,
+  can: Permissions,
+  approvalRequired: boolean | undefined,
+  open: (opened: Opened) => void,
+  className?: string,
+) {
+  if (!can.quoteUpdate) return null;
+  if (EDITABLE_QUOTES.includes(request.status) && approvalRequired !== undefined) {
+    const choose = approvalRequired;
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className={className}
+        aria-label={choose ? `Escolher a ${quote.store_name}` : `Marcar compra na ${quote.store_name}`}
+        onClick={() => open({ kind: "buy", face: choose ? "choose" : "buy", quote })}
+      >
+        {choose ? "Escolher loja" : "Marcar compra"}
+      </Button>
+    );
+  }
+  if (request.status === "approved" && request.approval?.quote_id === quote.id) {
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className={className}
+        aria-label={`Marcar compra na ${quote.store_name}`}
+        onClick={() => open({ kind: "buy", face: "approved", quote: null })}
+      >
+        Marcar compra
+      </Button>
+    );
+  }
+  return null;
+}
+
+function quoteEntries(request: PurchaseRequest, quote: Quote, can: Permissions, open: (opened: Opened) => void): MenuEntry[] {
+  if (!EDITABLE_QUOTES.includes(request.status)) return [];
+  return [
+    ...(can.quoteUpdate
+      ? [{ kind: "action" as const, label: "Corrigir cotação", onSelect: () => open({ kind: "quote", quote }) }]
+      : []),
+    ...(can.quoteDelete
+      ? [{ kind: "destructive" as const, label: "Remover cotação", onSelect: () => open({ kind: "remove", quote }) }]
+      : []),
+  ];
+}
+
+function QuoteMarks({ request, quote }: { request: PurchaseRequest; quote: Quote }) {
+  const several = (request.quotes?.length ?? 0) >= 2;
+  const chosen = request.choice?.quote_id === quote.id;
+  return (
+    <>
+      {several && quote.lowest ? <LowestBadge /> : null}
+      {chosen ? <ChoiceMark status={request.status} /> : null}
+    </>
+  );
+}
+
+function moreText(request: PurchaseRequest, quote: Quote): string | null {
+  if ((request.quotes?.length ?? 0) < 2 || quote.lowest || request.lowest_total === null) return null;
+  return `${formatMoney(quote.total - request.lowest_total)} a mais`;
+}
+
+function QuotesSection({
+  request,
+  can,
+  approvalRequired,
+  open,
+}: {
+  request: PurchaseRequest;
+  can: Permissions;
+  approvalRequired: boolean | undefined;
+  open: (opened: Opened) => void;
+}) {
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const quotes = request.quotes ?? [];
+  const locked = lockedLine(request.status);
+  const per = perUnit(request.unit);
+  const heading = (
+    <h2 id="quotes-heading" tabIndex={-1} className="text-lg font-semibold focus-visible:outline-none">
+      Cotações
+    </h2>
+  );
+
+  if (quotes.length === 0) {
+    const open_ = request.status === "waiting" || request.status === "rejected";
+    return (
+      <section aria-labelledby="quotes-heading" className="flex flex-col gap-3">
+        {heading}
+        {open_ ? (
+          <EmptyState
+            icon={Store}
+            headingLevel={3}
+            title="Nenhuma cotação ainda"
+            description={
+              can.quoteCreate
+                ? "Registre o que cada loja cobrou pelo produto e pela mão de obra, ou marque a compra direto se ela não precisa de cotação. Pode ser quantas lojas você consultar."
+                : "O comprador ainda não registrou cotações."
+            }
+            action={
+              can.quoteCreate ? (
+                <Button type="button" variant="outline" onClick={() => open({ kind: "quote", quote: null })}>
+                  Adicionar cotação
+                </Button>
+              ) : null
+            }
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Este pedido não tem cotações: a loja e o valor foram digitados na compra.
+          </p>
+        )}
+      </section>
+    );
+  }
+
+  const menuLabel = (quote: Quote) => `Ações da cotação ${quote.store_name}`;
+
+  return (
+    <section aria-labelledby="quotes-heading" className="flex flex-col gap-3">
+      {heading}
+      {locked ? <p className="text-sm text-muted-foreground">{locked}</p> : null}
+      {isDesktop ? (
+        <Table>
+          <TableCaption className="sr-only">{`Cotações do pedido ${request.number}`}</TableCaption>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">Loja</TableHead>
+              <TableHead scope="col" className="text-right">
+                <span aria-hidden="true">
+                  Produto <span className="block font-normal text-muted-foreground">{per}</span>
+                </span>
+                <span className="sr-only">{`Preço do produto, ${per}`}</span>
+              </TableHead>
+              <TableHead scope="col" className="text-right">
+                <span aria-hidden="true">
+                  Mão de obra <span className="block font-normal text-muted-foreground">{per}</span>
+                </span>
+                <span className="sr-only">{`Preço da mão de obra, ${per}`}</span>
+              </TableHead>
+              <TableHead scope="col" className="text-right">
+                Total
+              </TableHead>
+              <TableHead scope="col" className="text-right">
+                <span className="sr-only">Ações</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {quotes.map((quote) => {
+              const more = moreText(request, quote);
+              return (
+                <TableRow key={quote.id}>
+                  <TableCell className="whitespace-normal">
+                    <span id={`quote-${quote.id}`} tabIndex={-1} className="flex flex-wrap items-center gap-2 focus-visible:outline-none">
+                      <span className="wrap-anywhere">{quote.store_name}</span>
+                      <QuoteMarks request={request} quote={quote} />
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Money value={quote.product_unit_price} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Money value={quote.service_unit_price} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <span className="flex flex-col items-end">
+                      <Money value={quote.total} className="font-semibold" />
+                      {more ? <span className="text-sm text-muted-foreground">{more}</span> : null}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <span className="flex items-center justify-end gap-2">
+                      {rowButton(request, quote, can, approvalRequired, open)}
+                      <ActionsMenu label={menuLabel(quote)} entries={quoteEntries(request, quote, can, open)} />
+                    </span>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      ) : (
+        <ul className="flex flex-col divide-y border-y">
+          {quotes.map((quote) => {
+            const more = moreText(request, quote);
+            return (
+              <li key={quote.id} className="flex flex-col gap-1 py-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span id={`quote-${quote.id}`} tabIndex={-1} className="flex flex-wrap items-center gap-2 pt-2.5 focus-visible:outline-none">
+                    <span className="font-medium wrap-anywhere">{quote.store_name}</span>
+                    <QuoteMarks request={request} quote={quote} />
+                  </span>
+                  <ActionsMenu label={menuLabel(quote)} entries={quoteEntries(request, quote, can, open)} />
+                </div>
+                <span className="text-lg font-semibold tabular-nums">
+                  {formatMoney(quote.total)}
+                  {more ? <span className="text-sm font-normal text-muted-foreground">{` · ${more}`}</span> : null}
+                </span>
+                <span className="text-sm text-muted-foreground tabular-nums">
+                  {`Produto ${formatMoney(quote.product_unit_price)} + mão de obra ${formatMoney(quote.service_unit_price)}, ${per}`}
+                </span>
+                {rowButton(request, quote, can, approvalRequired, open, "mt-1 h-11 w-full")}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="text-sm text-muted-foreground">
+        {`Total de cada loja: ${quantityText(request)} × (produto + mão de obra).`}
+      </p>
+    </section>
+  );
+}
+
+function moreEntries(request: PurchaseRequest, can: Permissions, open: (opened: Opened) => void): MenuEntry[] {
+  const status = request.status;
+  return [
+    ...(can.quoteUpdate && (status === "awaiting_approval" || status === "approved")
+      ? [{ kind: "action" as const, label: "Desfazer escolha", onSelect: () => open({ kind: "undo", step: "choice" }) }]
+      : []),
+    ...(can.quoteUpdate && status === "bought"
+      ? [
+          {
+            kind: "action" as const,
+            label: "Desfazer compra",
+            onSelect: () => open({ kind: "undo", step: "buy" }),
+            disabledReason: request.expense?.recorded ? "O pedido já tem despesa lançada. Desfaça a despesa antes." : null,
+          },
+        ]
+      : []),
+    ...(can.history ? [{ kind: "link" as const, label: "Ver histórico", href: historyHref(request.id) }] : []),
+    ...(can.cancel && status !== "canceled"
+      ? [
+          {
+            kind: "destructive" as const,
+            label: "Cancelar pedido",
+            onSelect: () => open({ kind: "cancel" }),
+            disabledReason: status === "bought" ? "Já foi comprado. Desfaça a compra antes." : null,
+          },
+        ]
+      : []),
+  ];
+}
+
+function RequestView({ request, onRefresh }: { request: PurchaseRequest; onRefresh: () => void }) {
+  const can = usePermissions();
+  const settings = useProcurementSettings();
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const approvalRequired = settings.data?.approval_required;
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const [focusNext, setFocusNext] = useState<string | null>(null);
+  const blockHeading = useRef<HTMLHeadingElement>(null);
+
+  const open = (next: Opened) => {
+    setFocusNext(null);
+    setOpened(next);
+    setDialogOpen(true);
+  };
+  const changeOpen = (next: boolean) => setDialogOpen(next);
+  const refreshAll = () => {
+    onRefresh();
+    void settings.refetch();
+  };
+  const afterAction = (focus: string = "block") => {
+    setFocusNext(focus);
+  };
+  const afterQuote = (saved: PurchaseRequest, quoteId: string | null) => {
+    setAnnouncement(lowestAnnouncement(saved.quotes ?? []) ?? "");
+    afterAction(quoteId ? `quote-${quoteId}` : "quotes-heading");
+  };
+  const onCloseAutoFocus = (event: Event) => {
+    const target = focusNext;
+    setFocusNext(null);
+    if (!target) return;
+    event.preventDefault();
+    const element = target === "block" ? blockHeading.current : document.getElementById(target);
+    (element ?? blockHeading.current)?.focus();
+  };
+
+  const buttons = blockButtons(request, can, approvalRequired, open, isDesktop ? "block" : "header");
+  const canceled = request.status === "canceled";
+  const title = `Pedido ${request.number}`;
+  const menu = moreEntries(request, can, open);
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <DocumentTitle title={title} />
+      <PageHeader
+        title={title}
+        badges={<RequestStatusBadge status={request.status} />}
+        description={`${request.requested_by} pediu em ${formatCalendarDate(request.requested_on)}`}
+        breadcrumb={<PageBreadcrumb trail={[{ label: "Pedidos de compra", href: REQUESTS_PATH }]} current={title} />}
+        primaryAction={!isDesktop && buttons.length > 0 ? <div className="flex flex-col gap-2">{buttons}</div> : null}
+        actions={
+          <>
+            {can.edit && !canceled ? (
+              <Button asChild variant="outline" className="max-md:h-11">
+                <Link href={editRequestHref(request.id)}>Editar</Link>
+              </Button>
+            ) : null}
+            <ActionsMenu label={`Mais ações do pedido ${request.number}`} entries={menu} />
+          </>
+        }
+      />
+      <StatusBlockView
+        request={request}
+        approvalRequired={approvalRequired}
+        can={can}
+        buttons={isDesktop ? buttons : []}
+        headingRef={blockHeading}
+      />
+      {settings.isError ? (
+        <Alert variant="warning">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription className="flex flex-col items-start gap-2">
+            <p>Não foi possível saber se a companhia exige aprovação.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void settings.refetch()}>
+              Tentar de novo
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <RequestDetails request={request} canSeeProduct={can.product} />
+      {can.seePrices && request.quotes !== null ? (
+        <QuotesSection request={request} can={can} approvalRequired={approvalRequired} open={open} />
+      ) : null}
+      {can.history ? (
+        <p>
+          <TextLink href={historyHref(request.id)}>Ver o histórico deste pedido</TextLink>
+        </p>
+      ) : null}
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      <QuoteDialog
+        request={request}
+        quote={opened?.kind === "quote" ? opened.quote : null}
+        open={dialogOpen && opened?.kind === "quote"}
+        onOpenChange={changeOpen}
+        onSaved={afterQuote}
+        onRefresh={refreshAll}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <RemoveQuoteDialog
+        request={request}
+        quote={opened?.kind === "remove" ? opened.quote : null}
+        open={dialogOpen && opened?.kind === "remove"}
+        onOpenChange={changeOpen}
+        onRemoved={(saved) => afterQuote(saved, null)}
+        onRefresh={refreshAll}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <ChooseBuyDialog
+        request={request}
+        quote={opened?.kind === "buy" ? opened.quote : null}
+        face={opened?.kind === "buy" ? opened.face : "buy"}
+        open={dialogOpen && opened?.kind === "buy"}
+        onOpenChange={changeOpen}
+        onDone={() => afterAction()}
+        onRefresh={refreshAll}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <ApprovalDialog
+        request={request}
+        approve={opened?.kind === "approval" ? opened.approve : true}
+        open={dialogOpen && opened?.kind === "approval"}
+        onOpenChange={changeOpen}
+        onDone={() => afterAction()}
+        onRefresh={refreshAll}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <CancelRequestDialog
+        request={request}
+        open={dialogOpen && opened?.kind === "cancel"}
+        onOpenChange={changeOpen}
+        onDone={() => afterAction()}
+        onRefresh={refreshAll}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+      <UndoDialog
+        request={request}
+        step={opened?.kind === "undo" ? opened.step : "choice"}
+        open={dialogOpen && opened?.kind === "undo"}
+        onOpenChange={changeOpen}
+        onDone={() => afterAction()}
+        onRefresh={() => {
+          setDialogOpen(false);
+          refreshAll();
+        }}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+    </div>
+  );
+}
+
+function RequestSkeleton() {
+  return (
+    <div className="flex flex-col gap-4" aria-busy="true">
+      <Skeleton className="h-28" />
+      <Skeleton className="h-40" />
+      <Skeleton className="h-32" />
+    </div>
+  );
+}
+
+export function PurchaseRequestPage({ id }: { id: string }) {
+  const canRead = useCan("purchase_request:read");
+  const request = usePurchaseRequest(id);
+  if (!canRead || (isApiError(request.error) && request.error.status === 403)) return <ForbiddenState />;
+  if (isApiError(request.error) && request.error.status === 404) {
+    return <NotFoundState listName="pedidos de compra" listHref={REQUESTS_PATH} />;
+  }
+  if (!request.data) {
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+        <PageHeader
+          title="Pedido de compra"
+          breadcrumb={<PageBreadcrumb trail={[{ label: "Pedidos de compra", href: REQUESTS_PATH }]} current="Pedido" />}
+        />
+        {request.error ? (
+          <ErrorAlert message={errorMessage(request.error)} onRetry={() => void request.refetch()} />
+        ) : (
+          <RequestSkeleton />
+        )}
+      </div>
+    );
+  }
+  return <RequestView request={request.data} onRefresh={() => void request.refetch()} />;
+}
+

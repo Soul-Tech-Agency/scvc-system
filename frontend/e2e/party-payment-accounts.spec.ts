@@ -3,9 +3,9 @@ import { expect, test, type Page } from "@playwright/test";
 import type { components } from "@/lib/api/schema";
 import { aCompany, aPartner, errorBody, pageOf } from "@/test/factories";
 
-import { wcagViolations } from "./support/axe";
+import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { tabTo } from "./support/keyboard";
+import { pressTo, tabTo } from "./support/keyboard";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 import { sessionEndsOnUnauthorized } from "./support/session-ends";
 
@@ -189,8 +189,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
 
     await tabTo(page, page.getByRole("button", { name: BANK_MENU }));
     await page.keyboard.press("Enter");
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: "Tornar principal" })).toBeFocused();
+    await pressTo(page, "ArrowDown", page.getByRole("menuitem", { name: "Tornar principal" }));
     await page.keyboard.press("Enter");
 
     const dialog = page.getByRole("alertdialog", { name: "Tornar esta a conta principal de João da Silva?" });
@@ -205,7 +204,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     await expect(page.getByRole("button", { name: BANK_MENU })).toBeFocused();
 
     await page.keyboard.press("Enter");
-    await page.keyboard.press("ArrowDown");
+    await pressTo(page, "ArrowDown", page.getByRole("menuitem", { name: "Tornar principal" }));
     await page.keyboard.press("Enter");
     await dialog.getByRole("button", { name: "Tornar principal" }).click();
 
@@ -228,11 +227,11 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     await expect(remove).toHaveAttribute("aria-disabled", "true");
     await expect(remove).toHaveAccessibleDescription("É a conta principal. Escolha outra antes de removê-la.");
     await expect(remove).toContainText("É a conta principal. Escolha outra antes de removê-la.");
-    expect(await wcagViolations(page)).toEqual([]);
+    expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(page.getByRole("menu")).toBeVisible();
-    await remove.click();
+    await remove.click({ force: true });
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 
@@ -261,7 +260,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
     await expect(page.getByRole("link", { name: "Nova conta para pagamento" })).toHaveCount(0);
     await page.getByRole("button", { name: BANK_MENU }).click();
     await expect(page.getByRole("menuitem")).toHaveText(["Ver"]);
-    expect(await wcagViolations(page)).toEqual([]);
+    expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
   test("shows no permission to a member who cannot read the accounts, and no link to them", async ({ page }) => {
@@ -300,7 +299,7 @@ test.describe("Contas para pagamento de um parceiro: the partner's pages", () =>
 
     await expect(page).toHaveURL(/\/parceiros\/p1\/contas-para-pagamento$/);
     await expect(page.getByRole("heading", { level: 1, name: LIST_NAME })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Dados" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Dados" })).toBeVisible();
   });
 
   test("offers the pages in the row menu of the list of partners", async ({ page }) => {
@@ -336,7 +335,7 @@ test.describe("Contas para pagamento de um parceiro: registering", () => {
 
     await tabTo(page, page.getByRole("combobox", { name: "Tipo da chave" }));
     await page.keyboard.press("Enter");
-    await page.keyboard.press("ArrowDown");
+    await pressTo(page, "ArrowDown", page.getByRole("option", { name: "Celular" }));
     await page.keyboard.press("Enter");
     await expect(page.getByRole("combobox", { name: "Tipo da chave" })).toHaveText(/Celular/);
 
@@ -504,7 +503,7 @@ test.describe("Contas para pagamento de um parceiro: a member who registers but 
     await expect(page.getByRole("heading", { level: 1, name: "Nova conta para pagamento de João da Silva" })).toBeVisible();
     const trail = page.getByRole("navigation", { name: "Trilha de navegação" });
     if (!isPhone(page)) {
-      await expect(trail.getByRole("link")).toHaveText(["Parceiros", "João da Silva"]);
+      await expect(trail.getByRole("link", { disabled: false })).toHaveText(["Parceiros", "João da Silva"]);
     }
     await page.getByRole("radio", { name: "Boleto" }).click();
     await page.getByRole("button", { name: "Continuar" }).click();

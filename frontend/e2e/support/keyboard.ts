@@ -8,3 +8,10 @@ export async function tabTo(page: Page, target: Locator, maxStops = 80): Promise
   }
   await expect(target).toBeFocused();
 }
+
+export async function pressTo(page: Page, key: string, target: Locator): Promise<void> {
+  await expect(async () => {
+    await page.keyboard.press(key);
+    await expect(target).toBeFocused({ timeout: 500 });
+  }).toPass({ timeout: 5_000 });
+}

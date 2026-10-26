@@ -94,6 +94,27 @@ describe("ConfirmCodeForm", () => {
     );
   });
 
+  it("says the code went by WhatsApp to a sign-up without e-mail, with no other channel", () => {
+    renderForm({ contact: "+5514999999999", purpose: "sign_up", alternate: null, codeRequestedAt: 0 });
+
+    expect(
+      screen.getByText("Enviamos um código de 6 dígitos por WhatsApp para (14) 99999-9999. O código vale por 10 minutos."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Receber por/ })).not.toBeInTheDocument();
+  });
+
+  it("offers the way back to the celular to a login by e-mail", () => {
+    renderForm({ ...login, contact: "jose@fazenda.com.br" });
+
+    expect(screen.getByText("Cadastrou só com o celular? Use outro contato e digite o celular.")).toBeInTheDocument();
+  });
+
+  it("says nothing about the celular to a login by phone", () => {
+    renderForm(login);
+
+    expect(screen.queryByText(/Cadastrou só com o celular/)).not.toBeInTheDocument();
+  });
+
   it("asks for the contact too after a reload", () => {
     renderForm(null);
 

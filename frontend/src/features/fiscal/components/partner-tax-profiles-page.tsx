@@ -33,7 +33,7 @@ import { FiscalProfilesNav } from "./fiscal-section-nav";
 import { FilteredEmpty, ListCount } from "./page-parts";
 import { PartnerTaxProfileDialog, partnerName, savedAnnouncement } from "./partner-tax-profile-dialog";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const PARTNER_PROFILES_TEXTS = {
   title: "Perfil fiscal dos parceiros",

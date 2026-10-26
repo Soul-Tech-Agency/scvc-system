@@ -25,7 +25,7 @@ import { useRequestCode } from "../api/codes";
 import { signInSchema, type SignInInput, type SignInValues } from "../schemas/sign-in-schema";
 
 const CONTACT_HELPERS: Record<ContactKind, string | undefined> = {
-  empty: "Enviamos um código de acesso. Não precisa de senha.",
+  empty: "Enviamos um código de acesso, sem senha. Se você não tem e-mail, digite só o celular.",
   email: "O código será enviado por e-mail.",
   phone: "O código será enviado por WhatsApp.",
   unknown: undefined,

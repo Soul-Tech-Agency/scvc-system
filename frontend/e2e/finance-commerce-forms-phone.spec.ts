@@ -51,7 +51,7 @@ test.describe("The forms of the comercial on a phone", () => {
     const sentence = page.getByText("Cada fixação gera uma cobrança, 10 dias depois dela.").first();
     await expect(sentence).toBeVisible();
     const covered = await page.evaluate(() => {
-      const bar = document.querySelector<HTMLElement>("[data-slot='form-actions']");
+      const bar = document.querySelector<HTMLElement>("[data-slot='step-actions']");
       const alerts = Array.from(document.querySelectorAll<HTMLElement>("[role='status']")).filter((node) =>
         node.textContent?.includes("Cada fixação gera uma cobrança"),
       );
@@ -67,6 +67,7 @@ test.describe("The forms of the comercial on a phone", () => {
   test("keeps the summary of the purchase above the sticky bar once scrolled to the end", async ({ page }) => {
     test.skip(!onPhone(page), "the bar is sticky only on phones");
     await open(page, "/comercial/compras/nova", SHORT);
+    await expect(page.getByRole("heading", { level: 2, name: "Resumo" })).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const covered = await page.evaluate(() => {
       const bar = document.querySelector<HTMLElement>("[data-slot='form-actions']");

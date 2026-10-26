@@ -63,7 +63,7 @@ import { InputPurchaseStatusBadge } from "./finance-badges";
 import { InputPurchaseReverse, reversibleEntry } from "./input-purchase-reverse";
 import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const INPUT_PURCHASE_TEXTS = {
   title: "Compra de insumos",

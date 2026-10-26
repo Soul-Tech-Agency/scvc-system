@@ -131,7 +131,7 @@ test.describe("The session and the active company", () => {
 
     await expect(page.locator("header").getByRole("button", { name: /Fazenda Boa Vista/ })).toBeVisible();
     await expect(page.locator("header [aria-live=polite]")).toHaveText("Companhia ativa: Fazenda Boa Vista");
-    await expect(page).toHaveURL(/\/companhia$/);
+    await expect(page).toHaveURL(/\/tarefas\/minhas$/);
     await expect.poll(() => activeCompanyId(page)).toBe(restrictedB.id);
   });
 

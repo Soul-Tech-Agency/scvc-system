@@ -147,6 +147,27 @@ describe("MovementPage", () => {
     expect(screen.getByRole("link", { name: "Ver o ticket" })).toHaveAttribute("href", "/balanca/tickets/t1");
   });
 
+  it("explains that a harvest closing adjustment is fixed with another adjustment", async () => {
+    serveMovement(
+      aMovement({ id: "m4", kind: "adjustment", origin: "harvest_closing", origin_id: "f1", transfer_purpose: null }),
+    );
+    renderPage(<MovementPage id="m4" />);
+
+    expect(
+      await screen.findByText(
+        "Este ajuste vem do fechamento da safra e não pode ser estornado. Se estiver errado, registre outro ajuste.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver o fechamento" })).toHaveAttribute(
+      "href",
+      "/comercial/fechamentos-de-safra/f1",
+    );
+    expect(screen.getByRole("link", { name: "Registrar ajuste" })).toHaveAttribute(
+      "href",
+      "/estoque/movimentos/novo?tipo=adjustment",
+    );
+  });
+
   it("explains that a correction is undone with another one", async () => {
     serveMovement(aMovement({ transfer_purpose: "correction", origin: "manual", origin_id: null }));
     renderPage(<MovementPage id="m1" />);

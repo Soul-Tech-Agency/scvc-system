@@ -7,7 +7,7 @@ import { notify } from "@/lib/notify";
 import { useRemoveCategory, type Category } from "../api/categories";
 import { isNotFound } from "../lib/page-errors";
 import { categoryTitlesPath } from "../lib/paths";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const REMOVE_CATEGORY_TEXTS = {
   description:

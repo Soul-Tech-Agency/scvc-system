@@ -48,7 +48,7 @@ import { InvoiceRowActions } from "./invoice-actions";
 import { OperationText, useOperationTarget } from "./operation-link";
 import { CreateLink, FilteredEmpty, ListCount } from "./page-parts";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const INVOICES_TEXTS = {
   title: "Notas",

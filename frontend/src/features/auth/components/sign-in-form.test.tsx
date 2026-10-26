@@ -42,7 +42,7 @@ describe("SignInForm", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Entrar" })).toBeInTheDocument();
     expect(contact()).toHaveFocus();
-    expect(contact()).toHaveAccessibleDescription("Enviamos um código de acesso. Não precisa de senha.");
+    expect(contact()).toHaveAccessibleDescription("Enviamos um código de acesso, sem senha. Se você não tem e-mail, digite só o celular.");
     expect(screen.getByRole("link", { name: "Criar conta" })).toHaveAttribute(
       "href",
       "/cadastro?retorno=%2Fparceiros",

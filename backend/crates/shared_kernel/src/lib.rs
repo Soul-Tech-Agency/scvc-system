@@ -3,11 +3,15 @@ mod error;
 pub mod events;
 #[cfg(feature = "export")]
 pub mod export;
+#[cfg(any(feature = "export", feature = "storage"))]
+mod file_key;
 #[cfg(feature = "http")]
 pub mod http;
 mod pagination;
 #[cfg(feature = "postgres")]
 mod postgres;
+#[cfg(feature = "storage")]
+pub mod storage;
 pub mod value_objects;
 
 pub use actor::{Actor, Caller, CallerKind, Origin};

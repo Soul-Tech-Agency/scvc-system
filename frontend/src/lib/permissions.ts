@@ -53,6 +53,8 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   input_purchase: "Compras de insumos",
   category: "Categorias",
   finance_report: "Relatórios financeiros",
+  receiving_capacity: "Capacidade de recebimento",
+  harvest_closing: "Fechamento de safra",
   withholding_tax: "Impostos retidos",
   commission: "Comissões dos corretores",
   quality_standard: "Padrões de classificação",
@@ -61,6 +63,19 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   tax_profile: "Perfis fiscais de cliente",
   partner_tax_profile: "Perfis fiscais dos parceiros",
   product_tax: "Dados fiscais dos produtos",
+  employee_payment: "Pagamentos a funcionários",
+  sector: "Áreas e setores",
+  task: "Tarefas",
+  observation: "Vistoria e observações",
+  routine: "Rotinas",
+  employee: "Funcionários",
+  time_punch: "Ponto",
+  purchase_request: "Pedidos de compra",
+  quote: "Cotações e compra",
+  purchase_approval: "Aprovação de compras",
+  drying_cost: "Custo da secagem",
+  dryer: "Secadores e silos",
+  drying_shift: "Turnos de secagem",
 };
 
 const ACTION_LABELS: Record<PermissionAction, string> = {
@@ -77,7 +92,11 @@ const ACTION_LABEL_OVERRIDES: Readonly<
   employee_payment: { delete: "Cancelar" },
 };
 
-export const RESOURCE_HINTS: Readonly<Record<string, string>> = {};
+export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
+  purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços.",
+  quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
+  purchase_approval: "Criar aprova ou não aprova a compra.",
+};
 
 export function resourceHint(
   resource: string,
@@ -189,6 +208,8 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   input_purchase: "finance",
   category: "finance",
   finance_report: "finance",
+  receiving_capacity: "finance",
+  harvest_closing: "finance",
   withholding_tax: "finance",
   commission: "finance",
   quality_standard: "finance",
@@ -197,9 +218,24 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   tax_profile: "fiscal",
   partner_tax_profile: "fiscal",
   product_tax: "fiscal",
+  employee_payment: "finance",
+  sector: "tasks",
+  task: "tasks",
+  observation: "tasks",
+  routine: "tasks",
+  employee: "staff",
+  time_punch: "staff",
+  purchase_request: "procurement",
+  quote: "procurement",
+  purchase_approval: "procurement",
+  drying_cost: "drying",
+  dryer: "drying",
+  drying_shift: "drying",
 };
 
-export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = {};
+export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = {
+  receiving_capacity: ["grain_merchant"],
+};
 
 export function servesKind(
   resource: string,

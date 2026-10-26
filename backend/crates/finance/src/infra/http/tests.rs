@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
@@ -48,6 +49,8 @@ struct Api {
     ticket: Uuid,
     partners: Arc<FakePartnerDirectory>,
     stock: Arc<FakeStockDirectory>,
+    tickets: Arc<FakeTicketDirectory>,
+    members: Arc<FakeMemberDirectory>,
     events: Vec<Arc<dyn shared_kernel::events::EventSubscriber>>,
 }
 
@@ -99,6 +102,8 @@ async fn api(pool: &PgPool) -> Api {
                     id: harvest,
                     name: "Soja 2025/26".to_string(),
                     crop: "soybean".to_string(),
+                    starts_on: chrono::NaiveDate::from_ymd_opt(2025, 9, 1).unwrap(),
+                    ends_on: chrono::NaiveDate::from_ymd_opt(2026, 4, 30).unwrap(),
                 },
             )
             .with(
@@ -107,6 +112,8 @@ async fn api(pool: &PgPool) -> Api {
                     id: old_harvest,
                     name: "Soja 2024/25".to_string(),
                     crop: "soybean".to_string(),
+                    starts_on: chrono::NaiveDate::from_ymd_opt(2024, 9, 1).unwrap(),
+                    ends_on: chrono::NaiveDate::from_ymd_opt(2025, 4, 30).unwrap(),
                 },
             )
             .with(
@@ -115,6 +122,8 @@ async fn api(pool: &PgPool) -> Api {
                     id: corn_harvest,
                     name: "Milho 2026".to_string(),
                     crop: "corn".to_string(),
+                    starts_on: chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+                    ends_on: chrono::NaiveDate::from_ymd_opt(2026, 8, 31).unwrap(),
                 },
             ),
     );
@@ -130,6 +139,7 @@ async fn api(pool: &PgPool) -> Api {
         },
     ));
     let stock = Arc::new(FakeStockDirectory::default());
+    let members = Arc::new(FakeMemberDirectory::default());
     Api {
         pool: pool.clone(),
         router: router(
@@ -139,14 +149,16 @@ async fn api(pool: &PgPool) -> Api {
             harvests.clone(),
             tickets.clone(),
             stock.clone(),
+            members.clone(),
         ),
         events: subscribers(
             pool.clone(),
             partners.clone(),
             products,
             harvests,
-            tickets,
+            tickets.clone(),
             stock.clone(),
+            members.clone(),
         ),
         company_id,
         user_id: Uuid::now_v7(),
@@ -162,6 +174,8 @@ async fn api(pool: &PgPool) -> Api {
         ticket,
         partners,
         stock,
+        tickets,
+        members,
     }
 }
 
@@ -1632,6 +1646,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/purge")
                 && !path.ends_with("/close")
                 && !path.ends_with("/cancel")
+                && !path.ends_with("/reopen")
             {
                 "201"
             } else {
@@ -1646,7 +1661,11 @@ fn every_operation_documents_the_responses_it_can_give() {
             if by_id {
                 assert!(statuses.contains(&"404"), "{context} lacks 404");
             }
-            if method == "get" && !by_id && path != "/finance/settings" {
+            if method == "get"
+                && !by_id
+                && path != "/finance/settings"
+                && path != "/finance/reports/receiving-capacity"
+            {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
             if method == "patch" || (method == "delete" && path != "/contract-links/{id}") {
@@ -1678,7 +1697,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 82);
+    assert_eq!(total, 94);
 }
 
 impl Api {
@@ -1700,6 +1719,8 @@ impl Api {
             ticket: self.ticket,
             partners: self.partners.clone(),
             stock: self.stock.clone(),
+            tickets: self.tickets.clone(),
+            members: self.members.clone(),
             events: self.events.clone(),
         }
     }
@@ -2077,6 +2098,36 @@ fn routes() -> Vec<Route> {
             None,
             Some("commission:read"),
         ),
+        route(
+            Method::GET,
+            "/harvest-closings/preview?harvest_id={a}",
+            None,
+            Some("harvest_closing:create"),
+        ),
+        route(
+            Method::POST,
+            "/harvest-closings",
+            Some(json!({ "harvest_id": "{a}" })),
+            Some("harvest_closing:create"),
+        ),
+        route(
+            Method::GET,
+            "/harvest-closings",
+            None,
+            Some("finance_report:read"),
+        ),
+        route(
+            Method::GET,
+            "/harvest-closings/{a}",
+            None,
+            Some("finance_report:read"),
+        ),
+        route(
+            Method::POST,
+            "/harvest-closings/{a}/reopen",
+            Some(json!({ "reason": "Motivo" })),
+            None,
+        ),
     ]
 }
 
@@ -2086,7 +2137,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 77);
+    assert_eq!(routes.len(), 82);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -4519,4 +4570,585 @@ async fn a_contracts_items_follow_the_contract_permissions_not_the_standards(poo
     );
     assert_eq!(standard_read, StatusCode::FORBIDDEN);
     assert_eq!(standards_listing, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn employee_payments_create_their_payables_list_summarize_and_cancel(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = Uuid::now_v7();
+    let antonio = Uuid::now_v7();
+    for (id, name) in [(jose, "José"), (antonio, "Antônio")] {
+        api.partners.set(api.company_id, id, name);
+        api.partners.set_types(
+            api.company_id,
+            id,
+            &[shared_kernel::value_objects::PartnerType::Employee],
+        );
+    }
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let salaries = api.category("Salários").await;
+
+    let salary = api
+        .created(
+            "/employee-payments",
+            json!({
+                "employee_id": jose, "kind": "salary", "reference_month": "2026-09", "amount": 250_000,
+                "category_id": salaries, "notes": "Pago no PIX", "due_on": "2026-10-05"
+            }),
+        )
+        .await;
+    assert_eq!(salary["employee_name"], "José");
+    assert_eq!(salary["category_name"], "Salários");
+    assert_eq!(salary["reference_month"], "2026-09");
+    assert_eq!(salary["days"], Value::Null);
+    assert_eq!(salary["title_description"], "Salário 09/2026");
+    assert_eq!(salary["title_status"], "open");
+    assert_eq!(salary["open_amount"], 250_000);
+    assert_eq!(salary["title_next_due_on"], "2026-10-05");
+
+    let daily = api
+        .created(
+            "/employee-payments",
+            json!({
+                "employee_id": antonio, "kind": "daily_wage", "reference_month": "2026-09", "amount": 45_000,
+                "days": 4.5, "category_id": salaries,
+                "paid_from": { "account_id": cash["id"], "settled_on": "2026-09-12" }
+            }),
+        )
+        .await;
+    assert_eq!(daily["days"], 4.5);
+    assert_eq!(daily["title_description"], "Diárias 09/2026 (4,5 dias)");
+    assert_eq!(daily["title_status"], "settled");
+    assert_eq!(daily["open_amount"], 0);
+    let account = api
+        .ok(Method::GET, &format!("/accounts/{}", id(&cash)), None)
+        .await;
+    assert_eq!(account["data"]["balance"], -45_000);
+
+    for (body, field) in [
+        (json!({ "kind": "daily_wage", "days": 4.3 }), "days"),
+        (json!({ "kind": "salary", "days": 2 }), "days"),
+        (json!({ "kind": "salary", "amount": 0 }), "amount"),
+        (
+            json!({ "kind": "salary", "paid_from": null, "due_on": null }),
+            "due_on",
+        ),
+    ] {
+        let mut request = json!({
+            "employee_id": jose, "reference_month": "2026-09", "amount": 100,
+            "category_id": salaries, "due_on": "2026-10-05"
+        });
+        for (key, value) in body.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        let (status, response) = api
+            .owner(Method::POST, "/employee-payments", Some(request))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+        assert_eq!(response["error"]["field"], field, "{response}");
+    }
+    assert_eq!(
+        api.error(
+            Method::POST,
+            "/employee-payments",
+            Some(json!({
+                "employee_id": api.supplier, "kind": "salary", "reference_month": "2026-09",
+                "amount": 100, "category_id": salaries, "due_on": "2026-10-05"
+            }))
+        )
+        .await,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "partner_not_employee".to_string()
+        )
+    );
+
+    let payable = salary["title_id"].as_str().unwrap().to_string();
+    assert_eq!(
+        api.error(
+            Method::PATCH,
+            &format!("/titles/{payable}"),
+            Some(json!({ "installments": [{ "due_on": "2026-10-05", "amount": 1 }] }))
+        )
+        .await,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "title_total_fixed".to_string()
+        )
+    );
+    let moved = api
+        .ok(
+            Method::PATCH,
+            &format!("/titles/{payable}"),
+            Some(json!({ "installments": [{ "due_on": "2026-10-10", "amount": 250_000 }] })),
+        )
+        .await;
+    assert_eq!(moved["data"]["installments"][0]["due_on"], "2026-10-10");
+    let (status, _) = api
+        .call(
+            Some(&["title:read"]),
+            Method::GET,
+            &format!("/titles/{payable}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = api
+        .call(
+            Some(&["title:read"]),
+            Method::GET,
+            "/employee-payments",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let listed = api
+        .ok(
+            Method::GET,
+            "/employee-payments?from_month=2026-09&to_month=2026-09",
+            None,
+        )
+        .await;
+    assert_eq!(listed["data"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["meta"]["total"], 2);
+    assert_eq!(listed["meta"]["totals"]["amount"], 295_000);
+    let summary = api
+        .ok(
+            Method::GET,
+            "/employee-payments/summary?from_month=2026-09&to_month=2026-10",
+            None,
+        )
+        .await;
+    assert_eq!(
+        summary["data"],
+        json!([
+            {
+                "employee_id": antonio, "employee_name": "Antônio", "month": "2026-09",
+                "total": 45_000, "by_kind": { "daily_wage": 45_000 }, "days": 4.5
+            },
+            {
+                "employee_id": jose, "employee_name": "José", "month": "2026-09",
+                "total": 250_000, "by_kind": { "salary": 250_000 }, "days": 0.0
+            }
+        ])
+    );
+
+    assert_eq!(
+        api.error(
+            Method::POST,
+            &format!("/employee-payments/{}/cancel", id(&daily)),
+            None
+        )
+        .await,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "title_has_settlements".to_string()
+        )
+    );
+    let canceled = api
+        .ok(
+            Method::POST,
+            &format!("/employee-payments/{}/cancel", id(&salary)),
+            None,
+        )
+        .await;
+    assert_eq!(canceled["data"]["status"], "canceled");
+    assert_eq!(canceled["data"]["title_id"], Value::Null);
+    let (status, _) = api
+        .owner(Method::GET, &format!("/titles/{payable}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let fetched = api
+        .ok(
+            Method::GET,
+            &format!("/employee-payments/{}", id(&salary)),
+            None,
+        )
+        .await;
+    assert_eq!(fetched["data"]["status"], "canceled");
+    assert_eq!(fetched["data"]["title_status"], Value::Null);
+    let listed = api.ok(Method::GET, "/employee-payments", None).await;
+    assert_eq!(listed["meta"]["totals"]["amount"], 45_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_daily_wage_with_days_too_large_is_invalid_on_days(pool: PgPool) {
+    let api = api(&pool).await;
+    let antonio = Uuid::now_v7();
+    api.partners.set(api.company_id, antonio, "Antônio");
+    api.partners.set_types(
+        api.company_id,
+        antonio,
+        &[shared_kernel::value_objects::PartnerType::Employee],
+    );
+    let salaries = api.category("Salários").await;
+
+    for days in [json!(32), json!(5e28)] {
+        let (status, response) = api
+            .owner(
+                Method::POST,
+                "/employee-payments",
+                Some(json!({
+                    "employee_id": antonio, "kind": "daily_wage", "reference_month": "2026-09",
+                    "amount": 45_000, "days": days, "category_id": salaries, "due_on": "2026-10-05"
+                })),
+            )
+            .await;
+
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{days}: {response}"
+        );
+        assert_eq!(response["error"]["field"], "days", "{days}: {response}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_harvest_position_needs_a_harvest_of_the_company_and_the_report_permission(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let path = format!(
+        "/finance/reports/harvest-position?harvest_id={}",
+        api.harvest
+    );
+
+    let position = api.ok(Method::GET, &path, None).await;
+    assert_eq!(position["data"]["harvest_id"], json!(api.harvest));
+    assert_eq!(position["data"]["closing"], Value::Null);
+    assert_eq!(position["data"]["products"], json!([]));
+    assert_eq!(
+        position["data"]["totals"],
+        json!({ "bought": 0, "sold": 0, "silo_total": 0 })
+    );
+    let (status, report_only) = api
+        .call(Some(&["finance_report:read"]), Method::GET, &path, None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(report_only["data"]["totals"]["silo_total"], Value::Null);
+    let (status, _) = api
+        .call(
+            Some(&["purchase:read", "sale:read", "contract:read"]),
+            Method::GET,
+            &path,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, response) = api
+        .owner(Method::GET, "/finance/reports/harvest-position", None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+    assert_eq!(response["error"]["field"], "harvest_id");
+    let (status, _) = api
+        .owner(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                Uuid::now_v7()
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_owner_sets_the_shareholders_and_the_payment_terms(pool: PgPool) {
+    let api = api(&pool).await;
+
+    let set = api
+        .ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({
+                "shareholder_ids": [api.producer],
+                "buyer_payment_business_days": 2,
+                "producer_payment_business_days": 3
+            })),
+        )
+        .await;
+    let cleared = api
+        .ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "buyer_payment_business_days": null })),
+        )
+        .await;
+    let (missing, missing_code) = api
+        .error(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "shareholder_ids": [Uuid::now_v7()] })),
+        )
+        .await;
+    let (above, above_code) = api
+        .error(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "producer_payment_business_days": 366 })),
+        )
+        .await;
+    let (member, _) = api
+        .call(
+            Some(&["finance_report:read"]),
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "shareholder_ids": [] })),
+        )
+        .await;
+
+    assert_eq!(
+        set["data"]["shareholders"],
+        json!([{ "partner_id": api.producer, "partner_name": "João da Silva" }])
+    );
+    assert_eq!(set["data"]["buyer_payment_business_days"], 2);
+    assert_eq!(set["data"]["producer_payment_business_days"], 3);
+    assert_eq!(cleared["data"]["buyer_payment_business_days"], Value::Null);
+    assert_eq!(cleared["data"]["producer_payment_business_days"], 3);
+    assert_eq!(
+        cleared["data"]["shareholders"][0]["partner_id"],
+        json!(api.producer)
+    );
+    assert_eq!(
+        (missing, missing_code.as_str()),
+        (StatusCode::NOT_FOUND, "not_found")
+    );
+    assert_eq!(
+        (above, above_code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
+    );
+    assert_eq!(member, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_receiving_capacity_answers_its_figures_with_the_permission(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        2_000 * SACK,
+    );
+    let (created, _) = api
+        .owner(
+            Method::POST,
+            "/board-prices",
+            Some(json!({
+                "product_id": api.soybean,
+                "effective_at": "2026-01-01T12:00:00Z",
+                "price_per_sack": 12_000
+            })),
+        )
+        .await;
+    assert_eq!(created, StatusCode::CREATED);
+
+    let figures = api
+        .ok(Method::GET, "/finance/reports/receiving-capacity", None)
+        .await;
+    let (status, _) = api
+        .call(
+            Some(&["receiving_capacity:read"]),
+            Method::GET,
+            "/finance/reports/receiving-capacity",
+            None,
+        )
+        .await;
+    let (forbidden, _) = api
+        .call(
+            Some(&["finance_report:read"]),
+            Method::GET,
+            "/finance/reports/receiving-capacity",
+            None,
+        )
+        .await;
+
+    let data = &figures["data"];
+    assert_eq!(data["cash"], 0);
+    assert_eq!(data["third_party"][0]["quantity"], 2_000 * SACK);
+    assert_eq!(data["third_party"][0]["value"], 24_000_000);
+    assert_eq!(data["capacity"], -24_000_000);
+    assert_eq!(data["no_cash"], true);
+    assert_eq!(data["per_product"][0]["quantity"], -120_000_000);
+    assert_eq!(data["missing_board_prices"], json!([]));
+    assert_eq!(data["shareholders"], json!([]));
+    assert_eq!(data["terms"], Value::Null);
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool: PgPool) {
+    use crate::application::ports::ticket_directory::RefusedExit;
+    use shared_kernel::events::{HarvestSurplusMovement, HarvestSurplusRecorded};
+
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        48_000_000,
+    );
+    api.members
+        .set(api.company_id, api.user_id, "Marco Antonio");
+    let ticket_id = Uuid::now_v7();
+    api.tickets.refuse(
+        api.company_id,
+        None,
+        RefusedExit {
+            id: ticket_id,
+            scale_code: "1201".to_string(),
+            product_id: api.soybean,
+            quantity_grams: 15_000_000,
+            customer_id: Some(api.buyer),
+            second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+        },
+    );
+    let preview_path = format!("/harvest-closings/preview?harvest_id={}", api.harvest);
+
+    let preview = api.ok(Method::GET, &preview_path, None).await;
+    let product = &preview["data"]["products"][0];
+    assert_eq!(product["surplus_quantity"], 15_000_000);
+    assert_eq!(product["price_per_sack"], Value::Null);
+    assert_eq!(product["tickets"][0]["ticket_scale_code"], "1201");
+    assert_eq!(
+        product["tickets"][0]["customer_name"],
+        "Cerealista Boa Safra"
+    );
+    assert_eq!(preview["data"]["harvest_ends_on"], "2026-04-30");
+
+    let (status, body) = api
+        .owner(
+            Method::POST,
+            "/harvest-closings",
+            Some(json!({ "harvest_id": api.harvest, "products": [
+                { "product_id": api.soybean, "surplus_price_per_sack": 0 }
+            ] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "products.0.surplus_price_per_sack");
+    let closing = api
+        .created(
+            "/harvest-closings",
+            json!({ "harvest_id": api.harvest, "products": [
+                { "product_id": api.soybean, "surplus_price_per_sack": 12_000 }
+            ] }),
+        )
+        .await;
+    assert_eq!(closing["status"], "closed");
+    assert_eq!(closing["closed_by_name"], "Marco Antonio");
+    assert_eq!(closing["products"][0]["surplus_value"], 3_000_000);
+    assert_eq!(closing["products"][0]["surplus_status"], "requested");
+    assert_eq!(closing["products"][0]["silo_total"], 48_000_000);
+    assert_eq!(closing["total_result"], 3_000_000);
+    assert!(
+        outbox_types(&pool)
+            .await
+            .contains(&"HarvestClosed".to_string())
+    );
+    let (status, code) = api.error(Method::GET, &preview_path, None).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "harvest_already_closed")
+    );
+
+    let movement_id = Uuid::now_v7();
+    api.deliver(&HarvestSurplusRecorded {
+        closing_id: closing["id"].as_str().unwrap().parse().unwrap(),
+        company_id: api.company_id,
+        harvest_id: api.harvest,
+        movements: vec![HarvestSurplusMovement {
+            product_id: api.soybean,
+            movement_id,
+        }],
+        ticket_ids: vec![ticket_id],
+    })
+    .await;
+    let path = format!("/harvest-closings/{}", id(&closing));
+    let recorded = api.ok(Method::GET, &path, None).await;
+    assert_eq!(
+        recorded["data"]["products"][0]["surplus_status"],
+        "recorded"
+    );
+    assert_eq!(
+        recorded["data"]["products"][0]["surplus_movement_id"],
+        json!(movement_id)
+    );
+    let position = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                api.harvest
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(position["data"]["closing"]["id"], closing["id"]);
+
+    let (status, body) = api
+        .owner(
+            Method::POST,
+            &format!("{path}/reopen"),
+            Some(json!({ "reason": "ab" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["field"], "reason");
+    let reopened = api
+        .ok(
+            Method::POST,
+            &format!("{path}/reopen"),
+            Some(json!({ "reason": "Compra de 200 sc registrada depois do fechamento" })),
+        )
+        .await;
+    assert_eq!(reopened["data"]["status"], "reopened");
+    assert_eq!(reopened["data"]["reopened_by_name"], "Marco Antonio");
+    let (status, code) = api
+        .error(
+            Method::POST,
+            &format!("{path}/reopen"),
+            Some(json!({ "reason": "De novo" })),
+        )
+        .await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "harvest_closing_reopened")
+    );
+    let list = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/harvest-closings?harvest_id={}&status=reopened",
+                api.harvest
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(list["meta"]["total"], 1);
+    assert_eq!(
+        list["data"][0]["reopen_reason"],
+        "Compra de 200 sc registrada depois do fechamento"
+    );
+    let position = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                api.harvest
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(position["data"]["closing"], Value::Null);
 }

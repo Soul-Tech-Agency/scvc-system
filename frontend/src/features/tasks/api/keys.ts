@@ -1,0 +1,47 @@
+import type { operations } from "@/lib/api/schema";
+
+export type AreaListParams = NonNullable<operations["tasks_area_list"]["parameters"]["query"]>;
+export type SectorListParams = NonNullable<operations["tasks_sector_list"]["parameters"]["query"]>;
+export type TaskListParams = NonNullable<operations["tasks_task_list"]["parameters"]["query"]>;
+export type MyTaskListParams = NonNullable<operations["tasks_task_list_mine"]["parameters"]["query"]>;
+export type TaskSummaryParams = NonNullable<operations["tasks_task_summary"]["parameters"]["query"]>;
+export type ObservationListParams = NonNullable<operations["tasks_observation_list"]["parameters"]["query"]>;
+
+const ROOT = ["tasks"] as const;
+
+export const tasksKeys = {
+  all: ROOT,
+};
+
+export const areaKeys = {
+  all: [...ROOT, "areas"] as const,
+  lists: () => [...areaKeys.all, "list"] as const,
+  list: (params: AreaListParams) => [...areaKeys.lists(), params] as const,
+};
+
+export const sectorKeys = {
+  all: [...ROOT, "sectors"] as const,
+  lists: () => [...sectorKeys.all, "list"] as const,
+  list: (params: SectorListParams) => [...sectorKeys.lists(), params] as const,
+  details: () => [...sectorKeys.all, "detail"] as const,
+  detail: (id: string) => [...sectorKeys.details(), id] as const,
+};
+
+export const taskKeys = {
+  all: [...ROOT, "tasks"] as const,
+  lists: () => [...taskKeys.all, "list"] as const,
+  list: (params: TaskListParams) => [...taskKeys.lists(), params] as const,
+  mine: (params: MyTaskListParams) => [...taskKeys.all, "mine", params] as const,
+  summaries: () => [...taskKeys.all, "summary"] as const,
+  summary: (params: TaskSummaryParams) => [...taskKeys.summaries(), params] as const,
+  details: () => [...taskKeys.all, "detail"] as const,
+  detail: (id: string) => [...taskKeys.details(), id] as const,
+};
+
+export const observationKeys = {
+  all: [...ROOT, "observations"] as const,
+  lists: () => [...observationKeys.all, "list"] as const,
+  list: (params: ObservationListParams) => [...observationKeys.lists(), params] as const,
+  details: () => [...observationKeys.all, "detail"] as const,
+  detail: (id: string) => [...observationKeys.details(), id] as const,
+};

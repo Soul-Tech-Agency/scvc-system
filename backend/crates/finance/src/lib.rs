@@ -6,19 +6,24 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::harvest_catalog::{HarvestCatalog, HarvestInfo};
+pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::partner_directory::{
     PartnerAccountHolder, PartnerBankAccount, PartnerDirectory, PartnerPaymentAccount, PartnerPix,
 };
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
-pub use application::ports::stock_directory::StockDirectory;
-pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
+pub use application::ports::stock_directory::{GrainBalance, StockDirectory};
+pub use application::ports::ticket_directory::{RefusedExit, TicketDirectory, TicketInfo};
+pub use application::queries::category::{CategoryExpense, CategorySummary};
 pub use application::queries::operation::OperationKind;
 pub use application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
 };
+pub use application::queries::settings::SettingsSummary;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::export::export_company;
-pub use infra::database::queries::{find_operation_ids, find_sales};
+pub use infra::database::queries::{
+    find_categories, find_category_expenses, find_operation_ids, find_sales, find_settings,
+};
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
 
@@ -76,6 +81,11 @@ pub const PERMISSIONS: &[&str] = &[
     "commission:read",
     "quality_standard:read",
     "quality_standard:update",
+    "employee_payment:create",
+    "employee_payment:read",
+    "employee_payment:delete",
+    "receiving_capacity:read",
+    "harvest_closing:create",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
@@ -150,6 +160,11 @@ mod tests {
                 "commission:read",
                 "quality_standard:read",
                 "quality_standard:update",
+                "employee_payment:create",
+                "employee_payment:read",
+                "employee_payment:delete",
+                "receiving_capacity:read",
+                "harvest_closing:create",
             ]
         );
     }

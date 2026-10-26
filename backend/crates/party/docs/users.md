@@ -16,24 +16,23 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 | confirmed_at | `Option<DateTime<Utc>>` | set when the user confirms the sign-up code (event `UserConfirmed`); `None` while unconfirmed |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
-| replacements | `Vec<DateTime<Utc>>` | for an unconfirmed user that replaced others (see Unconfirmed users): when each replacement of its document happened in the last hour, its own included; empty otherwise |
+| replacements | `Vec<DateTime<Utc>>` | no longer written (it held the replacements of the old rule, removed 2026-10-26); the column stays: dropping it needs the user's approval (`backend/docs/production-data.md`) |
 
 **Unconfirmed users:** they can't log in, be members, or create companies. A daily job (`purge_unconfirmed`) purges the users not confirmed within 24 hours, which frees their e-mail, phone, and document.
 
-**A new sign-up replaces an unconfirmed one with the same document.** Someone who typed a wrong phone (or e-mail) never gets the code, and without this rule his CPF would stay taken for 24 hours. So a sign-up whose document belongs to an unconfirmed user replaces that user, in one transaction:
+**Taking a CPF back from a pending sign-up** (decided by the user, 2026-10-26, #46; it replaces the old rule, where a new sign-up replaced the unconfirmed one at once, its cap of 3 replacements per hour, and the accepted risk S-2). An unconfirmed sign-up holds its document for at most 24 hours (`purge_unconfirmed`). Meanwhile the real owner of the document takes it back by proving a phone on WhatsApp, and nobody loses a pending sign-up just because someone else typed the same document:
 
-- `party` purges the unconfirmed user, as `purge_unconfirmed` does, publishing `UserPurged` (so `auth` expires his codes and deletes his tries; the codes stay until `auth`'s cleanup, so the limits per destination still count them, see Security rules in `crates/auth/docs/codes-and-security.md`).
-- It then registers the new one, publishing `UserRegistered`.
-- The replaced user's e-mail and phone don't count against the new sign-up. Every other user's still do (`email_in_use`, `phone_in_use`).
-- A confirmed user's document still answers `document_in_use`.
-- Audit: `party.user.purge` of the replaced user (actor `Anonymous`, the replaced user in `subject_ids`), then `party.user.register`.
-- A code sent for the replaced account no longer works: its contact now finds no user, or the new one, whose newest code is the one checked.
-- At most 3 replacements per document in any rolling hour. The new user carries the times of the replacements of the last hour, its own included (`replacements`); a sign-up that would be the 4th answers 429 `too_many_sign_ups` and changes nothing. Without this cap, each replacement would start a new user, and repeated sign-ups could send codes to one phone without end.
+- A sign-up whose document belongs only to unconfirmed users is a **claim**: it registers the new user unconfirmed, beside them, and publishes `UserRegistered`; the pending users stay as they are, and each one can still ask for codes and confirm.
+- A claim's code always goes by WhatsApp, to the claim's phone: `confirmation_channel` `email` answers 422 `invalid` on `confirmation_channel`, "Este CPF ou CNPJ tem um cadastro esperando confirmação. Receba o código pelo WhatsApp para confirmar que é seu.", and creates nothing.
+- The first of them to confirm a `SignUp` code takes the document. `ConfirmUserUseCase` confirms that user and, in the same transaction, purges every other unconfirmed user with the same document, as `purge_unconfirmed` does (`UserPurged`, so `auth` expires their codes and ends their sessions; the codes stay until `auth`'s cleanup, so the limits per destination still count them, see Security rules in `crates/auth/docs/codes-and-security.md`). Audit: `party.user.purge` of each of them (actor `System`, the purged user in `subject_ids`).
+- If two users of the same document confirm at about the same time, the first `UserConfirmed` that `party` applies wins; the other finds the document confirmed by someone else and is purged (`UserPurged`), so the session `auth` gave it ends.
+- The claim's e-mail and phone must still be free: every user's, pending ones included, answers `email_in_use` or `phone_in_use`, as any sign-up.
+- A confirmed user's document still answers `document_in_use`, and a confirmed account is never touched by a claim.
+- No cap per document: the limits per destination (a phone gets at most 5 codes an hour), the per-user caps, and `app`'s per-IP budget on `POST /users` bound the codes; every unconfirmed user, claim or not, is purged after 24 hours.
 
 **Known risks** (accepted):
 
-- Someone who knows a person's CPF can take it while that person's sign-up is pending: he replaces the pending sign-up with his own contacts, as he could already hold the CPF for 24 hours by signing up first. A confirmed account is never touched. The new user starts `auth`'s per-user caps from zero, but the limits per destination, the cap of replacements, and `app`'s per-IP budget on `POST /users` still hold.
-- The same person can use the 3 replacements of an hour, so the owner of the CPF gets `too_many_sign_ups` for up to an hour.
+- Whoever has a CPF and a WhatsApp number can confirm an account with that CPF first, as with any sign-up: the system doesn't check that the document belongs to the person. The real owner then has a confirmed account against him and goes to support (Pending 1 in `crates/party/CLAUDE.md`).
 
 ### ContactChange
 
@@ -55,13 +54,13 @@ Actions on one's own user don't depend on company permissions.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | anyone (sign-up) | unique email (when given), phone, and document, except that it replaces an unconfirmed user with the same document (see Unconfirmed users); creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes: without an e-mail it must be `whatsapp` (`DomainError::Invalid` on `email`, "Informe o e-mail para receber o código por e-mail."); publishes `UserRegistered` |
+| register | anyone (sign-up) | unique email (when given), phone, and document, except that a document held only by unconfirmed users makes it a claim (see Taking a CPF back from a pending sign-up); creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes: without an e-mail it must be `whatsapp` (`DomainError::Invalid` on `email`, "Informe o e-mail para receber o código por e-mail."); publishes `UserRegistered` |
 | get | the user themselves | |
 | list | — | don't implement for now |
 | update | the user themselves | only the name; the e-mail and the phone change only through Contact change |
 | remove | the user themselves | blocked if they are the only owner of any company; also removes their memberships; publishes `UserRemoved` |
 | purge | the user themselves | same block as `remove`; deletes the user and their memberships; publishes `UserPurged` |
-| confirm | `System` only | `ConfirmUserUseCase`, called by the `UserConfirmed` subscriber; sets `confirmed_at` |
+| confirm | `System` only | `ConfirmUserUseCase`, called by the `UserConfirmed` subscriber; sets `confirmed_at` and purges the other unconfirmed users with the same document; a user whose document another user confirmed first is purged instead (see Taking a CPF back from a pending sign-up) |
 | request_contact_change | the user themselves | `RequestContactChangeUseCase`; see Contact change |
 | apply_contact_change | `System` only | `ApplyContactChangeUseCase`, called by the `ContactChangeConfirmed` subscriber; see Contact change |
 | purge_unconfirmed | `System` only | `PurgeUnconfirmedUsersUseCase`, called daily by `app`; purges the users not confirmed within 24 hours, publishing `UserPurged` for each one |
@@ -86,8 +85,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 |---|---|---|---|
 | `email_in_use` | 409 | Este e-mail já está em uso por outra conta. | sign-up with the e-mail of a user not removed |
 | `phone_in_use` | 409 | Este telefone já está em uso por outra conta. | sign-up with the phone of a user not removed |
-| `document_in_use` | 409 | Este CPF ou CNPJ já está em uso por outra conta. | sign-up with the document of a confirmed user not removed (an unconfirmed one is replaced) |
-| `too_many_sign_ups` | 429 | Muitos cadastros com este CPF ou CNPJ. Tente de novo em uma hora. | sign-up that would be the 4th replacement of an unconfirmed user with the same document in the last hour (see Unconfirmed users) |
+| `document_in_use` | 409 | Este CPF ou CNPJ já está em uso por outra conta. | sign-up with the document of a confirmed user not removed (one held only by unconfirmed users makes a claim) |
 | `contact_unchanged` | 422 | Este já é o seu contato atual. | `request_contact_change` with the user's current e-mail or phone |
 | `contact_in_use` | 422 | Este e-mail ou telefone já está em uso por outra conta. | `request_contact_change` with the e-mail or phone of another user not removed (unconfirmed ones included) |
 

@@ -4,7 +4,7 @@ import { aCompany, aPartner, errorBody, pageOf } from "@/test/factories";
 
 import { focusIndicatorProblems, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { tabTo } from "./support/keyboard";
+import { pressTo, tabTo } from "./support/keyboard";
 import {
   horizontalOverflow,
   mockApi,
@@ -182,8 +182,7 @@ test.describe("Parceiros: the list", () => {
     await tabTo(page, trigger, 12);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem", { name: "Editar" })).toBeFocused();
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: "Remover" })).toBeFocused();
+    await pressTo(page, "End", page.getByRole("menuitem", { name: "Remover" }));
     await page.keyboard.press("Enter");
 
     const dialog = page.getByRole("alertdialog", { name: "Remover o parceiro João da Silva?" });

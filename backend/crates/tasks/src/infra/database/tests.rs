@@ -980,6 +980,7 @@ async fn the_export_writes_areas_sectors_responsibles_tasks_and_observations(poo
             "tarefas/responsaveis.csv",
             "tarefas/tarefas.csv",
             "tarefas/observacoes.csv",
+            "tarefas/fotos_e_videos.csv",
         ]
     );
     assert!(!has_more);
@@ -1246,6 +1247,11 @@ async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPoo
                 areas: areas.clone(),
                 sectors: Arc::new(PgSectorRepository::new(pool.clone())),
                 tasks: Arc::new(PgTaskRepository::new(pool.clone())),
+                attachments: Arc::new(
+                    crate::infra::database::attachment_repository::PgAttachmentRepository::new(
+                        pool.clone(),
+                    ),
+                ),
                 members: members.clone(),
             },
             Arc::new(PgUnitOfWork::new(pool.clone())),

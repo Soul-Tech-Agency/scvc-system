@@ -14,7 +14,7 @@ import {
   pricedWithTax,
 } from "./finance-withholdings-world";
 import { wcagViolations } from "./support/axe";
-import { tabTo } from "./support/keyboard";
+import { pressTo, tabTo } from "./support/keyboard";
 import { API_URL } from "./support/mock-api";
 
 const INTERNAL_TEXT = "Erro interno. Tente novamente.";
@@ -238,9 +238,8 @@ test.describe("A producer who pays on payroll", () => {
 
     const followTheTax = page.getByRole("radio", { name: "Seguir o padrão do imposto: retido na nota" });
     await tabTo(page, followTheTax);
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("radio", { name: "Na folha" }).first()).toBeFocused();
+    await pressTo(page, "ArrowDown", page.getByRole("radio", { name: "Retido na nota" }).first());
+    await pressTo(page, "ArrowDown", page.getByRole("radio", { name: "Na folha" }).first());
     await page.keyboard.press("Space");
     await expect(page.getByRole("radio", { name: "Na folha" }).first()).toBeChecked();
     const save = page.getByRole("button", { name: "Salvar" });

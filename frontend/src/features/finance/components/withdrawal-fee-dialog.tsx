@@ -41,7 +41,7 @@ import {
   type WithdrawalFeeValues,
 } from "../schemas/withdrawal-fee-schema";
 import { RefreshAlert } from "./detail-parts";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const WITHDRAWAL_FEE_TEXTS = {
   fee: "Taxa de secagem e limpeza",

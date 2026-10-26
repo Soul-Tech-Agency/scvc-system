@@ -41,7 +41,7 @@ describe("the document fields with an alphanumeric CNPJ", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Nome completo" }), "Cerealista Boa Safra");
     await userEvent.type(document(), "12.abc.345/01de-35");
     expect(document()).toHaveValue(MASKED);
-    await userEvent.type(screen.getByRole("textbox", { name: "E-mail" }), "contato@boasafra.com.br");
+    await userEvent.type(screen.getByRole("textbox", { name: "E-mail (opcional)" }), "contato@boasafra.com.br");
     await userEvent.type(screen.getByRole("textbox", { name: "Celular" }), "14999991111");
     await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 

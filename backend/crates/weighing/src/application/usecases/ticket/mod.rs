@@ -6,6 +6,7 @@ pub mod purge;
 pub mod register;
 pub mod remove;
 pub mod repost;
+pub mod repost_surplus;
 pub mod request_stock;
 pub mod revert;
 pub mod update;

@@ -463,6 +463,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_harvest_closing_adjustment_is_not_reversible() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let surplus = Movement::new(MovementDraft {
+            kind: MovementKind::Adjustment,
+            origin: MovementOrigin::HarvestClosing(Uuid::now_v7()),
+            reason: Some("Sobra técnica do fechamento da safra Soja 2025/26".to_string()),
+            ..draft_of(&entry(&product, None, None, 10, 0))
+        })
+        .unwrap();
+        let movements = Arc::new(FakeMovementRepository::default().with_movement(surplus.clone()));
+
+        let result = usecase(movements.clone(), vec![product])
+            .handle(
+                &member(company_id, &["movement:create"]),
+                ReverseMovementRequest { id: surplus.id() },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "movement_not_reversible",
+                ..
+            }))
+        ));
+        assert!(movements.events().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_movement_of_another_company_is_not_found() {
         let product = soybean(Uuid::now_v7());
         let sale = sale(&product, Uuid::now_v7(), 10);

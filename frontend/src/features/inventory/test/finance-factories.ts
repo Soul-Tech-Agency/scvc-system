@@ -160,5 +160,12 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
 }
 
 export function financeSettings(overrides: Partial<SettingsData> = {}): SettingsData {
-  return { drying_cleaning_fee_per_sack: null, withdrawal_markup_per_sack: 1_000, ...overrides };
+  return {
+    drying_cleaning_fee_per_sack: null,
+    withdrawal_markup_per_sack: 1_000,
+    shareholders: [],
+    buyer_payment_business_days: null,
+    producer_payment_business_days: null,
+    ...overrides,
+  };
 }

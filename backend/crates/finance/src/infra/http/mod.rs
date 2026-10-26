@@ -5,11 +5,15 @@ mod commission;
 mod common;
 mod contract;
 mod contract_link;
+mod employee_payment;
 mod fixation;
 mod freight;
+mod harvest_closing;
+mod harvest_position;
 mod input_purchase;
 mod purchase;
 mod quality_standard;
+mod receiving_capacity;
 mod sale;
 mod settings;
 mod settlement;
@@ -27,6 +31,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::stock_directory::StockDirectory;
@@ -42,6 +47,7 @@ pub fn router(
     harvests: Arc<dyn HarvestCatalog>,
     tickets: Arc<dyn TicketDirectory>,
     stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
 ) -> Router {
     let finance = Finance {
         repositories: repositories(&pool),
@@ -51,6 +57,7 @@ pub fn router(
             harvests,
             tickets,
             stock,
+            members,
         },
     };
 
@@ -80,6 +87,24 @@ pub fn router(
                 .delete(category::remove),
         )
         .route("/finance/reports/categories", get(category::report))
+        .route(
+            "/finance/reports/harvest-position",
+            get(harvest_position::position),
+        )
+        .route(
+            "/harvest-closings",
+            post(harvest_closing::close).get(harvest_closing::list),
+        )
+        .route("/harvest-closings/preview", get(harvest_closing::preview))
+        .route("/harvest-closings/{id}", get(harvest_closing::get))
+        .route(
+            "/harvest-closings/{id}/reopen",
+            post(harvest_closing::reopen),
+        )
+        .route(
+            "/finance/reports/receiving-capacity",
+            get(receiving_capacity::capacity),
+        )
         .route("/titles", post(title::register).get(title::list))
         .route(
             "/titles/{id}",
@@ -149,6 +174,16 @@ pub fn router(
             post(input_purchase::register).get(input_purchase::list),
         )
         .route("/input-purchases/{id}", get(input_purchase::get))
+        .route(
+            "/employee-payments",
+            post(employee_payment::register).get(employee_payment::list),
+        )
+        .route("/employee-payments/summary", get(employee_payment::summary))
+        .route("/employee-payments/{id}", get(employee_payment::get))
+        .route(
+            "/employee-payments/{id}/cancel",
+            post(employee_payment::cancel),
+        )
         .route("/freights", post(freight::register).get(freight::list))
         .route(
             "/freights/{id}",
@@ -248,6 +283,18 @@ pub fn router(
         input_purchase::register,
         input_purchase::list,
         input_purchase::get,
+        harvest_position::position,
+        harvest_closing::preview,
+        harvest_closing::close,
+        harvest_closing::list,
+        harvest_closing::get,
+        harvest_closing::reopen,
+        receiving_capacity::capacity,
+        employee_payment::register,
+        employee_payment::list,
+        employee_payment::summary,
+        employee_payment::get,
+        employee_payment::cancel,
         freight::register,
         freight::list,
         freight::get,
@@ -322,6 +369,7 @@ pub fn router(
         board_price::BoardPriceListBody,
         settings::UpdateSettingsBody,
         settings::SettingsData,
+        settings::ShareholderData,
         settings::SettingsBody,
         contract::BrokerageBody,
         contract::ContractBrokerageData,
@@ -371,6 +419,40 @@ pub fn router(
         input_purchase::InputPurchaseData,
         input_purchase::InputPurchaseBody,
         input_purchase::InputPurchaseListBody,
+        harvest_position::OwnerBalanceData,
+        harvest_position::ProductPositionData,
+        harvest_position::HarvestPositionTotals,
+        harvest_position::HarvestPositionData,
+        harvest_position::HarvestPositionBody,
+        harvest_position::HarvestPositionClosingData,
+        harvest_closing::ClosingOwnerData,
+        harvest_closing::ClosingTicketData,
+        harvest_closing::ClosingProductData,
+        harvest_closing::ClosingTotals,
+        harvest_closing::HarvestClosingData,
+        harvest_closing::PreviewProductData,
+        harvest_closing::HarvestClosingPreviewData,
+        harvest_closing::HarvestClosingBody,
+        harvest_closing::HarvestClosingPreviewBody,
+        harvest_closing::HarvestClosingListBody,
+        harvest_closing::ClosingProductBody,
+        harvest_closing::CloseHarvestBody,
+        harvest_closing::ReopenHarvestClosingBody,
+        receiving_capacity::AccountBalanceData,
+        receiving_capacity::ThirdPartyGrainData,
+        receiving_capacity::ProductCapacityData,
+        receiving_capacity::MissingBoardPriceData,
+        receiving_capacity::PaymentTermsData,
+        receiving_capacity::ReceivingCapacityData,
+        receiving_capacity::ReceivingCapacityBody,
+        employee_payment::RegisterEmployeePaymentBody,
+        employee_payment::EmployeePaymentData,
+        employee_payment::EmployeePaymentBody,
+        employee_payment::EmployeePaymentTotals,
+        employee_payment::EmployeePaymentListMeta,
+        employee_payment::EmployeePaymentListBody,
+        employee_payment::EmployeeMonthData,
+        employee_payment::EmployeePaymentSummaryBody,
         freight::FreightPaymentBody,
         freight::RegisterFreightBody,
         freight::UpdateFreightBody,

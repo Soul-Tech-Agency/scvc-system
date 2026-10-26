@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -43,6 +44,35 @@ impl finance::TicketDirectory for WeighingTicketDirectory {
             })
             .collect()
     }
+
+    async fn refused_own_stock_exits(
+        &self,
+        company_id: Uuid,
+        product_ids: &[Uuid],
+        harvest_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<finance::RefusedExit>, UseCaseError> {
+        Ok(weighing::find_refused_own_stock_exits(
+            &self.pool,
+            company_id,
+            product_ids,
+            harvest_id,
+            from,
+            to,
+        )
+        .await?
+        .into_iter()
+        .map(|exit| finance::RefusedExit {
+            id: exit.id,
+            scale_code: exit.scale_code,
+            product_id: exit.product_id,
+            quantity_grams: exit.quantity_grams,
+            customer_id: exit.customer_id,
+            second_weighing_at: exit.second_weighing_at,
+        })
+        .collect())
+    }
 }
 
 #[async_trait]
@@ -67,10 +97,30 @@ impl fiscal::TicketDirectory for WeighingTicketDirectory {
     }
 }
 
+#[async_trait]
+impl drying::TicketDirectory for WeighingTicketDirectory {
+    async fn inbound_totals(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<drying::InboundTotal>, UseCaseError> {
+        Ok(
+            weighing::find_inbound_totals(&self.pool, company_id, from, to)
+                .await?
+                .into_iter()
+                .map(|total| drying::InboundTotal {
+                    product_id: total.product_id,
+                    final_kg: total.final_kg,
+                    final_kg_with_moisture: total.final_kg_with_moisture,
+                })
+                .collect(),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, Utc};
-
     use super::*;
 
     struct Ticket {
@@ -189,6 +239,196 @@ mod tests {
                     plates: Vec::new(),
                 },
             ]
+        );
+    }
+
+    async fn inbound_soy(pool: &PgPool, company_id: Uuid, product_id: Uuid) {
+        let scale_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+             VALUES ($1, $2, $3, $4, now())",
+        )
+        .bind(scale_id)
+        .bind(company_id)
+        .bind(format!("Balança {scale_id}"))
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        let alias_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.product_aliases
+               (id, company_id, scale_id, external_id, normalized_name, product_id, created_at)
+             VALUES ($1, $2, $3, $1::text, '', $4, now())",
+        )
+        .bind(alias_id)
+        .bind(company_id)
+        .bind(scale_id)
+        .bind(product_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        let ticket_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.tickets
+               (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+                gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
+                sent_fingerprint, created_at)
+             VALUES ($1, $2, $3, $1::text, '1', 'inbound', 1000, 31000, 0,
+                     '2026-03-01T11:00:00-03:00', '2026-03-01T12:00:00-03:00', 'f', now())",
+        )
+        .bind(ticket_id)
+        .bind(company_id)
+        .bind(scale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO weighing.ticket_products (ticket_id, alias_id) VALUES ($1, $2)")
+            .bind(ticket_id)
+            .bind(alias_id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test]
+    async fn drying_gets_the_inbound_totals_of_the_company_only(pool: PgPool) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let soy = Uuid::now_v7();
+        inbound_soy(&pool, company_id, soy).await;
+        inbound_soy(&pool, Uuid::now_v7(), Uuid::now_v7()).await;
+        let directory = WeighingTicketDirectory::new(pool);
+        let march = (
+            NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 3, 31).unwrap(),
+        );
+
+        let totals =
+            drying::TicketDirectory::inbound_totals(&directory, company_id, march.0, march.1)
+                .await
+                .unwrap();
+
+        assert_eq!(
+            totals,
+            [drying::InboundTotal {
+                product_id: soy,
+                final_kg: 30000,
+                final_kg_with_moisture: 0,
+            }]
+        );
+    }
+
+    async fn refused_own_stock_exit(pool: &PgPool, company_id: Uuid, product_id: Uuid) -> Uuid {
+        let scale_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+             VALUES ($1, $2, $3, $4, now())",
+        )
+        .bind(scale_id)
+        .bind(company_id)
+        .bind(format!("Balança {scale_id}"))
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        let product_alias = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.product_aliases
+               (id, company_id, scale_id, external_id, normalized_name, product_id, created_at)
+             VALUES ($1, $2, $3, $1::text, '', $4, now())",
+        )
+        .bind(product_alias)
+        .bind(company_id)
+        .bind(scale_id)
+        .bind(product_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        let producer_alias = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.participant_aliases
+               (id, company_id, scale_id, partner_type, external_id, normalized_name, own_stock,
+                created_at)
+             VALUES ($1, $2, $3, 'producer', $1::text, '', true, now())",
+        )
+        .bind(producer_alias)
+        .bind(company_id)
+        .bind(scale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        let ticket_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.tickets
+               (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+                gross_weight_kg, first_weighing_at, second_weighing_at, sent_fingerprint,
+                created_at)
+             VALUES ($1, $2, $3, $1::text, '48213', 'outbound', 15000, 33000,
+                     '2026-03-01T11:00:00-03:00', '2026-03-01T12:00:00-03:00', 'f', now())",
+        )
+        .bind(ticket_id)
+        .bind(company_id)
+        .bind(scale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO weighing.ticket_products (ticket_id, alias_id) VALUES ($1, $2)")
+            .bind(ticket_id)
+            .bind(product_alias)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO weighing.ticket_participants (ticket_id, partner_type, alias_id)
+             VALUES ($1, 'producer', $2)",
+        )
+        .bind(ticket_id)
+        .bind(producer_alias)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO weighing.ticket_stock (ticket_id, stock_status, stock_rejection)
+             VALUES ($1, 'rejected', 'insufficient_stock')",
+        )
+        .bind(ticket_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        ticket_id
+    }
+
+    #[sqlx::test]
+    async fn finance_gets_the_refused_own_stock_exits_of_the_company_only(pool: PgPool) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let soy = Uuid::now_v7();
+        let ours = refused_own_stock_exit(&pool, company_id, soy).await;
+        refused_own_stock_exit(&pool, Uuid::now_v7(), soy).await;
+        let directory = WeighingTicketDirectory::new(pool);
+
+        let exits = finance::TicketDirectory::refused_own_stock_exits(
+            &directory,
+            company_id,
+            &[soy],
+            Uuid::now_v7(),
+            "2026-03-01T00:00:00-03:00".parse().unwrap(),
+            "2026-03-31T23:59:59-03:00".parse().unwrap(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            exits,
+            [finance::RefusedExit {
+                id: ours,
+                scale_code: "48213".to_string(),
+                product_id: soy,
+                quantity_grams: 18_000_000,
+                customer_id: None,
+                second_weighing_at: "2026-03-01T12:00:00-03:00".parse().unwrap(),
+            }]
         );
     }
 

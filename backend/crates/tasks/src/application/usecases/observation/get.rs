@@ -3,10 +3,9 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::labels_of;
+use super::{labels_of, visible_observation};
 use crate::application::repositories::traits::observation_repository::ObservationRepository;
 use crate::application::usecases::labels::{Labels, Lookups};
-use crate::application::usecases::task::visible_task;
 use crate::enterprise::entities::observation::Observation;
 
 pub struct GetObservationRequest {
@@ -31,35 +30,18 @@ impl GetObservationUseCase {
         }
     }
 
-    async fn may_see(&self, actor: &Actor, observation: &Observation) -> bool {
-        if actor.user_id() == Some(observation.author_id()) {
-            return true;
-        }
-        match observation.record_of().task_id() {
-            Some(task_id) => visible_task(&*self.lookups.tasks, actor, task_id)
-                .await
-                .is_ok(),
-            None => false,
-        }
-    }
-
     pub async fn handle(
         &self,
         actor: &Actor,
         request: GetObservationRequest,
     ) -> Result<GetObservationResponse, UseCaseError> {
-        let found = self
-            .observation_repository
-            .find(actor.company_id(), request.id)
-            .await?;
-        let observation = if actor.has("observation:read") {
-            found.ok_or(UseCaseError::NotFound("observation"))?
-        } else {
-            match found {
-                Some(observation) if self.may_see(actor, &observation).await => observation,
-                _ => return Err(UseCaseError::Forbidden("observation:read")),
-            }
-        };
+        let observation = visible_observation(
+            &self.lookups,
+            &*self.observation_repository,
+            actor,
+            request.id,
+        )
+        .await?;
 
         let labels = labels_of(
             &self.lookups,

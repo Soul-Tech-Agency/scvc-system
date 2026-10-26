@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
+use shared_kernel::value_objects::PartnerType;
 use uuid::Uuid;
 
 use crate::application::ports::partner_directory::{PartnerDirectory, PartnerPaymentAccount};
@@ -10,6 +11,7 @@ use crate::application::ports::partner_directory::{PartnerDirectory, PartnerPaym
 #[derive(Default)]
 pub struct FakePartnerDirectory {
     partners: Mutex<HashMap<(Uuid, Uuid), String>>,
+    types: Mutex<HashMap<(Uuid, Uuid), Vec<PartnerType>>>,
     payment_accounts: Mutex<HashMap<(Uuid, Uuid), PartnerPaymentAccount>>,
 }
 
@@ -24,6 +26,13 @@ impl FakePartnerDirectory {
             .lock()
             .unwrap()
             .insert((company_id, partner_id), name.to_string());
+    }
+
+    pub fn set_types(&self, company_id: Uuid, partner_id: Uuid, types: &[PartnerType]) {
+        self.types
+            .lock()
+            .unwrap()
+            .insert((company_id, partner_id), types.to_vec());
     }
 
     pub fn set_payment_account(
@@ -61,6 +70,25 @@ impl PartnerDirectory for FakePartnerDirectory {
                 partners
                     .get(&(company_id, *id))
                     .map(|name| (*id, name.clone()))
+            })
+            .collect())
+    }
+
+    async fn types(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<PartnerType>>, UseCaseError> {
+        let partners = self.partners.lock().unwrap();
+        let types = self.types.lock().unwrap();
+        Ok(ids
+            .iter()
+            .filter(|id| partners.contains_key(&(company_id, **id)))
+            .map(|id| {
+                (
+                    *id,
+                    types.get(&(company_id, *id)).cloned().unwrap_or_default(),
+                )
             })
             .collect())
     }

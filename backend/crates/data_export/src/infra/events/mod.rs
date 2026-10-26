@@ -6,12 +6,12 @@ use std::sync::Arc;
 use shared_kernel::events::{EventEnvelope, EventSubscriber};
 use sqlx::PgPool;
 
-use crate::application::gateways::file_storage::FileStorage;
 use crate::application::repositories::traits::company_export_repository::CompanyExportRepository;
 use crate::application::usecases::company_export::purge_user::PurgeUserExportsUseCase;
 use crate::application::usecases::company_export::register::RegisterCompanyExportUseCase;
 use crate::infra::database::company_export_repository::PgCompanyExportRepository;
 use company_export_requested::CompanyExportRequestedSubscriber;
+use shared_kernel::storage::FileStorage;
 use user_purged::UserPurgedSubscriber;
 
 pub fn subscribers(
@@ -44,11 +44,11 @@ fn span(subscriber: &'static str, event: &EventEnvelope) -> tracing::Span {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::gateways::fakes::file_storage::FakeFileStorage;
+    use shared_kernel::storage::InMemoryFileStorage;
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
-        subscribers(pool, Arc::new(FakeFileStorage::default()))
+        subscribers(pool, Arc::new(InMemoryFileStorage::default()))
     }
 
     #[tokio::test]

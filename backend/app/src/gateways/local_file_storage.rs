@@ -2,9 +2,11 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
-use data_export::{ByteStream, FileStorage, StoredFile};
 use futures_util::StreamExt;
 use shared_kernel::UseCaseError;
+use shared_kernel::storage::{
+    ByteStream, FileStorage, StoredFile, check_company_folder, check_key,
+};
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
@@ -21,22 +23,8 @@ impl LocalFileStorage {
     }
 
     fn path_of(&self, key: &str) -> Result<PathBuf, UseCaseError> {
-        let valid = key.split('/').all(|segment| {
-            !segment.is_empty()
-                && segment != "."
-                && segment != ".."
-                && segment
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-        });
-        if valid {
-            Ok(self.root.join(key))
-        } else {
-            Err(failure(std::io::Error::new(
-                ErrorKind::InvalidInput,
-                "the storage key is not a relative path of letters, digits, '-', '_', and '.'",
-            )))
-        }
+        check_key(key)?;
+        Ok(self.root.join(key))
     }
 }
 
@@ -55,21 +43,36 @@ async fn write(path: &Path, body: &mut ByteStream) -> Result<(), UseCaseError> {
     file.sync_all().await.map_err(failure)
 }
 
+struct Partial {
+    path: PathBuf,
+    renamed: bool,
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if !self.renamed {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
 #[async_trait]
 impl FileStorage for LocalFileStorage {
     async fn put(&self, key: &str, mut body: ByteStream) -> Result<(), UseCaseError> {
         let path = self.path_of(key)?;
         let folder = path.parent().unwrap_or(&self.root).to_path_buf();
         tokio::fs::create_dir_all(&folder).await.map_err(failure)?;
-        let partial = folder.join(format!(".{}.partial", Uuid::now_v7()));
+        let mut partial = Partial {
+            path: folder.join(format!(".{}.partial", Uuid::now_v7())),
+            renamed: false,
+        };
 
-        match write(&partial, &mut body).await {
-            Ok(()) => tokio::fs::rename(&partial, &path).await.map_err(failure),
-            Err(error) => {
-                let _ = tokio::fs::remove_file(&partial).await;
-                Err(error)
-            }
-        }
+        write(&partial.path, &mut body).await?;
+        tokio::fs::rename(&partial.path, &path)
+            .await
+            .map_err(failure)?;
+        partial.renamed = true;
+        Ok(())
     }
 
     async fn get(&self, key: &str) -> Result<Option<StoredFile>, UseCaseError> {
@@ -97,12 +100,31 @@ impl FileStorage for LocalFileStorage {
             Err(error) => Err(failure(error)),
         }
     }
+
+    async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError> {
+        check_company_folder(prefix)?;
+        let folder = self.path_of(prefix.trim_end_matches('/'))?;
+        let mut entries = match tokio::fs::read_dir(&folder).await {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(failure(error)),
+        };
+        let mut deleted = 0;
+        while let Some(entry) = entries.next_entry().await.map_err(failure)? {
+            if !entry.file_name().to_string_lossy().starts_with('.') {
+                deleted += 1;
+            }
+        }
+        tokio::fs::remove_dir_all(&folder).await.map_err(failure)?;
+        Ok(deleted)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
     use futures_util::stream;
+    use shared_kernel::RepositoryError;
 
     use super::*;
 
@@ -148,6 +170,54 @@ mod tests {
             .collect::<Vec<_>>()
             .await;
         chunks.concat()
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_removes_the_company_folder_of_the_module_only() {
+        let folder = Folder::new();
+        let storage = folder.storage();
+        let company = Uuid::now_v7();
+        let ours = format!("tasks/{company}/{}", Uuid::now_v7());
+        let other = format!("tasks/{}/{}", Uuid::now_v7(), Uuid::now_v7());
+        for key in [ours.clone(), format!("{ours}.preview"), other.clone()] {
+            storage
+                .put(&key, body(vec![Ok(Bytes::from_static(b"photo"))]))
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(
+            storage
+                .delete_prefix(&format!("tasks/{company}/"))
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            storage
+                .delete_prefix(&format!("tasks/{company}/"))
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(storage.get(&ours).await.unwrap().is_none());
+        assert!(storage.get(&other).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_refuses_anything_shorter_than_a_company_folder() {
+        let folder = Folder::new();
+        let storage = folder.storage();
+        let key = format!("tasks/{}/{}", Uuid::now_v7(), Uuid::now_v7());
+        storage
+            .put(&key, body(vec![Ok(Bytes::from_static(b"photo"))]))
+            .await
+            .unwrap();
+
+        for prefix in ["", "tasks/", "tasks", "../"] {
+            assert!(storage.delete_prefix(prefix).await.is_err(), "{prefix}");
+        }
+        assert!(storage.get(&key).await.unwrap().is_some());
     }
 
     #[tokio::test]
@@ -199,6 +269,24 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        assert!(folder.files().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_put_dropped_midway_leaves_no_partial_file() {
+        let folder = Folder::new();
+        let storage = folder.storage();
+        let stalled = futures_util::stream::iter([Ok(Bytes::from_static(b"PK"))])
+            .chain(futures_util::stream::pending())
+            .boxed();
+
+        let cut = tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            storage.put("company-exports/cut.zip", stalled),
+        )
+        .await;
+
+        assert!(cut.is_err());
         assert!(folder.files().is_empty());
     }
 
@@ -257,10 +345,7 @@ mod tests {
             assert!(
                 matches!(
                     storage.get(key).await,
-                    Err(UseCaseError::Gateway {
-                        service: "file_storage",
-                        ..
-                    })
+                    Err(UseCaseError::Repository(RepositoryError::Unexpected(_)))
                 ),
                 "{key}"
             );

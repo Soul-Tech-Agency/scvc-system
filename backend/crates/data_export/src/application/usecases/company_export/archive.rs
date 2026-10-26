@@ -7,7 +7,8 @@ use chrono::{DateTime, Datelike, Timelike, Utc};
 use chrono_tz::America::Sao_Paulo;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
-use shared_kernel::export::ExportEntry;
+use shared_kernel::export::{ExportContent, ExportEntry};
+use shared_kernel::storage::ByteStream;
 use shared_kernel::{RepositoryError, UseCaseError};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -15,14 +16,17 @@ use zip::result::ZipError;
 use zip::write::{SimpleFileOptions, StreamWriter};
 use zip::{CompressionMethod, ZipWriter};
 
-use crate::application::gateways::file_storage::ByteStream;
-
 const CHUNK_SIZE: usize = 1024 * 1024;
 const ENTRY_BUFFER: usize = 4;
 const CHUNK_BUFFER: usize = 4;
 
 pub enum Command {
     Entry(ExportEntry),
+    File {
+        path: String,
+        size_bytes: Option<u64>,
+    },
+    Chunk(Bytes),
     Finish,
 }
 
@@ -86,11 +90,11 @@ fn zip_time(at: DateTime<Utc>) -> zip::DateTime {
         .unwrap_or_default()
 }
 
-fn options(modified: zip::DateTime, size: usize) -> SimpleFileOptions {
+fn options(modified: zip::DateTime, size_bytes: Option<u64>) -> SimpleFileOptions {
     SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .last_modified_time(modified)
-        .large_file(u32::try_from(size).is_err())
+        .large_file(size_bytes.is_none_or(|size| u32::try_from(size).is_err()))
 }
 
 fn write(
@@ -115,12 +119,23 @@ fn fill(
 ) -> Result<(), Halt> {
     while let Some(command) = entries.blocking_recv() {
         match command {
-            Command::Entry(entry) => {
-                let (path, bytes) = entry.into_parts();
-                zip.start_file(path, options(modified, bytes.len()))
+            Command::Entry(entry) => match entry.into_content() {
+                (path, ExportContent::Bytes(bytes)) => {
+                    zip.start_file(path, options(modified, Some(bytes.len() as u64)))
+                        .map_err(halt_zip)?;
+                    zip.write_all(&bytes).map_err(halt_io)?;
+                }
+                (_, ExportContent::Stored { .. }) => {
+                    return Err(Halt::Failed(unexpected(
+                        "a stored entry is streamed as a file, never sent whole",
+                    )));
+                }
+            },
+            Command::File { path, size_bytes } => {
+                zip.start_file(path, options(modified, size_bytes))
                     .map_err(halt_zip)?;
-                zip.write_all(&bytes).map_err(halt_io)?;
             }
+            Command::Chunk(bytes) => zip.write_all(&bytes).map_err(halt_io)?,
             Command::Finish => return Ok(()),
         }
     }
@@ -381,6 +396,54 @@ mod tests {
 
         assert!(matches!(archive.writer.await.unwrap(), Err(Halt::Closed)));
         assert!(feed.await.unwrap() < 16);
+    }
+
+    #[tokio::test]
+    async fn a_streamed_file_is_written_from_its_chunks() {
+        let archive = Archive::start(Utc::now());
+        let upload = tokio::spawn(collect(archive.body));
+        let video = noise(3 * CHUNK_SIZE + 17, 3);
+        for command in [
+            Command::File {
+                path: "tarefas/fotos-e-videos/1.mp4".to_string(),
+                size_bytes: None,
+            },
+            Command::Chunk(Bytes::copy_from_slice(&video[..CHUNK_SIZE])),
+            Command::Chunk(Bytes::copy_from_slice(&video[CHUNK_SIZE..])),
+            entry("tarefas/tarefas.csv", b"Id\r\n"),
+            Command::Finish,
+        ] {
+            archive.entries.send(command).await.unwrap();
+        }
+
+        archive.writer.await.unwrap().unwrap();
+        let mut zip = ZipArchive::new(Cursor::new(upload.await.unwrap().unwrap())).unwrap();
+        let mut read = Vec::new();
+        zip.by_name("tarefas/fotos-e-videos/1.mp4")
+            .unwrap()
+            .read_to_end(&mut read)
+            .unwrap();
+        assert_eq!(read, video);
+        assert!(zip.by_name("tarefas/tarefas.csv").is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_stored_entry_sent_whole_fails_the_archive() {
+        let archive = Archive::start(Utc::now());
+        let upload = tokio::spawn(collect(archive.body));
+        let stored = ExportEntry::stored(
+            "tarefas/fotos-e-videos/1.jpg",
+            "tasks/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/0192f1c2-7a3b-7c4d-8e5f-60718293a4b6",
+        )
+        .unwrap();
+        archive.entries.send(Command::Entry(stored)).await.unwrap();
+        let _ = archive.entries.send(Command::Finish).await;
+
+        assert!(matches!(
+            archive.writer.await.unwrap(),
+            Err(Halt::Failed(_))
+        ));
+        assert!(upload.await.unwrap().is_err());
     }
 
     #[tokio::test]

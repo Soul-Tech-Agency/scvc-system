@@ -4,11 +4,11 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import type { Movement } from "@/lib/records/movements";
 
 import { ORIGIN_LABELS } from "../lib/labels";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export function originHref(
   movement: Pick<Movement, "origin" | "origin_id">,
-  can: { ticket: boolean; purchase: boolean; inputPurchase: boolean },
+  can: { ticket: boolean; purchase: boolean; inputPurchase: boolean; harvestClosing: boolean },
 ): string | null {
   const id = movement.origin_id;
   if (!id) return null;
@@ -17,6 +17,7 @@ export function originHref(
   if (movement.origin === "input_purchase" && can.inputPurchase) {
     return `/financeiro/compras-de-insumos/${id}`;
   }
+  if (movement.origin === "harvest_closing" && can.harvestClosing) return `/comercial/fechamentos-de-safra/${id}`;
   return null;
 }
 
@@ -25,7 +26,8 @@ export function useOriginLinks() {
   const ticket = useCan("ticket:read") && kind === "grain_merchant";
   const purchase = useCan("purchase:read");
   const inputPurchase = useCan("input_purchase:read");
-  return { ticket, purchase, inputPurchase };
+  const harvestClosing = useCan("finance_report:read");
+  return { ticket, purchase, inputPurchase, harvestClosing };
 }
 
 export function OriginText({ movement }: { movement: Pick<Movement, "origin" | "origin_id"> }) {

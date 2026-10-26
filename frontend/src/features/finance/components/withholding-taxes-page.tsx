@@ -25,7 +25,7 @@ import { withholdingTaxCountText } from "../lib/withholdings";
 import { TaxActiveBadge, WithholdingDefaultBadge } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 import { RemoveWithholdingTaxDialog, ToggleWithholdingTaxDialog, type TaxTarget } from "./withholding-tax-dialogs";
 import { WithholdingsNav } from "./withholdings-nav";
 

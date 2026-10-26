@@ -18,7 +18,7 @@ configure({ asyncUtilTimeout: 5_000 });
 beforeEach(() => resetNavigation());
 
 describe("Known defects of the finance screens (each test passes while the defect exists; remove `.fails` when it is fixed)", () => {
-  it.fails("DEFECT: the edit page of a contract shows the summary 'Corrija os campos marcados para continuar.' after a failed save (contract-form.md, States; 6.3)", async () => {
+  it("the edit page of a contract shows the summary 'Corrija os campos marcados para continuar.' after a failed save (contract-form.md, States; 6.3)", async () => {
     setupContractForm();
     serveContract(() => aContract({ number: "012/2026" }));
     renderPage(<ContractEditPage id={CONTRACT_ID} />);

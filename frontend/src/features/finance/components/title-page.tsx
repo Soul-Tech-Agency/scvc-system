@@ -57,7 +57,7 @@ import { OverdueBadge, SystemCategoryBadge, TitleKindBadge, TitleStatusBadge } f
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 import { TitleOrigin, useOriginHref } from "./title-origin";
 
 export const TITLE_PAGE_TEXTS = {

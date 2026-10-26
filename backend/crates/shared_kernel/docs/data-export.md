@@ -18,7 +18,9 @@ impl ExportEntry {
     pub fn stored(path: impl Into<String>, key: impl Into<String>) -> Result<Self, DomainError>;
     pub fn path(&self) -> &str;
     pub fn content(&self) -> &ExportContent;
-    pub fn into_parts(self) -> (String, ExportContent);
+    pub fn into_content(self) -> (String, ExportContent);
+    pub fn bytes(&self) -> &[u8];
+    pub fn into_parts(self) -> (String, Vec<u8>);
 }
 
 pub struct CsvField<'a>(Cow<'a, str>);
@@ -48,7 +50,7 @@ impl<const N: usize> CsvWriter<N> {
 ```
 
 - `ExportEntry` is one file inside the .zip: its path, with the module's folder (`balanca/tickets.csv`, `fiscal/notas/emitidas/<access_key>.xml`), and its bytes. The path is relative, with `/` between folders; an empty path, a leading `/`, an empty, `.`, or `..` segment, a `\`, a `:`, or a control character is `DomainError::Invalid` on `path` ("O caminho do arquivo da exportação é inválido."). Its `Debug` shows the path and the size, never the bytes. Files that aren't CSV (the notes' XML and PDF) go into an `ExportEntry` exactly as stored.
-- A file kept in the platform's bucket (a photo, a video) goes as `ExportEntry::stored(path, key)`: the entry holds only its key (`<module>/<company_id>/<file_id>`, see `docs/file-storage.md`; any other key is `invalid` on `key`), and `data_export` streams the object from `FileStorage` into the .zip, so no module reads it into memory. The path follows the same rules.
+- A file kept in the platform's bucket (a photo, a video) goes as `ExportEntry::stored(path, key)`: the entry holds only its key (`<module>/<company_id>/<file_id>`, see `docs/file-storage.md`; any other key is `invalid` on `key`, "A chave do arquivo da exportação é inválida."), and `data_export` streams the object from `FileStorage` into the .zip, so no module reads it into memory. The path follows the same rules. `data_export` also refuses a key of another company than the export's (`source:<folder>/invalid:key`), without reading it. `bytes()` and `into_parts()` give a CSV's or a note's bytes, and nothing for a stored entry; `data_export` reads each entry with `into_content()`.
 - `CsvWriter::new` writes the UTF-8 BOM and the header line (in pt-BR); each `row` takes exactly one field per column, checked by the compiler, and a writer needs at least one column. Fields are separated by `;` and each line ends with CRLF (RFC 4180). A value with `;`, `"`, CR, or LF is quoted with `"`, doubling its `"`; the header is quoted the same way. In a file of one column, an empty value is written as `""`, so its row isn't read as a blank line.
 - `CsvField` turns each value into its text. Only `text` is guarded against formulas: the other constructors write numbers, dates, ids, and fixed words, never guarded (a negative amount stays `-0,50`).
 

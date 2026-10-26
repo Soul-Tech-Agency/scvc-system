@@ -17,7 +17,7 @@ A product removed since its tickets arrived isn't found, so its grain isn't coun
 
 | Query | Returns | Used by |
 |---|---|---|
-| `export_company(company_id)` | the company's files for its data export, in `secagem/`: `custo_da_secagem.csv` (the categories that count and their percentages), `secadores.csv`, `silos.csv`, `turnos.csv`, and `leituras.csv` (times in Brasília with their seconds, moisture and temperatures with their decimals), removed records included, in the format of `crates/data_export/docs/contents-and-format.md`; it reads a removed company; none for a company without any of them | `data_export`, through its `CompanyDataSource` port |
+| `export_company(company_id)` | the company's files for its data export, in `secagem/`: `custo_da_secagem.csv` (the categories that count and their percentages), `secadores.csv`, `silos.csv`, `turnos.csv`, and `leituras.csv` (times in Brasília with their seconds, moisture and temperatures without trailing zeros, as in the API), removed records included, in the format of `crates/data_export/docs/contents-and-format.md`; it reads a removed company; none for a company without any of them | `data_export`, through its `CompanyDataSource` port |
 
 ## Events
 

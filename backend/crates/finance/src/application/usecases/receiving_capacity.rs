@@ -1,0 +1,982 @@
+use std::collections::{BTreeMap, HashMap};
+
+use chrono::Utc;
+use shared_kernel::{Actor, PageRequest, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::repositories::traits::board_price_repository::BoardPriceFilter;
+use crate::application::repositories::traits::contract_repository::ContractFilter;
+use crate::application::repositories::traits::purchase_repository::PurchaseFilter;
+use crate::application::repositories::traits::title_repository::TitleFilter;
+use crate::application::usecases::settings::{Shareholder, shareholders};
+use crate::application::usecases::{Ports, Repositories};
+use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::value_objects::calendar;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div, value_of};
+use crate::enterprise::value_objects::payment_terms::PaymentTerms;
+use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOriginKind;
+
+const PER_PAGE: u32 = 100;
+
+pub struct ReceivingCapacityRequest;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountBalance {
+    pub account_id: Uuid,
+    pub account_name: String,
+    pub balance: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThirdPartyGrain {
+    pub product_id: Uuid,
+    pub product_name: Option<String>,
+    pub quantity: i64,
+    pub board_price_id: Option<Uuid>,
+    pub price_per_sack: Option<i64>,
+    pub value: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductCapacity {
+    pub product_id: Uuid,
+    pub product_name: Option<String>,
+    pub price_per_sack: i64,
+    pub quantity: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingBoardPrice {
+    pub product_id: Uuid,
+    pub product_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceivingCapacity {
+    pub accounts: Vec<AccountBalance>,
+    pub cash: i64,
+    pub receivable_titles: i64,
+    pub contracts_to_deliver: i64,
+    pub receivable: i64,
+    pub producer_payable_titles: i64,
+    pub pending_purchases_value: Option<i64>,
+    pub producer_payables: Option<i64>,
+    pub shareholders: Vec<Shareholder>,
+    pub third_party: Vec<ThirdPartyGrain>,
+    pub capacity: Option<i64>,
+    pub per_product: Option<Vec<ProductCapacity>>,
+    pub no_cash: Option<bool>,
+    pub missing_board_prices: Vec<MissingBoardPrice>,
+    pub terms: Option<PaymentTerms>,
+}
+
+pub struct ReceivingCapacityResponse {
+    pub data: ReceivingCapacity,
+}
+
+pub struct ReceivingCapacityUseCase {
+    repositories: Repositories,
+    ports: Ports,
+}
+
+fn sum(values: impl Iterator<Item = i64>) -> Result<i64, UseCaseError> {
+    Ok(cents(values.map(i128::from).sum())?)
+}
+
+impl ReceivingCapacityUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        _request: ReceivingCapacityRequest,
+    ) -> Result<ReceivingCapacityResponse, UseCaseError> {
+        actor.require("receiving_capacity:read")?;
+        let company_id = actor.company_id();
+        let now = Utc::now();
+        let today = calendar::today();
+
+        let accounts = self.accounts(company_id).await?;
+        let cash = sum(accounts.iter().map(|account| account.balance))?;
+        let sale_titles = self
+            .open_amount(company_id, TitleKind::Receivable, TitleOriginKind::Sale)
+            .await?;
+        let fixation_titles = self
+            .open_amount(company_id, TitleKind::Receivable, TitleOriginKind::Fixation)
+            .await?;
+        let receivable_titles = sum([sale_titles, fixation_titles].into_iter())?;
+        let contracts_to_deliver = self.contracts_to_deliver(company_id).await?;
+        let receivable = sum([receivable_titles, contracts_to_deliver].into_iter())?;
+        let producer_payable_titles = self
+            .open_amount(company_id, TitleKind::Payable, TitleOriginKind::Purchase)
+            .await?;
+
+        let settings = self.repositories.settings.get(company_id).await?;
+        let mut third_party_grams: BTreeMap<Uuid, i64> = BTreeMap::new();
+        for balance in self.ports.stock.grain_balances(company_id, None).await? {
+            if balance.quantity > 0 && !settings.is_house(balance.owner_id) {
+                let grams = third_party_grams.entry(balance.product_id).or_default();
+                *grams = sum([*grams, balance.quantity].into_iter())?;
+            }
+        }
+        let mut pending_grams: BTreeMap<Uuid, i64> = BTreeMap::new();
+        for purchase in self.pending_purchases(company_id).await? {
+            let grams = pending_grams.entry(purchase.0).or_default();
+            *grams = sum([*grams, purchase.1].into_iter())?;
+        }
+
+        let board_prices = self.board_prices(company_id, now).await?;
+        let mut product_ids: Vec<Uuid> = third_party_grams
+            .keys()
+            .chain(pending_grams.keys())
+            .chain(board_prices.keys())
+            .copied()
+            .collect();
+        product_ids.sort();
+        product_ids.dedup();
+        let names: HashMap<Uuid, String> = if product_ids.is_empty() {
+            HashMap::new()
+        } else {
+            self.ports
+                .products
+                .find(company_id, &product_ids)
+                .await?
+                .into_iter()
+                .map(|product| (product.id, product.name))
+                .collect()
+        };
+        let name = |product_id: &Uuid| names.get(product_id).cloned();
+
+        let mut missing_board_prices = Vec::new();
+        for product_id in &product_ids {
+            if !board_prices.contains_key(product_id)
+                && (third_party_grams.contains_key(product_id)
+                    || pending_grams.contains_key(product_id))
+            {
+                missing_board_prices.push(MissingBoardPrice {
+                    product_id: *product_id,
+                    product_name: name(product_id),
+                });
+            }
+        }
+
+        let mut third_party = Vec::new();
+        for (product_id, quantity) in &third_party_grams {
+            let board_price = board_prices.get(product_id);
+            third_party.push(ThirdPartyGrain {
+                product_id: *product_id,
+                product_name: name(product_id),
+                quantity: *quantity,
+                board_price_id: board_price.map(BoardPrice::id),
+                price_per_sack: board_price.map(BoardPrice::price_per_sack),
+                value: board_price
+                    .map(|price| value_of(*quantity, price.price_per_sack()))
+                    .transpose()?,
+            });
+        }
+
+        let mut pending_values = Vec::new();
+        for (product_id, quantity) in &pending_grams {
+            if let Some(price) = board_prices.get(product_id) {
+                pending_values.push(value_of(*quantity, price.price_per_sack())?);
+            }
+        }
+        let pending_purchases_value = if pending_values.len() == pending_grams.len() {
+            Some(sum(pending_values.into_iter())?)
+        } else {
+            None
+        };
+        let producer_payables = pending_purchases_value
+            .map(|pending| sum([producer_payable_titles, pending].into_iter()))
+            .transpose()?;
+
+        let capacity = match (missing_board_prices.is_empty(), producer_payables) {
+            (true, Some(payables)) => Some(cents(
+                i128::from(cash) + i128::from(receivable)
+                    - i128::from(payables)
+                    - third_party
+                        .iter()
+                        .filter_map(|grain| grain.value)
+                        .map(i128::from)
+                        .sum::<i128>(),
+            )?),
+            _ => None,
+        };
+        let per_product = capacity
+            .map(|capacity| {
+                board_prices
+                    .values()
+                    .map(|price| {
+                        Ok(ProductCapacity {
+                            product_id: price.product_id(),
+                            product_name: name(&price.product_id()),
+                            price_per_sack: price.price_per_sack(),
+                            quantity: cents(round_div(
+                                i128::from(capacity) * GRAMS_PER_SACK,
+                                i128::from(price.price_per_sack()),
+                            ))?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, UseCaseError>>()
+            })
+            .transpose()?
+            .map(|mut list| {
+                list.sort_by(|a, b| {
+                    (a.product_name.is_none(), &a.product_name, a.product_id).cmp(&(
+                        b.product_name.is_none(),
+                        &b.product_name,
+                        b.product_id,
+                    ))
+                });
+                list
+            });
+        let terms = match (
+            settings.buyer_payment_business_days(),
+            settings.producer_payment_business_days(),
+        ) {
+            (Some(buyer), Some(producer)) => Some(PaymentTerms::new(today, buyer, producer)),
+            _ => None,
+        };
+
+        Ok(ReceivingCapacityResponse {
+            data: ReceivingCapacity {
+                accounts,
+                cash,
+                receivable_titles,
+                contracts_to_deliver,
+                receivable,
+                producer_payable_titles,
+                pending_purchases_value,
+                producer_payables,
+                shareholders: shareholders(&self.ports, &settings).await?,
+                third_party,
+                no_cash: capacity.map(|capacity| capacity < 0),
+                capacity,
+                per_product,
+                missing_board_prices,
+                terms,
+            },
+        })
+    }
+
+    async fn accounts(&self, company_id: Uuid) -> Result<Vec<AccountBalance>, UseCaseError> {
+        let mut all = Vec::new();
+        for number in 1.. {
+            let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
+            let found = self.repositories.accounts.list(company_id, &page).await?;
+            let last = found.items.is_empty();
+            all.extend(found.items.into_iter().map(|view| AccountBalance {
+                account_id: view.account.id(),
+                account_name: view.account.name().to_string(),
+                balance: view.balance,
+            }));
+            if last || all.len() as i64 >= found.total {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    async fn open_amount(
+        &self,
+        company_id: Uuid,
+        kind: TitleKind,
+        origin: TitleOriginKind,
+    ) -> Result<i64, UseCaseError> {
+        let filter = TitleFilter {
+            kind: Some(kind),
+            origin: Some(origin),
+            ..TitleFilter::default()
+        };
+        let page = PageRequest::new(Some(1), Some(1))?;
+        Ok(self
+            .repositories
+            .titles
+            .list(company_id, &filter, calendar::today(), &page)
+            .await?
+            .open_amount)
+    }
+
+    async fn contracts_to_deliver(&self, company_id: Uuid) -> Result<i64, UseCaseError> {
+        let filter = ContractFilter {
+            kind: Some(ContractKind::Sale),
+            open: Some(true),
+            ..ContractFilter::default()
+        };
+        let mut contracts: Vec<Contract> = Vec::new();
+        for number in 1.. {
+            let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
+            let found = self
+                .repositories
+                .contracts
+                .list(company_id, &filter, &page)
+                .await?;
+            let last = found.items.is_empty();
+            contracts.extend(found.items);
+            if last || contracts.len() as i64 >= found.total {
+                break;
+            }
+        }
+        let fixed_ids: Vec<Uuid> = contracts
+            .iter()
+            .filter(|contract| matches!(contract.pricing(), Pricing::Fixed(_)))
+            .map(Contract::id)
+            .collect();
+        let totals = if fixed_ids.is_empty() {
+            HashMap::new()
+        } else {
+            self.repositories
+                .contracts
+                .totals(company_id, &fixed_ids)
+                .await?
+        };
+        let mut values = Vec::new();
+        let mut fixations = Vec::new();
+        for contract in &contracts {
+            match contract.pricing() {
+                Pricing::Fixed(price) => {
+                    let delivered = totals
+                        .get(&contract.id())
+                        .map_or(0, |totals| totals.delivered);
+                    values.push(value_of((contract.quantity() - delivered).max(0), price)?);
+                }
+                Pricing::ToBeFixed => fixations.extend(
+                    self.repositories
+                        .fixations
+                        .of_contract(company_id, contract.id())
+                        .await?,
+                ),
+            }
+        }
+        if !fixations.is_empty() {
+            let ids: Vec<Uuid> = fixations.iter().map(|fixation| fixation.id()).collect();
+            let used = self.repositories.fixations.used(company_id, &ids).await?;
+            for fixation in &fixations {
+                let free = fixation.quantity() - used.get(&fixation.id()).copied().unwrap_or(0);
+                values.push(value_of(free.max(0), fixation.price_per_sack())?);
+            }
+        }
+        sum(values.into_iter())
+    }
+
+    async fn pending_purchases(&self, company_id: Uuid) -> Result<Vec<(Uuid, i64)>, UseCaseError> {
+        let filter = PurchaseFilter {
+            status: Some(CommercialStatus::Pending),
+            ..PurchaseFilter::default()
+        };
+        let mut all = Vec::new();
+        let mut seen = 0;
+        for number in 1.. {
+            let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
+            let found = self
+                .repositories
+                .purchases
+                .list(company_id, &filter, &page)
+                .await?;
+            let last = found.items.is_empty();
+            seen += found.items.len() as i64;
+            all.extend(
+                found
+                    .items
+                    .iter()
+                    .map(|purchase| (purchase.product_id(), purchase.item().quantity())),
+            );
+            if last || seen >= found.total {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    async fn board_prices(
+        &self,
+        company_id: Uuid,
+        now: chrono::DateTime<Utc>,
+    ) -> Result<HashMap<Uuid, BoardPrice>, UseCaseError> {
+        let filter = BoardPriceFilter {
+            in_effect_at: Some(now),
+            ..BoardPriceFilter::default()
+        };
+        let mut found_all: HashMap<Uuid, BoardPrice> = HashMap::new();
+        let mut seen = 0;
+        for number in 1.. {
+            let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
+            let found = self
+                .repositories
+                .board_prices
+                .list(company_id, &filter, &page)
+                .await?;
+            let last = found.items.is_empty();
+            seen += found.items.len() as i64;
+            for price in found.items {
+                found_all.entry(price.product_id()).or_insert(price);
+            }
+            if last || seen >= found.total {
+                break;
+            }
+        }
+        Ok(found_all)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
+    use crate::enterprise::entities::settings::Settings;
+    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+    use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    #[test]
+    fn sum_of_near_max_values_is_an_error_not_a_panic() {
+        assert_eq!(sum([i64::MAX - 1, 1].into_iter()).unwrap(), i64::MAX);
+        assert!(sum([i64::MAX, i64::MAX].into_iter()).is_err());
+    }
+
+    struct Example {
+        receivable: Title,
+        marco: Uuid,
+        carlito: Uuid,
+    }
+
+    fn title(kit: &Kit, kind: TitleKind, origin: TitleOrigin, amount: i64) -> Title {
+        let (partner_id, category) = match kind {
+            TitleKind::Payable => (kit.producer, kit.expense()),
+            TitleKind::Receivable => (kit.buyer, kit.income()),
+        };
+        let title = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind,
+            partner_id,
+            description: "Título",
+            category_id: category.id(),
+            origin,
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-01-10"),
+                amount,
+            }],
+        })
+        .unwrap();
+        kit.store_title(&title);
+        title
+    }
+
+    fn shareholders(kit: &Kit, ids: Vec<Uuid>) {
+        let mut settings = Settings::defaults(kit.company_id);
+        settings.set_shareholders(ids);
+        kit.store.seed(|state| {
+            state.settings.clear();
+            state.settings.push(settings);
+        });
+    }
+
+    fn balance(
+        kit: &Kit,
+        product_id: Uuid,
+        owner: Option<Uuid>,
+        harvest: Option<Uuid>,
+        count: i64,
+    ) {
+        kit.stock
+            .set(kit.company_id, product_id, owner, harvest, sacks(count));
+    }
+
+    fn pending_purchase(kit: &Kit, product_id: Uuid, count: i64) -> Purchase {
+        let purchase = Purchase::new(PurchaseDraft {
+            company_id: kit.company_id,
+            producer_id: kit.producer,
+            product_id,
+            quantity: sacks(count),
+            purchased_on: date("2026-03-10"),
+            harvest_id: Some(kit.harvest.id),
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.purchases.push(purchase.clone()));
+        purchase
+    }
+
+    fn example(kit: &Kit) -> Example {
+        kit.bank_account("Banco do Brasil", 35_000_000);
+        kit.bank_account("Sicredi", 15_000_000);
+        let receivable = title(
+            kit,
+            TitleKind::Receivable,
+            TitleOrigin::Sale(Uuid::now_v7()),
+            10_000_000,
+        );
+        let receivable = kit.pay(&receivable, 4_000_000);
+        let v1 = kit.contract(
+            ContractKind::Sale,
+            3_500,
+            Pricing::Fixed(12_100),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let mut delivered = kit.sale(kit.buyer, 1_500, "2026-03-12T12:00:00Z");
+        delivered.price_by_fixed_contract(v1.id(), 12_100).unwrap();
+        kit.store_sale(&delivered);
+        let (marco, carlito, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        kit.partners.set(kit.company_id, marco, "Marco");
+        kit.partners.set(kit.company_id, carlito, "Carlito");
+        let harvest = Some(kit.harvest.id);
+        balance(kit, kit.soybean.id, Some(kit.producer), harvest, 800);
+        balance(kit, kit.soybean.id, Some(pedro), harvest, 1_200);
+        balance(kit, kit.soybean.id, Some(marco), harvest, 20_210);
+        balance(kit, kit.soybean.id, Some(carlito), harvest, 15_351);
+        balance(kit, kit.soybean.id, None, harvest, 1_000);
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        shareholders(kit, vec![marco, carlito]);
+        Example {
+            receivable,
+            marco,
+            carlito,
+        }
+    }
+
+    async fn capacity(kit: &Kit) -> ReceivingCapacity {
+        ReceivingCapacityUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["receiving_capacity:read"]),
+                ReceivingCapacityRequest,
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    #[tokio::test]
+    async fn the_example_shows_each_part_and_what_can_still_be_received() {
+        let kit = Kit::new();
+        let example = example(&kit);
+
+        let figures = capacity(&kit).await;
+
+        let mut accounts: Vec<_> = figures
+            .accounts
+            .iter()
+            .map(|account| (account.account_name.as_str(), account.balance))
+            .collect();
+        accounts.sort();
+        assert_eq!(
+            accounts,
+            [("Banco do Brasil", 35_000_000), ("Sicredi", 15_000_000)]
+        );
+        assert_eq!(figures.cash, 50_000_000);
+        assert_eq!(figures.receivable_titles, 6_000_000);
+        assert_eq!(figures.contracts_to_deliver, 24_200_000);
+        assert_eq!(figures.receivable, 30_200_000);
+        assert_eq!(figures.producer_payables, Some(0));
+        assert_eq!(
+            figures.third_party,
+            [ThirdPartyGrain {
+                product_id: kit.soybean.id,
+                product_name: Some("Soja".to_string()),
+                quantity: sacks(2_000),
+                board_price_id: figures.third_party[0].board_price_id,
+                price_per_sack: Some(12_000),
+                value: Some(24_000_000),
+            }]
+        );
+        assert_eq!(figures.capacity, Some(56_200_000));
+        assert_eq!(
+            figures.per_product,
+            Some(vec![ProductCapacity {
+                product_id: kit.soybean.id,
+                product_name: Some("Soja".to_string()),
+                price_per_sack: 12_000,
+                quantity: 281_000_000,
+            }])
+        );
+        assert_eq!(figures.no_cash, Some(false));
+        assert!(figures.missing_board_prices.is_empty());
+        let names: Vec<_> = figures
+            .shareholders
+            .iter()
+            .map(|shareholder| shareholder.partner_id)
+            .collect();
+        assert_eq!(names, [example.carlito, example.marco]);
+        assert_eq!(figures.terms, None);
+    }
+
+    #[tokio::test]
+    async fn a_partner_taken_off_the_shareholders_counts_as_a_third_party() {
+        let kit = Kit::new();
+        let example = example(&kit);
+        shareholders(&kit, vec![example.marco]);
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(figures.third_party[0].quantity, sacks(17_351));
+        assert_eq!(figures.capacity, Some(56_200_000 - 184_212_000));
+        assert_eq!(figures.no_cash, Some(true));
+    }
+
+    #[tokio::test]
+    async fn settling_a_receivable_or_delivering_a_contract_doesnt_change_the_capacity() {
+        let kit = Kit::new();
+        let example = example(&kit);
+        let before = capacity(&kit).await.capacity;
+
+        kit.pay(&example.receivable, 2_000_000);
+        kit.store.seed(|state| {
+            let sicredi = state
+                .accounts
+                .iter()
+                .find(|account| account.name() == "Sicredi")
+                .unwrap()
+                .clone();
+            let mut account = sicredi.clone();
+            account
+                .reshape(
+                    crate::enterprise::value_objects::account_kind::AccountKind::Bank,
+                    sicredi.bank().cloned(),
+                    17_000_000,
+                    sicredi.opening_on(),
+                )
+                .unwrap();
+            state.accounts.retain(|stored| stored.id() != sicredi.id());
+            state.accounts.push(account);
+        });
+        let settled = capacity(&kit).await;
+
+        assert_eq!(settled.receivable_titles, 4_000_000);
+        assert_eq!(settled.cash, 52_000_000);
+        assert_eq!(settled.capacity, before);
+    }
+
+    #[tokio::test]
+    async fn the_a_receber_counts_fixations_not_delivered_and_leaves_out_the_rest() {
+        let kit = Kit::new();
+        let to_fix = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.fixation(&to_fix, 500, 12_500, "2026-03-01");
+        let mut closed = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        closed.close();
+        let mut removed = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        removed.remove();
+        kit.store.seed(|state| {
+            state
+                .contracts
+                .retain(|stored| stored.id() != closed.id() && stored.id() != removed.id());
+            state.contracts.push(closed.clone());
+            state.contracts.push(removed.clone());
+        });
+        kit.contract(
+            ContractKind::Purchase,
+            1_000,
+            Pricing::Fixed(11_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        title(
+            &kit,
+            TitleKind::Receivable,
+            TitleOrigin::Fixation(Uuid::now_v7()),
+            300_000,
+        );
+        kit.manual_title(TitleKind::Receivable, "2026-01-10", 999_999);
+        title(
+            &kit,
+            TitleKind::Receivable,
+            TitleOrigin::Withdrawal(Uuid::now_v7()),
+            888_888,
+        );
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(figures.contracts_to_deliver, 6_250_000);
+        assert_eq!(figures.receivable_titles, 300_000);
+        assert_eq!(figures.receivable, 6_550_000);
+    }
+
+    #[tokio::test]
+    async fn a_negative_capacity_raises_the_alarm_and_zero_doesnt() {
+        let kit = Kit::new();
+        let account = kit.bank_account("Banco do Brasil", 10_000_000);
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            2_000,
+        );
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+
+        let negative = capacity(&kit).await;
+        kit.store.seed(|state| {
+            let mut richer = account.clone();
+            richer
+                .reshape(
+                    crate::enterprise::value_objects::account_kind::AccountKind::Bank,
+                    account.bank().cloned(),
+                    24_000_000,
+                    account.opening_on(),
+                )
+                .unwrap();
+            state.accounts.clear();
+            state.accounts.push(richer);
+        });
+        let zero = capacity(&kit).await;
+
+        assert_eq!(negative.capacity, Some(-14_000_000));
+        assert_eq!(negative.per_product.unwrap()[0].quantity, -70_000_000);
+        assert_eq!(negative.no_cash, Some(true));
+        assert_eq!(zero.capacity, Some(0));
+        assert_eq!(zero.no_cash, Some(false));
+    }
+
+    #[tokio::test]
+    async fn a_purchase_moves_the_grain_into_the_payables_and_an_unpriced_one_counts_at_the_lousa()
+    {
+        let kit = Kit::new();
+        example(&kit);
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            400,
+        );
+        title(
+            &kit,
+            TitleKind::Payable,
+            TitleOrigin::Purchase(Uuid::now_v7()),
+            5_000_000,
+        );
+
+        let sold = capacity(&kit).await;
+        pending_purchase(&kit, kit.soybean.id, 100);
+        let unpriced = capacity(&kit).await;
+
+        assert_eq!(sold.third_party[0].quantity, sacks(1_600));
+        assert_eq!(sold.third_party[0].value, Some(19_200_000));
+        assert_eq!(sold.producer_payable_titles, 5_000_000);
+        assert_eq!(sold.producer_payables, Some(5_000_000));
+        assert_eq!(sold.capacity, Some(56_000_000));
+        assert_eq!(unpriced.pending_purchases_value, Some(1_200_000));
+        assert_eq!(unpriced.producer_payables, Some(6_200_000));
+    }
+
+    #[tokio::test]
+    async fn several_grains_make_one_capacity_shown_per_product_at_its_lousa() {
+        let kit = Kit::new();
+        kit.bank_account("Banco do Brasil", 50_000_000);
+        title(
+            &kit,
+            TitleKind::Receivable,
+            TitleOrigin::Sale(Uuid::now_v7()),
+            4_000_000,
+        );
+        balance(
+            &kit,
+            kit.soybean.id,
+            Some(kit.producer),
+            Some(kit.harvest.id),
+            2_000,
+        );
+        balance(
+            &kit,
+            kit.corn.id,
+            Some(kit.producer),
+            Some(kit.corn_harvest.id),
+            3_000,
+        );
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 12_000);
+        kit.board_price(kit.corn.id, "2026-01-01T12:00:00Z", 6_000);
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(figures.capacity, Some(12_000_000));
+        let per_product: Vec<_> = figures
+            .per_product
+            .unwrap()
+            .into_iter()
+            .map(|product| (product.product_name.unwrap(), product.quantity))
+            .collect();
+        assert_eq!(
+            per_product,
+            [
+                ("Milho".to_string(), sacks(2_000)),
+                ("Soja".to_string(), sacks(1_000))
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_product_without_a_lousa_stops_the_figure_but_not_the_parts() {
+        let kit = Kit::new();
+        example(&kit);
+        balance(
+            &kit,
+            kit.corn.id,
+            Some(kit.producer),
+            Some(kit.corn_harvest.id),
+            3_000,
+        );
+        pending_purchase(&kit, kit.corn.id, 10);
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(
+            figures.missing_board_prices,
+            [MissingBoardPrice {
+                product_id: kit.corn.id,
+                product_name: Some("Milho".to_string()),
+            }]
+        );
+        let corn = figures
+            .third_party
+            .iter()
+            .find(|grain| grain.product_id == kit.corn.id)
+            .unwrap();
+        assert_eq!(corn.quantity, sacks(3_000));
+        assert_eq!(
+            (corn.board_price_id, corn.price_per_sack, corn.value),
+            (None, None, None)
+        );
+        assert_eq!(figures.capacity, None);
+        assert_eq!(figures.per_product, None);
+        assert_eq!(figures.no_cash, None);
+        assert_eq!(figures.pending_purchases_value, None);
+        assert_eq!(figures.producer_payables, None);
+        assert_eq!(figures.cash, 50_000_000);
+        assert_eq!(figures.receivable, 30_200_000);
+        assert_eq!(figures.producer_payable_titles, 0);
+        assert_eq!(figures.shareholders.len(), 2);
+        let soybean = figures
+            .third_party
+            .iter()
+            .find(|grain| grain.product_id == kit.soybean.id)
+            .unwrap();
+        assert_eq!(soybean.value, Some(24_000_000));
+    }
+
+    #[tokio::test]
+    async fn third_party_grain_of_every_harvest_and_sem_safra_counts_summed_then_valued_once() {
+        let kit = Kit::new();
+        let producer = Some(kit.producer);
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            producer,
+            Some(kit.old_harvest.id),
+            1,
+        );
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            producer,
+            Some(kit.harvest.id),
+            1,
+        );
+        kit.stock
+            .set(kit.company_id, kit.soybean.id, producer, None, 1);
+        kit.board_price(kit.soybean.id, "2026-01-01T12:00:00Z", 10_000);
+
+        let figures = capacity(&kit).await;
+
+        assert_eq!(figures.third_party[0].quantity, 3);
+        assert_eq!(figures.third_party[0].value, Some(1));
+    }
+
+    #[tokio::test]
+    async fn the_terms_come_once_both_are_set() {
+        let kit = Kit::new();
+        let mut settings = Settings::defaults(kit.company_id);
+        settings.set_buyer_payment_days(Some(2)).unwrap();
+        kit.store
+            .seed(|state| state.settings.push(settings.clone()));
+        assert_eq!(capacity(&kit).await.terms, None);
+
+        settings.set_producer_payment_days(Some(3)).unwrap();
+        kit.store.seed(|state| {
+            state.settings.clear();
+            state.settings.push(settings);
+        });
+        let terms = capacity(&kit).await.terms.unwrap();
+
+        assert_eq!((terms.buyer_days, terms.producer_days), (2, 3));
+        assert_eq!((terms.slack_days, terms.risk), (1, false));
+        assert_eq!(
+            terms.buyer_pays_on,
+            crate::enterprise::value_objects::payment_terms::add_business_days(
+                calendar::today(),
+                2
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn needs_the_permission_the_owner_always_sees_it_and_it_writes_nothing() {
+        let kit = Kit::new();
+        example(&kit);
+        let usecase = ReceivingCapacityUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.member(&["finance_report:read"]),
+                    ReceivingCapacityRequest
+                )
+                .await,
+            Err(UseCaseError::Forbidden("receiving_capacity:read"))
+        ));
+        assert!(
+            usecase
+                .handle(&kit.owner(), ReceivingCapacityRequest)
+                .await
+                .is_ok()
+        );
+        assert_eq!(kit.store.commits(), 0);
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn reads_the_company_data_only() {
+        let kit = Kit::new();
+        example(&kit);
+        let other = Kit::new();
+
+        let figures = capacity(&other).await;
+
+        assert!(figures.accounts.is_empty());
+        assert!(figures.third_party.is_empty());
+        assert_eq!(figures.receivable, 0);
+        assert_eq!(figures.capacity, Some(0));
+    }
+}

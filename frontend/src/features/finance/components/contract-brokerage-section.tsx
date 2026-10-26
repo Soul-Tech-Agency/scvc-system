@@ -16,7 +16,7 @@ import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { contractCommissionsPath, partnerPath, titleHref } from "../lib/paths";
 import { SectionHeading } from "./contract-sections";
 import { TitleStatusBadge } from "./finance-badges";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const BROKERAGE_SECTION_TEXTS = {
   title: "Corretor e comissão",

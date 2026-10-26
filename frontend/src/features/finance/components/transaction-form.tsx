@@ -43,7 +43,7 @@ import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
 import { RadioField } from "./radio-field";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = FINANCE_PATHS.transactions;
 const TITLE = "Novo lançamento";

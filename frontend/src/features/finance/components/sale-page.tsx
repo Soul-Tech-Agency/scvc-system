@@ -79,7 +79,7 @@ import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operati
 import { RowActions, type RowAction } from "./row-actions";
 import { SalePriceDialog } from "./sale-price-dialog";
 import { StatusBlock } from "./status-block";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const BOARD_PRICE_WAIT: WaitWindow = { intervalMs: 5_000, maxTries: 6 };
 

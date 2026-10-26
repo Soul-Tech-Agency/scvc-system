@@ -28,6 +28,8 @@ export const PARTNER_TYPE_LABELS: Readonly<Record<PartnerType, string>> = {
   grain_merchant: "Cerealista",
   driver: "Motorista",
   broker: "Corretor",
+  employee: "Funcionário",
+  supplier: "Fornecedor",
 };
 
 export const partnerKeys = {

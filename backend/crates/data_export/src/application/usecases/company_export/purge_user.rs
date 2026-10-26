@@ -7,9 +7,9 @@ use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
 use super::require_system;
-use crate::application::gateways::file_storage::FileStorage;
 use crate::application::repositories::traits::company_export_repository::CompanyExportRepository;
 use crate::enterprise::entities::company_export::CompanyExport;
+use shared_kernel::storage::FileStorage;
 
 pub struct PurgeUserExportsRequest {
     pub user_id: Uuid,
@@ -96,12 +96,12 @@ mod tests {
     use chrono::TimeDelta;
 
     use super::*;
-    use crate::application::gateways::fakes::file_storage::FakeFileStorage;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::application::usecases::company_export::fixtures::{inbox, not_system};
     use crate::enterprise::entities::company_export::tests::{building, ready_at};
     use crate::enterprise::entities::company_export::{CompanyExport, NewCompanyExport};
     use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
+    use shared_kernel::storage::InMemoryFileStorage;
 
     const SUBSCRIBER: &str = "data_export.UserPurged";
 
@@ -130,12 +130,12 @@ mod tests {
 
     struct Setup {
         repository: Arc<FakeCompanyExportRepository>,
-        storage: Arc<FakeFileStorage>,
+        storage: Arc<InMemoryFileStorage>,
     }
 
     impl Setup {
         fn new(exports: Vec<CompanyExport>) -> Self {
-            let storage = FakeFileStorage::default();
+            let storage = InMemoryFileStorage::default();
             for export in &exports {
                 if let Some(file) = export.file() {
                     storage.insert(file.key(), b"zip");

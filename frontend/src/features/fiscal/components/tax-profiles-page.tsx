@@ -23,7 +23,7 @@ import { FiscalProfilesNav, PARTNER_PROFILES_PATH } from "./fiscal-section-nav";
 import { ListCount } from "./page-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TaxProfileDialog } from "./tax-profile-dialog";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const TAX_PROFILES_TEXTS = {
   title: "Perfis fiscais de cliente",

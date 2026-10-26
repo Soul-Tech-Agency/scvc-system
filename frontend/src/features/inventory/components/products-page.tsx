@@ -33,7 +33,7 @@ import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { RemoveProductDialog } from "./remove-dialogs";
 import { RowActions, type RowAction } from "./row-actions";
 import { CategoryFilter, SubcategoryFilter } from "./stock-filters";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 const productFilters = {
   busca: searchParser,

@@ -32,13 +32,14 @@ pub use audit::{ActionPerformed, RequestHandled};
 pub use auth::{CompanyPurgeConfirmed, ContactChangeConfirmed, LoginCodeRequested, UserConfirmed};
 pub use data_export::CompanyExportReady;
 pub use finance::{
-    InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered, PurchaseRequestExpenseChanged,
-    WithholdingTaxPaymentChanged,
+    HarvestClosed, HarvestSurplus, InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered,
+    PurchaseRequestExpenseChanged, WithholdingTaxPaymentChanged,
 };
 pub use fiscal::CertificateExpiryDetected;
 pub use inventory::{
-    BalanceChange, MovementRegistered, ProductPurged, PurchaseRejected, TicketStockPosted,
-    TicketStockRejected, TicketStockReversalRejected, TicketStockReversed,
+    BalanceChange, HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected,
+    MovementRegistered, ProductPurged, PurchaseRejected, TicketStockPosted, TicketStockRejected,
+    TicketStockReversalRejected, TicketStockReversed,
 };
 pub use party::{
     CompanyExportRequested, CompanyPurgeCanceled, CompanyPurgeRequested, CompanyPurgeScheduled,
@@ -827,6 +828,7 @@ mod tests {
                 duration_ms: 1,
                 ip: None,
                 user_agent: None,
+                assistant_connection_id: None,
             },
             "RequestHandled",
             false,

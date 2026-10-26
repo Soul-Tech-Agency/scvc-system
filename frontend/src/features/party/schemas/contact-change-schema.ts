@@ -13,12 +13,12 @@ export const NEW_CONTACT_REQUIRED: Readonly<Record<ContactChannel, string>> = {
   phone: "Informe o celular com DDD.",
 };
 
-export function newContactSchema(channel: ContactChannel, current: string) {
+export function newContactSchema(channel: ContactChannel, current: string | null) {
   const base =
     channel === "email"
       ? emailSchema({ requiredMessage: NEW_CONTACT_REQUIRED.email })
       : phoneSchema({ requiredMessage: NEW_CONTACT_REQUIRED.phone });
-  const known = current.trim().toLowerCase();
+  const known = (current ?? "").trim().toLowerCase();
   return base.refine((value) => value.toLowerCase() !== known, { error: SAME_CONTACT_MESSAGE });
 }
 
@@ -26,7 +26,7 @@ const code = z
   .string()
   .regex(new RegExp(`^\\d{${CODE_LENGTH}}$`), { error: CODE_MESSAGES.incomplete });
 
-export function contactRequestSchema(channel: ContactChannel, current: string) {
+export function contactRequestSchema(channel: ContactChannel, current: string | null) {
   return z.object({ contact: newContactSchema(channel, current) });
 }
 
@@ -35,7 +35,7 @@ export type ContactRequestValues = { contact: string };
 
 export function contactConfirmSchema(
   channel: ContactChannel,
-  current: string,
+  current: string | null,
   withContact: boolean,
 ) {
   return z.object({

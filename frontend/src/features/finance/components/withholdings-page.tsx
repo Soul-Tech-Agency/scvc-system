@@ -34,7 +34,7 @@ import { monthTitleText, withholdingCountText, withholdingLabel } from "../lib/w
 import { TitleStatusBadge, WithholdingStatusBadge } from "./finance-badges";
 import { FilteredEmpty } from "./list-parts";
 import { RowActions, type RowAction } from "./row-actions";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 import { WithholdingsNav } from "./withholdings-nav";
 
 export const WITHHOLDINGS_TEXTS = {

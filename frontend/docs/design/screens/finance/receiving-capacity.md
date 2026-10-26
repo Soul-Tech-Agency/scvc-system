@@ -174,7 +174,7 @@ Two blocks that must not be missed, both with an icon and words:
 - **The two are different on purpose:** a stop sign (solid red, `OctagonX`) for "do not receive", a caution (soft amber, `TriangleAlert`) for the terms. They do not compete when both show: the alarm first, the risk under it.
 - **Contrast:** `destructive-foreground` on `destructive` is about 6:1 in the light theme and about 7:1 in the dark one (2.1); the warning pair is the usual `Alert` one.
 - **They are page content, not toasts:** nothing about them is dismissible, and they go away only when the cause does (the next refresh).
-- **When the state changes between two refreshes** (the page stays open at the scale) a visually hidden polite status says it: "Atenção: agora a capacidade está abaixo de zero. SEM CAIXA — NÃO RECEBA." and "A capacidade voltou a ser positiva." The alarm itself has `role="alert"`, which also announces when it appears after a refresh.
+- **When the state changes between two refreshes** (the page stays open at the scale) a visually hidden polite status says it: "Atenção: agora a capacidade está abaixo de zero. SEM CAIXA — NÃO RECEBA." and "A capacidade voltou a ser positiva." When the risk ends (`terms.risk` goes from true to false, the folga back to 0 or more) the same status says "O risco de prazo acabou: a companhia já não paga o produtor antes de receber." (polite, not an `alert`; the risk `Alert` simply disappears). The alarm itself has `role="alert"`, which also announces when it appears after a refresh.
 
 ## 2. Você ainda pode receber
 
@@ -220,7 +220,7 @@ Prazos de pagamento
 O comprador paga em 20/10/2026 (2 dias úteis)
 Você paga o produtor em 21/10/2026 (3 dias úteis)
 Folga: 1 dia útil
-Contando a partir de amanhã, de segunda a sexta, sem feriados.
+Contando a partir de amanhã, de segunda a sexta, sem os feriados nacionais.
 ```
 
 - Three lines of `text-base`, the dates in `tabular-nums` (`buyer_pays_on`, `producer_paid_on` are calendar dates, parsed without a time zone shift, 7.4), the counts from `buyer_days` and `producer_days`.
@@ -238,7 +238,7 @@ O grão deles e o da companhia não contam como de terceiros.   Mudar os sócios
 
 - The names come with the capacity itself (`shareholders`, each with `partner_id` and `partner_name`, ordered by name), so the person at the scale sees them and the page makes no second call. "Mudar os sócios" (a `link`, owner only) goes to `/financeiro/configuracoes#socios`.
 - **No sócio** (`shareholders` is empty, which is every company's state until the owner fills it): an `Alert` `info`, `role="status"`: title "Nenhum sócio informado", text "Todo o grão guardado para outras pessoas conta como de terceiros. Se há sócios que guardam grão aqui, informe quem são para o grão deles não entrar na conta como dívida.", and the owner's button "Informar os sócios". This is the first thing a company sees after the release, and it explains an alarm that comes only from sócios counted as third parties (AC-2).
-- A sócio whose partner no longer exists (`partner_name` is `null`) reads "Parceiro removido" in `text-muted-foreground`.
+- A sócio whose partner no longer exists (`partner_name` is `null`) reads "Parceiro removido" in `text-muted-foreground`. (Opening this page needs `receiving_capacity:read`, which always lets the API fill the names, so a `null` here always means a removed partner.)
 
 ## 6. O que esta conta não considera
 
@@ -246,7 +246,7 @@ A `Collapsible` (closed), trigger "O que esta conta não considera" (`ChevronDow
 
 - "O espaço livre nos silos e se o grão vendido está mesmo no silo."
 - "Outras entradas e saídas de dinheiro: fretes, compras de insumos, impostos retidos (que a companhia deve ao governo), comissões, taxas de secagem e contas lançadas à mão."
-- "Feriados: os prazos contam só segunda a sexta."
+- "Feriados estaduais e municipais: os prazos pulam só os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi)."
 - "As entregas lançadas antes da regra do peso final contam pelo peso líquido até serem desfeitas e lançadas de novo."
 - "O painel avisa, mas não impede nada: a balança continua recebendo."
 

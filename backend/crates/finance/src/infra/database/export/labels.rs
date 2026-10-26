@@ -10,9 +10,12 @@ use crate::enterprise::value_objects::commission_origin::CommissionOriginKind;
 use crate::enterprise::value_objects::commission_rate::CommissionRateKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::freight_method::FreightMethod;
 use crate::enterprise::value_objects::freight_terms::FreightTerms;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
+use crate::enterprise::value_objects::owner_group::OwnerGroup;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::quality_limit::{QualityLimitKind, QualityUnit};
@@ -72,6 +75,7 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::InputPurchase => "Compra de insumos",
         TitleOriginKind::Brokerage => "Corretagem",
         TitleOriginKind::MonthlyWithholding => "Imposto retido no mês",
+        TitleOriginKind::EmployeePayment => "Pagamento a funcionário",
     }
 }
 
@@ -180,6 +184,27 @@ pub fn input_purchase_status(status: InputPurchaseStatus) -> &'static str {
     }
 }
 
+pub fn employee_payment_kind(kind: EmployeePaymentKind) -> &'static str {
+    match kind {
+        EmployeePaymentKind::Salary => "Salário",
+        EmployeePaymentKind::DailyWage => "Diária",
+        EmployeePaymentKind::Advance => "Adiantamento (vale)",
+        EmployeePaymentKind::Overtime => "Hora extra",
+        EmployeePaymentKind::Vacation => "Férias",
+        EmployeePaymentKind::ThirteenthSalary => "13º salário",
+        EmployeePaymentKind::Termination => "Rescisão",
+        EmployeePaymentKind::Bonus => "Prêmio",
+        EmployeePaymentKind::Other => "Outros",
+    }
+}
+
+pub fn employee_payment_status(status: EmployeePaymentStatus) -> &'static str {
+    match status {
+        EmployeePaymentStatus::Registered => "Registrado",
+        EmployeePaymentStatus::Canceled => "Cancelado",
+    }
+}
+
 pub fn movement_kind(kind: MovementKind) -> &'static str {
     match kind {
         MovementKind::Entry => "Entrada",
@@ -204,6 +229,22 @@ pub fn freight_method(method: FreightMethod) -> &'static str {
         FreightMethod::PerTon => "Por tonelada",
         FreightMethod::PerHour => "Por hora",
         FreightMethod::Fixed => "Valor fixo",
+    }
+}
+
+pub fn surplus_status(status: &str) -> Option<&'static str> {
+    match status {
+        "requested" => Some("Aguardando o estoque"),
+        "recorded" => Some("Lançada no estoque"),
+        "rejected" => Some("Recusada pelo estoque"),
+        _ => None,
+    }
+}
+
+pub fn owner_group(group: OwnerGroup) -> &'static str {
+    match group {
+        OwnerGroup::House => "Da casa",
+        OwnerGroup::ThirdParty => "Terceiros",
     }
 }
 
@@ -266,7 +307,8 @@ mod tests {
                 "Frete",
                 "Compra de insumos",
                 "Corretagem",
-                "Imposto retido no mês"
+                "Imposto retido no mês",
+                "Pagamento a funcionário"
             ]
         );
     }

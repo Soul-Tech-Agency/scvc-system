@@ -6,8 +6,10 @@ pub mod commission_repository;
 pub mod company_data_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
+pub mod employee_payment_repository;
 pub mod fixation_repository;
 pub mod freight_repository;
+pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod monthly_withholding_repository;
 pub mod purchase_repository;
@@ -36,8 +38,10 @@ use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
+use crate::enterprise::entities::harvest_closing::HarvestClosing;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
@@ -67,6 +71,7 @@ pub struct State {
     pub sales: Vec<Sale>,
     pub withdrawals: Vec<Withdrawal>,
     pub input_purchases: Vec<InputPurchase>,
+    pub employee_payments: Vec<EmployeePayment>,
     pub freights: Vec<Freight>,
     pub withholding_taxes: Vec<WithholdingTax>,
     pub producer_withholdings: Vec<ProducerWithholding>,
@@ -75,6 +80,7 @@ pub struct State {
     pub commissions: Vec<Commission>,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
+    pub harvest_closings: Vec<HarvestClosing>,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,

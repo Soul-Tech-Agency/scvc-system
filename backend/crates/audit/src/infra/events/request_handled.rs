@@ -85,6 +85,7 @@ mod tests {
                 duration_ms: 3,
                 ip: None,
                 user_agent: None,
+                assistant_connection_id: None,
             },
         )
     }

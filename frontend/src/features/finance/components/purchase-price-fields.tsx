@@ -19,7 +19,7 @@ import { BoardPriceDialog } from "./board-price-dialog";
 import { BOARD_PRICE_SELECT_TEXTS, BoardPriceSelect } from "./board-price-select";
 import { ContractSelect, toDeliverOf } from "./contract-select";
 import { RadioField } from "./radio-field";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 
 export const PURCHASE_PRICE_TEXTS = {
   pricing: "Preço",

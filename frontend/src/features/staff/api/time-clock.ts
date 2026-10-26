@@ -1,0 +1,139 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { useActiveCompany } from "@/lib/account/active-company-context";
+import { api, dataOf } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
+
+import { addDays } from "../lib/time";
+import { staffKeys, timeKeys } from "./keys";
+
+export type TimeSheet = components["schemas"]["TimeSheetData"];
+export type TimeSheetBody = components["schemas"]["TimeSheetBody"];
+export type SheetDay = components["schemas"]["SheetDayData"];
+export type Pair = components["schemas"]["PairData"];
+export type DisregardedPunch = components["schemas"]["DisregardedPunchData"];
+export type TimeSheetDayBody = components["schemas"]["TimeSheetDayBody"];
+export type DayEmployee = components["schemas"]["DayEmployeeData"];
+export type DayToCheck = components["schemas"]["DayToCheckData"];
+export type Closing = components["schemas"]["ClosingData"];
+export type TimePunch = components["schemas"]["TimePunchData"];
+export type TimePunchList = components["schemas"]["TimePunchListBody"];
+export type Adjustment = components["schemas"]["AdjustmentData"];
+export type RegisteredPunch = components["schemas"]["RegisteredPunchData"];
+
+function useCompanyId(): string {
+  return useActiveCompany()?.company.id ?? "";
+}
+
+export function useTimeSheet(employeeId: string, month: string, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: timeKeys.sheet(employeeId, month),
+    queryFn: async ({ signal }) =>
+      dataOf(
+        await api.GET("/employees/{id}/time-sheets/{month}", { params: { path: { id: employeeId, month } }, signal }),
+      ),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useOwnTimeSheet(month: string, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: timeKeys.ownSheet(useCompanyId(), month),
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/employees/me/time-sheets/{month}", { params: { path: { month } }, signal })),
+    placeholderData: keepPreviousData,
+    retry: false,
+    enabled,
+  });
+}
+
+export function useTimeSheetDay(date: string) {
+  return useQuery({
+    queryKey: timeKeys.day(date),
+    queryFn: async ({ signal }) => dataOf(await api.GET("/time-sheets/day", { params: { query: { date } }, signal })),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useDayPunches(employeeId: string, date: string, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: timeKeys.punches(employeeId, date),
+    queryFn: async ({ signal }) =>
+      dataOf(
+        await api.GET("/time-punches", {
+          params: { query: { employee_id: employeeId, from: date, to: addDays(date, 1), per_page: 100 } },
+          signal,
+        }),
+      ),
+    enabled,
+  });
+}
+
+export function useOwnDayPunches(date: string, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: timeKeys.ownPunches(useCompanyId(), date),
+    queryFn: async ({ signal }) =>
+      dataOf(
+        await api.GET("/employees/me/time-punches", { params: { query: { from: date, to: addDays(date, 1), per_page: 100 } }, signal }),
+      ),
+    enabled,
+  });
+}
+
+function useTimeMutation<TVariables, TResult>(mutationFn: (variables: TVariables) => Promise<TResult>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: staffKeys.all }),
+  });
+}
+
+export function useRegisterPunch() {
+  return useTimeMutation(async () => dataOf(await api.POST("/time-punches", {})).data);
+}
+
+export function useAddPunch(employeeId: string) {
+  return useTimeMutation(
+    async (body: { punched_at: string; reason: string }) =>
+      dataOf(await api.POST("/employees/{id}/time-punches", { params: { path: { id: employeeId } }, body })).data,
+  );
+}
+
+export function useChangePunch() {
+  return useTimeMutation(
+    async ({ id, ...body }: { id: string; punched_at: string; reason: string; version: number }) =>
+      dataOf(await api.PATCH("/time-punches/{id}", { params: { path: { id } }, body })).data,
+  );
+}
+
+export function useDisregardPunch() {
+  return useTimeMutation(
+    async ({ id, reason }: { id: string; reason: string }) =>
+      dataOf(await api.POST("/time-punches/{id}/disregard", { params: { path: { id } }, body: { reason } })).data,
+  );
+}
+
+export function useCloseTimeSheet(employeeId: string, month: string) {
+  return useTimeMutation(
+    async (signedOn: string) =>
+      dataOf(
+        await api.POST("/employees/{id}/time-sheets/{month}/close", {
+          params: { path: { id: employeeId, month } },
+          body: { signed_on: signedOn },
+        }),
+      ).data,
+  );
+}
+
+export function useReopenTimeSheet(employeeId: string, month: string) {
+  return useTimeMutation(
+    async (reason: string) =>
+      dataOf(
+        await api.POST("/employees/{id}/time-sheets/{month}/reopen", {
+          params: { path: { id: employeeId, month } },
+          body: { reason },
+        }),
+      ).data,
+  );
+}

@@ -51,7 +51,7 @@ import {
 } from "../schemas/purchase-withholding-schema";
 import { BlocksSkeleton, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { InstallmentsField } from "./installments-field";
-import { TextLink } from "./text-link";
+import { TextLink } from "@/components/shared/text-link";
 import { WithholdingTaxesField } from "./withholding-taxes-field";
 
 export const PURCHASE_WITHHOLDING_TEXTS = {

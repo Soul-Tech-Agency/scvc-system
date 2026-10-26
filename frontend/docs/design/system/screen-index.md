@@ -20,6 +20,9 @@ Foundation (backlog #0). Specs in `screens/<module>/`.
 | Minhas sessões | `/perfil/sessoes` | `screens/auth/sessions.md` |
 | Chaves de integração | `/chaves-de-integracao` | `screens/auth/integration-keys.md` |
 | Criar ou editar chave | `/chaves-de-integracao/nova`, `/chaves-de-integracao/{id}` | `screens/auth/integration-key-form.md` |
+| Conectar o assistente (consentimento OAuth, Bare) | `/conectar-assistente` | `screens/auth/assistant-consent.md` |
+| Assistentes conectados | `/assistentes` | `screens/auth/assistant-connections.md` |
+| Assistente de IA (seção de Dados da companhia) | `/companhia` | `screens/party/company-assistant.md` |
 
 Contact change, audit, and stock (backlog #2, #4, #5):
 

@@ -63,6 +63,24 @@ impl tasks::MemberDirectory for PartyMemberDirectory {
     }
 }
 
+#[async_trait]
+impl finance::MemberDirectory for PartyMemberDirectory {
+    async fn names(
+        &self,
+        _company_id: Uuid,
+        user_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        if user_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(party::find_user_contacts(&self.pool, user_ids)
+            .await?
+            .into_iter()
+            .map(|user| (user.user_id, user.name))
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use tasks::MemberDirectory;
@@ -123,6 +141,42 @@ mod tests {
         let other = directory.people(other_company, &[ana]).await.unwrap();
         assert_eq!(other[&ana], Person::default());
         let printed = format!("{people:?}");
+        assert!(!printed.contains("example.com"));
+        assert!(!printed.contains("5514"));
+    }
+
+    #[sqlx::test]
+    async fn finance_gets_only_the_names_of_the_users_it_asks_for(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let removed = sign_up(&pool, "rui@example.com", "+5514966666666", "29537914852").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        company_of(&pool, carla, "11.444.777/0001-61").await;
+        sqlx::query("UPDATE party.users SET deleted_at = now() WHERE id = $1")
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let directory = PartyMemberDirectory::new(pool);
+
+        let names = finance::MemberDirectory::names(
+            &directory,
+            company_id,
+            &[ana, removed, Uuid::now_v7()],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(names, HashMap::from([(ana, "Pessoa".to_string())]));
+        assert!(!names.contains_key(&carla));
+        assert!(
+            finance::MemberDirectory::names(&directory, company_id, &[])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let printed = format!("{names:?}");
         assert!(!printed.contains("example.com"));
         assert!(!printed.contains("5514"));
     }

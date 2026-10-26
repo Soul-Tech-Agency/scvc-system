@@ -12,6 +12,8 @@ use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::infra::database::testing::{actions, migrate};
 
+mod attachments;
+
 #[derive(Clone, Copy)]
 enum As {
     Owner,
@@ -25,6 +27,7 @@ struct Api {
     router: Router,
     company_id: Uuid,
     members: Arc<FakeMemberDirectory>,
+    storage: Arc<shared_kernel::storage::InMemoryFileStorage>,
     ana: Uuid,
     joao: Uuid,
     pedro: Uuid,
@@ -54,10 +57,12 @@ impl Api {
         members.add(company_id, ana, "Ana");
         members.add(company_id, joao, "João");
         members.add(company_id, pedro, "Pedro");
+        let storage = Arc::new(shared_kernel::storage::InMemoryFileStorage::default());
         Self {
-            router: router(pool.clone(), members.clone()),
+            router: router(pool.clone(), storage.clone(), members.clone()),
             company_id,
             members,
+            storage,
             ana,
             joao,
             pedro,
@@ -71,12 +76,22 @@ impl Api {
         uri: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
-        let mut request = Request::builder()
+        let request = Request::builder()
             .method(method)
             .uri(uri)
             .header("content-type", "application/json")
             .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
             .unwrap();
+        let response = self.raw(who, request).await;
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn raw(&self, who: As, mut request: Request<Body>) -> axum::response::Response {
         let (caller, actor) = match who {
             As::Owner => (
                 Caller::new(None, CallerKind::User(self.ana)),
@@ -104,13 +119,7 @@ impl Api {
         };
         request.extensions_mut().insert(caller);
         request.extensions_mut().insert(actor);
-        let response = self.router.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        self.router.clone().oneshot(request).await.unwrap()
     }
 
     async fn owner(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
@@ -1547,7 +1556,7 @@ fn every_operation_has_a_unique_tasks_id_the_company_header_and_a_500() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 22);
+    assert_eq!(ids.len(), 26);
 }
 
 #[test]

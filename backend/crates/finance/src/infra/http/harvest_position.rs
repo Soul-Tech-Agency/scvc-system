@@ -1,0 +1,184 @@
+use axum::Json;
+use axum::extract::State;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiQuery, ErrorBody};
+use shared_kernel::{Actor, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::common::FinanceState;
+use crate::application::usecases::harvest_position::{
+    HarvestPositionRequest, HarvestPositionUseCase, OwnerBalance, ProductPosition,
+};
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnerBalanceData {
+    #[schema(required = true)]
+    owner_id: Option<Uuid>,
+    #[schema(required = true, example = "Marco Antonio Martins Ramos")]
+    owner_name: Option<String>,
+    #[schema(example = 1_212_600_000)]
+    quantity: i64,
+    #[schema(example = "house")]
+    group: String,
+}
+
+impl From<OwnerBalance> for OwnerBalanceData {
+    fn from(owner: OwnerBalance) -> Self {
+        Self {
+            owner_id: owner.owner_id,
+            owner_name: owner.owner_name,
+            quantity: owner.quantity,
+            group: owner.group.as_str().to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HarvestPositionQuery {
+    #[param(value_type = Uuid)]
+    harvest_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProductPositionData {
+    product_id: Uuid,
+    #[schema(required = true, example = "Soja")]
+    product_name: Option<String>,
+    #[schema(example = 240_000_000)]
+    bought: i64,
+    bought_unpriced: i64,
+    #[schema(required = true, example = 11_550)]
+    average_purchase_price: Option<i64>,
+    #[schema(example = 180_000_000)]
+    sold: i64,
+    sold_unpriced: i64,
+    #[schema(required = true, example = 12_000)]
+    average_sale_price: Option<i64>,
+    #[schema(required = true, example = 450)]
+    gain_per_sack: Option<i64>,
+    #[schema(required = true, example = 1_350_000)]
+    gross_result: Option<i64>,
+    to_deliver: i64,
+    to_receive: i64,
+    company_stock: i64,
+    #[schema(example = 30_000_000)]
+    uncovered: i64,
+    #[schema(required = true)]
+    owners: Option<Vec<OwnerBalanceData>>,
+    #[schema(required = true)]
+    house_total: Option<i64>,
+    #[schema(required = true)]
+    third_party_total: Option<i64>,
+    #[schema(required = true)]
+    silo_total: Option<i64>,
+}
+
+impl From<ProductPosition> for ProductPositionData {
+    fn from(line: ProductPosition) -> Self {
+        let position = line.position;
+        let balances = line.balances;
+        Self {
+            product_id: line.product_id,
+            product_name: line.product_name,
+            bought: position.bought.quantity(),
+            bought_unpriced: position.bought.unpriced(),
+            average_purchase_price: position.bought.average_price(),
+            sold: position.sold.quantity(),
+            sold_unpriced: position.sold.unpriced(),
+            average_sale_price: position.sold.average_price(),
+            gain_per_sack: position.gain_per_sack(),
+            gross_result: position.gross_result(),
+            to_deliver: position.to_deliver,
+            to_receive: position.to_receive,
+            company_stock: position.company_stock,
+            uncovered: position.uncovered(),
+            house_total: balances.as_ref().map(|balances| balances.house_total),
+            third_party_total: balances.as_ref().map(|balances| balances.third_party_total),
+            silo_total: balances.as_ref().map(|balances| balances.silo_total),
+            owners: balances.map(|balances| balances.owners.into_iter().map(Into::into).collect()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestPositionTotals {
+    bought: i64,
+    sold: i64,
+    #[schema(required = true)]
+    silo_total: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestPositionClosingData {
+    id: Uuid,
+    closed_at: DateTime<Utc>,
+    partial: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestPositionData {
+    harvest_id: Uuid,
+    #[schema(example = "Soja 2025/26")]
+    harvest_name: String,
+    #[schema(required = true)]
+    closing: Option<HarvestPositionClosingData>,
+    products: Vec<ProductPositionData>,
+    totals: HarvestPositionTotals,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestPositionBody {
+    data: HarvestPositionData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/finance/reports/harvest-position",
+    operation_id = "finance_harvest_position",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(HarvestPositionQuery),
+    responses(
+        (status = 200, description = "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live", body = HarvestPositionBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such harvest in the company (`not_found`)", body = ErrorBody),
+        (status = 422, description = "No `harvest_id` (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn position(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<HarvestPositionQuery>,
+) -> Result<Json<HarvestPositionBody>, UseCaseError> {
+    let response = HarvestPositionUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            HarvestPositionRequest {
+                harvest_id: query.harvest_id,
+            },
+        )
+        .await?;
+    Ok(Json(HarvestPositionBody {
+        data: HarvestPositionData {
+            harvest_id: response.harvest_id,
+            harvest_name: response.harvest_name,
+            closing: response.closing.map(|closing| HarvestPositionClosingData {
+                id: closing.id(),
+                closed_at: closing.closed_at(),
+                partial: closing.partial(),
+            }),
+            products: response.products.into_iter().map(Into::into).collect(),
+            totals: HarvestPositionTotals {
+                bought: response.bought,
+                sold: response.sold,
+                silo_total: response.silo_total,
+            },
+        },
+    }))
+}

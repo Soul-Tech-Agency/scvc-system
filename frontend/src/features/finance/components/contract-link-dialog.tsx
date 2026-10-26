@@ -54,7 +54,7 @@ import { QUANTITY_UNITS } from "../schemas/contract-schema";
 import { SackAbbr, sacks } from "./contract-parts";
 import { CONTRACT_SELECT_TEXTS, ContractSelect, selectableContracts } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
-import { LINK_CLASS } from "./text-link";
+import { LINK_CLASS } from "@/components/shared/text-link";
 
 export const LINK_TEXTS = {
   quantity: "Quantidade ligada",

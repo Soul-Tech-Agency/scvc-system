@@ -51,7 +51,7 @@ export function useConfirmContactChange() {
   });
 }
 
-export function contactOf(me: Me, channel: ContactChannel): string {
+export function contactOf(me: Me, channel: ContactChannel): string | null {
   return channel === "email" ? me.email : me.phone;
 }
 

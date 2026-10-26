@@ -6,6 +6,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::contract_repository::highest_sequence;
+use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::monthly_withholding_repository::MonthRow;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
 use super::title_repository::{TitleRow, assemble};
@@ -20,6 +21,7 @@ use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
@@ -524,23 +526,48 @@ async fn write_settings(
     let (before, after) = (&change.before, &change.after);
     sqlx::query(
         "INSERT INTO finance.settings
-           (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack)
-         VALUES ($1, $2, $3)
+           (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack,
+            buyer_payment_business_days, producer_payment_business_days)
+         VALUES ($1, $2, $3, $6, $7)
          ON CONFLICT (company_id) DO UPDATE
          SET withdrawal_markup_per_sack = CASE WHEN $4
                THEN EXCLUDED.withdrawal_markup_per_sack
                ELSE finance.settings.withdrawal_markup_per_sack END,
              drying_cleaning_fee_per_sack = CASE WHEN $5
                THEN EXCLUDED.drying_cleaning_fee_per_sack
-               ELSE finance.settings.drying_cleaning_fee_per_sack END",
+               ELSE finance.settings.drying_cleaning_fee_per_sack END,
+             buyer_payment_business_days = CASE WHEN $8
+               THEN EXCLUDED.buyer_payment_business_days
+               ELSE finance.settings.buyer_payment_business_days END,
+             producer_payment_business_days = CASE WHEN $9
+               THEN EXCLUDED.producer_payment_business_days
+               ELSE finance.settings.producer_payment_business_days END",
     )
     .bind(after.company_id())
     .bind(after.withdrawal_markup_per_sack())
     .bind(after.drying_cleaning_fee_per_sack())
     .bind(before.withdrawal_markup_per_sack() != after.withdrawal_markup_per_sack())
     .bind(before.drying_cleaning_fee_per_sack() != after.drying_cleaning_fee_per_sack())
+    .bind(after.buyer_payment_business_days())
+    .bind(after.producer_payment_business_days())
+    .bind(before.buyer_payment_business_days() != after.buyer_payment_business_days())
+    .bind(before.producer_payment_business_days() != after.producer_payment_business_days())
     .execute(&mut *conn)
     .await?;
+    if before.shareholder_ids() != after.shareholder_ids() {
+        sqlx::query("DELETE FROM finance.settings_shareholders WHERE company_id = $1")
+            .bind(after.company_id())
+            .execute(&mut *conn)
+            .await?;
+        sqlx::query(
+            "INSERT INTO finance.settings_shareholders (company_id, partner_id)
+             SELECT $1, UNNEST($2::uuid[])",
+        )
+        .bind(after.company_id())
+        .bind(after.shareholder_ids())
+        .execute(&mut *conn)
+        .await?;
+    }
     Ok(())
 }
 
@@ -1238,6 +1265,52 @@ async fn write_withdrawal(
     Ok(())
 }
 
+async fn write_employee_payment(
+    conn: &mut PgConnection,
+    change: &Stored<EmployeePayment>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(payment) => {
+            require_live_category(conn, payment.company_id(), payment.category_id()).await?;
+            sqlx::query(
+                "INSERT INTO finance.employee_payments
+                   (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
+                    category_id, notes, status, version, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+            )
+            .bind(payment.id())
+            .bind(payment.company_id())
+            .bind(payment.employee_id())
+            .bind(payment.kind().as_str())
+            .bind(payment.reference_month())
+            .bind(payment.amount())
+            .bind(payment.days().map(|days| days.half_days()))
+            .bind(payment.due_on())
+            .bind(payment.category_id())
+            .bind(payment.notes())
+            .bind(payment.status().as_str())
+            .bind(payment.version())
+            .bind(payment.created_at())
+            .execute(&mut *conn)
+            .await?;
+        }
+        Stored::Changed(payment) => {
+            let updated = sqlx::query(
+                "UPDATE finance.employee_payments SET status = $4, version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3",
+            )
+            .bind(payment.id())
+            .bind(payment.company_id())
+            .bind(payment.version())
+            .bind(payment.status().as_str())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "employee_payments")?;
+        }
+    }
+    Ok(())
+}
+
 async fn write_input_purchase(
     conn: &mut PgConnection,
     change: &Stored<InputPurchase>,
@@ -1584,8 +1657,21 @@ impl UnitOfWork for PgUnitOfWork {
         for change in &changes.input_purchases {
             write_input_purchase(&mut tx, change).await?;
         }
+        for change in &changes.employee_payments {
+            write_employee_payment(&mut tx, change).await?;
+        }
         for change in &changes.freights {
             write_freight(&mut tx, change).await?;
+        }
+        for change in &changes.harvest_closings {
+            match change {
+                Stored::New(closing) => insert_closing(&mut tx, closing).await?,
+                Stored::Changed(closing) => {
+                    if !update_closing(&mut tx, closing).await? {
+                        return Err(conflict("harvest_closings"));
+                    }
+                }
+            }
         }
         write_brokerages(&mut tx, &changes).await?;
         for fixation in &changes.deleted_fixations {

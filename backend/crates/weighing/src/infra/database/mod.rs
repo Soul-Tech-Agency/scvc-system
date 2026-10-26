@@ -60,7 +60,8 @@ pub(crate) mod testing {
 
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
-        Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+        Admission, Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey,
+        TicketRepository,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
@@ -293,6 +294,15 @@ pub(crate) mod testing {
         ) -> Result<bool, RepositoryError> {
             self.rival_writes_first().await;
             self.inner.answer(entry, change).await
+        }
+
+        async fn answer_reposts(
+            &self,
+            entry: &InboxEntry,
+            reposts: &[Admission],
+        ) -> Result<bool, RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner.answer_reposts(entry, reposts).await
         }
 
         async fn purge(

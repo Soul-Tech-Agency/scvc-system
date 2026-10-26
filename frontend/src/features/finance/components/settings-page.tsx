@@ -15,8 +15,9 @@ import { MoneyInput } from "@/components/shared/money-input";
 import { PageHeader } from "@/components/shared/page-header";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
@@ -37,10 +38,17 @@ import {
   type SettingsFormInput,
   type SettingsFormValues,
 } from "../schemas/settings-schema";
+import {
+  ShareholdersReadOnly,
+  ShareholdersSection,
+  TermsReadOnly,
+  TermsSection,
+  useFocusSettingsSection,
+} from "./settings-sections";
 
 export const SETTINGS_TEXTS = {
   title: "Configurações do financeiro",
-  description: "Valores que a companhia cobra do produtor na retirada do grão.",
+  description: "Valores da retirada, quem são os sócios e os prazos de pagamento.",
   feeTitle: "Taxa de secagem e limpeza",
   feeSentence:
     "Cobrada por saca quando o produtor tira do armazém o grão que é dele. Enquanto não houver taxa, as retiradas ficam esperando.",
@@ -233,7 +241,7 @@ function SettingsForm({ settings }: { settings: FinanceSettings }) {
         <p className="max-w-prose text-sm text-muted-foreground">{SETTINGS_TEXTS.forward}</p>
         <div className="flex md:justify-end">
           <SubmitButton pendingLabel="Salvando…" className="max-md:h-11 max-md:w-full">
-            Salvar
+            Salvar{" "}<span className="sr-only">retirada</span>
           </SubmitButton>
         </div>
       </Form>
@@ -295,6 +303,29 @@ function SettingsSkeleton() {
   );
 }
 
+function OtherSections({ settings, isOwner }: { settings: FinanceSettings; isOwner: boolean }) {
+  const grainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
+  useFocusSettingsSection();
+  const shareholdersKey = settings.shareholders.map((item) => item.partner_id).join(",");
+  const termsKey = `${settings.buyer_payment_business_days ?? "none"}-${settings.producer_payment_business_days ?? "none"}`;
+  return (
+    <>
+      <Separator />
+      {isOwner ? (
+        <ShareholdersSection key={shareholdersKey} settings={settings} grainMerchant={grainMerchant} />
+      ) : (
+        <ShareholdersReadOnly settings={settings} />
+      )}
+      {grainMerchant ? (
+        <>
+          <Separator />
+          {isOwner ? <TermsSection key={termsKey} settings={settings} /> : <TermsReadOnly settings={settings} />}
+        </>
+      ) : null}
+    </>
+  );
+}
+
 export function FinanceSettingsPage() {
   const settings = useFinanceSettings();
   const isOwner = useIsOwner();
@@ -322,7 +353,10 @@ export function FinanceSettingsPage() {
   return (
     <div className="mx-auto w-full max-w-2xl">
       <PageHeader title={SETTINGS_TEXTS.title} description={SETTINGS_TEXTS.description} />
-      {content}
+      <div className="flex flex-col gap-8">
+        {content}
+        {settings.data ? <OtherSections settings={settings.data} isOwner={isOwner} /> : null}
+      </div>
     </div>
   );
 }

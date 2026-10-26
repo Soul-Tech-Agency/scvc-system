@@ -1,0 +1,137 @@
+import { configure, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { components } from "@/lib/api/schema";
+import { seriousAxeViolations } from "@/test/axe";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation } from "@/test/navigation";
+import { renderInCompany, restrictedTo } from "@/test/render";
+
+import { JOAO, OBSERVATION_ID, TASK_ID, aTask, anObservation } from "../test/factories";
+import { NOT_FOUND, errorJson, serveMe } from "../test/helpers";
+import { ObservationPage, placeText } from "./observation-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+type ObservationData = components["schemas"]["ObservationData"];
+
+function serveObservation(observation: ObservationData) {
+  server.use(http.get("/observations/{id}", ({ response }) => response(200).json({ data: observation })));
+}
+
+const severe = anObservation({
+  situation: "severe",
+  text: "Escada do silo 2 solta\nperto da porta",
+  opened_task: { id: TASK_ID, number: 13, title: "Fixar a escada", status: "to_do", situation: "on_schedule", deadline: "2026-10-18", responsibles: [JOAO] },
+});
+
+beforeEach(() => {
+  resetNavigation();
+  serveMe();
+});
+
+describe("ObservationPage", () => {
+  it("joins the place parts that exist", () => {
+    expect(placeText(anObservation())).toBe("Silos e Armazenagem · Moega · telhado");
+    expect(placeText(anObservation({ sector: null, point: null }))).toBe("");
+  });
+
+  it("shows the observation and the task it opened (AC-17)", async () => {
+    serveObservation(severe);
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Observação de 17/10/2026" })).toBeInTheDocument();
+    expect(screen.getByText("Grave")).toBeInTheDocument();
+    expect(screen.getByText("Silos e Armazenagem · Moega · telhado")).toBeInTheDocument();
+    expect(screen.getByText("Vistoria")).toBeInTheDocument();
+    expect(screen.getByText("Ana Souza")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Tarefa aberta" })).toBeInTheDocument();
+    expect(screen.getByText("nº 13 · Fixar a escada")).toBeInTheDocument();
+    expect(screen.getByText("A fazer")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver tarefa" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
+    expect(screen.getByRole("link", { name: "Editar" })).toHaveAttribute("href", `/tarefas/observacoes/${OBSERVATION_ID}/editar`);
+    expect(screen.getByText("Mudar a situação desta observação não muda a tarefa.")).toBeInTheDocument();
+    expect(screen.queryByText("Esta observação é grave e ainda não abriu uma tarefa.")).not.toBeInTheDocument();
+  });
+
+  it("does not offer the daily report until it exists", async () => {
+    const user = userEvent.setup();
+    serveObservation(severe);
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    await user.click(await screen.findByRole("button", { name: "Mais ações" }));
+    expect(await screen.findByRole("menuitem", { name: "Ver histórico" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Ver no relatório do dia" })).not.toBeInTheDocument();
+  });
+
+  it("warns about a grave observation with no task and lets an editor open one", async () => {
+    serveObservation(anObservation({ situation: "severe", opened_task: null }));
+    const { unmount } = renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    expect(await screen.findByText("Esta observação é grave e ainda não abriu uma tarefa.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Abrir tarefa" })).toHaveAttribute("href", `/tarefas/observacoes/${OBSERVATION_ID}/editar#tarefa`);
+    unmount();
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo("observation:read") });
+    expect(await screen.findByText("Esta observação é grave e ainda não abriu uma tarefa.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Abrir tarefa" })).not.toBeInTheDocument();
+  });
+
+  it("uses the task as the breadcrumb's parent for who cannot read the observations list", async () => {
+    serveObservation(anObservation({ record_of: { kind: "task", id: TASK_ID } }));
+    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json({ data: aTask() })));
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo() });
+    const trail = await screen.findByRole("navigation", { name: /trilha|breadcrumb|navegação/i });
+    expect(await within(trail).findByRole("link", { name: "Tarefa nº 12" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
+    expect(within(trail).queryByRole("link", { name: "Observações" })).not.toBeInTheDocument();
+  });
+
+  it("shows the API's message with Tentar de novo on a failure", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    server.use(
+      http.get("/observations/{id}", ({ response }) =>
+        fail ? (response(500).json(errorJson("internal", "Erro no servidor.")) as never) : response(200).json({ data: severe }),
+      ),
+    );
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    expect(await screen.findByText("Erro no servidor.")).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Observação de 17/10/2026" })).toBeInTheDocument();
+  });
+
+  it("names the task it was recorded on", async () => {
+    serveObservation(anObservation({ record_of: { kind: "task", id: TASK_ID } }));
+    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json({ data: aTask() })));
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    expect(await screen.findByRole("link", { name: "Tarefa nº 12" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
+  });
+
+  it("hides editing and the task link from a reader", async () => {
+    serveObservation(severe);
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo("observation:read") });
+    await screen.findByText("nº 13 · Fixar a escada");
+    expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver tarefa" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Mudar a situação desta observação não muda a tarefa.")).not.toBeInTheDocument();
+  });
+
+  it("shows not found and forbidden", async () => {
+    server.use(http.get("/observations/{id}", ({ response }) => response(404).json(NOT_FOUND)));
+    const { unmount } = renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    expect(await screen.findByText("Registro não encontrado")).toBeInTheDocument();
+    unmount();
+    server.use(http.get("/observations/{id}", ({ response }) => response(403).json(errorJson("forbidden", "Você não tem permissão para esta ação."))));
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();
+  });
+
+  it("has no serious accessibility violations", async () => {
+    serveObservation(severe);
+    const { container } = renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    await screen.findByText("nº 13 · Fixar a escada");
+    expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+});

@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::adapters::{
     InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
-    PartyPartnerDirectory, PartyRecipientDirectory, WeighingTicketDirectory,
+    PartyMemberDirectory, PartyPartnerDirectory, PartyRecipientDirectory, WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
@@ -147,6 +147,8 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     fiscal::migrate(pool).await?;
     tasks::migrate(pool).await?;
     staff::migrate(pool).await?;
+    procurement::migrate(pool).await?;
+    drying::migrate(pool).await?;
     data_export::migrate(pool).await?;
     Ok(())
 }
@@ -178,10 +180,16 @@ fn subscribers(
         Arc::new(InventoryHarvestCatalog::new(pool.clone())),
         Arc::new(WeighingTicketDirectory::new(pool.clone())),
         Arc::new(InventoryStockDirectory::new(pool.clone())),
+        Arc::new(PartyMemberDirectory::new(pool.clone())),
     ));
     subscribers.extend(fiscal::subscribers(pool.clone()));
-    subscribers.extend(tasks::subscribers(pool.clone()));
+    subscribers.extend(tasks::subscribers(
+        pool.clone(),
+        gateways.file_storage.clone(),
+    ));
     subscribers.extend(staff::subscribers(pool.clone()));
+    subscribers.extend(procurement::subscribers(pool.clone()));
+    subscribers.extend(drying::subscribers(pool.clone()));
     subscribers.extend(data_export::subscribers(
         pool.clone(),
         gateways.file_storage.clone(),

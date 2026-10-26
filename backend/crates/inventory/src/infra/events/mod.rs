@@ -1,4 +1,5 @@
 mod company_purged;
+mod harvest_closed;
 mod input_purchase_registered;
 mod purchase_registered;
 mod ticket_stock_requested;
@@ -13,6 +14,7 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::company_stock::purge::PurgeCompanyStockUseCase;
 use crate::application::usecases::movement::Outcome;
 use crate::application::usecases::movement::post_ticket_stock::PostTicketStockUseCase;
+use crate::application::usecases::movement::register_harvest_surplus::RegisterHarvestSurplusUseCase;
 use crate::application::usecases::movement::register_input_purchase_entries::RegisterInputPurchaseEntriesUseCase;
 use crate::application::usecases::movement::register_purchase_transfer::RegisterPurchaseTransferUseCase;
 use crate::application::usecases::movement::reverse_ticket_stock::ReverseTicketStockUseCase;
@@ -22,6 +24,7 @@ use crate::infra::database::movement_repository::PgMovementRepository;
 use crate::infra::database::product_repository::PgProductRepository;
 use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
 use company_purged::CompanyPurgedSubscriber;
+use harvest_closed::HarvestClosedSubscriber;
 use input_purchase_registered::InputPurchaseRegisteredSubscriber;
 use purchase_registered::PurchaseRegisteredSubscriber;
 use ticket_stock_requested::TicketStockRequestedSubscriber;
@@ -63,7 +66,15 @@ pub fn subscribers(
             RegisterInputPurchaseEntriesUseCase::new(movements.clone(), products.clone()),
         )),
         Arc::new(PurchaseRegisteredSubscriber::new(
-            RegisterPurchaseTransferUseCase::new(movements, products, harvests, partners),
+            RegisterPurchaseTransferUseCase::new(
+                movements.clone(),
+                products.clone(),
+                harvests.clone(),
+                partners,
+            ),
+        )),
+        Arc::new(HarvestClosedSubscriber::new(
+            RegisterHarvestSurplusUseCase::new(movements, products, harvests),
         )),
         Arc::new(CompanyPurgedSubscriber::new(PurgeCompanyStockUseCase::new(
             company_stock,
@@ -101,6 +112,7 @@ mod tests {
                     "InputPurchaseRegistered"
                 ),
                 ("inventory.PurchaseRegistered", "PurchaseRegistered"),
+                ("inventory.HarvestClosed", "HarvestClosed"),
                 ("inventory.CompanyPurged", "CompanyPurged"),
             ]
         );
