@@ -16,6 +16,7 @@ Backend:
 - #38 secagem (custo por saca e caderno do secador), consultas do financeiro, #40 compras fatia 1 ligadas ao app: 055f301
 - #21 fatia 2 (saldo por dono) e #31 painel de capacidade de recebimento: 5b7b92a
 - #33 armazenamento de fotos e vídeos (infra compartilhada): ed268f1
+- #32 fechar safra, fatias 1 e 2 (backend, 06:20): fdfb7ec
 
 Telas:
 - #43/#28/#29 número do contrato, corretor, padrões de classificação: c757e7d
@@ -33,7 +34,7 @@ Docs e registro: 4fd5da1, d3fbbcf (backlog acertado com o código), `docs/delive
 ## Progresso até o próximo marco (fechar a terceira rodada)
 - 18 itens prontos para construir no começo da noite (#21, #26–#29, #31–#40, #43, #45, #46).
 - 15 completos, com backend e telas: #21, #26, #27, #28, #29, #31, #33 (infra), #34, #36 fatia 1, #35 fatias 1–2, #37, #38 fatias 1–2, #40 fatia 1, #43, #45, #46. Avançaram durante a noite: todos esses, menos #26–#29 e #43, que já estavam prontos (o #26 estava pronto desde 17/10 e o backlog não mostrava).
-- Faltam: #32 fechar safra (backend aprovado, integração rodando agora, telas depois); #39 talhões (fatia 1 aprovada, espera você); #35 fatia 3 fotos e vídeos (backend em construção).
+- Faltam: #32 fechar safra (backend no build/first-round desde 06:20; telas a fazer); #39 talhões (fatia 1 aprovada, espera você); #35 fatia 3 fotos e vídeos (backend em construção).
 
 ## Decisões PROVISÓRIAS (todas em `docs/delivery/decisions.md`)
 - Fila única de compilação Rust (`.maestri/cargo-q.sh`) e vitest com 2 workers: a máquina estava sobrecarregada.
