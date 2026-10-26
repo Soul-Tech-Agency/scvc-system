@@ -6572,6 +6572,1606 @@
         ]
       }
     },
+    "/employees": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "active"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EmploymentKindData"
+            }
+          },
+          {
+            "name": "partner_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's employees not removed, by `admitted_on` (newest first), then `id`; `status` is `active` (the default), `terminated`, or `all`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page, `status`, or `kind` (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterEmployeeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The employee, `active`; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:create`, or `time_punch:update` with a `user_id` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner in the company, or removed, or a `user_id` that is no account (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The person is already an active employee (`employee_exists`), the account is linked to another employee (`employee_account_in_use`), or one was registered at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`; the records of one person never overlap)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employees/me": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_get_own",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current employee linked to the logged-in account in the active company; no permission needed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The account isn't linked to a current employee of the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/employees/me/time-punches": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_punch_list_own",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-31"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's own punches, as `GET /time-punches`; no permission needed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimePunchListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The caller isn't a current employee of the company (`not_an_employee`), or an invalid page or period (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/employees/me/time-sheets/{month}": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_sheet_get_own",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-mm`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-10"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's own monthly sheet, as `GET /employees/{id}/time-sheets/{month}`; no permission needed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSheetBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The caller isn't a current employee of the company (`not_an_employee`), or a month not in `yyyy-mm` (`invalid`, with `field` `month`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The employee",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed; also to an employee without `employee:read` (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The employee, removed; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The employee was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The employee has punches (`employee_has_records`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), and the `version` read; any other field, `kind` included, answers 400",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEmployeeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The employee with the changes; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:update`, or `time_punch:update` when `user_id` links, changes, or unlinks the account (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed, or a `user_id` that is no account (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), or another `version` (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`; the records of one person never overlap)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/purge": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_purge",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The employee as he was before being deleted for good, removed or not",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner purges (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A punch arrived at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The employee has punches (`employee_has_records`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/terminate": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_terminate",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminateEmployeeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The employee with `terminated_on`; his linked `user_id` stays, for the screen to offer removing the member; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The employee was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A date missing, before the admission, before the last valid punch, or on or after the admission of the person's next record (`invalid`, with `field` `terminated_on`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/time-punches": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_punch_add",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPunchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The punch added by the manager, to the minute, with its `add` adjustment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimePunchBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A month was closed or the employee changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It touches a closed month (`month_closed`), or invalid data (`invalid`, with `field`: `punched_at`, `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/time-sheets/{month}": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_sheet_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-mm`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-10"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSheetBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed; also to an employee without `time_punch:read` (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A month not in `yyyy-mm` (`invalid`, with `field` `month`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/time-sheets/{month}/close": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_sheet_close",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-mm`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-10"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseTimeSheetBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The closing: the month's punches no longer change until it is reopened",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosingBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The month is already closed (`month_already_closed`), or was closed or punched at the same time (`conflict`); close again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The month hasn't ended (`month_not_ended`), or invalid data (`invalid`, with `field`: `month`, `signed_on`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/time-sheets/{month}/reopen": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_sheet_reopen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-mm`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-10"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenTimeSheetBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The closing, reopened with who, when, and why; the month can be adjusted and closed again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosingBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or the month isn't closed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The month was reopened at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`: `month`, `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/finance/reports/categories": {
       "get": {
         "tags": [
@@ -23296,7 +24896,7 @@
         },
         "responses": {
           "200": {
-            "description": "The scale already sent this ticket with the same data (as first sent, or as it is now after a correction): the ticket as it is now, unchanged",
+            "description": "The scale already sent this ticket: with the same data (as first sent, as last sent, or as it is now after a correction), the ticket as it is now, unchanged; with other data, the ticket updated with them, with a correction without a user (\"Corrigido pela balança\"), and checked for the stock again",
             "content": {
               "application/json": {
                 "schema": {
@@ -23356,7 +24956,7 @@
             }
           },
           "409": {
-            "description": "The scale already sent this `external_id` with other data, or the ticket was removed (`ticket_conflict`); or a write at the same time (`conflict`)",
+            "description": "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); or a write at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23366,7 +24966,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places)",
+            "description": "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places), also on a resend, which then changes nothing",
             "content": {
               "application/json": {
                 "schema": {
@@ -24055,6 +25655,566 @@
           },
           "422": {
             "description": "The ticket is not `posted` (`ticket_not_posted`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/time-punches": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_punch_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "employee_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-31"
+          },
+          {
+            "name": "adjusted",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's punches, disregarded included, by `punched_at`, then `id`, each with its adjustments; `from` and `to` are Brasília dates; `adjusted` filters the punches added or changed by a manager; `meta.server_time` is the server's time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimePunchListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page, or `to` before `from` (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_punch_register_own",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The punch, at the server's time, and its place in the pairs right after it was saved (`entrada` or `saida`); no permission needed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredPunchBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The employee was removed, or one of his months was closed, at the same time (`conflict`); punch again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The caller isn't a current employee of the company (`not_an_employee`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/time-punches/{id}": {
+      "patch": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_punch_change",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The punch's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The new time (to the minute), the reason, and optionally the `version` read; any other field answers 400",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePunchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The punch at its new time, with its `change` adjustment keeping the original",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimePunchBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such punch in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another `version`, or a month closed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The punch was disregarded (`punch_disregarded`), it touches a closed month (`month_closed`), or invalid data (`invalid`, with `field`: `punched_at`, `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/time-punches/{id}/disregard": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_punch_disregard",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The punch's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisregardPunchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The punch, disregarded: it stays visible and leaves the pairs and hours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimePunchBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such punch in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The punch changed or a month was closed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Already disregarded (`punch_disregarded`), it touches a closed month (`month_closed`), or no reason (`invalid`, with `field` `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/time-sheets/day": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_sheet_day",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-16"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (registered employees always, diaristas only when they punched), and the days of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, newest first; not paginated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSheetDayBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed date (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -26644,6 +28804,26 @@
           "anonymous"
         ]
       },
+      "AddPunchBody": {
+        "type": "object",
+        "properties": {
+          "punched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-10-16T17:30:00-03:00"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Esqueceu de bater a saída"
+          }
+        }
+      },
       "AddressBody": {
         "type": "object",
         "required": [
@@ -26693,11 +28873,73 @@
         },
         "additionalProperties": false
       },
+      "AdjustmentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "before",
+          "after",
+          "reason",
+          "adjusted_by",
+          "adjusted_by_name",
+          "created_at"
+        ],
+        "properties": {
+          "adjusted_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "adjusted_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AdjustmentKindData"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "AdjustmentDirectionData": {
         "type": "string",
         "enum": [
           "increase",
           "decrease"
+        ]
+      },
+      "AdjustmentKindData": {
+        "type": "string",
+        "enum": [
+          "add",
+          "change",
+          "disregard"
         ]
       },
       "AreaBody": {
@@ -27205,6 +29447,32 @@
           }
         }
       },
+      "ChangePunchBody": {
+        "type": "object",
+        "properties": {
+          "punched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "ChangeRecordBody": {
         "type": "object",
         "required": [
@@ -27347,6 +29615,112 @@
           "email",
           "whatsapp"
         ]
+      },
+      "CheckReasonData": {
+        "type": "string",
+        "enum": [
+          "long_pair",
+          "incomplete"
+        ]
+      },
+      "CloseTimeSheetBody": {
+        "type": "object",
+        "properties": {
+          "signed_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-11-03"
+          }
+        }
+      },
+      "ClosingBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ClosingData"
+          }
+        }
+      },
+      "ClosingData": {
+        "type": "object",
+        "required": [
+          "id",
+          "employee_id",
+          "month",
+          "signed_on",
+          "closed_by",
+          "closed_by_name",
+          "created_at",
+          "reopened_at",
+          "reopened_by",
+          "reopened_by_name",
+          "reopen_reason"
+        ],
+        "properties": {
+          "closed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-10"
+          },
+          "reopen_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reopened_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reopened_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reopened_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signed_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
       },
       "CodeRequestedBody": {
         "type": "object",
@@ -28641,6 +31015,80 @@
           }
         }
       },
+      "DayEmployeeData": {
+        "type": "object",
+        "required": [
+          "employee_id",
+          "employee_name",
+          "kind",
+          "pairs",
+          "disregarded",
+          "minutes"
+        ],
+        "properties": {
+          "disregarded": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DisregardedPunchData"
+            }
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "José da Silva"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EmploymentKindData"
+          },
+          "minutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PairData"
+            }
+          }
+        }
+      },
+      "DayToCheckData": {
+        "type": "object",
+        "required": [
+          "employee_id",
+          "employee_name",
+          "date",
+          "reasons"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckReasonData"
+            }
+          }
+        }
+      },
       "DeliveryCommissionData": {
         "type": "object",
         "required": [
@@ -28777,6 +31225,184 @@
           }
         },
         "additionalProperties": false
+      },
+      "DisregardPunchBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marcação em duplicidade"
+          }
+        }
+      },
+      "DisregardedPunchData": {
+        "type": "object",
+        "required": [
+          "punch_id",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "punch_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EmployeeBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EmployeeData"
+          }
+        }
+      },
+      "EmployeeData": {
+        "type": "object",
+        "required": [
+          "id",
+          "partner_id",
+          "partner_name",
+          "partner_document",
+          "kind",
+          "job_title",
+          "admitted_on",
+          "terminated_on",
+          "status",
+          "user_id",
+          "user_phone",
+          "user_is_member",
+          "notes",
+          "version",
+          "created_at",
+          "deleted_at"
+        ],
+        "properties": {
+          "admitted_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_title": {
+            "type": "string",
+            "example": "Operador de secador"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EmploymentKindData"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partner_document": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "José da Silva"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EmploymentStatusData"
+          },
+          "terminated_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "user_is_member": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "user_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "14999999999"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "EmployeeListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "EmploymentKindData": {
+        "type": "string",
+        "enum": [
+          "registered",
+          "day_laborer"
+        ]
+      },
+      "EmploymentStatusData": {
+        "type": "string",
+        "enum": [
+          "active",
+          "terminated"
+        ]
       },
       "EndedSessionsBody": {
         "type": "object",
@@ -30809,6 +33435,45 @@
           }
         }
       },
+      "PairData": {
+        "type": "object",
+        "required": [
+          "entrada",
+          "saida",
+          "minutes",
+          "long",
+          "in_progress",
+          "incomplete"
+        ],
+        "properties": {
+          "entrada": {
+            "$ref": "#/components/schemas/PunchMarkData"
+          },
+          "in_progress": {
+            "type": "boolean"
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "long": {
+            "type": "boolean"
+          },
+          "minutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "saida": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PunchMarkData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ParticipantAliasBody": {
         "type": "object",
         "required": [
@@ -32018,6 +34683,70 @@
           }
         }
       },
+      "PunchMarkData": {
+        "type": "object",
+        "required": [
+          "punch_id",
+          "at",
+          "adjusted"
+        ],
+        "properties": {
+          "adjusted": {
+            "type": "boolean"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "punch_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PunchOriginData": {
+        "type": "string",
+        "enum": [
+          "employee",
+          "manager"
+        ]
+      },
+      "PunchPageMeta": {
+        "type": "object",
+        "required": [
+          "page",
+          "per_page",
+          "total",
+          "server_time"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "server_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PunchRoleData": {
+        "type": "string",
+        "enum": [
+          "entrada",
+          "saida"
+        ]
+      },
       "PurchaseBody": {
         "type": "object",
         "required": [
@@ -32828,6 +35557,56 @@
           },
           "sale_contract_id": {
             "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RegisterEmployeeBody": {
+        "type": "object",
+        "required": [
+          "partner_id"
+        ],
+        "properties": {
+          "admitted_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2024-03-01"
+          },
+          "job_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Operador de secador"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EmploymentKindData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           }
         }
@@ -33874,6 +36653,38 @@
           }
         }
       },
+      "RegisteredPunchBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RegisteredPunchData"
+          }
+        }
+      },
+      "RegisteredPunchData": {
+        "type": "object",
+        "required": [
+          "id",
+          "punched_at",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "punched_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "role": {
+            "$ref": "#/components/schemas/PunchRoleData"
+          }
+        }
+      },
       "RemovedContractLinkBody": {
         "type": "object",
         "required": [
@@ -33925,6 +36736,18 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/TitleData"
+          }
+        }
+      },
+      "ReopenTimeSheetBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Faltou a saída do dia 16"
           }
         }
       },
@@ -34818,6 +37641,18 @@
           }
         }
       },
+      "ServerMeta": {
+        "type": "object",
+        "required": [
+          "server_time"
+        ],
+        "properties": {
+          "server_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "SessionBody": {
         "type": "object",
         "required": [
@@ -35042,6 +37877,41 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "SheetDayData": {
+        "type": "object",
+        "required": [
+          "date",
+          "pairs",
+          "disregarded",
+          "minutes",
+          "incomplete"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "disregarded": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DisregardedPunchData"
+            }
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "minutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pairs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PairData"
+            }
           }
         }
       },
@@ -35645,6 +38515,19 @@
           }
         }
       },
+      "TerminateEmployeeBody": {
+        "type": "object",
+        "properties": {
+          "terminated_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-09-30"
+          }
+        }
+      },
       "TicketBody": {
         "type": "object",
         "required": [
@@ -35684,7 +38567,10 @@
             "example": "Placa digitada errada"
           },
           "user_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "user_name": {
@@ -36093,6 +38979,229 @@
               "null"
             ],
             "example": "kilogram"
+          }
+        }
+      },
+      "TimePunchBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TimePunchData"
+          }
+        }
+      },
+      "TimePunchData": {
+        "type": "object",
+        "required": [
+          "id",
+          "employee_id",
+          "punched_at",
+          "origin",
+          "disregarded",
+          "adjusted",
+          "adjustments",
+          "version",
+          "created_at"
+        ],
+        "properties": {
+          "adjusted": {
+            "type": "boolean"
+          },
+          "adjustments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdjustmentData"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "disregarded": {
+            "type": "boolean"
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/PunchOriginData"
+          },
+          "punched_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "TimePunchListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimePunchData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PunchPageMeta"
+          }
+        }
+      },
+      "TimeSheetBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TimeSheetData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ServerMeta"
+          }
+        }
+      },
+      "TimeSheetData": {
+        "type": "object",
+        "required": [
+          "employee_id",
+          "month",
+          "company_name",
+          "company_document",
+          "employee_name",
+          "employee_document",
+          "employee_kind",
+          "job_title",
+          "admitted_on",
+          "days",
+          "total_minutes",
+          "days_with_punches",
+          "closing"
+        ],
+        "properties": {
+          "admitted_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "closing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClosingData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "company_document": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "company_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetDayData"
+            }
+          },
+          "days_with_punches": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "employee_document": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee_kind": {
+            "$ref": "#/components/schemas/EmploymentKindData"
+          },
+          "employee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "José da Silva"
+          },
+          "job_title": {
+            "type": "string"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-10"
+          },
+          "total_minutes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "TimeSheetDayBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TimeSheetDayData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ServerMeta"
+          }
+        }
+      },
+      "TimeSheetDayData": {
+        "type": "object",
+        "required": [
+          "date",
+          "employees",
+          "days_to_check"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "days_to_check": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayToCheckData"
+            }
+          },
+          "employees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayEmployeeData"
+            }
           }
         }
       },
@@ -36951,6 +40060,52 @@
         "type": "object",
         "properties": {
           "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateEmployeeBody": {
+        "type": "object",
+        "properties": {
+          "admitted_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "job_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "terminated_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "version": {
             "type": [
               "integer",
               "null"
@@ -38561,6 +41716,10 @@
     {
       "name": "tasks",
       "description": "Areas, sectors, tasks, observations, and the day's inspection report"
+    },
+    {
+      "name": "staff",
+      "description": "Employees, their time punches, the monthly time sheet, and closed months"
     },
     {
       "name": "data_export",

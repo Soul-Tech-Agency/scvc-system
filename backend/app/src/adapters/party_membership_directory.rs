@@ -68,6 +68,42 @@ impl weighing::MembershipDirectory for PartyMembershipDirectory {
     }
 }
 
+#[async_trait]
+impl staff::MembershipDirectory for PartyMembershipDirectory {
+    async fn is_member(&self, company_id: Uuid, user_id: Uuid) -> Result<bool, UseCaseError> {
+        Ok(party::find_membership(&self.pool, company_id, user_id)
+            .await?
+            .is_some())
+    }
+
+    async fn phones(
+        &self,
+        company_id: Uuid,
+        user_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        if user_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(party::find_member_contacts(&self.pool, company_id)
+            .await?
+            .into_iter()
+            .filter(|member| user_ids.contains(&member.user_id))
+            .map(|member| (member.user_id, member.phone.as_str().to_string()))
+            .collect())
+    }
+
+    async fn user_names(&self, user_ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        if user_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(party::find_user_contacts(&self.pool, user_ids)
+            .await?
+            .into_iter()
+            .map(|user| (user.user_id, user.name))
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use inventory::MembershipDirectory;
@@ -174,6 +210,60 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[sqlx::test]
+    async fn staff_gets_membership_and_phones_of_the_company_it_receives_and_names_only(
+        pool: PgPool,
+    ) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let bruno = sign_up(&pool, "bruno@example.com", "+5514988888888", "39053344705").await;
+        let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, carla, "11.444.777/0001-61").await;
+        add_member(&pool, ana, company_id, "bruno@example.com", &[]).await;
+        let directory = PartyMembershipDirectory::new(pool);
+
+        assert!(
+            staff::MembershipDirectory::is_member(&directory, company_id, bruno)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !staff::MembershipDirectory::is_member(&directory, company_id, carla)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !staff::MembershipDirectory::is_member(&directory, other_company, bruno)
+                .await
+                .unwrap()
+        );
+        let phones =
+            staff::MembershipDirectory::phones(&directory, company_id, &[ana, bruno, carla])
+                .await
+                .unwrap();
+        assert_eq!(
+            phones,
+            HashMap::from([
+                (ana, "+5514999999999".to_string()),
+                (bruno, "+5514988888888".to_string()),
+            ])
+        );
+        assert!(
+            staff::MembershipDirectory::phones(&directory, other_company, &[ana, bruno])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let names = staff::MembershipDirectory::user_names(&directory, &[bruno, carla])
+            .await
+            .unwrap();
+        assert_eq!(
+            names,
+            HashMap::from([(bruno, "Pessoa".to_string()), (carla, "Pessoa".to_string())])
         );
     }
 }

@@ -111,6 +111,7 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .chain(finance::PERMISSIONS)
         .chain(fiscal::PERMISSIONS)
         .chain(tasks::PERMISSIONS)
+        .chain(staff::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
         .copied()
         .collect()
@@ -155,14 +156,14 @@ fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
                 partners.clone(),
                 products.clone(),
                 harvests.clone(),
-                memberships,
+                memberships.clone(),
             ),
             weighing::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
             finance::router(
                 pool.clone(),
-                partners,
+                partners.clone(),
                 products,
                 harvests,
                 Arc::new(WeighingTicketDirectory::new(pool.clone())),
@@ -176,6 +177,15 @@ fn api_routes(pool: PgPool, config: &Config, gateways: &Gateways) -> Router {
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
             ),
             tasks::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            staff::router(
+                pool.clone(),
+                partners.clone(),
+                memberships.clone(),
+                Arc::new(PartyCompanyDirectory::new(pool.clone())),
+            ),
+            staff::COMPANY_KINDS,
         ))
         .merge(data_export::router(
             pool.clone(),
@@ -745,6 +755,7 @@ mod tests {
                 + finance::PERMISSIONS.len()
                 + fiscal::PERMISSIONS.len()
                 + tasks::PERMISSIONS.len()
+                + staff::PERMISSIONS.len()
                 + data_export::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
@@ -806,6 +817,7 @@ mod tests {
             finance::migrate(&pool).await.unwrap();
             fiscal::migrate(&pool).await.unwrap();
             tasks::migrate(&pool).await.unwrap();
+            staff::migrate(&pool).await.unwrap();
             data_export::migrate(&pool).await.unwrap();
             let config = config(Environment::Production);
             let gateways = gateways();
@@ -2626,7 +2638,7 @@ mod tests {
         let tables: Vec<String> = sqlx::query_scalar(
             "SELECT table_schema || '.' || table_name FROM information_schema.columns
              WHERE column_name = 'company_id'
-               AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks')
+               AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks', 'staff')
              ORDER BY 1",
         )
         .fetch_all(pool)
@@ -2693,6 +2705,36 @@ mod tests {
                 .await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
         }
+        let (status, _, worker) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "name": "Funcionário da Boa Safra",
+                    "phone": "(14) 98888-6666",
+                    "document": "123.456.789-09",
+                    "types": ["employee"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{worker}");
+        let (status, _, employee) = api
+            .call(
+                "POST",
+                "/employees",
+                Some(&token),
+                Some(&company),
+                Some(json!({
+                    "partner_id": worker["data"]["id"],
+                    "kind": "registered",
+                    "job_title": "Operador de secador",
+                    "admitted_on": "2026-01-05"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{employee}");
         let created = [
             (
                 "/products",
@@ -2748,6 +2790,7 @@ mod tests {
         );
         assert!(own_rows.iter().any(|(table, _)| table == "fiscal.profiles"));
         assert!(own_rows.iter().any(|(table, _)| table == "tasks.areas"));
+        assert!(own_rows.iter().any(|(table, _)| table == "staff.employees"));
 
         let (status, _, requested) = api
             .call(
@@ -2919,6 +2962,7 @@ mod tests {
                 "financeiro",
                 "fiscal",
                 "tarefas",
+                "funcionarios",
                 "auditoria",
                 "LEIA-ME.txt"
             ]
@@ -2931,6 +2975,7 @@ mod tests {
             "financeiro/contas.csv",
             "fiscal/perfil_fiscal.csv",
             "tarefas/areas.csv",
+            "funcionarios/funcionarios.csv",
         ] {
             assert!(entries.contains(&file.to_string()), "{file}");
         }
@@ -3784,7 +3829,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_scale_exists_only_for_grain_merchants_and_finance_and_tasks_for_both_kinds(
+    async fn the_scale_exists_only_for_grain_merchants_and_finance_tasks_and_staff_for_both_kinds(
         pool: PgPool,
     ) {
         let api = Running::start(pool).await;
@@ -3821,6 +3866,11 @@ mod tests {
         let (areas_of_farm, _, _) = api
             .call("GET", "/areas", Some(&token), Some(&farm), None)
             .await;
+        let (employees_of_farm, _, _) = api
+            .call("GET", "/employees", Some(&token), Some(&farm), None)
+            .await;
+        let (employees_of_anonymous, _, _) =
+            api.call("GET", "/employees", None, Some(&farm), None).await;
         let (areas_of_anonymous, _, _) = api.call("GET", "/areas", None, Some(&farm), None).await;
 
         assert_eq!(scales_of_merchant, StatusCode::OK);
@@ -3830,6 +3880,8 @@ mod tests {
         assert_eq!(areas_of_merchant, StatusCode::OK);
         assert_eq!(areas_of_farm, StatusCode::OK);
         assert_eq!(areas_of_anonymous, StatusCode::UNAUTHORIZED);
+        assert_eq!(employees_of_farm, StatusCode::OK);
+        assert_eq!(employees_of_anonymous, StatusCode::UNAUTHORIZED);
     }
 
     #[sqlx::test]

@@ -145,6 +145,7 @@ dependencies = [
  "serde_urlencoded",
  "shared_kernel",
  "sqlx",
+ "staff",
  "tasks",
  "thiserror",
  "tokio",

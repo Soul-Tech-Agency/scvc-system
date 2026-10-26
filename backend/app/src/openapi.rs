@@ -74,6 +74,7 @@ pub fn spec() -> utoipa::openapi::OpenApi {
     spec.merge(finance::ApiDoc::openapi());
     spec.merge(fiscal::ApiDoc::openapi());
     spec.merge(tasks::ApiDoc::openapi());
+    spec.merge(staff::ApiDoc::openapi());
     spec.merge(data_export::ApiDoc::openapi());
     document_the_timeout(&mut spec);
     spec
@@ -515,6 +516,7 @@ mod tests {
                 "fiscal",
                 "inventory",
                 "party",
+                "staff",
                 "tasks",
                 "weighing"
             ]
