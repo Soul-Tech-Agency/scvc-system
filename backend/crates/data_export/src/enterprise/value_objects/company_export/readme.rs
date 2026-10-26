@@ -31,6 +31,14 @@ const FOLDERS: &[(&str, &str)] = &[
         "os pedidos de compra com a loja escolhida, a aprovação, a compra, o cancelamento e a despesa, as suas cotações e a configuração de aprovação.",
     ),
     (
+        "tarefas",
+        "áreas, setores e os seus cuidadores, tarefas e os seus responsáveis, observações, rotinas e as suas execuções, os destinatários do relatório, e as fotos e os vídeos não removidos, em tarefas/fotos-e-videos/<aaaa-mm-dd>/<área>/<setor>/<ponto>/.",
+    ),
+    (
+        "funcionarios",
+        "os funcionários, as suas batidas de ponto e os ajustes das batidas, e os meses fechados.",
+    ),
+    (
         "secagem",
         "os itens do custo da secagem, os secadores, os silos, os turnos e as suas leituras.",
     ),
@@ -193,14 +201,23 @@ mod tests {
     }
 
     #[test]
-    fn lists_the_purchases_and_the_drying_folders_before_the_audit() {
-        let text = readme(&["auditoria", "secagem", "compras_internas", "fiscal"])
-            .text()
-            .to_string();
+    fn lists_the_purchases_tasks_staff_and_drying_folders_before_the_audit() {
+        let text = readme(&[
+            "auditoria",
+            "secagem",
+            "funcionarios",
+            "tarefas",
+            "compras_internas",
+            "fiscal",
+        ])
+        .text()
+        .to_string();
 
         let positions: Vec<usize> = [
             "fiscal/: ",
             "compras_internas/: os pedidos de compra",
+            "tarefas/: áreas, setores",
+            "funcionarios/: os funcionários, as suas batidas de ponto",
             "secagem/: os itens do custo da secagem",
             "auditoria/: ",
         ]
