@@ -1469,6 +1469,7 @@ mod purge_and_defaults {
     use crate::enterprise::entities::account::BankDetails;
     use crate::enterprise::entities::board_price::BoardPrice;
     use crate::enterprise::entities::contract_link::ContractLink;
+    use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentDraft};
     use crate::enterprise::entities::freight::{Freight, FreightPayment, FreightTermsDraft};
     use crate::enterprise::entities::input_purchase::{
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
@@ -1483,14 +1484,16 @@ mod purge_and_defaults {
     use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
     use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
+    use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
     use crate::enterprise::value_objects::freight_method::FreightMethod;
     use crate::enterprise::value_objects::freight_terms::FreightTerms;
+    use crate::enterprise::value_objects::paid_days::PaidDays;
     use crate::enterprise::value_objects::system_category::SystemCategory;
     use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 32] = [
+    const TABLES: [&str; 33] = [
         "brokerages",
         "commissions",
         "withholding_taxes",
@@ -1518,6 +1521,7 @@ mod purge_and_defaults {
         "withdrawal_charges",
         "input_purchases",
         "input_purchase_items",
+        "employee_payments",
         "freights",
         "freight_payments",
         "quality_standard_items",
@@ -1917,6 +1921,37 @@ mod purge_and_defaults {
         });
         changes.withholding_taxes.push(Stored::New(funrural));
         changes.purchases.push(Stored::New(withheld));
+
+        let employee_payment = EmployeePayment::new(EmployeePaymentDraft {
+            company_id,
+            employee_id: Uuid::now_v7(),
+            kind: EmployeePaymentKind::DailyWage,
+            reference_month: date("2026-09-01"),
+            amount: 45_000,
+            days: Some(PaidDays::from_half_days(9).unwrap()),
+            due_on: date("2026-09-12"),
+            category_id: categories[6].id(),
+            notes: Some("Pago no balcão"),
+        })
+        .unwrap();
+        changes.titles.push(Stored::New(
+            Title::new(TitleDraft {
+                company_id,
+                kind: TitleKind::Payable,
+                partner_id: employee_payment.employee_id(),
+                description: &employee_payment.describe(),
+                category_id: employee_payment.category_id(),
+                origin: TitleOrigin::EmployeePayment(employee_payment.id()),
+                installments: vec![InstallmentDraft {
+                    due_on: employee_payment.due_on(),
+                    amount: employee_payment.amount(),
+                }],
+            })
+            .unwrap(),
+        ));
+        changes
+            .employee_payments
+            .push(Stored::New(employee_payment));
 
         pg.save(changes).await;
     }
@@ -5264,5 +5299,292 @@ mod brokerages {
                 .await
                 .unwrap();
         assert_eq!(commissions, 2);
+    }
+}
+
+mod employee_payments {
+    use chrono::NaiveDate;
+
+    use super::*;
+    use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentFilter;
+    use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentDraft};
+    use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+    use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
+    use crate::enterprise::value_objects::paid_days::PaidDays;
+
+    fn payment(
+        pg: &Pg,
+        category: &Category,
+        employee_id: Uuid,
+        kind: EmployeePaymentKind,
+        month: &str,
+        amount: i64,
+    ) -> EmployeePayment {
+        EmployeePayment::new(EmployeePaymentDraft {
+            company_id: pg.company_id(),
+            employee_id,
+            kind,
+            reference_month: date(month),
+            amount,
+            days: (kind == EmployeePaymentKind::DailyWage)
+                .then(|| PaidDays::from_half_days(9).unwrap()),
+            due_on: date("2026-10-05"),
+            category_id: category.id(),
+            notes: None,
+        })
+        .unwrap()
+    }
+
+    async fn store(pg: &Pg, payment: &EmployeePayment) {
+        let mut changes = pg.audited(payment.id());
+        changes.employee_payments.push(Stored::New(payment.clone()));
+        pg.save(changes).await;
+        let copy = payment.clone();
+        pg.kit
+            .store
+            .seed(|state| state.employee_payments.push(copy));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_payment_list_of_the_database_matches_the_fake_for_every_filter(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let category = pg.categories().await[6].clone();
+        let (jose, antonio) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut canceled = payment(
+            &pg,
+            &category,
+            jose,
+            EmployeePaymentKind::Advance,
+            "2026-09-01",
+            50_000,
+        );
+        canceled.cancel().unwrap();
+        for stored in [
+            payment(
+                &pg,
+                &category,
+                jose,
+                EmployeePaymentKind::Salary,
+                "2026-09-01",
+                250_000,
+            ),
+            payment(
+                &pg,
+                &category,
+                jose,
+                EmployeePaymentKind::Salary,
+                "2026-10-01",
+                260_000,
+            ),
+            payment(
+                &pg,
+                &category,
+                antonio,
+                EmployeePaymentKind::DailyWage,
+                "2026-09-01",
+                45_000,
+            ),
+            payment(
+                &pg,
+                &category,
+                antonio,
+                EmployeePaymentKind::DailyWage,
+                "2026-11-01",
+                30_000,
+            ),
+            canceled,
+        ] {
+            store(&pg, &stored).await;
+        }
+        let month = |text: &str| Some(date(text));
+        let page = PageRequest::new(Some(1), Some(2)).unwrap();
+        let mut checked = 0;
+        for employee_id in [None, Some(jose), Some(antonio)] {
+            for kind in [
+                None,
+                Some(EmployeePaymentKind::Salary),
+                Some(EmployeePaymentKind::DailyWage),
+            ] {
+                for status in [
+                    None,
+                    Some(EmployeePaymentStatus::Registered),
+                    Some(EmployeePaymentStatus::Canceled),
+                ] {
+                    for (from_month, to_month) in [
+                        (None, None),
+                        (month("2026-09-01"), month("2026-09-01")),
+                        (month("2026-10-01"), None),
+                        (None, month("2026-10-01")),
+                    ] {
+                        let filter = EmployeePaymentFilter {
+                            employee_id,
+                            kind,
+                            status,
+                            from_month,
+                            to_month,
+                        };
+                        for page in [PageRequest::new(None, None).unwrap(), page] {
+                            let real = pg
+                                .repositories
+                                .employee_payments
+                                .list(pg.company_id(), &filter, &page)
+                                .await
+                                .unwrap();
+                            let fake = pg
+                                .kit
+                                .repositories
+                                .employee_payments
+                                .list(pg.company_id(), &filter, &page)
+                                .await
+                                .unwrap();
+                            let ids = |items: &[EmployeePayment]| -> Vec<Uuid> {
+                                items.iter().map(EmployeePayment::id).collect()
+                            };
+                            assert_eq!(ids(&real.items), ids(&fake.items), "{filter:?}");
+                            assert_eq!(
+                                (real.total, real.amount),
+                                (fake.total, fake.amount),
+                                "{filter:?}"
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 216);
+        let all = pg
+            .repositories
+            .employee_payments
+            .list(
+                pg.company_id(),
+                &EmployeePaymentFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(all.total, 5);
+        assert_eq!(all.amount, 585_000);
+        assert_eq!(
+            all.items
+                .iter()
+                .map(EmployeePayment::reference_month)
+                .collect::<Vec<NaiveDate>>()[0],
+            date("2026-11-01")
+        );
+        let other_company = pg
+            .repositories
+            .employee_payments
+            .list(
+                Uuid::now_v7(),
+                &EmployeePaymentFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(other_company.total, 0);
+
+        let real = pg
+            .repositories
+            .employee_payments
+            .registered_between(pg.company_id(), date("2026-09-01"), date("2026-10-01"))
+            .await
+            .unwrap();
+        let fake = pg
+            .kit
+            .repositories
+            .employee_payments
+            .registered_between(pg.company_id(), date("2026-09-01"), date("2026-10-01"))
+            .await
+            .unwrap();
+        let mut real: Vec<Uuid> = real.iter().map(EmployeePayment::id).collect();
+        let mut fake: Vec<Uuid> = fake.iter().map(EmployeePayment::id).collect();
+        real.sort();
+        fake.sort();
+        assert_eq!(real, fake);
+        assert_eq!(real.len(), 3);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_payment_reads_back_as_it_was_written_and_the_database_keeps_days_to_daily_wages(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let category = pg.categories().await[6].clone();
+        let daily = payment(
+            &pg,
+            &category,
+            Uuid::now_v7(),
+            EmployeePaymentKind::DailyWage,
+            "2026-09-01",
+            45_000,
+        );
+        store(&pg, &daily).await;
+
+        let found = pg
+            .repositories
+            .employee_payments
+            .find(pg.company_id(), daily.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.days(), daily.days());
+        assert_eq!(found.kind(), EmployeePaymentKind::DailyWage);
+        assert_eq!(found.reference_month(), date("2026-09-01"));
+        assert!(
+            pg.repositories
+                .employee_payments
+                .find(Uuid::now_v7(), daily.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        for (kind, half_days, month) in [
+            ("salary", Some(4_i16), "2026-09-01"),
+            ("daily_wage", None, "2026-09-01"),
+            ("daily_wage", Some(63), "2026-09-01"),
+            ("salary", None, "2026-09-15"),
+        ] {
+            let inserted = sqlx::query(
+                "INSERT INTO finance.employee_payments
+                   (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
+                    category_id, status, created_at)
+                 VALUES ($1, $2, $3, $4, $5::date, 100, $6, '2026-10-05', $7, 'registered', now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(pg.company_id())
+            .bind(Uuid::now_v7())
+            .bind(kind)
+            .bind(month)
+            .bind(half_days)
+            .bind(category.id())
+            .execute(&pool)
+            .await;
+            assert!(inserted.is_err(), "{kind} {half_days:?} {month}");
+        }
+
+        let title = Title::new(TitleDraft {
+            company_id: pg.company_id(),
+            kind: TitleKind::Payable,
+            partner_id: daily.employee_id(),
+            description: &daily.describe(),
+            category_id: category.id(),
+            origin: TitleOrigin::EmployeePayment(daily.id()),
+            installments: vec![InstallmentDraft {
+                due_on: daily.due_on(),
+                amount: daily.amount(),
+            }],
+        })
+        .unwrap();
+        pg.save_title(&title).await;
+        let origins = pg
+            .repositories
+            .titles
+            .by_origins(pg.company_id(), &[TitleOrigin::EmployeePayment(daily.id())])
+            .await
+            .unwrap();
+        assert_eq!(origins.len(), 1);
+        assert_eq!(origins[0].description(), "Diárias 09/2026 (4,5 dias)");
     }
 }

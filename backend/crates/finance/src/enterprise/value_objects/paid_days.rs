@@ -81,6 +81,14 @@ mod tests {
     }
 
     #[test]
+    fn a_number_of_days_too_large_to_double_is_invalid() {
+        assert!(matches!(
+            PaidDays::from_days(Decimal::MAX),
+            Err(DomainError::Invalid { field: "days", .. })
+        ));
+    }
+
+    #[test]
     fn gives_the_days_back_as_a_decimal() {
         assert_eq!(
             days("4.5").unwrap().days(),

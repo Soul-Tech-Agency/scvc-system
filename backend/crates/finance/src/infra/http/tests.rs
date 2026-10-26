@@ -4725,3 +4725,85 @@ async fn employee_payments_create_their_payables_list_summarize_and_cancel(pool:
     let listed = api.ok(Method::GET, "/employee-payments", None).await;
     assert_eq!(listed["meta"]["totals"]["amount"], 45_000);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_daily_wage_with_days_too_large_is_invalid_on_days(pool: PgPool) {
+    let api = api(&pool).await;
+    let antonio = Uuid::now_v7();
+    api.partners.set(api.company_id, antonio, "Antônio");
+    api.partners.set_types(
+        api.company_id,
+        antonio,
+        &[shared_kernel::value_objects::PartnerType::Employee],
+    );
+    let salaries = api.category("Salários").await;
+
+    for days in [json!(32), json!(5e28)] {
+        let (status, response) = api
+            .owner(
+                Method::POST,
+                "/employee-payments",
+                Some(json!({
+                    "employee_id": antonio, "kind": "daily_wage", "reference_month": "2026-09",
+                    "amount": 45_000, "days": days, "category_id": salaries, "due_on": "2026-10-05"
+                })),
+            )
+            .await;
+
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{days}: {response}"
+        );
+        assert_eq!(response["error"]["field"], "days", "{days}: {response}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_harvest_position_needs_a_harvest_of_the_company_and_the_report_permission(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let path = format!(
+        "/finance/reports/harvest-position?harvest_id={}",
+        api.harvest
+    );
+
+    let position = api.ok(Method::GET, &path, None).await;
+    assert_eq!(position["data"]["harvest_id"], json!(api.harvest));
+    assert_eq!(position["data"]["closing"], Value::Null);
+    assert_eq!(position["data"]["products"], json!([]));
+    assert_eq!(
+        position["data"]["totals"],
+        json!({ "bought": 0, "sold": 0, "silo_total": null })
+    );
+    let (status, _) = api
+        .call(Some(&["finance_report:read"]), Method::GET, &path, None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = api
+        .call(
+            Some(&["purchase:read", "sale:read", "contract:read"]),
+            Method::GET,
+            &path,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, response) = api
+        .owner(Method::GET, "/finance/reports/harvest-position", None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+    assert_eq!(response["error"]["field"], "harvest_id");
+    let (status, _) = api
+        .owner(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                Uuid::now_v7()
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

@@ -584,6 +584,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_purchase_with_the_funrural_withheld_counts_at_its_gross_price() {
+        let kit = Kit::new();
+        example(&kit);
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        let mut withheld = spot(&kit, 3_000, 11_600);
+        withheld.withhold(&[funrural]).unwrap();
+        assert!(withheld.withheld_value().unwrap() > 0);
+        store_purchase(&kit, withheld);
+
+        let figures = soybean(&position(&kit).await);
+
+        assert_eq!(figures.bought.quantity(), sacks(7_000));
+        assert_eq!(figures.bought.average_price(), Some(11_571));
+        assert_eq!(figures.gain_per_sack(), Some(429));
+        assert_eq!(figures.gross_result(), Some(1_285_714));
+    }
+
+    #[tokio::test]
+    async fn reads_every_page_of_purchases_sales_and_contracts() {
+        let kit = Kit::new();
+        for _ in 0..250 {
+            store_purchase(&kit, spot(&kit, 1, 11_600));
+            kit.store_sale(&typed_sale(&kit, 1, 12_000));
+        }
+        for _ in 0..150 {
+            kit.contract(
+                ContractKind::Sale,
+                10,
+                Pricing::Fixed(12_100),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+        }
+
+        let figures = soybean(&position(&kit).await);
+
+        assert_eq!(figures.bought.quantity(), sacks(250));
+        assert_eq!(figures.sold.quantity(), sacks(250));
+        assert_eq!(figures.to_deliver, sacks(1_500));
+        assert_eq!(figures.gross_result(), Some(100_000));
+    }
+
+    #[tokio::test]
     async fn opening_the_position_writes_nothing() {
         let kit = Kit::new();
         example(&kit);
