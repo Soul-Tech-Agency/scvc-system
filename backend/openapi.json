@@ -27550,7 +27550,7 @@
             }
           },
           "429": {
-            "description": "Too many requests from this IP (`too_many_requests`)",
+            "description": "Too many requests from this IP (`too_many_requests`), or more than 3 replacements of the same document in an hour (`too_many_sign_ups`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -32767,7 +32767,10 @@
             "format": "date-time"
           },
           "email": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "ana@example.com"
           },
           "id": {
@@ -36588,7 +36591,6 @@
         "type": "object",
         "required": [
           "name",
-          "email",
           "phone",
           "document",
           "confirmation_channel"
@@ -36602,7 +36604,10 @@
             "example": "529.982.247-25"
           },
           "email": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "ana@example.com"
           },
           "name": {
@@ -41198,7 +41203,10 @@
             "example": "52998224725"
           },
           "email": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "ana@example.com"
           },
           "id": {
