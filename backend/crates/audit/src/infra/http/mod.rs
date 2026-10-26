@@ -496,6 +496,76 @@ mod tests {
         assert_eq!(one["data"]["request_id"], refused.request_id().to_string());
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn the_assistant_connection_is_shown_on_list_and_get_and_null_otherwise(pool: PgPool) {
+        let company_id = Uuid::now_v7();
+        let connection_id = Uuid::now_v7();
+        let api = Api::new(pool, FakeActorDirectory::default()).await;
+        let mut fields = request_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.assistant_connection_id = Some(connection_id);
+        let marked_request = api.request(RequestRecord::new(fields).unwrap()).await;
+        let plain_request = api
+            .request(request_record(
+                Some(company_id),
+                CallerKind::Anonymous,
+                minutes_ago(2),
+            ))
+            .await;
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.assistant_connection_id = Some(connection_id);
+        let marked_change = api.change(ChangeRecord::new(fields).unwrap()).await;
+        let plain_change = api
+            .change(change_record(
+                Some(company_id),
+                CallerKind::System,
+                minutes_ago(2),
+            ))
+            .await;
+        let owner = || As::Owner(Uuid::now_v7(), company_id);
+        let expected = connection_id.to_string();
+
+        let (_, requests) = api.get(owner(), "/request-records").await;
+        let (_, changes) = api.get(owner(), "/change-records").await;
+        let (_, marked_one) = api
+            .get(
+                owner(),
+                &format!("/request-records/{}", marked_request.id()),
+            )
+            .await;
+        let (_, plain_one) = api
+            .get(owner(), &format!("/request-records/{}", plain_request.id()))
+            .await;
+        let (_, marked_change_one) = api
+            .get(owner(), &format!("/change-records/{}", marked_change.id()))
+            .await;
+        let (_, plain_change_one) = api
+            .get(owner(), &format!("/change-records/{}", plain_change.id()))
+            .await;
+
+        assert_eq!(requests["data"][0]["assistant_connection_id"], expected);
+        assert_eq!(requests["data"][1]["assistant_connection_id"], Value::Null);
+        assert_eq!(changes["data"][0]["assistant_connection_id"], expected);
+        assert_eq!(changes["data"][1]["assistant_connection_id"], Value::Null);
+        assert_eq!(marked_one["data"]["assistant_connection_id"], expected);
+        assert_eq!(plain_one["data"]["assistant_connection_id"], Value::Null);
+        assert_eq!(
+            marked_change_one["data"]["assistant_connection_id"],
+            expected
+        );
+        assert_eq!(
+            plain_change_one["data"]["assistant_connection_id"],
+            Value::Null
+        );
+    }
+
     fn keys(value: &Value) -> BTreeSet<String> {
         value
             .as_object()
