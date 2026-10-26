@@ -16,6 +16,9 @@ use crate::middleware::request_id::RequestId;
 
 const COMPANY_HEADER: &str = "x-company-id";
 const CLOSED_TO_ASSISTANT: &[&str] = &[
+    "health",
+    ".well-known",
+    "oauth",
     "auth",
     "assistant-connections",
     "integration-keys",
@@ -322,6 +325,9 @@ mod tests {
             "/invoices/x/xml",
             "/partners/x/payment-accounts/y",
             "/observations/x/attachments/y/preview",
+            "/health",
+            "/.well-known/oauth-authorization-server",
+            "/oauth/authorize",
         ] {
             assert!(is_closed_to_assistant(path), "{path}");
         }

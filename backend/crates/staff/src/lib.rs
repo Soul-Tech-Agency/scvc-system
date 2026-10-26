@@ -9,6 +9,7 @@ pub use application::ports::company_directory::{CompanyDirectory, DirectoryCompa
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
 pub use infra::database::export::export_company;
+pub use infra::database::queries::find_employee_partner_ids;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
 

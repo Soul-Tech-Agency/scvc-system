@@ -63,13 +63,15 @@ pub async fn find_partners(
 pub async fn find_employee_partners(
     pool: &PgPool,
     company_id: Uuid,
+    former_ids: &[Uuid],
 ) -> Result<Vec<EmployeePartner>, RepositoryError> {
     let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
         "SELECT id, name, document FROM party.partners
-         WHERE company_id = $1 AND 'employee' = ANY(types)
+         WHERE company_id = $1 AND ('employee' = ANY(types) OR id = ANY($2))
          ORDER BY id",
     )
     .bind(company_id)
+    .bind(former_ids)
     .fetch_all(pool)
     .await?;
 
@@ -665,7 +667,9 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn find_employee_partners_includes_removed_ones_of_the_company_only(pool: PgPool) {
+    async fn find_employee_partners_includes_removed_and_former_ones_of_the_company_only(
+        pool: PgPool,
+    ) {
         migrate(&pool).await;
         let f = fixture(&pool).await;
         let repository = PgPartnerRepository::new(pool.clone());
@@ -689,9 +693,16 @@ mod tests {
             .await
             .unwrap();
 
-        let mut found = find_employee_partners(&pool, f.company.id()).await.unwrap();
+        let mut found = find_employee_partners(&pool, f.company.id(), &[])
+            .await
+            .unwrap();
         found.sort_by(|a, b| a.name.cmp(&b.name));
-        let elsewhere = find_employee_partners(&pool, Uuid::now_v7()).await.unwrap();
+        let with_former = find_employee_partners(&pool, f.company.id(), &[producer.id()])
+            .await
+            .unwrap();
+        let elsewhere = find_employee_partners(&pool, Uuid::now_v7(), &[producer.id()])
+            .await
+            .unwrap();
 
         assert_eq!(
             found,
@@ -707,6 +718,12 @@ mod tests {
                     document: "11144477735".to_string(),
                 },
             ]
+        );
+        assert_eq!(with_former.len(), 3);
+        assert!(
+            with_former
+                .iter()
+                .any(|partner| partner.id == producer.id())
         );
         assert!(elsewhere.is_empty());
     }

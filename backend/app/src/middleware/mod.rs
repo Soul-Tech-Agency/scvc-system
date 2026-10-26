@@ -66,7 +66,12 @@ fn apply_with(
             authentication::authenticate,
         ))
         .layer(from_fn_with_state(
-            rate_limit::RateLimit::new(),
+            rate_limit::RateLimit::new(
+                config
+                    .assistant
+                    .as_ref()
+                    .map(|settings| settings.introspection_secret.as_str()),
+            ),
             rate_limit::limit,
         ))
         .layer(from_fn_with_state(timeouts, timeout::limit))

@@ -5,10 +5,13 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use axum::extract::{Request, State};
-use axum::http::{Method, StatusCode};
+use axum::http::header::AUTHORIZATION;
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
+use sha2::{Digest, Sha256};
 use shared_kernel::http::error_response;
+use subtle::ConstantTimeEq;
 
 use crate::middleware::client_ip;
 
@@ -133,16 +136,36 @@ pub struct RateLimit {
     introspect: Arc<RateLimiter<IpAddr>>,
     introspect_global: Arc<RateLimiter<()>>,
     authorize: Arc<RateLimiter<IpAddr>>,
+    introspection_secret_hash: Option<[u8; 32]>,
 }
 
 impl RateLimit {
-    pub fn new() -> Self {
+    pub fn new(introspection_secret: Option<&str>) -> Self {
         Self {
+            introspection_secret_hash: introspection_secret
+                .map(|secret| Sha256::digest(secret.as_bytes()).into()),
             limiter: RateLimiter::shared(LIMIT, WINDOW),
             introspect: RateLimiter::shared(INTROSPECT_LIMIT, WINDOW),
             introspect_global: RateLimiter::shared(INTROSPECT_GLOBAL_LIMIT, WINDOW),
             authorize: RateLimiter::shared(AUTHORIZE_LIMIT, WINDOW),
         }
+    }
+}
+
+impl RateLimit {
+    fn is_mcp(&self, headers: &HeaderMap) -> bool {
+        let Some(expected) = &self.introspection_secret_hash else {
+            return false;
+        };
+        headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().split_once(' '))
+            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+            .is_some_and(|(_, secret)| {
+                let hash: [u8; 32] = Sha256::digest(secret.trim().as_bytes()).into();
+                bool::from(hash.ct_eq(expected))
+            })
     }
 }
 
@@ -177,8 +200,8 @@ pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: 
     let now = Instant::now();
 
     if method == Method::POST && path == "/oauth/introspect" {
-        return if rate_limit.introspect.allow(ip, now)
-            && rate_limit.introspect_global.allow((), now)
+        return if rate_limit.is_mcp(request.headers())
+            || rate_limit.introspect.allow(ip, now) && rate_limit.introspect_global.allow((), now)
         {
             next.run(request).await
         } else {
@@ -502,7 +525,7 @@ mod tests {
         fn router(max_keys: usize) -> Router {
             let rate_limit = RateLimit {
                 limiter: Arc::new(RateLimiter::new(LIMIT, WINDOW).with_max_keys(max_keys)),
-                ..RateLimit::new()
+                ..RateLimit::new(None)
             };
             Router::new()
                 .route("/auth/codes", post(|| async { "ok" }))
@@ -683,7 +706,7 @@ mod tests {
             .route("/oauth/authorize", axum::routing::get(|| async { "ok" }))
             .route("/oauth/token", axum::routing::post(|| async { "ok" }))
             .layer(axum::middleware::from_fn_with_state(
-                RateLimit::new(),
+                RateLimit::new(None),
                 limit,
             ));
         let mut statuses = Vec::new();
@@ -708,6 +731,37 @@ mod tests {
                 .all(|status| *status == StatusCode::OK)
         );
         assert_eq!(statuses[600], StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn only_introspections_with_a_wrong_secret_spend_the_budgets() {
+        use tower::ServiceExt;
+        const SECRET: &str = "an-introspection-secret-of-32-chars!!";
+        let router = axum::Router::new()
+            .route("/oauth/introspect", axum::routing::post(|| async { "ok" }))
+            .layer(axum::middleware::from_fn_with_state(
+                RateLimit::new(Some(SECRET)),
+                limit,
+            ));
+        let call = |secret: &'static str| {
+            let router = router.clone();
+            async move {
+                let request = Request::post("/oauth/introspect")
+                    .header(AUTHORIZATION, format!("Bearer {secret}"))
+                    .body(axum::body::Body::empty())
+                    .unwrap();
+                router.oneshot(request).await.unwrap().status()
+            }
+        };
+
+        for _ in 0..INTROSPECT_LIMIT {
+            assert_eq!(call("wrong").await, StatusCode::OK);
+        }
+
+        assert_eq!(call("wrong").await, StatusCode::TOO_MANY_REQUESTS);
+        for _ in 0..INTROSPECT_LIMIT {
+            assert_eq!(call(SECRET).await, StatusCode::OK);
+        }
     }
 
     #[tokio::test]

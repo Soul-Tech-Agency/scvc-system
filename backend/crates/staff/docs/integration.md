@@ -27,6 +27,7 @@ Second slice only (`docs/face-check.md`): the shared `FileStorage` (`crates/shar
 | Query | Returns | Used by |
 |---|---|---|
 | `export_company(company_id)` | The company's files for its data export, in `funcionarios/`. `funcionarios.csv`: id, partner id, kind (`Registrado` or `Diarista`), function, admission, termination, linked user id, notes, created at, removed at; the name and CPF are in `companhia/parceiros.csv`, joined by the partner id. `marcacoes_de_ponto.csv`: id, employee id, date and time with seconds, origin (`Funcionário` or `Gestor`), disregarded (`Sim`/`Não`), created at; with the second slice, the check's status, cause, and review. `ajustes_de_ponto.csv`: id, punch id, kind (`Inclusão`, `Alteração`, `Desconsiderada`), before, after, reason, user id, at. `meses_fechados.csv`: id, employee id, month (`mm/aaaa`), signed on, closed by, closed at, reopened at, reopened by, reason. With the second slice, `consentimentos.csv`: id, employee id, given on, recorded by, revoked on. Never a photo. Removed employees are included with the date they were removed. The format is that of `crates/data_export/docs/contents-and-format.md`, read in one `REPEATABLE READ` transaction; it reads a removed company. Only stored data, no computed hours | `data_export`, through its `CompanyDataSource` port |
+| `find_employee_partner_ids(company_id)` | the partner ids of every employee record of the company, terminated and removed ones included | `app`, for the MCP server's employee filter (`GET /assistant/employees`) |
 
 ## Events
 

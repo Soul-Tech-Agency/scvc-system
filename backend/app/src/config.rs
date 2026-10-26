@@ -370,7 +370,10 @@ fn assistant(
     Ok(Some(auth::AssistantSettings {
         issuer: url("ASSISTANT_ISSUER_URL")?,
         app_url: url("APP_URL")?,
-        resource: url("MCP_PUBLIC_URL")?,
+        resource: reqwest::Url::parse(url("MCP_PUBLIC_URL")?.trim())
+            .map_err(|_| invalid("MCP_PUBLIC_URL", "expected a URL"))?
+            .as_str()
+            .to_string(),
         redirect_uris: optional(lookup, "ASSISTANT_REDIRECT_URIS")
             .as_deref()
             .unwrap_or(DEFAULT_ASSISTANT_REDIRECT_URIS)
@@ -1663,6 +1666,26 @@ mod tests {
         assert_eq!(
             custom.redirect_uris,
             ["https://claude.ai/api/mcp/auth_callback"]
+        );
+    }
+
+    #[test]
+    fn the_mcp_url_is_normalized_as_the_mcp_server_does() {
+        let resource = |value| {
+            load(assistant_variables(&[("MCP_PUBLIC_URL", value)]))
+                .unwrap()
+                .assistant
+                .unwrap()
+                .resource
+        };
+
+        assert_eq!(
+            resource(" https://MCP.Example.com/mcp "),
+            "https://mcp.example.com/mcp"
+        );
+        assert_eq!(
+            resource("https://mcp.example.com"),
+            "https://mcp.example.com/"
         );
     }
 

@@ -29,7 +29,7 @@ All four together, or none (none: the assistant is off). With only some set, the
 |---|---|
 | `ASSISTANT_ISSUER_URL` | the API's public URL, e.g. `https://api.<domain>` (no trailing path) |
 | `APP_URL` | the frontend's public URL, e.g. `https://app.<domain>`; the consent page lives there |
-| `MCP_PUBLIC_URL` | the MCP server's URL exactly as Claude will be given it, e.g. `https://mcp.<domain>/mcp`; every token is bound to it |
+| `MCP_PUBLIC_URL` | the MCP server's URL exactly as Claude will be given it, e.g. `https://mcp.<domain>/mcp`; every token is bound to it. Write it in lowercase and with a path (`/mcp`): both the API and the MCP normalize it as a URL (lowercased host, a bare host gets a trailing `/`), so a value with capitals or no path still works, but Claude is then given a different spelling than the one you typed |
 | `MCP_INTROSPECTION_SECRET` | the secret of step 1 (at least 32 characters) |
 | `ASSISTANT_REDIRECT_URIS` | optional; leave empty. The default allows Claude (`https://claude.ai/api/mcp/auth_callback`) and Claude Code (`http://localhost/callback`, `http://127.0.0.1/callback`, any port) |
 
@@ -58,6 +58,7 @@ The MCP server's own per-IP budget for failed logins uses the TCP peer address; 
 
 - `mcp.<domain>` → the `mcp` service's port, HTTPS only. The MCP answers with plain JSON (stateless, no long-lived streams), so the default timeouts are enough; Claude waits at most about 30 seconds for an answer, and each API call has a 30-second timeout.
 - The API's port and the MCP's port are never published directly; only Traefik reaches them.
+- Block `POST /oauth/introspect` on the API's public host (`api.<domain>`), e.g. with a Traefik router for that path answering 404 or 403: only the MCP server calls it, through `API_INTERNAL_URL`. The API already limits introspections with a wrong secret (600 a minute per IP, 6,000 across all IPs), but blocking it at the proxy keeps strangers from spending that shared budget at all.
 - Unchanged from before, and worth checking while you are there: the API's photo and video route (`POST /observations/{id}/attachments`) needs a client body timeout and a minimum body rate at the proxy, so a client sending a body very slowly can't hold an upload slot until the 10-minute request timeout (see Uploads at once in `backend/app/docs/middleware.md`).
 
 ## The bucket (unchanged, worth checking)

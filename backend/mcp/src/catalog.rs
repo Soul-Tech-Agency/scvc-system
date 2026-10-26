@@ -300,6 +300,29 @@ mod tests {
     }
 
     #[test]
+    fn the_deny_list_matches_the_api_classification_of_every_read() {
+        let classified: BTreeMap<&str, &str> = include_str!("../../assistant-reads.txt")
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(id, class)| (id, class.trim()))
+            .collect();
+        let catalog = catalog();
+        for (path, id) in openapi_gets() {
+            let closed = match classified.get(id.as_str()) {
+                Some(&"open") => false,
+                Some(&"closed") => true,
+                other => panic!("{id} is not classified in assistant-reads.txt: {other:?}"),
+            };
+            if id == "party_user_get" {
+                assert!(is_denied(&id, &path), "whoami reads {id}, it is not a tool");
+                continue;
+            }
+            assert_eq!(is_denied(&id, &path), closed, "{id} {path}");
+            assert_eq!(catalog.get(&id).is_none(), closed, "{id} {path}");
+        }
+    }
+
+    #[test]
     fn no_staff_operation_is_reachable() {
         let catalog = catalog();
         let staff: Vec<_> = openapi_gets()

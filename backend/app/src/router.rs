@@ -108,8 +108,11 @@ async fn assistant_employees(
     if actor.caller().assistant_connection_id().is_none() {
         return Err(UseCaseError::NotFound("route"));
     }
+    let company_id = actor.company_id();
+    let mut former_ids = staff::find_employee_partner_ids(&pool, company_id).await?;
+    former_ids.extend(finance::find_employee_payment_partner_ids(&pool, company_id).await?);
     Ok(Json(AssistantEmployeesBody {
-        data: party::find_employee_partners(&pool, actor.company_id())
+        data: party::find_employee_partners(&pool, company_id, &former_ids)
             .await?
             .into_iter()
             .map(|partner| AssistantEmployee {
@@ -5447,6 +5450,98 @@ mod tests {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
+    #[sqlx::test]
+    async fn the_mcp_gets_former_employees_whose_employee_type_was_removed(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool.clone()).await;
+        let mut ids = Vec::new();
+        for (name, document, phone) in [
+            ("Ana Lima", "529.982.247-25", "(14) 95555-5555"),
+            ("Rui Costa", "390.533.447-05", "(14) 94444-4444"),
+        ] {
+            let (status, _, created) = api
+                .call(
+                    "POST",
+                    "/partners",
+                    Some(&session),
+                    Some(&company),
+                    Some(json!({
+                        "name": name,
+                        "document": document,
+                        "phone": phone,
+                        "types": ["producer"]
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            ids.push(
+                created["data"]["id"]
+                    .as_str()
+                    .unwrap()
+                    .parse::<Uuid>()
+                    .unwrap(),
+            );
+        }
+        let company_id: Uuid = company.parse().unwrap();
+        sqlx::query(
+            "INSERT INTO staff.employees
+               (id, company_id, partner_id, kind, job_title, admitted_on, terminated_on, version,
+                created_at)
+             VALUES ($1, $2, $3, 'registered', 'Operador', '2025-01-01', '2025-06-01', 1, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(ids[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+        let category_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ($1, $2, 'Folha', 'expense', now())",
+        )
+        .bind(category_id)
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.employee_payments
+               (id, company_id, employee_id, kind, reference_month, amount, due_on, category_id,
+                status, created_at)
+             VALUES ($1, $2, $3, 'salary', '2026-09-01', 100, '2026-10-05', $4, 'registered', now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(ids[1])
+        .bind(category_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (status, employees) = mcp_get(
+            &api.router,
+            "/assistant/employees",
+            &access,
+            Some(MCP_SECRET),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK, "{employees}");
+        let mut found: Vec<&str> = employees["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|employee| employee["name"].as_str().unwrap())
+            .collect();
+        found.sort();
+        assert_eq!(found, ["Ana Lima", "Rui Costa"]);
+    }
+
     #[test]
     fn every_read_permission_is_in_an_assistant_scope_or_never_granted() {
         let granted: Vec<&str> = auth::assistant_scope_permissions()
@@ -5468,41 +5563,20 @@ mod tests {
     }
 
     #[test]
-    fn every_read_the_mcp_denies_outside_the_modules_is_closed_to_the_assistant_in_the_api() {
+    fn every_read_in_the_spec_is_classified_open_or_closed_to_the_assistant() {
         let spec = serde_json::to_value(openapi::spec()).unwrap();
-        let categories = [
-            "staff_",
-            "finance_employee_payment_",
-            "auth_",
-            "audit_",
-            "data_export_",
-            "party_partner_payment_account_",
-            "party_member_",
-            "tasks_attachment_",
-            "fiscal_invoice_download",
-            "app_",
-            "party_company_list",
-            "fiscal_profile_get",
-            "procurement_purchase_request_person_names",
-        ];
-        let anonymous_or_needed = [
-            "/health",
-            "/.well-known/oauth-authorization-server",
-            "/oauth/authorize",
-            "/me",
-        ];
-        let mut checked = 0;
+        let classified: std::collections::BTreeMap<&str, &str> =
+            include_str!("../../assistant-reads.txt")
+                .lines()
+                .filter_map(|line| line.split_once(' '))
+                .map(|(id, class)| (id, class.trim()))
+                .collect();
+        let mut reads = std::collections::BTreeSet::new();
         for (path, methods) in spec["paths"].as_object().unwrap() {
             let Some(operation_id) = methods["get"]["operationId"].as_str() else {
                 continue;
             };
-            if anonymous_or_needed.contains(&path.as_str())
-                || !categories
-                    .iter()
-                    .any(|category| operation_id.starts_with(category))
-            {
-                continue;
-            }
+            reads.insert(operation_id);
             let concrete: String = path
                 .split('/')
                 .map(|segment| {
@@ -5514,13 +5588,24 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
                 .join("/");
-            assert!(
+            let closed = match classified.get(operation_id) {
+                Some(&"open") => false,
+                Some(&"closed") => true,
+                other => panic!(
+                    "classify {operation_id} ({path}) as open or closed in backend/assistant-reads.txt, not {other:?}"
+                ),
+            };
+            assert_eq!(
                 middleware::is_closed_to_assistant(&concrete),
+                closed,
                 "{operation_id} {path}"
             );
-            checked += 1;
         }
-        assert!(checked > 30, "{checked}");
+        let stale: Vec<_> = classified
+            .keys()
+            .filter(|id| !reads.contains(*id))
+            .collect();
+        assert!(stale.is_empty(), "not GET reads in the spec: {stale:?}");
     }
 
     #[sqlx::test]
