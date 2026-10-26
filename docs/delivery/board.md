@@ -26,13 +26,12 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Shared frontend minor: SectionNav icon color on the non-current tab; OptionCombobox server search | — | idea | — | — | frontend Integration |
 | Permission label harvest_closing 'Fechamento de safra' (finance) | — | idea | — | #32 merge | frontend Integration |
 | Flaky: one unidentified vitest failure under full-suite load (besides the 2 fiscal) | — | idea | — | — | frontend QA with a full run at low load |
-| Code review of every night delivery | — | done (Changes Required: W1, F1, F2, F3, F4, #35 M1/M2; rest low) | build/first-round | — | fixes below |
+| Code review of every night delivery | — | done: every Changes Required item fixed and QA-approved | build/first-round | — | — |
 | e2e of every night delivery | — | done: every area passes (real-backend specs not run; procurement approval/quote/choice flows vitest only) | build/first-round | — | — |
 | PO: #46 reopen (24 h expiry + owner retakes CPF by WhatsApp), national holidays in payment terms, sócios names L-2, #39 planting soft delete, money cap R$ 100 bi | Product Owner Safra | in progress | — | — | devs |
 | #45 scale resend by event id | — | waiting for the user | — | can the scale automation send an event_id? | PO spec |
 | Review W4 moisture switch (second click lost; filtered list stale) | — | ready | — | — | frontend weighing |
 | Review finance follow-ups: harvest position gram sums checked (value_objects/harvest_position.rs:13-19,93; usecase :246,:254,:279 and bought/sold sums); sócios save under a per-company lock (DELETE+INSERT race -> 500 or union) | — | ready | — | — | backend finance |
-| Review F4/W4/L2 + media message + conventions (frontend Integration) | QA [Frontend] Lente | committed (restores the build), QA running | build/first-round | — | QA |
 | Review #35 attachments M1 (MEDIUM): 16 KB/s floor vs 10 min timeout lets slow 60 MB videos be cut; a dropped upload leaves an open S3 multipart / .partial / object without row (abort-on-drop guard in both puts, consistent floor or timeout, S3 lifecycle rule doc); M2: removal deletes objects before marking removed, a half-done removal fails every company export (mark first, or export skips missing files); L1 purge note; L2 preview message mentions WebP | — | ready | — | terminal slot | backend tasks + Integration (S3/local put) |
 | Review #32 L3: products field names beyond 10 and duplicate product_id silently ignored -> 422 | — | ready | — | — | backend finance |
 | Review #32 Q1/Q2 for PO: a refused ticket corrected after the closing changes the repost; the sobra enters the stock at cost 0 while finance values it at the price | — | waiting | — | — | Product Owner |
