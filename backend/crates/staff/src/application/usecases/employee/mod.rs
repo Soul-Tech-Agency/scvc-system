@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use chrono::NaiveDate;
 use serde_json::{Value, json};
-use shared_kernel::UseCaseError;
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{conflict, rule, unique};
@@ -32,6 +32,7 @@ pub struct EmployeeLabels {
     partners: HashMap<Uuid, DirectoryPartner>,
     phones: HashMap<Uuid, String>,
     today: NaiveDate,
+    personal_hidden: bool,
 }
 
 impl EmployeeLabels {
@@ -58,7 +59,13 @@ impl EmployeeLabels {
             partners,
             phones,
             today,
+            personal_hidden: false,
         })
+    }
+
+    pub fn for_actor(mut self, actor: &Actor) -> Self {
+        self.personal_hidden = !actor.has("employee:read");
+        self
     }
 
     pub fn partner_name(&self, partner_id: Uuid) -> Option<&str> {
@@ -71,10 +78,14 @@ impl EmployeeLabels {
         self.partners
             .get(&partner_id)
             .map(|partner| partner.document.as_str())
+            .filter(|_| !self.personal_hidden)
     }
 
     pub fn user_phone(&self, user_id: Uuid) -> Option<&str> {
-        self.phones.get(&user_id).map(String::as_str)
+        self.phones
+            .get(&user_id)
+            .map(String::as_str)
+            .filter(|_| !self.personal_hidden)
     }
 
     pub fn user_is_member(&self, user_id: Uuid) -> bool {

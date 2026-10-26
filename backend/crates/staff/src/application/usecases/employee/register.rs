@@ -52,6 +52,9 @@ impl RegisterEmployeeUseCase {
         request: RegisterEmployeeRequest,
     ) -> Result<RegisterEmployeeResponse, UseCaseError> {
         actor.require("employee:create")?;
+        if request.user_id.is_some() {
+            actor.require("time_punch:update")?;
+        }
 
         let employee = Employee::new(NewEmployee {
             company_id: actor.company_id(),
@@ -109,7 +112,8 @@ impl RegisterEmployeeUseCase {
             &[&employee],
             today(),
         )
-        .await?;
+        .await?
+        .for_actor(actor);
         Ok(RegisterEmployeeResponse {
             data: employee,
             labels,
@@ -121,7 +125,7 @@ impl RegisterEmployeeUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, conflict_code, date, invalid_field, member, owner, rule_code,
+        World, conflict_code, date, invalid_field, member, owner, rule_code, user,
     };
     use crate::enterprise::value_objects::employment_kind::{EmploymentKind, EmploymentStatus};
 
@@ -478,5 +482,52 @@ mod tests {
             .await;
 
         assert_eq!(invalid_field(result), "admitted_on");
+    }
+
+    #[tokio::test]
+    async fn linking_an_account_even_his_own_requires_time_punch_update() {
+        let world = World::new();
+        let with_own = RegisterEmployeeRequest {
+            user_id: Some(world.manager_user),
+            ..request(world.carlos_partner)
+        };
+
+        let result = usecase(&world)
+            .handle(
+                &user(world.company_id, world.manager_user, &["employee:create"]),
+                with_own,
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Forbidden("time_punch:update"))
+        ));
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_answer_hides_the_document_and_phone_without_employee_read() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(
+                &member(world.company_id, &["employee:create", "time_punch:update"]),
+                RegisterEmployeeRequest {
+                    user_id: Some(world.manager_user),
+                    ..request(world.carlos_partner)
+                },
+            )
+            .await
+            .unwrap();
+
+        let labels = &response.labels;
+        assert_eq!(
+            labels.partner_name(world.carlos_partner),
+            Some("Carlos Pereira")
+        );
+        assert_eq!(labels.partner_document(world.carlos_partner), None);
+        assert_eq!(labels.user_phone(world.manager_user), None);
+        assert!(labels.user_is_member(world.manager_user));
     }
 }

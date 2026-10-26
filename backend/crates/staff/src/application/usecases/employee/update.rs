@@ -101,6 +101,9 @@ impl UpdateEmployeeUseCase {
         }
         if let Some(user_id) = request.user_id {
             employee.link(user_id);
+            if employee.user_id() != before.user_id() {
+                actor.require("time_punch:update")?;
+            }
         }
         let span = punch_span(self.time_punch_repository.as_ref(), &employee).await?;
         employee.check_dates(span)?;
@@ -148,7 +151,8 @@ impl UpdateEmployeeUseCase {
             &[&employee],
             today(),
         )
-        .await?;
+        .await?
+        .for_actor(actor);
         Ok(UpdateEmployeeResponse {
             data: employee,
             labels,
@@ -160,7 +164,7 @@ impl UpdateEmployeeUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, at, conflict_code, date, invalid_field, member, owner, rule_code,
+        World, at, conflict_code, date, invalid_field, member, owner, rule_code, user,
     };
 
     fn usecase(world: &World) -> UpdateEmployeeUseCase {
@@ -579,5 +583,92 @@ mod tests {
             result,
             Err(UseCaseError::Forbidden("employee:update"))
         ));
+    }
+
+    #[tokio::test]
+    async fn linking_or_unlinking_an_account_requires_time_punch_update() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = user(world.company_id, world.manager_user, &["employee:update"]);
+
+        let own = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    user_id: Some(Some(world.manager_user)),
+                    ..UpdateEmployeeRequest::new(world.maria.id())
+                },
+            )
+            .await;
+        let unlink = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    user_id: Some(None),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await;
+        let same = usecase
+            .handle(
+                &actor,
+                UpdateEmployeeRequest {
+                    user_id: Some(Some(world.jose_user)),
+                    job_title: Some("Encarregado".to_string()),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            own,
+            Err(UseCaseError::Forbidden("time_punch:update"))
+        ));
+        assert!(matches!(
+            unlink,
+            Err(UseCaseError::Forbidden("time_punch:update"))
+        ));
+        assert_eq!(same.data.user_id(), Some(world.jose_user));
+        assert_eq!(world.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_answer_hides_the_document_and_phone_without_employee_read() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(
+                &member(world.company_id, &["employee:update"]),
+                UpdateEmployeeRequest {
+                    job_title: Some("Encarregado".to_string()),
+                    ..UpdateEmployeeRequest::new(world.jose.id())
+                },
+            )
+            .await
+            .unwrap();
+        let shown = usecase(&world)
+            .handle(
+                &member(world.company_id, &["employee:update", "employee:read"]),
+                UpdateEmployeeRequest::new(world.jose.id()),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response.labels.partner_document(world.jose.partner_id()),
+            None
+        );
+        assert_eq!(response.labels.user_phone(world.jose_user), None);
+        assert!(
+            shown
+                .labels
+                .partner_document(world.jose.partner_id())
+                .is_some()
+        );
+        assert_eq!(
+            shown.labels.user_phone(world.jose_user),
+            Some("14999999999")
+        );
     }
 }

@@ -109,8 +109,10 @@ impl TimeSheetClosingRepository for PgTimeSheetClosingRepository {
         lock_employee(&mut tx, closing.company_id(), closing.employee_id()).await?;
         let punched_since: bool = sqlx::query_scalar(
             "SELECT EXISTS (
-               SELECT 1 FROM staff.time_punches WHERE employee_id = $1 AND created_at >= $2)",
+               SELECT 1 FROM staff.time_punches
+               WHERE company_id = $1 AND employee_id = $2 AND created_at >= $3)",
         )
+        .bind(closing.company_id())
         .bind(closing.employee_id())
         .bind(closing.created_at())
         .fetch_one(&mut *tx)

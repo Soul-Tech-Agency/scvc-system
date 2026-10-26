@@ -82,7 +82,8 @@ impl TerminateEmployeeUseCase {
             &[&employee],
             today(),
         )
-        .await?;
+        .await?
+        .for_actor(actor);
         Ok(TerminateEmployeeResponse {
             data: employee,
             labels,

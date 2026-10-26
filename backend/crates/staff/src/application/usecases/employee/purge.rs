@@ -75,7 +75,8 @@ impl PurgeEmployeeUseCase {
             &[&employee],
             today(),
         )
-        .await?;
+        .await?
+        .for_actor(actor);
         self.employee_repository.purge(&employee, &action).await?;
 
         Ok(PurgeEmployeeResponse {

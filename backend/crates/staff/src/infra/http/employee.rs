@@ -191,10 +191,10 @@ pub struct EmployeeListQuery {
     security(("session" = []), ("integration_key" = [])),
     request_body = RegisterEmployeeBody,
     responses(
-        (status = 201, description = "The employee, `active`", body = EmployeeBody),
+        (status = 201, description = "The employee, `active`; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `employee:create` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:create`, or `time_punch:update` with a `user_id` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such partner in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
         (status = 409, description = "The person is already an active employee (`employee_exists`), the account is linked to another employee (`employee_account_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`; the records of one person never overlap)", body = ErrorBody),
@@ -335,10 +335,10 @@ pub async fn get(
         description = "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), and the `version` read; any other field, `kind` included, answers 400"
     ),
     responses(
-        (status = 200, description = "The employee with the changes", body = EmployeeBody),
+        (status = 200, description = "The employee with the changes; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `employee:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:update`, or `time_punch:update` when `user_id` links, changes, or unlinks the account (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), or another `version` (`conflict`)", body = ErrorBody),
         (status = 422, description = "The account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`; the records of one person never overlap)", body = ErrorBody),
@@ -378,7 +378,7 @@ pub async fn update(
     params(("id" = Uuid, Path, description = "The employee's id")),
     request_body = TerminateEmployeeBody,
     responses(
-        (status = 200, description = "The employee with `terminated_on`; his linked `user_id` stays, for the screen to offer removing the member", body = EmployeeBody),
+        (status = 200, description = "The employee with `terminated_on`; his linked `user_id` stays, for the screen to offer removing the member; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee:update` (`forbidden`)", body = ErrorBody),
@@ -415,7 +415,7 @@ pub async fn terminate(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The employee's id")),
     responses(
-        (status = 200, description = "The employee, removed", body = EmployeeBody),
+        (status = 200, description = "The employee, removed; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee:delete` (`forbidden`)", body = ErrorBody),

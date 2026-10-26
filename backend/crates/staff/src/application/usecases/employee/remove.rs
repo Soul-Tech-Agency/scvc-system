@@ -83,7 +83,8 @@ impl RemoveEmployeeUseCase {
             &[&employee],
             today(),
         )
-        .await?;
+        .await?
+        .for_actor(actor);
         Ok(RemoveEmployeeResponse {
             data: employee,
             labels,
