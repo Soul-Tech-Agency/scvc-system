@@ -77,6 +77,18 @@ impl finance::PartnerDirectory for PartyPartnerDirectory {
         self.names_in(company_id, ids).await
     }
 
+    async fn types(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<shared_kernel::value_objects::PartnerType>>, UseCaseError> {
+        Ok(party::find_partners(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|partner| (partner.id, partner.types))
+            .collect())
+    }
+
     async fn primary_payment_accounts(
         &self,
         company_id: Uuid,
@@ -384,6 +396,37 @@ mod tests {
             })
         );
         assert_eq!(accounts[&pedro].holder, None);
+    }
+
+    #[sqlx::test]
+    async fn finance_gets_the_types_only_of_the_partners_of_the_company(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, ana, "11.444.777/0001-61").await;
+        let ours = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
+        let theirs = partner_of(&pool, ana, other_company, "Maria Souza", "11144477735").await;
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let types = finance::PartnerDirectory::types(
+            &directory,
+            company_id,
+            &[ours, theirs, Uuid::now_v7()],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(types.len(), 1);
+        assert_eq!(
+            types[&ours],
+            vec![shared_kernel::value_objects::PartnerType::Producer]
+        );
+        assert!(
+            finance::PartnerDirectory::types(&directory, other_company, &[ours])
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[sqlx::test]

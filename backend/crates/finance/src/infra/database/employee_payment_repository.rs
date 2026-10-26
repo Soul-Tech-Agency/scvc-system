@@ -1,0 +1,161 @@
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::{PageRequest, RepositoryError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::corrupt;
+use crate::application::repositories::traits::employee_payment_repository::{
+    EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository,
+};
+use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentRecord};
+
+macro_rules! select_employee_payments {
+    () => {
+        "SELECT p.id, p.company_id, p.employee_id, p.kind, p.reference_month, p.amount,
+                p.half_days, p.due_on, p.category_id, p.notes, p.status, p.version, p.created_at
+         FROM finance.employee_payments p"
+    };
+}
+
+macro_rules! filter_employee_payments {
+    () => {
+        " WHERE p.company_id = $1
+            AND ($2::uuid IS NULL OR p.employee_id = $2)
+            AND ($3::text IS NULL OR p.kind = $3)
+            AND ($4::text IS NULL OR p.status = $4)
+            AND ($5::date IS NULL OR p.reference_month >= $5)
+            AND ($6::date IS NULL OR p.reference_month <= $6)"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct EmployeePaymentRow {
+    id: Uuid,
+    company_id: Uuid,
+    employee_id: Uuid,
+    kind: String,
+    reference_month: NaiveDate,
+    amount: i64,
+    half_days: Option<i16>,
+    due_on: NaiveDate,
+    category_id: Uuid,
+    notes: Option<String>,
+    status: String,
+    version: i64,
+    created_at: DateTime<Utc>,
+}
+
+fn restore(row: EmployeePaymentRow) -> Result<EmployeePayment, RepositoryError> {
+    EmployeePayment::restore(EmployeePaymentRecord {
+        id: row.id,
+        company_id: row.company_id,
+        employee_id: row.employee_id,
+        kind: row.kind.parse().map_err(corrupt)?,
+        reference_month: row.reference_month,
+        amount: row.amount,
+        half_days: row.half_days,
+        due_on: row.due_on,
+        category_id: row.category_id,
+        notes: row.notes,
+        status: row.status.parse().map_err(corrupt)?,
+        version: row.version,
+        created_at: row.created_at,
+    })
+    .map_err(corrupt)
+}
+
+pub struct PgEmployeePaymentRepository {
+    pool: PgPool,
+}
+
+impl PgEmployeePaymentRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl EmployeePaymentRepository for PgEmployeePaymentRepository {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<EmployeePayment>, RepositoryError> {
+        sqlx::query_as::<_, EmployeePaymentRow>(concat!(
+            select_employee_payments!(),
+            " WHERE p.company_id = $1 AND p.id = $2"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(restore)
+        .transpose()
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &EmployeePaymentFilter,
+        page: &PageRequest,
+    ) -> Result<EmployeePaymentPage, RepositoryError> {
+        let kind = filter.kind.map(|kind| kind.as_str());
+        let status = filter.status.map(|status| status.as_str());
+        let rows = sqlx::query_as::<_, EmployeePaymentRow>(concat!(
+            select_employee_payments!(),
+            filter_employee_payments!(),
+            " ORDER BY p.reference_month DESC, p.created_at DESC, p.id DESC LIMIT $7 OFFSET $8"
+        ))
+        .bind(company_id)
+        .bind(filter.employee_id)
+        .bind(kind)
+        .bind(status)
+        .bind(filter.from_month)
+        .bind(filter.to_month)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?;
+        let (total, amount): (i64, i64) = sqlx::query_as(concat!(
+            "SELECT count(*), COALESCE(sum(p.amount) FILTER (WHERE p.status = 'registered'), 0)::bigint
+             FROM finance.employee_payments p",
+            filter_employee_payments!()
+        ))
+        .bind(company_id)
+        .bind(filter.employee_id)
+        .bind(kind)
+        .bind(status)
+        .bind(filter.from_month)
+        .bind(filter.to_month)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(EmployeePaymentPage {
+            items: rows.into_iter().map(restore).collect::<Result<_, _>>()?,
+            total,
+            amount,
+        })
+    }
+
+    async fn registered_between(
+        &self,
+        company_id: Uuid,
+        from_month: NaiveDate,
+        to_month: NaiveDate,
+    ) -> Result<Vec<EmployeePayment>, RepositoryError> {
+        sqlx::query_as::<_, EmployeePaymentRow>(concat!(
+            select_employee_payments!(),
+            " WHERE p.company_id = $1 AND p.status = 'registered'
+                AND p.reference_month BETWEEN $2 AND $3
+              ORDER BY p.reference_month, p.employee_id, p.id"
+        ))
+        .bind(company_id)
+        .bind(from_month)
+        .bind(to_month)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(restore)
+        .collect()
+    }
+}

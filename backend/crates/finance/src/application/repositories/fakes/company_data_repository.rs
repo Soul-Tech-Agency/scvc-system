@@ -54,6 +54,7 @@ impl CompanyDataRepository for FakeFinance {
                 .filter(|quality| quality.company_id() == company_id)
                 .map(|quality| quality.items().len() as i64)
                 .sum(),
+            employee_payments: count!(state.employee_payments, company_id),
         })
     }
 
@@ -97,6 +98,9 @@ impl CompanyDataRepository for FakeFinance {
             .retain(|item| item.company_id() != company_id);
         state
             .input_purchases
+            .retain(|item| item.company_id() != company_id);
+        state
+            .employee_payments
             .retain(|item| item.company_id() != company_id);
         state
             .board_prices

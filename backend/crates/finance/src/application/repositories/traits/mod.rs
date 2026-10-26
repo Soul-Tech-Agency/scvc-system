@@ -6,6 +6,7 @@ pub mod commission_repository;
 pub mod company_data_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
+pub mod employee_payment_repository;
 pub mod fixation_repository;
 pub mod freight_repository;
 pub mod input_purchase_repository;

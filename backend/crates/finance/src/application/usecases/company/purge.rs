@@ -78,6 +78,7 @@ impl PurgeCompanyFinanceUseCase {
             "commissions": counts.commissions,
             "quality_standard_items": counts.quality_standard_items,
             "contract_quality_items": counts.contract_quality_items,
+            "employee_payments": counts.employee_payments,
         }));
         let purged = self
             .company_data

@@ -12,6 +12,7 @@ pub enum TitleOriginKind {
     InputPurchase,
     Brokerage,
     MonthlyWithholding,
+    EmployeePayment,
 }
 
 text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
@@ -24,6 +25,7 @@ text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
     InputPurchase => "input_purchase",
     Brokerage => "brokerage",
     MonthlyWithholding => "monthly_withholding",
+    EmployeePayment => "employee_payment",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,6 +39,7 @@ pub enum TitleOrigin {
     InputPurchase(Uuid),
     Brokerage(Uuid),
     MonthlyWithholding(Uuid),
+    EmployeePayment(Uuid),
 }
 
 impl TitleOrigin {
@@ -59,6 +62,7 @@ impl TitleOrigin {
             (TitleOriginKind::MonthlyWithholding, Some(id)) => {
                 Ok(TitleOrigin::MonthlyWithholding(id))
             }
+            (TitleOriginKind::EmployeePayment, Some(id)) => Ok(TitleOrigin::EmployeePayment(id)),
         }
     }
 
@@ -73,6 +77,7 @@ impl TitleOrigin {
             TitleOrigin::InputPurchase(_) => TitleOriginKind::InputPurchase,
             TitleOrigin::Brokerage(_) => TitleOriginKind::Brokerage,
             TitleOrigin::MonthlyWithholding(_) => TitleOriginKind::MonthlyWithholding,
+            TitleOrigin::EmployeePayment(_) => TitleOriginKind::EmployeePayment,
         }
     }
 
@@ -86,7 +91,8 @@ impl TitleOrigin {
             | TitleOrigin::Freight(id)
             | TitleOrigin::InputPurchase(id)
             | TitleOrigin::Brokerage(id)
-            | TitleOrigin::MonthlyWithholding(id) => Some(*id),
+            | TitleOrigin::MonthlyWithholding(id)
+            | TitleOrigin::EmployeePayment(id) => Some(*id),
         }
     }
 
@@ -114,6 +120,7 @@ mod tests {
             TitleOrigin::InputPurchase(id),
             TitleOrigin::Brokerage(id),
             TitleOrigin::MonthlyWithholding(id),
+            TitleOrigin::EmployeePayment(id),
         ] {
             assert_eq!(
                 TitleOrigin::new(origin.kind(), origin.id()).unwrap(),

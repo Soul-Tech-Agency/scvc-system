@@ -6,6 +6,7 @@ pub mod commission_repository;
 pub mod company_data_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
+pub mod employee_payment_repository;
 pub mod export;
 pub mod fixation_repository;
 pub mod freight_repository;
@@ -62,6 +63,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         input_purchases: Arc::new(input_purchase_repository::PgInputPurchaseRepository::new(
             pool.clone(),
         )),
+        employee_payments: Arc::new(
+            employee_payment_repository::PgEmployeePaymentRepository::new(pool.clone()),
+        ),
         freights: Arc::new(freight_repository::PgFreightRepository::new(pool.clone())),
         withholding_taxes: Arc::new(withholding_tax_repository::PgWithholdingTaxRepository::new(
             pool.clone(),

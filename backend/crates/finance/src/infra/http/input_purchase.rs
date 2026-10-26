@@ -33,9 +33,9 @@ pub struct InputPurchaseItemBody {
 
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 pub struct PaidFromBody {
-    account_id: Uuid,
+    pub account_id: Uuid,
     #[schema(example = "2026-03-10")]
-    settled_on: NaiveDate,
+    pub settled_on: NaiveDate,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

@@ -11,7 +11,9 @@ use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::purchase::{Purchase, SpotPrice};
 use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::calendar::{end_of, format_date, start_of};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -19,6 +21,7 @@ use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 pub const CONTRACT_MISMATCH: &str =
     "O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação.";
@@ -41,6 +44,51 @@ pub struct GeneratedTitle<'a> {
     pub category_id: Uuid,
     pub origin: TitleOrigin,
     pub installments: Vec<InstallmentDraft>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaidFromInput {
+    pub account_id: Uuid,
+    pub settled_on: NaiveDate,
+}
+
+pub async fn settle_paid(
+    repositories: &Repositories,
+    title: &mut Title,
+    paid_from: PaidFromInput,
+    changes: &mut Changes,
+) -> Result<(), UseCaseError> {
+    let account = repositories
+        .accounts
+        .find(title.company_id(), paid_from.account_id)
+        .await?
+        .ok_or(UseCaseError::NotFound("account"))?;
+    account.check_date(paid_from.settled_on, "paid_from.settled_on")?;
+    let amount = title.amount();
+    let settlement = Settlement::new(SettlementDraft {
+        company_id: title.company_id(),
+        title_id: title.id(),
+        installment_number: 1,
+        account_id: account.id(),
+        amount,
+        interest: 0,
+        discount: 0,
+        settled_on: paid_from.settled_on,
+    })?;
+    title.settle(1, amount)?;
+    changes
+        .transactions
+        .push(Stored::New(Transaction::new(TransactionDraft {
+            company_id: title.company_id(),
+            account_id: account.id(),
+            direction: title.kind().direction(),
+            amount: settlement.net(),
+            occurred_on: settlement.settled_on(),
+            description: title.description(),
+            origin: TransactionOrigin::Settlement(settlement.id()),
+        })?));
+    changes.settlements.push(Stored::New(settlement));
+    Ok(())
 }
 
 pub fn generated(title: GeneratedTitle<'_>) -> Result<Title, DomainError> {

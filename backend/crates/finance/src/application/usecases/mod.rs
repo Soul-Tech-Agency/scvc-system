@@ -7,10 +7,12 @@ pub mod commission;
 pub mod company;
 pub mod contract;
 pub mod contract_link;
+pub mod employee_payment;
 pub mod fixation;
 #[cfg(test)]
 pub(crate) mod fixtures;
 pub mod freight;
+pub mod harvest_position;
 pub mod input_purchase;
 pub mod movement;
 pub mod producer_withholding;
@@ -46,6 +48,7 @@ use crate::application::repositories::traits::category_repository::CategoryRepos
 use crate::application::repositories::traits::commission_repository::CommissionRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
 use crate::application::repositories::traits::contract_repository::ContractRepository;
+use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentRepository;
 use crate::application::repositories::traits::fixation_repository::FixationRepository;
 use crate::application::repositories::traits::freight_repository::FreightRepository;
 use crate::application::repositories::traits::input_purchase_repository::InputPurchaseRepository;
@@ -88,6 +91,7 @@ pub struct Repositories {
     pub sales: Arc<dyn SaleRepository>,
     pub withdrawals: Arc<dyn WithdrawalRepository>,
     pub input_purchases: Arc<dyn InputPurchaseRepository>,
+    pub employee_payments: Arc<dyn EmployeePaymentRepository>,
     pub freights: Arc<dyn FreightRepository>,
     pub withholding_taxes: Arc<dyn WithholdingTaxRepository>,
     pub monthly_withholdings: Arc<dyn MonthlyWithholdingRepository>,
