@@ -3,7 +3,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import { financeSettingsKeys, titleKeys, withdrawalKeys, type WithdrawalListParams } from "./keys";
+import { financeSettingsKeys, harvestPositionKeys, receivingCapacityKeys, titleKeys, withdrawalKeys, type WithdrawalListParams } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 
 export type FinanceSettings = components["schemas"]["SettingsData"];
@@ -58,6 +58,8 @@ export function useUpdateFinanceSettings() {
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: withdrawalKeys.all }),
         queryClient.invalidateQueries({ queryKey: titleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: receivingCapacityKeys.all }),
+        queryClient.invalidateQueries({ queryKey: harvestPositionKeys.all }),
       ]);
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),

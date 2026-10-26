@@ -55,7 +55,7 @@ export function halfDaysOf(days: number): number {
 export function halfDaysText(halfDays: number): string {
   const whole = Math.floor(halfDays / 2);
   const number = halfDays % 2 === 0 ? String(whole) : `${whole},5`;
-  return `${number} ${halfDays <= 2 ? "dia" : "dias"}`;
+  return `${number} ${halfDays === 1 || halfDays === 2 ? "dia" : "dias"}`;
 }
 
 export function daysText(days: number): string {

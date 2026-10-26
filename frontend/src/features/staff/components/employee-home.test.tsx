@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http as rawHttp } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -99,6 +99,100 @@ describe("EmployeeHome", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("O ponto não foi registrado.");
     expect(alert).toHaveTextContent("Sem conexão com o servidor.");
+  });
+
+  it("sends one punch for two quick taps after a connection failure", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    let fail = true;
+    const calls = servePunch(() =>
+      fail ? HttpResponse.error() : HttpResponse.json({ data: { id: "p9", punched_at: "2026-10-16T19:00:00Z", role: "entrada" } }, { status: 201 }),
+    );
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByRole("alert");
+    fail = false;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      rawHttp.get(`${API_URL}/employees/me/time-sheets/:month`, async () => {
+        await held;
+        return HttpResponse.json({ data: aSheet({ days: [] }), meta: { server_time: "2026-10-16T19:00:00Z" } });
+      }),
+    );
+    const button = screen.getByRole("button", { name: "Registrar ponto" });
+    await user.click(button);
+    await user.click(button);
+    expect(button).toBeDisabled();
+    release();
+
+    expect(await screen.findByText("Ponto registrado às 16:00.")).toBeInTheDocument();
+    expect(calls()).toBe(2);
+  });
+
+  it("sends one punch for three taps in the same frame and for a tap during the punch", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let punchPosts = 0;
+    server.use(
+      rawHttp.post(`${API_URL}/time-punches`, async () => {
+        punchPosts += 1;
+        await held;
+        return HttpResponse.json({ data: { id: "p9", punched_at: "2026-10-16T19:00:00Z", role: "entrada" } }, { status: 201 });
+      }),
+    );
+    renderPage(<EmployeeHome />);
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    const button = screen.getByRole("button", { name: "Registrar ponto" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    fireEvent.click(button);
+    release();
+
+    expect(await screen.findByText("Ponto registrado às 16:00.")).toBeInTheDocument();
+    expect(punchPosts).toBe(1);
+  });
+
+  it("refetches and punches once per tap while offline, then once when back online", async () => {
+    serveOwnEmployee(anEmployee());
+    const sheet = serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    let online = false;
+    const calls = servePunch(() =>
+      online ? HttpResponse.json({ data: { id: "p9", punched_at: "2026-10-16T19:00:00Z", role: "entrada" } }, { status: 201 }) : HttpResponse.error(),
+    );
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await screen.findByText("Você ainda não registrou o ponto hoje.");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+    await waitFor(() => expect(calls()).toBe(2));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sem conexão com o servidor.");
+    online = true;
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    expect(await screen.findByText("Ponto registrado às 16:00.")).toBeInTheDocument();
+    expect(calls()).toBe(3);
+    expect(sheet.bodies.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("follows the server's day and month, not the phone's clock", async () => {
+    serveOwnEmployee(anEmployee());
+    const sheet = serveSheet(aSheet({ days: [] }), "2026-11-01T12:00:00Z");
+    renderPage(<EmployeeHome />);
+
+    expect(await screen.findByText("domingo, 01/11/2026")).toBeInTheDocument();
+    await waitFor(() => expect(sheet.bodies).toContain("2026-11"));
   });
 
   it("shows the API's refusal when he is not a current employee", async () => {

@@ -214,11 +214,31 @@ describe("ReceivingCapacityPage", () => {
     await waitFor(() => expect(screen.getByText(/^O risco de prazo acabou/)).toBeInTheDocument());
   });
 
+  it("announces both when the cash and the risk change in the same refresh", async () => {
+    let before = true;
+    const atRisk = aCapacity({
+      capacity: -100,
+      no_cash: true,
+      terms: { buyer_days: 3, buyer_pays_on: "2026-10-21", producer_days: 2, producer_paid_on: "2026-10-20", slack_days: -1, risk: true },
+    });
+    serveCapacity(() => (before ? atRisk : aCapacity()));
+    renderPage(<ReceivingCapacityPage />);
+
+    await screen.findByText(/^Pelos prazos que você informou/);
+    before = false;
+    await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText("A capacidade voltou a ser positiva. O risco de prazo acabou: a companhia já não paga o produtor antes de receber."),
+      ).toBeInTheDocument(),
+    );
+  });
+
   it("gives the links at least 44 px on a phone", async () => {
     serveCapacity(() => aCapacity());
     renderPage(<ReceivingCapacityPage />);
 
-    expect(await screen.findByRole("link", { name: "Caixa" })).toHaveClass("max-md:min-h-11");
+    expect(await screen.findByRole("link", { name: "Caixa" })).toHaveClass("max-md:min-h-11", "max-md:inline-flex", "max-md:items-center");
   });
 
   it("is forbidden without the permission and absent on a farm, with no call", async () => {

@@ -568,7 +568,7 @@ function UnpricedWarning({ preview }: { preview: HarvestClosingPreview }) {
           <p key={line.key} className="flex flex-wrap items-center gap-x-3">
             {line.text}
             {line.href ? (
-              <a href={line.href} target="_blank" rel="noopener" className="font-medium underline underline-offset-4 max-md:min-h-11 max-md:content-center">
+              <a href={line.href} target="_blank" rel="noopener" className="font-medium underline underline-offset-4 max-md:inline-flex max-md:min-h-11 max-md:items-center">
                 {line.label}
                 {" "}<span className="sr-only">{`(${HARVEST_CLOSING_FORM_TEXTS.newTab})`}</span>
               </a>

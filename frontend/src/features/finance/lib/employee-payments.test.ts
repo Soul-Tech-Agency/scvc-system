@@ -9,6 +9,7 @@ describe("employee payments", () => {
     expect(daysText(4.5)).toBe("4,5 dias");
     expect(daysText(1)).toBe("1 dia");
     expect(daysText(0.5)).toBe("0,5 dia");
+    expect(daysText(0)).toBe("0 dias");
     expect(daysText(22)).toBe("22 dias");
   });
 

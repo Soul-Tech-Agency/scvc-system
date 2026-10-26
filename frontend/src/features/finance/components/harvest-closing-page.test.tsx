@@ -109,6 +109,22 @@ describe("HarvestClosingPage", () => {
     );
   });
 
+  it("shows one partial line per grain even when the amounts match", async () => {
+    serveClosing(() =>
+      aClosing({
+        partial: true,
+        products: [
+          aClosingProduct({ sold_unpriced: 18_000_000 }),
+          aClosingProduct({ product_id: "01960000-0000-7000-8000-0000000000f9", product_name: "Milho", sold_unpriced: 18_000_000 }),
+        ],
+      }),
+    );
+    serveClosings(() => [aClosing()]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    expect(await screen.findAllByText(/sem preço quando a safra foi fechada: o resultado é parcial/)).toHaveLength(2);
+  });
+
   it("lets the owner reopen the harvest with a reason", async () => {
     const user = userEvent.setup();
     const success = vi.spyOn(notify, "success");

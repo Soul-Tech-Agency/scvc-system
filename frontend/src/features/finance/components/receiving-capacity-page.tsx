@@ -90,7 +90,7 @@ function sacksAndKg(grams: number): string {
 }
 
 function MaybeLink({ href, children }: { href: string | null; children: ReactNode }) {
-  return href ? <TextLink href={href} className="max-md:min-h-11 max-md:content-center">{children}</TextLink> : <>{children}</>;
+  return href ? <TextLink href={href} className="max-md:inline-flex max-md:min-h-11 max-md:items-center">{children}</TextLink> : <>{children}</>;
 }
 
 function Alarms({ data }: { data: ReceivingCapacity }) {
@@ -168,7 +168,7 @@ function Figure({ data }: { data: ReceivingCapacity }) {
         <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
           {RECEIVING_CAPACITY_TEXTS.noBoardPrice}
           {canCreateBoardPrice ? (
-            <TextLink href={COMMERCIAL_PATHS.boardPrices} className="max-md:min-h-11 max-md:content-center">
+            <TextLink href={COMMERCIAL_PATHS.boardPrices} className="max-md:inline-flex max-md:min-h-11 max-md:items-center">
               {RECEIVING_CAPACITY_TEXTS.newBoardPrice}
             </TextLink>
           ) : null}
@@ -421,7 +421,7 @@ function House({ data }: { data: ReceivingCapacity }) {
           <p className="flex flex-wrap items-center gap-x-3">
             {RECEIVING_CAPACITY_TEXTS.houseLine}
             {isOwner ? (
-              <TextLink href={SHAREHOLDERS_HREF} className="max-md:min-h-11 max-md:content-center">
+              <TextLink href={SHAREHOLDERS_HREF} className="max-md:inline-flex max-md:min-h-11 max-md:items-center">
                 {RECEIVING_CAPACITY_TEXTS.changeShareholders}
               </TextLink>
             ) : null}
@@ -474,15 +474,17 @@ function ReceivingCapacityPanel() {
   const [lastRisk, setLastRisk] = useState<boolean | null>(null);
   const risk = data ? Boolean(data.terms?.risk) : null;
 
+  const changes: string[] = [];
   if (data && noCash !== null && noCash !== lastNoCash) {
     setLastNoCash(noCash);
-    if (lastNoCash !== null) setChange(noCash ? RECEIVING_CAPACITY_TEXTS.nowNoCash : RECEIVING_CAPACITY_TEXTS.backPositive);
+    if (lastNoCash !== null) changes.push(noCash ? RECEIVING_CAPACITY_TEXTS.nowNoCash : RECEIVING_CAPACITY_TEXTS.backPositive);
   }
 
   if (risk !== null && risk !== lastRisk) {
     setLastRisk(risk);
-    if (lastRisk === true && !risk) setChange(RECEIVING_CAPACITY_TEXTS.riskGone);
+    if (lastRisk === true && !risk) changes.push(RECEIVING_CAPACITY_TEXTS.riskGone);
   }
+  if (changes.length > 0) setChange(changes.join(" "));
 
   if (isForbidden(capacity.error)) return <ForbiddenState />;
 

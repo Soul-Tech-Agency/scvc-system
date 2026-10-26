@@ -218,7 +218,7 @@ function OwnersBalances({
       <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
         {!kept && isOwner && noShareholder ? "Da casa: a companhia e os sócios. Nenhum sócio informado." : "Da casa: a companhia e os sócios."}
         {isOwner && !kept ? (
-          <TextLink href={SHAREHOLDERS_HREF} className="max-md:min-h-11 max-md:content-center">
+          <TextLink href={SHAREHOLDERS_HREF} className="max-md:inline-flex max-md:min-h-11 max-md:items-center">
             Mudar os sócios
           </TextLink>
         ) : null}
@@ -236,7 +236,7 @@ function UnpricedNote({ grams, label, href }: { grams: number; label: string; hr
         {`${sacks(grams)} sem preço, fora da média`}
       </span>
       {href ? (
-        <TextLink href={href} className="max-md:min-h-11 max-md:content-center">
+        <TextLink href={href} className="max-md:inline-flex max-md:min-h-11 max-md:items-center">
           {label}
         </TextLink>
       ) : null}
@@ -664,7 +664,7 @@ function HarvestPosition() {
       ) : latestClosing && data ? (
         <p className="mb-6 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
           {HARVEST_POSITION_TEXTS.reopenedBefore}
-          <TextLink href={harvestClosingPath(latestClosing.id)} className="max-md:min-h-11 max-md:content-center">
+          <TextLink href={harvestClosingPath(latestClosing.id)} className="max-md:inline-flex max-md:min-h-11 max-md:items-center">
             {HARVEST_POSITION_TEXTS.closingHistory}
           </TextLink>
         </p>

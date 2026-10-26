@@ -2,7 +2,7 @@
 
 import { ChevronRight, CircleAlert, CircleCheck, UserX } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -175,7 +175,7 @@ function failureOf(error: unknown): Outcome {
 
 function Home({ employee, onEmployeeRefetch }: { employee: Employee; onEmployeeRefetch: () => void }) {
   const company = useActiveCompany()?.company.name ?? "";
-  const [now] = useState(() => todayIn());
+  const [now, setNow] = useState(() => todayIn());
   const month = now.slice(0, 7);
   const current = useOwnTimeSheet(month);
   const previous = useOwnTimeSheet(addMonths(month, -1), { enabled: now.endsWith("-01") });
@@ -183,7 +183,10 @@ function Home({ employee, onEmployeeRefetch }: { employee: Employee; onEmployeeR
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [failedBefore, setFailedBefore] = useState(false);
+  const [tapping, setTapping] = useState(false);
+  const busy = useRef(false);
   const serverTime = current.data?.meta.server_time ?? null;
+  if (serverTime && todayIn(serverTime) !== now) setNow(todayIn(serverTime));
   const view = serverTime ? todayView([previous.data, current.data], serverTime) : null;
 
   const punch = async () => {
@@ -201,6 +204,18 @@ function Home({ employee, onEmployeeRefetch }: { employee: Employee; onEmployeeR
   };
 
   const tap = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setTapping(true);
+    try {
+      await check();
+    } finally {
+      busy.current = false;
+      setTapping(false);
+    }
+  };
+
+  const check = async () => {
     let latest = current.data;
     if (failedBefore) latest = (await current.refetch()).data ?? latest;
     const time = latest?.meta.server_time;
@@ -230,7 +245,7 @@ function Home({ employee, onEmployeeRefetch }: { employee: Employee; onEmployeeR
         <h2 id="today" className="text-lg font-semibold">
           Ponto de hoje
         </h2>
-        <p className="text-muted-foreground">{longDate(serverTime ? todayIn(serverTime) : now)}</p>
+        <p className="text-muted-foreground">{longDate(now)}</p>
         {outcome ? <OutcomeAlert outcome={outcome} /> : null}
         {current.isPending ? (
           <div role="status" aria-busy="true" className="flex flex-col gap-2">
@@ -265,7 +280,7 @@ function Home({ employee, onEmployeeRefetch }: { employee: Employee; onEmployeeR
       <div className="fixed inset-x-0 bottom-0 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:static md:border-0 md:p-0">
         <PendingButton
           type="button"
-          pending={register.isPending}
+          pending={register.isPending || tapping}
           pendingLabel="Registrando…"
           aria-describedby={view ? "next-punch" : undefined}
           className="h-14 w-full text-lg font-semibold"

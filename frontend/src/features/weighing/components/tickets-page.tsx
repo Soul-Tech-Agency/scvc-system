@@ -20,7 +20,7 @@ import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { SearchInput } from "@/components/shared/search-input";
 import { Button } from "@/components/ui/button";
-import { useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
@@ -199,7 +199,8 @@ function chipText(label: string, name: string | null): string {
 function TicketsList() {
   const canReadScales = useCan("scale:read");
   const canCreateScale = useCan("scale:create");
-  const canSeeCapacity = useCan("receiving_capacity:read");
+  const merchant = useActiveCompany()?.company.kind === "grain_merchant";
+  const canSeeCapacity = useCan("receiving_capacity:read") && merchant;
   const canSeeCodes = useCanAny(["participant_alias:read", "product_alias:read"]);
   const canSeeParticipants = useCan("participant_alias:read");
   const filtersRef = useRef<HTMLDivElement>(null);

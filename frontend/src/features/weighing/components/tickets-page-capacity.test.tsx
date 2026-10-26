@@ -1,6 +1,7 @@
 import { configure, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { aCompany } from "@/test/factories";
 import { restrictedTo } from "@/test/render";
 
 import { aScale, aTicket } from "../test/factories";
@@ -28,6 +29,15 @@ describe("TicketsPage: the receiving capacity link", () => {
     serveScales([aScale()]);
     serveTickets(() => [aTicket()]);
     renderPage(<TicketsPage />, { membership: restrictedTo("ticket:read") });
+
+    expect(await screen.findByRole("heading", { level: 1, name: /Tickets/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver capacidade de recebimento" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the link out on a farm", async () => {
+    serveScales([aScale()]);
+    serveTickets(() => [aTicket()]);
+    renderPage(<TicketsPage />, { membership: restrictedTo("ticket:read", "receiving_capacity:read"), company: aCompany({ kind: "farm" }) });
 
     expect(await screen.findByRole("heading", { level: 1, name: /Tickets/ })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ver capacidade de recebimento" })).not.toBeInTheDocument();

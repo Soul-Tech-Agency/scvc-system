@@ -425,7 +425,10 @@ function ClosingView({ id }: { id: string }) {
   const partialLines = data.partial
     ? data.products
         .filter((product) => product.bought_unpriced + product.sold_unpriced > 0)
-        .map((product) => `Havia ${sacks(product.bought_unpriced + product.sold_unpriced)} sem preço quando a safra foi fechada: o resultado é parcial.`)
+        .map((product) => ({
+          id: product.product_id,
+          text: `Havia ${sacks(product.bought_unpriced + product.sold_unpriced)} sem preço quando a safra foi fechada: o resultado é parcial.`,
+        }))
     : [];
   const grossKnown = data.products.filter((product) => product.gross_result !== null);
   const totals = {
@@ -439,7 +442,7 @@ function ClosingView({ id }: { id: string }) {
     action = inForce ? (
       <p className="flex flex-wrap items-center gap-x-3 text-sm">
         {HARVEST_CLOSING_TEXTS.otherInForce}
-        <TextLink href={harvestClosingPath(inForce.id)} className="max-md:min-h-11 max-md:content-center">
+        <TextLink href={harvestClosingPath(inForce.id)} className="max-md:inline-flex max-md:min-h-11 max-md:items-center">
           {HARVEST_CLOSING_TEXTS.viewInForce}
         </TextLink>
       </p>
@@ -525,8 +528,8 @@ function ClosingView({ id }: { id: string }) {
             </Alert>
           )}
           {partialLines.map((line) => (
-            <p key={line} className="text-sm">
-              {line}
+            <p key={line.id} className="text-sm">
+              {line.text}
             </p>
           ))}
           {offline ? (
