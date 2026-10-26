@@ -20731,7 +20731,7 @@
         },
         "responses": {
           "200": {
-            "description": "The scale already sent this ticket with the same data (as first sent, or as it is now after a correction): the ticket as it is now, unchanged",
+            "description": "The scale already sent this ticket: with the same data (as first sent, as last sent, or as it is now after a correction), the ticket as it is now, unchanged; with other data, the ticket updated with them, with a correction without a user (\"Corrigido pela balança\"), and checked for the stock again",
             "content": {
               "application/json": {
                 "schema": {
@@ -20791,7 +20791,7 @@
             }
           },
           "409": {
-            "description": "The scale already sent this `external_id` with other data, or the ticket was removed (`ticket_conflict`); or a write at the same time (`conflict`)",
+            "description": "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); or a write at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20801,7 +20801,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places)",
+            "description": "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places), also on a resend, which then changes nothing",
             "content": {
               "application/json": {
                 "schema": {
@@ -31957,7 +31957,10 @@
             "example": "Placa digitada errada"
           },
           "user_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "user_name": {
