@@ -12,3 +12,10 @@ pub struct TicketSummary {
     pub trailer_plates: Vec<String>,
     pub second_weighing_at: DateTime<Utc>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboundTotal {
+    pub product_id: Uuid,
+    pub final_kg: i64,
+    pub final_kg_with_moisture: i64,
+}

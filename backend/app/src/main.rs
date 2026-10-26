@@ -147,6 +147,8 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     fiscal::migrate(pool).await?;
     tasks::migrate(pool).await?;
     staff::migrate(pool).await?;
+    procurement::migrate(pool).await?;
+    drying::migrate(pool).await?;
     data_export::migrate(pool).await?;
     Ok(())
 }
@@ -182,6 +184,8 @@ fn subscribers(
     subscribers.extend(fiscal::subscribers(pool.clone()));
     subscribers.extend(tasks::subscribers(pool.clone()));
     subscribers.extend(staff::subscribers(pool.clone()));
+    subscribers.extend(procurement::subscribers(pool.clone()));
+    subscribers.extend(drying::subscribers(pool.clone()));
     subscribers.extend(data_export::subscribers(
         pool.clone(),
         gateways.file_storage.clone(),

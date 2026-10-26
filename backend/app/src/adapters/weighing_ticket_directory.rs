@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -64,6 +65,28 @@ impl fiscal::TicketDirectory for WeighingTicketDirectory {
                     .collect(),
             })
             .collect())
+    }
+}
+
+#[async_trait]
+impl drying::TicketDirectory for WeighingTicketDirectory {
+    async fn inbound_totals(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<drying::InboundTotal>, UseCaseError> {
+        Ok(
+            weighing::find_inbound_totals(&self.pool, company_id, from, to)
+                .await?
+                .into_iter()
+                .map(|total| drying::InboundTotal {
+                    product_id: total.product_id,
+                    final_kg: total.final_kg,
+                    final_kg_with_moisture: total.final_kg_with_moisture,
+                })
+                .collect(),
+        )
     }
 }
 
@@ -189,6 +212,83 @@ mod tests {
                     plates: Vec::new(),
                 },
             ]
+        );
+    }
+
+    async fn inbound_soy(pool: &PgPool, company_id: Uuid, product_id: Uuid) {
+        let scale_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+             VALUES ($1, $2, $3, $4, now())",
+        )
+        .bind(scale_id)
+        .bind(company_id)
+        .bind(format!("Balança {scale_id}"))
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        let alias_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.product_aliases
+               (id, company_id, scale_id, external_id, normalized_name, product_id, created_at)
+             VALUES ($1, $2, $3, $1::text, '', $4, now())",
+        )
+        .bind(alias_id)
+        .bind(company_id)
+        .bind(scale_id)
+        .bind(product_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        let ticket_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.tickets
+               (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+                gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
+                sent_fingerprint, created_at)
+             VALUES ($1, $2, $3, $1::text, '1', 'inbound', 1000, 31000, 0,
+                     '2026-03-01T11:00:00-03:00', '2026-03-01T12:00:00-03:00', 'f', now())",
+        )
+        .bind(ticket_id)
+        .bind(company_id)
+        .bind(scale_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO weighing.ticket_products (ticket_id, alias_id) VALUES ($1, $2)")
+            .bind(ticket_id)
+            .bind(alias_id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test]
+    async fn drying_gets_the_inbound_totals_of_the_company_only(pool: PgPool) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let soy = Uuid::now_v7();
+        inbound_soy(&pool, company_id, soy).await;
+        inbound_soy(&pool, Uuid::now_v7(), Uuid::now_v7()).await;
+        let directory = WeighingTicketDirectory::new(pool);
+        let march = (
+            NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 3, 31).unwrap(),
+        );
+
+        let totals =
+            drying::TicketDirectory::inbound_totals(&directory, company_id, march.0, march.1)
+                .await
+                .unwrap();
+
+        assert_eq!(
+            totals,
+            [drying::InboundTotal {
+                product_id: soy,
+                final_kg: 30000,
+                final_kg_with_moisture: 0,
+            }]
         );
     }
 

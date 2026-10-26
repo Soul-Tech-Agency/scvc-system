@@ -660,7 +660,7 @@ async fn resolve(
         .execute(&mut *conn)
         .await?;
         resolved.discounts = sqlx::query_as::<_, DiscountAliasRow>(
-            "SELECT id, company_id, scale_id, external_id, name, created_at
+            "SELECT id, company_id, scale_id, external_id, name, moisture, created_at
              FROM weighing.discount_aliases
              WHERE scale_id = $1 AND external_id = ANY($2)",
         )

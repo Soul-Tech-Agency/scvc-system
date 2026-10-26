@@ -6,10 +6,12 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::sale_repository::{SaleRow, assemble};
+use crate::application::queries::category::{CategoryExpense, CategorySummary};
 use crate::application::queries::operation::OperationKind;
 use crate::application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
 };
+use crate::application::queries::settings::SettingsSummary;
 
 pub async fn find_sales(
     pool: &PgPool,
@@ -174,4 +176,486 @@ pub async fn find_operation_ids(
         .bind(ids)
         .fetch_all(pool)
         .await?)
+}
+
+pub async fn find_categories(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<CategorySummary>, RepositoryError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, name, kind FROM finance.categories
+         WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL
+         ORDER BY name, id",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, kind)| CategorySummary { id, name, kind })
+        .collect())
+}
+
+pub async fn find_category_expenses(
+    pool: &PgPool,
+    company_id: Uuid,
+    category_ids: &[Uuid],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<CategoryExpense>, RepositoryError> {
+    if category_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT c.id,
+                (COALESCE((
+                  SELECT SUM(i.amount) FROM finance.titles t
+                  JOIN finance.installments i ON i.title_id = t.id
+                  WHERE t.company_id = $1 AND t.category_id = c.id AND t.deleted_at IS NULL
+                    AND i.due_on BETWEEN $3 AND $4), 0)
+                 + COALESCE((
+                  SELECT SUM(x.amount) FROM finance.transactions x
+                  WHERE x.company_id = $1 AND x.category_id = c.id AND x.deleted_at IS NULL
+                    AND x.origin = 'manual' AND x.direction = 'out'
+                    AND x.occurred_on BETWEEN $3 AND $4), 0))::bigint
+         FROM finance.categories c
+         WHERE c.company_id = $1 AND c.id = ANY($2) AND c.deleted_at IS NULL
+         ORDER BY c.id",
+    )
+    .bind(company_id)
+    .bind(category_ids)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(category_id, amount)| CategoryExpense {
+            category_id,
+            amount,
+        })
+        .collect())
+}
+
+pub async fn find_settings(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<SettingsSummary, RepositoryError> {
+    let fee: Option<Option<i64>> = sqlx::query_scalar(
+        "SELECT drying_cleaning_fee_per_sack FROM finance.settings WHERE company_id = $1",
+    )
+    .bind(company_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(SettingsSummary {
+        drying_cleaning_fee_per_sack: fee.flatten(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::infra::database::testing::migrate;
+
+    fn date(text: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap()
+    }
+
+    async fn category(pool: &PgPool, company_id: Uuid, name: &str, kind: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(name)
+        .bind(kind)
+        .bind(Utc::now())
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn remove_category(pool: &PgPool, id: Uuid) {
+        sqlx::query("UPDATE finance.categories SET deleted_at = $2 WHERE id = $1")
+            .bind(id)
+            .bind(Utc::now())
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    async fn payable(
+        pool: &PgPool,
+        company_id: Uuid,
+        category_id: Uuid,
+        installments: &[(&str, i64)],
+        removed: bool,
+    ) {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, created_at,
+                deleted_at)
+             VALUES ($1, $2, 'payable', $3, 'Conta', $4, 'manual', $5, $6)",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .bind(category_id)
+        .bind(Utc::now())
+        .bind(removed.then(Utc::now))
+        .execute(pool)
+        .await
+        .unwrap();
+        for (number, (due_on, amount)) in installments.iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
+                 VALUES ($1, $2, $3, $4, 0)",
+            )
+            .bind(id)
+            .bind(number as i16 + 1)
+            .bind(date(due_on))
+            .bind(amount)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    async fn transaction(
+        pool: &PgPool,
+        company_id: Uuid,
+        category_id: Uuid,
+        direction: &str,
+        occurred_on: &str,
+        amount: i64,
+        removed: bool,
+    ) {
+        let account_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.accounts
+               (id, company_id, name, kind, opening_balance, opening_on, created_at)
+             VALUES ($1, $2, $3, 'cash', 0, '2026-01-01', $4)",
+        )
+        .bind(account_id)
+        .bind(company_id)
+        .bind(account_id.to_string())
+        .bind(Utc::now())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.transactions
+               (id, company_id, account_id, direction, amount, occurred_on, description, origin,
+                category_id, created_at, deleted_at)
+             VALUES ($1, $2, $3, $4, $5, $6, 'Lançamento', 'manual', $7, $8, $9)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(account_id)
+        .bind(direction)
+        .bind(amount)
+        .bind(date(occurred_on))
+        .bind(category_id)
+        .bind(Utc::now())
+        .bind(removed.then(Utc::now))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_categories_answers_the_company_categories_not_removed(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let firewood = category(&pool, company_id, "Lenha", "expense").await;
+        let fee = category(&pool, company_id, "Taxa", "income").await;
+        let removed = category(&pool, company_id, "Antiga", "expense").await;
+        remove_category(&pool, removed).await;
+        let other = category(&pool, Uuid::now_v7(), "Energia", "expense").await;
+
+        let found = find_categories(
+            &pool,
+            company_id,
+            &[firewood, fee, removed, other, Uuid::now_v7()],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            found,
+            [
+                CategorySummary {
+                    id: firewood,
+                    name: "Lenha".to_string(),
+                    kind: "expense".to_string(),
+                },
+                CategorySummary {
+                    id: fee,
+                    name: "Taxa".to_string(),
+                    kind: "income".to_string(),
+                },
+            ]
+        );
+        assert!(
+            find_categories(&pool, company_id, &[])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_category_expenses_sums_installments_due_and_manual_outgoing_in_the_period(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let firewood = category(&pool, company_id, "Lenha", "expense").await;
+        let energy = category(&pool, company_id, "Energia", "expense").await;
+        payable(
+            &pool,
+            company_id,
+            firewood,
+            &[
+                ("2026-01-31", 1_000),
+                ("2026-02-01", 20_000),
+                ("2026-05-01", 4_000),
+            ],
+            false,
+        )
+        .await;
+        payable(
+            &pool,
+            company_id,
+            firewood,
+            &[("2026-04-30", 30_000)],
+            false,
+        )
+        .await;
+        payable(&pool, company_id, firewood, &[("2026-03-10", 7_000)], true).await;
+        transaction(&pool, company_id, firewood, "out", "2026-03-01", 500, false).await;
+        transaction(&pool, company_id, firewood, "out", "2026-03-02", 800, true).await;
+        transaction(&pool, company_id, firewood, "in", "2026-03-03", 900, false).await;
+        transaction(&pool, company_id, firewood, "out", "2026-05-01", 600, false).await;
+
+        let mut found = find_category_expenses(
+            &pool,
+            company_id,
+            &[firewood, energy],
+            date("2026-02-01"),
+            date("2026-04-30"),
+        )
+        .await
+        .unwrap();
+        found.sort_by_key(|expense| expense.amount);
+
+        assert_eq!(
+            found,
+            [
+                CategoryExpense {
+                    category_id: energy,
+                    amount: 0,
+                },
+                CategoryExpense {
+                    category_id: firewood,
+                    amount: 50_500,
+                },
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_category_expenses_never_counts_another_company_or_a_removed_category(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let other_company = Uuid::now_v7();
+        let firewood = category(&pool, company_id, "Lenha", "expense").await;
+        let removed = category(&pool, company_id, "Antiga", "expense").await;
+        let other = category(&pool, other_company, "Lenha", "expense").await;
+        payable(&pool, company_id, firewood, &[("2026-03-10", 1_000)], false).await;
+        payable(&pool, company_id, removed, &[("2026-03-10", 2_000)], false).await;
+        remove_category(&pool, removed).await;
+        payable(&pool, other_company, other, &[("2026-03-10", 3_000)], false).await;
+        transaction(
+            &pool,
+            other_company,
+            other,
+            "out",
+            "2026-03-10",
+            4_000,
+            false,
+        )
+        .await;
+
+        let found = find_category_expenses(
+            &pool,
+            company_id,
+            &[firewood, removed, other],
+            date("2026-03-01"),
+            date("2026-03-31"),
+        )
+        .await
+        .unwrap();
+        let theirs = find_category_expenses(
+            &pool,
+            other_company,
+            &[firewood, other],
+            date("2026-03-01"),
+            date("2026-03-31"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            found,
+            [CategoryExpense {
+                category_id: firewood,
+                amount: 1_000,
+            }]
+        );
+        assert_eq!(
+            theirs,
+            [CategoryExpense {
+                category_id: other,
+                amount: 7_000,
+            }]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_category_expenses_counts_the_installment_amount_even_when_partially_paid(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let firewood = category(&pool, company_id, "Lenha", "expense").await;
+        payable(&pool, company_id, firewood, &[("2026-03-10", 1_000)], false).await;
+        sqlx::query("UPDATE finance.installments SET settled = 400")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let found = find_category_expenses(
+            &pool,
+            company_id,
+            &[firewood],
+            date("2026-03-10"),
+            date("2026-03-10"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(found[0].amount, 1_000);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_category_expenses_ignores_titles_and_transactions_of_another_company_in_the_category(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let other_company = Uuid::now_v7();
+        let firewood = category(&pool, company_id, "Lenha", "expense").await;
+        payable(
+            &pool,
+            other_company,
+            firewood,
+            &[("2026-03-10", 9_000)],
+            false,
+        )
+        .await;
+        transaction(
+            &pool,
+            other_company,
+            firewood,
+            "out",
+            "2026-03-10",
+            8_000,
+            false,
+        )
+        .await;
+
+        let found = find_category_expenses(
+            &pool,
+            company_id,
+            &[firewood],
+            date("2026-03-10"),
+            date("2026-03-10"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(found[0].amount, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_category_expenses_fails_instead_of_wrapping_when_the_sum_overflows(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let firewood = category(&pool, company_id, "Lenha", "expense").await;
+        payable(
+            &pool,
+            company_id,
+            firewood,
+            &[("2026-03-10", i64::MAX), ("2026-03-11", i64::MAX)],
+            false,
+        )
+        .await;
+
+        let result = find_category_expenses(
+            &pool,
+            company_id,
+            &[firewood],
+            date("2026-03-01"),
+            date("2026-03-31"),
+        )
+        .await;
+
+        assert!(result.is_err());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_settings_answers_the_company_fee_and_none_while_not_set(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let unset = Uuid::now_v7();
+        let never_saved = Uuid::now_v7();
+        for (id, fee) in [(company_id, Some(120)), (unset, None)] {
+            sqlx::query(
+                "INSERT INTO finance.settings
+                   (company_id, withdrawal_markup_per_sack, drying_cleaning_fee_per_sack)
+                 VALUES ($1, 0, $2)",
+            )
+            .bind(id)
+            .bind(fee)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let fee = |id| find_settings(&pool, id);
+
+        assert_eq!(
+            fee(company_id).await.unwrap().drying_cleaning_fee_per_sack,
+            Some(120)
+        );
+        assert_eq!(fee(unset).await.unwrap().drying_cleaning_fee_per_sack, None);
+        assert_eq!(
+            fee(never_saved).await.unwrap().drying_cleaning_fee_per_sack,
+            None
+        );
+    }
 }

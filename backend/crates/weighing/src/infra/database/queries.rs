@@ -1,9 +1,9 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::application::queries::ticket::TicketSummary;
+use crate::application::queries::ticket::{InboundTotal, TicketSummary};
 
 #[derive(sqlx::FromRow)]
 struct TicketSummaryRow {
@@ -49,4 +49,400 @@ pub async fn find_tickets(
             second_weighing_at: row.second_weighing_at,
         })
         .collect())
+}
+
+#[derive(sqlx::FromRow)]
+struct InboundTotalRow {
+    product_id: Uuid,
+    final_kg: i64,
+    final_kg_with_moisture: i64,
+}
+
+pub async fn find_inbound_totals(
+    pool: &PgPool,
+    company_id: Uuid,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<InboundTotal>, RepositoryError> {
+    let rows: Vec<InboundTotalRow> = sqlx::query_as(
+        "SELECT a.product_id,
+                round(sum(t.final_weight_grams) / 1000.0)::bigint AS final_kg,
+                round(coalesce(sum(t.final_weight_grams) FILTER (WHERE EXISTS (
+                  SELECT 1 FROM weighing.ticket_discounts d
+                  JOIN weighing.discount_aliases da ON da.id = d.alias_id
+                  WHERE d.ticket_id = t.id AND da.moisture AND d.weight_grams > 0
+                )), 0) / 1000.0)::bigint AS final_kg_with_moisture
+         FROM weighing.tickets t
+         JOIN weighing.ticket_products p ON p.ticket_id = t.id
+         JOIN weighing.product_aliases a ON a.id = p.alias_id
+         WHERE t.company_id = $1 AND t.direction = 'inbound' AND t.deleted_at IS NULL
+           AND NOT t.third_party AND t.final_weight_grams > 0 AND a.product_id IS NOT NULL
+           AND t.second_weighing_at >= ($2::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+           AND t.second_weighing_at < (($3::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+         GROUP BY a.product_id
+         ORDER BY a.product_id",
+    )
+    .bind(company_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| InboundTotal {
+            product_id: row.product_id,
+            final_kg: row.final_kg,
+            final_kg_with_moisture: row.final_kg_with_moisture,
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::PgPool;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::infra::database::testing::migrate;
+
+    struct Seed<'a> {
+        pool: &'a PgPool,
+        company_id: Uuid,
+        scale_id: Uuid,
+    }
+
+    impl Seed<'_> {
+        async fn code<T>(&self, statement: &'static str, link: T) -> Uuid
+        where
+            T: for<'q> sqlx::Encode<'q, sqlx::Postgres>
+                + sqlx::Type<sqlx::Postgres>
+                + Send
+                + 'static,
+        {
+            let id = Uuid::now_v7();
+            sqlx::query(statement)
+                .bind(id)
+                .bind(self.company_id)
+                .bind(self.scale_id)
+                .bind(link)
+                .execute(self.pool)
+                .await
+                .unwrap();
+            id
+        }
+
+        async fn product_code(&self, product_id: Option<Uuid>) -> Uuid {
+            self.code(
+                "INSERT INTO weighing.product_aliases
+                   (id, company_id, scale_id, external_id, normalized_name, product_id, created_at)
+                 VALUES ($1, $2, $3, $1::text, '', $4, now())",
+                product_id,
+            )
+            .await
+        }
+
+        async fn discount_code(&self, moisture: bool) -> Uuid {
+            self.code(
+                "INSERT INTO weighing.discount_aliases
+                   (id, company_id, scale_id, external_id, normalized_name, moisture, created_at)
+                 VALUES ($1, $2, $3, $1::text, '', $4, now())",
+                moisture,
+            )
+            .await
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        async fn ticket(
+            &self,
+            direction: &str,
+            net_kg: i32,
+            discount_grams: i64,
+            second: &str,
+            product_alias: Option<Uuid>,
+            discount: Option<(Uuid, i64)>,
+            third_party: bool,
+            removed: bool,
+        ) {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO weighing.tickets
+                   (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+                    gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
+                    third_party, sent_fingerprint, created_at, deleted_at)
+                 VALUES ($1, $2, $3, $1::text, '1', $4, 1000, 1000 + $5, $6,
+                         $7::timestamptz - interval '1 hour', $7::timestamptz, $8, 'f', now(),
+                         CASE WHEN $9 THEN now() END)",
+            )
+            .bind(id)
+            .bind(self.company_id)
+            .bind(self.scale_id)
+            .bind(direction)
+            .bind(net_kg)
+            .bind(discount_grams)
+            .bind(second)
+            .bind(third_party)
+            .bind(removed)
+            .execute(self.pool)
+            .await
+            .unwrap();
+            if let Some(alias_id) = product_alias {
+                sqlx::query(
+                    "INSERT INTO weighing.ticket_products (ticket_id, alias_id) VALUES ($1, $2)",
+                )
+                .bind(id)
+                .bind(alias_id)
+                .execute(self.pool)
+                .await
+                .unwrap();
+            }
+            if let Some((alias_id, grams)) = discount {
+                sqlx::query(
+                    "INSERT INTO weighing.ticket_discounts (ticket_id, alias_id, position, weight_grams)
+                     VALUES ($1, $2, 1, $3)",
+                )
+                .bind(id)
+                .bind(alias_id)
+                .bind(grams)
+                .execute(self.pool)
+                .await
+                .unwrap();
+            }
+        }
+    }
+
+    async fn seed(pool: &PgPool, company_id: Uuid) -> Uuid {
+        let scale_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.scales (id, company_id, name, responsible_user_id, created_at)
+             VALUES ($1, $2, 'Balança 1', $3, now())",
+        )
+        .bind(scale_id)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        scale_id
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn sums_the_final_kilograms_of_inbound_grain_by_product_with_the_moisture_part(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let s = Seed {
+            pool: &pool,
+            company_id,
+            scale_id: seed(&pool, company_id).await,
+        };
+        let (soy, corn) = (Uuid::now_v7(), Uuid::now_v7());
+        let soy_code = s.product_code(Some(soy)).await;
+        let corn_code = s.product_code(Some(corn)).await;
+        let unlinked = s.product_code(None).await;
+        let moisture = s.discount_code(true).await;
+        let impurity = s.discount_code(false).await;
+        let at = "2026-03-01T12:00:00-03:00";
+
+        s.ticket(
+            "inbound",
+            30_000,
+            1_500_400,
+            at,
+            Some(soy_code),
+            Some((moisture, 1_500_400)),
+            false,
+            false,
+        )
+        .await;
+        s.ticket(
+            "inbound",
+            20_000,
+            0,
+            at,
+            Some(soy_code),
+            Some((moisture, 0)),
+            false,
+            false,
+        )
+        .await;
+        s.ticket(
+            "inbound",
+            10_000,
+            100_000,
+            at,
+            Some(soy_code),
+            Some((impurity, 100_000)),
+            false,
+            false,
+        )
+        .await;
+        s.ticket(
+            "inbound",
+            5_000,
+            0,
+            "2026-02-01T00:00:00-03:00",
+            Some(corn_code),
+            None,
+            false,
+            false,
+        )
+        .await;
+        s.ticket(
+            "inbound",
+            7_000,
+            0,
+            "2026-04-30T23:59:59-03:00",
+            Some(corn_code),
+            Some((moisture, 0)),
+            false,
+            false,
+        )
+        .await;
+        s.ticket(
+            "inbound",
+            9_000,
+            0,
+            "2026-01-31T23:59:59-03:00",
+            Some(corn_code),
+            None,
+            false,
+            false,
+        )
+        .await;
+        s.ticket(
+            "inbound",
+            9_000,
+            0,
+            "2026-05-01T00:00:00-03:00",
+            Some(corn_code),
+            None,
+            false,
+            false,
+        )
+        .await;
+        s.ticket("outbound", 9_000, 0, at, Some(soy_code), None, false, false)
+            .await;
+        s.ticket("inbound", 9_000, 0, at, Some(soy_code), None, true, false)
+            .await;
+        s.ticket("inbound", 9_000, 0, at, Some(soy_code), None, false, true)
+            .await;
+        s.ticket("inbound", 9_000, 0, at, Some(unlinked), None, false, false)
+            .await;
+        s.ticket("inbound", 9_000, 0, at, None, None, false, false)
+            .await;
+        s.ticket(
+            "inbound",
+            1,
+            1_000,
+            at,
+            Some(soy_code),
+            Some((moisture, 1_000)),
+            false,
+            false,
+        )
+        .await;
+
+        let mut totals = find_inbound_totals(
+            &pool,
+            company_id,
+            "2026-02-01".parse().unwrap(),
+            "2026-04-30".parse().unwrap(),
+        )
+        .await
+        .unwrap();
+        totals.sort_by_key(|total| total.final_kg);
+
+        assert_eq!(
+            totals,
+            [
+                InboundTotal {
+                    product_id: corn,
+                    final_kg: 12_000,
+                    final_kg_with_moisture: 0,
+                },
+                InboundTotal {
+                    product_id: soy,
+                    final_kg: 58_400,
+                    final_kg_with_moisture: 28_500,
+                },
+            ]
+        );
+        assert!(
+            find_inbound_totals(
+                &pool,
+                Uuid::now_v7(),
+                "2026-02-01".parse().unwrap(),
+                "2026-04-30".parse().unwrap(),
+            )
+            .await
+            .unwrap()
+            .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn rounds_half_a_kilogram_up_and_never_counts_another_company_s_tickets(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, other_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let s = Seed {
+            pool: &pool,
+            company_id,
+            scale_id: seed(&pool, company_id).await,
+        };
+        let other = Seed {
+            pool: &pool,
+            company_id: other_id,
+            scale_id: seed(&pool, other_id).await,
+        };
+        let soy = Uuid::now_v7();
+        let code = s.product_code(Some(soy)).await;
+        let moisture = s.discount_code(true).await;
+        let other_code = other.product_code(Some(soy)).await;
+        let other_moisture = other.discount_code(true).await;
+        let at = "2026-03-01T12:00:00-03:00";
+
+        s.ticket(
+            "inbound",
+            1_000,
+            500,
+            at,
+            Some(code),
+            Some((moisture, 500)),
+            false,
+            false,
+        )
+        .await;
+        other
+            .ticket(
+                "inbound",
+                50_000,
+                1_000,
+                at,
+                Some(other_code),
+                Some((other_moisture, 1_000)),
+                false,
+                false,
+            )
+            .await;
+
+        let totals = find_inbound_totals(
+            &pool,
+            company_id,
+            "2026-03-01".parse().unwrap(),
+            "2026-03-01".parse().unwrap(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            totals,
+            [InboundTotal {
+                product_id: soy,
+                final_kg: 1_000,
+                final_kg_with_moisture: 1_000,
+            }]
+        );
+    }
 }
