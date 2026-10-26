@@ -205,7 +205,7 @@ async fn the_discount_weights_become_grams_and_nothing_else_changes(pool: PgPool
     old_discount(&pool, reverted, aliases[0], 0, 540).await;
     let tickets_before = rows(
         &pool,
-        "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id",
+        "SELECT (to_jsonb(t) - 'final_weight_kg')::text FROM weighing.tickets t ORDER BY id",
     )
     .await;
     let discounts_before = rows(
@@ -223,7 +223,7 @@ async fn the_discount_weights_become_grams_and_nothing_else_changes(pool: PgPool
 
     let tickets_after = rows(
         &pool,
-        "SELECT (to_jsonb(t) - 'discount_weight_grams' - 'final_weight_grams' - 'last_sent_fingerprint')::text
+        "SELECT (to_jsonb(t) - 'discount_weight_grams' - 'final_weight_grams' - 'final_weight_kg' - 'last_sent_fingerprint')::text
          FROM weighing.tickets t ORDER BY id",
     )
     .await;
@@ -676,4 +676,38 @@ async fn the_down_file_refuses_a_correction_by_the_scale_and_reverts_once_there_
     assert_eq!(user_id_nullable(&pool).await, (false, 0));
     crate::migrate(&pool).await.unwrap();
     assert_eq!(user_id_nullable(&pool).await, (true, 1));
+}
+
+const DROP_FINAL_WEIGHT_KG_VERSION: i64 = 20261026120000;
+
+async fn final_weight_kg_columns(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns
+         WHERE table_schema = 'weighing' AND table_name = 'tickets'
+           AND column_name = 'final_weight_kg'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_legacy_final_weight_kg_column_is_dropped_and_the_down_file_recreates_it(pool: PgPool) {
+    let (company_id, scale_id, aliases) = old_world(&pool).await;
+    let posted = old_posted_ticket_250(&pool, company_id, scale_id, aliases).await;
+    let before = kilograms_of(&pool, posted).await;
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(final_weight_kg_columns(&pool).await, 0);
+    assert_eq!(
+        grams_of(&pool, posted).await,
+        (vec![857_000, 100_000], 957_000, 33_343_000, None)
+    );
+
+    sqlx::migrate!()
+        .undo(&pool, DROP_FINAL_WEIGHT_KG_VERSION - 1)
+        .await
+        .unwrap();
+
+    assert_eq!(final_weight_kg_columns(&pool).await, 1);
+    assert_eq!(kilograms_of(&pool, posted).await, before);
 }
