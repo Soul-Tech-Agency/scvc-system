@@ -381,4 +381,68 @@ mod tests {
             .is_empty()
         );
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn rounds_half_a_kilogram_up_and_never_counts_another_company_s_tickets(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, other_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let s = Seed {
+            pool: &pool,
+            company_id,
+            scale_id: seed(&pool, company_id).await,
+        };
+        let other = Seed {
+            pool: &pool,
+            company_id: other_id,
+            scale_id: seed(&pool, other_id).await,
+        };
+        let soy = Uuid::now_v7();
+        let code = s.product_code(Some(soy)).await;
+        let moisture = s.discount_code(true).await;
+        let other_code = other.product_code(Some(soy)).await;
+        let other_moisture = other.discount_code(true).await;
+        let at = "2026-03-01T12:00:00-03:00";
+
+        s.ticket(
+            "inbound",
+            1_000,
+            500,
+            at,
+            Some(code),
+            Some((moisture, 500)),
+            false,
+            false,
+        )
+        .await;
+        other
+            .ticket(
+                "inbound",
+                50_000,
+                1_000,
+                at,
+                Some(other_code),
+                Some((other_moisture, 1_000)),
+                false,
+                false,
+            )
+            .await;
+
+        let totals = find_inbound_totals(
+            &pool,
+            company_id,
+            "2026-03-01".parse().unwrap(),
+            "2026-03-01".parse().unwrap(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            totals,
+            [InboundTotal {
+                product_id: soy,
+                final_kg: 1_000,
+                final_kg_with_moisture: 1_000,
+            }]
+        );
+    }
 }

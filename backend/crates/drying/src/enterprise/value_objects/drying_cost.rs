@@ -167,6 +167,34 @@ mod tests {
     }
 
     #[test]
+    fn sums_beyond_i64_saturate_and_the_figures_per_sack_still_divide_exactly() {
+        let grain = [
+            GrainLine {
+                product_id: Uuid::now_v7(),
+                received_kg: i64::MAX,
+                dried_kg: i64::MAX,
+            },
+            GrainLine {
+                product_id: Uuid::now_v7(),
+                received_kg: i64::MAX,
+                dried_kg: 0,
+            },
+        ];
+        let expenses: Vec<(Uuid, i64, i16)> =
+            (0..50).map(|_| (Uuid::now_v7(), i64::MAX, 100)).collect();
+
+        let cost = DryingCost::new(&expenses, &grain, Some(i64::MIN));
+
+        assert!(cost.lines.iter().all(|line| line.counted == i64::MAX));
+        assert_eq!(cost.cost, i64::MAX);
+        assert_eq!(cost.received_kg, i64::MAX);
+        assert_eq!(cost.received_sacks, i64::MAX);
+        assert_eq!(cost.cost_per_received_sack, Some(1_500));
+        assert_eq!(cost.cost_per_dried_sack, Some(3_000));
+        assert_eq!(cost.difference_per_sack, Some(i64::MIN));
+    }
+
+    #[test]
     fn rounds_each_counted_part_and_each_figure_half_up() {
         let grain = [GrainLine {
             product_id: Uuid::now_v7(),
