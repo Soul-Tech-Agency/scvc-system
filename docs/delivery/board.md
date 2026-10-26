@@ -28,10 +28,8 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Flaky: one unidentified vitest failure under full-suite load (besides the 2 fiscal) | — | idea | — | — | frontend QA with a full run at low load |
 | Code review of every night delivery | — | done (Changes Required: W1, F1, F2, F3, F4, #35 M1/M2; rest low) | build/first-round | — | fixes below |
 | e2e of every night delivery (weighing, fiscal first) | QA [Integration & E2E] Trilha | in progress | build/first-round | — | failures to their devs |
-| Fiscal: 2 flaky tests fixed for real | Frontend Developer Fiscal | in progress | main checkout | — | frontend QA |
 | PO: #46 reopen (24 h expiry + owner retakes CPF by WhatsApp), national holidays in payment terms, sócios names L-2, #39 planting soft delete, money cap R$ 100 bi | Product Owner Safra | in progress | — | — | devs |
 | #45 scale resend by event id | — | waiting for the user | — | can the scale automation send an event_id? | PO spec |
-| Review W1/W2 weighing resend fixes | DevOps Engate | QA approved | `build/weighing-review` @ 64e2a56 | — | merge, push |
 | Review W4 moisture switch (second click lost; filtered list stale) | — | ready | — | — | frontend weighing |
 | Review finance follow-ups: harvest position gram sums checked (value_objects/harvest_position.rs:13-19,93; usecase :246,:254,:279 and bought/sold sums); sócios save under a per-company lock (DELETE+INSERT race -> 500 or union) | — | ready | — | — | backend finance |
 | Review F1 (MEDIUM, staff): 'Registrar ponto' can record two punches after a network failure (employee-home.tsx:198-209); L1 now/month frozen at mount | QA [Frontend] Lente | fixed, under QA | — | terminal slot | frontend staff |
@@ -48,3 +46,4 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Money cap R$ 100 bi on every typed money input | — | ready after review fixes | — | — | backend every module + Integration |
 | Drop legacy weighing.tickets.final_weight_kg (approved) | — | ready after review fixes | — | — | backend weighing |
 | Frontend text alignment with the updated specs (settings 'Sócio (nome não disponível)', 50 cap, farm description, holidays text, MoneyInput cap, sign-up claim error under the channel, harvest-closing partial names the product with >1) | — | ready after review fixes | — | — | frontend finance/party/procurement |
+| Fiscal: a 422 on a field not rendered on a note with XML (e.g. 'number') shows no message at all | — | idea (QA observation, unverified) | — | — | frontend fiscal |
