@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::{AFTER_STARTUP, DAY, Job};
 
-pub fn job(file_storage: Arc<dyn data_export::FileStorage>) -> Job {
+pub fn job(file_storage: Arc<dyn shared_kernel::storage::FileStorage>) -> Job {
     Job::new(
         "expired_exports",
         AFTER_STARTUP,

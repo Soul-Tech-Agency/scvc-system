@@ -78,7 +78,7 @@ pub enum Messaging {
 
 pub enum FileStorageSettings {
     Local,
-    S3(data_export::S3Settings),
+    S3(crate::gateways::S3Settings),
 }
 
 const S3_VARIABLES: [&str; 5] = [
@@ -373,7 +373,7 @@ fn file_storage(
         return Ok(FileStorageSettings::Local);
     }
 
-    Ok(FileStorageSettings::S3(data_export::S3Settings {
+    Ok(FileStorageSettings::S3(crate::gateways::S3Settings {
         endpoint: s3_endpoint(lookup, environment)?,
         region: required(lookup, "S3_REGION")?,
         bucket: required(lookup, "S3_BUCKET")?,

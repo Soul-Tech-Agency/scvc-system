@@ -20376,7 +20376,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SettingsBody"
+                  "$ref": "#/components/schemas/ProcurementSettingsBody"
                 }
               }
             }
@@ -20449,7 +20449,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateSettingsBody"
+                "$ref": "#/components/schemas/UpdateProcurementSettingsBody"
               }
             }
           },
@@ -20461,7 +20461,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SettingsBody"
+                  "$ref": "#/components/schemas/ProcurementSettingsBody"
                 }
               }
             }
@@ -41018,6 +41018,28 @@
           "low"
         ]
       },
+      "ProcurementSettingsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProcurementSettingsData"
+          }
+        }
+      },
+      "ProcurementSettingsData": {
+        "type": "object",
+        "required": [
+          "approval_required"
+        ],
+        "properties": {
+          "approval_required": {
+            "type": "boolean"
+          }
+        }
+      },
       "ProducerWithholdingSettingBody": {
         "type": "object",
         "required": [
@@ -48792,6 +48814,18 @@
             ]
           },
           "primary": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateProcurementSettingsBody": {
+        "type": "object",
+        "properties": {
+          "approval_required": {
             "type": [
               "boolean",
               "null"

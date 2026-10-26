@@ -3,13 +3,14 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use reqwest::header::ETAG;
+use reqwest::header::{CONTENT_TYPE, ETAG};
 use reqwest::{Client, RequestBuilder, Response, StatusCode, Url, redirect};
-use rusty_s3::actions::{CreateMultipartUpload, S3Action};
+use rusty_s3::actions::{CreateMultipartUpload, ListObjectsV2, ObjectIdentifier, S3Action};
 use rusty_s3::{Bucket, Credentials, UrlStyle};
+use shared_kernel::storage::{
+    ByteStream, FileStorage, StoredFile, check_company_folder, check_key,
+};
 use shared_kernel::{DomainError, UseCaseError};
-
-use crate::application::gateways::file_storage::{ByteStream, FileStorage, StoredFile};
 
 const SERVICE: &str = "file_storage";
 const PART_SIZE: usize = 8 * 1024 * 1024;
@@ -21,6 +22,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const PART_TIMEOUT: Duration = Duration::from_secs(300);
 const ENCRYPTION_HEADER: &str = "x-amz-server-side-encryption";
 const ENCRYPTION: &str = "AES256";
+const CONTENT_MD5: &str = "content-md5";
+const DELETE_BATCH: usize = 1_000;
 const ENDPOINT_MESSAGE: &str = "Endereço do armazenamento de arquivos inválido.";
 
 #[derive(Clone)]
@@ -222,6 +225,60 @@ impl S3FileStorage {
         Ok(())
     }
 
+    async fn list_page(&self, prefix: &str) -> Result<(Vec<String>, bool), UseCaseError> {
+        let mut action = self.bucket.list_objects_v2(Some(&self.credentials));
+        action.with_prefix(prefix);
+        action.with_max_keys(DELETE_BATCH);
+        let request = self
+            .client
+            .get(action.sign(SIGNED_FOR))
+            .timeout(REQUEST_TIMEOUT);
+
+        let text = text_of("ListObjectsV2", send("ListObjectsV2", request).await?).await?;
+        let listed = ListObjectsV2::parse_response(&text)
+            .map_err(|_| gateway("ListObjectsV2 answered an unreadable list"))?;
+        let keys = listed
+            .contents
+            .into_iter()
+            .map(|object| object.key)
+            .filter(|key| key.starts_with(prefix))
+            .collect();
+        Ok((keys, listed.next_continuation_token.is_some()))
+    }
+
+    async fn delete_batch(&self, keys: &[String]) -> Result<(), UseCaseError> {
+        let objects: Vec<ObjectIdentifier> =
+            keys.iter().cloned().map(ObjectIdentifier::new).collect();
+        let mut action = self
+            .bucket
+            .delete_objects(Some(&self.credentials), objects.iter());
+        action.set_quiet(true);
+        let (body, md5) = action.body_with_md5();
+        let mut action = self
+            .bucket
+            .delete_objects(Some(&self.credentials), objects.iter());
+        action.set_quiet(true);
+        action.headers_mut().insert(CONTENT_MD5, md5.clone());
+        let request = self
+            .client
+            .post(action.sign(SIGNED_FOR))
+            .timeout(REQUEST_TIMEOUT)
+            .header(CONTENT_MD5, md5)
+            .header(CONTENT_TYPE, "application/xml")
+            .body(body);
+
+        let text = text_of("DeleteObjects", send("DeleteObjects", request).await?).await?;
+        if text.contains("<Error>") {
+            tracing::warn!(
+                service = SERVICE,
+                operation = "DeleteObjects",
+                "file storage answered an error"
+            );
+            return Err(gateway("DeleteObjects answered an error"));
+        }
+        Ok(())
+    }
+
     async fn abort_upload(&self, key: &str, upload_id: &str) {
         let url = self
             .bucket
@@ -306,6 +363,7 @@ async fn text_of(operation: &'static str, response: Response) -> Result<String, 
 #[async_trait]
 impl FileStorage for S3FileStorage {
     async fn put(&self, key: &str, body: ByteStream) -> Result<(), UseCaseError> {
+        check_key(key)?;
         let upload_id = self.create_upload(key).await?;
         let uploaded = match self.upload_parts(key, &upload_id, body).await {
             Ok(etags) => self.complete_upload(key, &upload_id, &etags).await,
@@ -318,6 +376,7 @@ impl FileStorage for S3FileStorage {
     }
 
     async fn get(&self, key: &str) -> Result<Option<StoredFile>, UseCaseError> {
+        check_key(key)?;
         let url = self
             .bucket
             .get_object(Some(&self.credentials), key)
@@ -338,6 +397,7 @@ impl FileStorage for S3FileStorage {
     }
 
     async fn delete(&self, key: &str) -> Result<(), UseCaseError> {
+        check_key(key)?;
         let url = self
             .bucket
             .delete_object(Some(&self.credentials), key)
@@ -352,6 +412,27 @@ impl FileStorage for S3FileStorage {
         }
         checked("DeleteObject", response)?;
         Ok(())
+    }
+
+    async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError> {
+        check_company_folder(prefix)?;
+        let mut deleted = 0;
+        let mut previous_first: Option<String> = None;
+        loop {
+            let (keys, more) = self.list_page(prefix).await?;
+            let Some(first) = keys.first() else {
+                return Ok(deleted);
+            };
+            if previous_first.as_deref() == Some(first) {
+                return Err(gateway("DeleteObjects left the listed objects in place"));
+            }
+            previous_first = Some(first.clone());
+            self.delete_batch(&keys).await?;
+            deleted += keys.len() as u64;
+            if !more {
+                return Ok(deleted);
+            }
+        }
     }
 }
 
@@ -397,6 +478,7 @@ mod tests {
         failing: Mutex<HashSet<&'static str>>,
         complete_with_error_body: Mutex<bool>,
         parts_without_etag: Mutex<bool>,
+        deleted_batches: Mutex<Vec<usize>>,
     }
 
     impl FakeS3 {
@@ -517,6 +599,69 @@ mod tests {
                 s3.uploads.lock().unwrap().remove(upload_id);
                 return axum::http::StatusCode::NO_CONTENT.into_response();
             }
+        }
+        if method == Method::GET && query.get("list-type").map(String::as_str) == Some("2") {
+            if s3.fails("ListObjectsV2") {
+                return refused();
+            }
+            let prefix = query.get("prefix").cloned().unwrap_or_default();
+            let ignores_prefix = s3.fails("ListObjectsV2 prefix");
+            let max: usize = query["max-keys"].parse().unwrap();
+            let start: usize = query
+                .get("continuation-token")
+                .map_or(0, |token| token.parse().unwrap());
+            let mut keys: Vec<String> = s3
+                .objects
+                .lock()
+                .unwrap()
+                .keys()
+                .filter(|key| ignores_prefix || key.starts_with(&prefix))
+                .cloned()
+                .collect();
+            keys.sort();
+            let page: String = keys
+                .iter()
+                .skip(start)
+                .take(max)
+                .map(|key| format!("<Contents><Key>{key}</Key><LastModified>2026-10-17T10:00:00.000Z</LastModified><ETag>&quot;e&quot;</ETag><Size>1</Size></Contents>"))
+                .collect();
+            let next = if start + max < keys.len() {
+                format!(
+                    "<NextContinuationToken>{}</NextContinuationToken>",
+                    start + max
+                )
+            } else {
+                String::new()
+            };
+            return (
+                status,
+                format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>{BUCKET}</Name><Prefix>{prefix}</Prefix><MaxKeys>{max}</MaxKeys><IsTruncated>{}</IsTruncated>{page}{next}</ListBucketResult>", !next.is_empty()),
+            )
+                .into_response();
+        }
+        if method == Method::POST && query.contains_key("delete") {
+            assert!(headers.contains_key(CONTENT_MD5));
+            if s3.fails("DeleteObjects") {
+                return (
+                    status,
+                    "<DeleteResult><Error><Key>k</Key><Code>AccessDenied</Code><Message>no</Message></Error></DeleteResult>",
+                )
+                    .into_response();
+            }
+            let listed = String::from_utf8(body.to_vec()).unwrap();
+            let keys: Vec<&str> = listed
+                .split("<Key>")
+                .skip(1)
+                .map(|rest| rest.split("</Key>").next().unwrap())
+                .collect();
+            s3.deleted_batches.lock().unwrap().push(keys.len());
+            for key in keys
+                .into_iter()
+                .filter(|_| !s3.fails("DeleteObjects ignored"))
+            {
+                s3.objects.lock().unwrap().remove(key);
+            }
+            return (status, "<DeleteResult></DeleteResult>").into_response();
         }
         if method == Method::GET {
             if s3.fails("GetObject") {
@@ -1103,6 +1248,137 @@ mod tests {
             .into_iter()
             .filter(|(_, fields)| fields.contains("service="))
             .collect()
+    }
+
+    const COMPANY_FOLDER: &str = "tasks/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/";
+
+    fn insert(s3: &FakeS3, key: &str) {
+        s3.objects
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), b"photo".to_vec());
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_lists_and_deletes_the_company_folder_in_batches_of_a_thousand() {
+        let (address, s3) = fake_s3().await;
+        for index in 0..2_005 {
+            insert(&s3, &format!("{COMPANY_FOLDER}{index:05}"));
+        }
+        let other = "tasks/0192f1c2-7a3b-7c4d-8e5f-60718293a4b6/00001";
+        insert(&s3, other);
+        insert(&s3, KEY);
+
+        let deleted = storage(address, 10)
+            .delete_prefix(COMPANY_FOLDER)
+            .await
+            .unwrap();
+
+        assert_eq!(deleted, 2_005);
+        assert_eq!(*s3.deleted_batches.lock().unwrap(), [1_000, 1_000, 5]);
+        let mut left: Vec<String> = s3.objects.lock().unwrap().keys().cloned().collect();
+        left.sort();
+        assert_eq!(left, [KEY.to_string(), other.to_string()]);
+        for request in s3.received() {
+            assert!(request.query.contains_key("X-Amz-Signature"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_key_that_could_leave_its_folder_is_refused_before_any_request() {
+        let (address, s3) = fake_s3().await;
+        let storage = storage(address, 10);
+
+        for key in ["../other/x", "a/./b", "a//b", "", "a%2e%2e/b"] {
+            let body = futures_util::stream::empty().boxed();
+            assert!(storage.put(key, body).await.is_err(), "{key}");
+            assert!(storage.get(key).await.is_err(), "{key}");
+            assert!(storage.delete(key).await.is_err(), "{key}");
+        }
+        assert!(s3.received().is_empty());
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_stops_with_an_error_when_the_storage_lists_but_never_deletes() {
+        let (address, s3) = fake_s3().await;
+        for index in 0..1_001 {
+            insert(&s3, &format!("{COMPANY_FOLDER}{index:05}"));
+        }
+        s3.fail("DeleteObjects ignored");
+
+        assert!(matches!(
+            storage(address, 10).delete_prefix(COMPANY_FOLDER).await,
+            Err(UseCaseError::Gateway { .. })
+        ));
+        assert_eq!(*s3.deleted_batches.lock().unwrap(), [1_000]);
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_of_an_empty_folder_deletes_nothing() {
+        let (address, s3) = fake_s3().await;
+
+        assert_eq!(
+            storage(address, 10)
+                .delete_prefix(COMPANY_FOLDER)
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(s3.deleted_batches.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_refuses_a_prefix_shorter_than_a_company_folder_before_any_request() {
+        let (address, s3) = fake_s3().await;
+        insert(&s3, KEY);
+
+        for prefix in ["", "tasks/", "company-exports/", "tasks/0192f1c2"] {
+            assert!(
+                storage(address, 10).delete_prefix(prefix).await.is_err(),
+                "{prefix}"
+            );
+        }
+        assert!(s3.received().is_empty());
+    }
+
+    #[tokio::test]
+    async fn delete_prefix_never_deletes_a_listed_key_outside_the_company_folder() {
+        let (address, s3) = fake_s3().await;
+        let ours = format!("{COMPANY_FOLDER}1");
+        let other = "tasks/0192f1c2-7a3b-7c4d-8e5f-60718293a4b6/1";
+        for key in [ours.as_str(), other, KEY] {
+            insert(&s3, key);
+        }
+        s3.fail("ListObjectsV2 prefix");
+
+        let deleted = storage(address, 10)
+            .delete_prefix(COMPANY_FOLDER)
+            .await
+            .unwrap();
+
+        assert_eq!(deleted, 1);
+        let mut left: Vec<String> = s3.objects.lock().unwrap().keys().cloned().collect();
+        left.sort();
+        assert_eq!(left, [KEY.to_string(), other.to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_delete_answered_with_an_error_fails_delete_prefix_so_the_purge_retries() {
+        let (address, s3) = fake_s3().await;
+        insert(&s3, &format!("{COMPANY_FOLDER}1"));
+        s3.fail("DeleteObjects");
+
+        assert!(matches!(
+            storage(address, 10).delete_prefix(COMPANY_FOLDER).await,
+            Err(UseCaseError::Gateway { .. })
+        ));
+
+        let (address, s3) = fake_s3().await;
+        s3.fail("ListObjectsV2");
+        assert!(matches!(
+            storage(address, 10).delete_prefix(COMPANY_FOLDER).await,
+            Err(UseCaseError::Gateway { .. })
+        ));
     }
 
     #[test]

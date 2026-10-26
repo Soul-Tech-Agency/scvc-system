@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, CallerKind, Origin, UseCaseError};
 
-use crate::application::gateways::file_storage::FileStorage;
 use crate::application::repositories::traits::company_export_repository::CompanyExportRepository;
 use crate::enterprise::entities::company_export::CompanyExport;
+use shared_kernel::storage::FileStorage;
 
 const ENTITY: &str = "company_export";
 
@@ -99,10 +99,10 @@ mod tests {
     use shared_kernel::Caller;
 
     use super::*;
-    use crate::application::gateways::fakes::file_storage::FakeFileStorage;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::enterprise::entities::company_export::tests::ready_at;
     use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
+    use shared_kernel::storage::InMemoryFileStorage;
 
     #[test]
     fn only_the_system_passes() {
@@ -134,7 +134,7 @@ mod tests {
         let mut export = ready_at(Utc::now() - TimeDelta::days(31));
         let key = export.storage_key();
         let repository = FakeCompanyExportRepository::with(vec![export.clone()]);
-        let storage = FakeFileStorage::with(&key, b"zip");
+        let storage = InMemoryFileStorage::with(&key, b"zip");
         let actor = Actor::system(None, export.company_id());
 
         expire_file(&actor, &repository, &storage, &mut export)
@@ -156,7 +156,7 @@ mod tests {
     async fn a_failed_delete_keeps_the_export_ready() {
         let mut export = ready_at(Utc::now() - TimeDelta::days(31));
         let repository = Arc::new(FakeCompanyExportRepository::with(vec![export.clone()]));
-        let storage = FakeFileStorage::with(&export.storage_key(), b"zip");
+        let storage = InMemoryFileStorage::with(&export.storage_key(), b"zip");
         storage.fail_deletes(true);
         let actor = Actor::system(None, export.company_id());
 

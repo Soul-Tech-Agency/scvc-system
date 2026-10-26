@@ -68,11 +68,11 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::application::gateways::fakes::file_storage::FakeFileStorage;
     use crate::application::repositories::fakes::company_export_repository::FakeCompanyExportRepository;
     use crate::enterprise::entities::company_export::tests::file_of;
     use crate::enterprise::entities::company_export::{CompanyExport, NewCompanyExport};
     use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
+    use shared_kernel::storage::InMemoryFileStorage;
 
     #[tokio::test]
     async fn expires_the_ready_exports_of_the_purged_user() {
@@ -88,7 +88,7 @@ mod tests {
         let file = file_of(&export);
         export.mark_ready(file, Utc::now()).unwrap();
         let repository = Arc::new(FakeCompanyExportRepository::with(vec![export.clone()]));
-        let storage = Arc::new(FakeFileStorage::with(&export.storage_key(), b"zip"));
+        let storage = Arc::new(InMemoryFileStorage::with(&export.storage_key(), b"zip"));
         let subscriber = UserPurgedSubscriber::new(PurgeUserExportsUseCase::new(
             repository.clone(),
             storage.clone(),
@@ -122,7 +122,7 @@ mod tests {
         let file = file_of(&export);
         export.mark_ready(file, Utc::now()).unwrap();
         let repository = Arc::new(FakeCompanyExportRepository::with(vec![export.clone()]));
-        let storage = Arc::new(FakeFileStorage::with(&export.storage_key(), b"zip"));
+        let storage = Arc::new(InMemoryFileStorage::with(&export.storage_key(), b"zip"));
         storage.fail_deletes(true);
         let subscriber = UserPurgedSubscriber::new(PurgeUserExportsUseCase::new(
             repository.clone(),
@@ -132,7 +132,7 @@ mod tests {
 
         let error = subscriber.handle(&event).await.unwrap_err().to_string();
 
-        assert_eq!(error, "fake_storage failed");
+        assert_eq!(error, "file_storage failed");
         assert_eq!(
             repository.find(export.id()).unwrap().status(),
             ExportStatus::Ready

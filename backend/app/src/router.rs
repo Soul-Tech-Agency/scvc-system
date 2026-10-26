@@ -829,7 +829,7 @@ mod tests {
         pool: PgPool,
         dispatcher: crate::dispatcher::Dispatcher,
         messages: Arc<SentMessages>,
-        file_storage: Arc<dyn data_export::FileStorage>,
+        file_storage: Arc<dyn shared_kernel::storage::FileStorage>,
     }
 
     impl Running {

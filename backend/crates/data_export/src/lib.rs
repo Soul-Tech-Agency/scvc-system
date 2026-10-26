@@ -5,11 +5,9 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
-pub use application::gateways::file_storage::{ByteStream, FileStorage, StoredFile};
 pub use application::ports::company_data_source::{CompanyDataSource, ExportBatch, FIRST_PAGE};
 pub use application::ports::company_directory::CompanyDirectory;
 pub use infra::events::subscribers;
-pub use infra::gateways::s3::{S3FileStorage, S3Settings};
 pub use infra::http::{ApiDoc, router};
 pub use infra::jobs::{build_company_exports, expire_company_exports};
 

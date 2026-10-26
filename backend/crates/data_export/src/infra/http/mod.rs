@@ -8,11 +8,11 @@ use serde::Deserialize;
 use sqlx::PgPool;
 use utoipa::{IntoParams, OpenApi};
 
-use crate::application::gateways::file_storage::FileStorage;
 use crate::application::repositories::traits::company_export_repository::CompanyExportRepository;
 use crate::application::usecases::company_export::download::DownloadCompanyExportUseCase;
 use crate::application::usecases::company_export::list::ListCompanyExportsUseCase;
 use crate::infra::database::company_export_repository::PgCompanyExportRepository;
+use shared_kernel::storage::FileStorage;
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -72,10 +72,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::application::gateways::fakes::file_storage::FakeFileStorage;
     use crate::enterprise::entities::company_export::tests::file_of;
     use crate::enterprise::entities::company_export::{CompanyExport, NewCompanyExport};
     use crate::infra::database::testing::migrate;
+    use shared_kernel::storage::InMemoryFileStorage;
 
     const ZIP: &[u8] = b"PK\x03\x04 the company zip";
 
@@ -150,11 +150,11 @@ mod tests {
         export
     }
 
-    async fn setup(pool: &PgPool) -> (PgCompanyExportRepository, Arc<FakeFileStorage>) {
+    async fn setup(pool: &PgPool) -> (PgCompanyExportRepository, Arc<InMemoryFileStorage>) {
         migrate(pool).await;
         (
             PgCompanyExportRepository::new(pool.clone()),
-            Arc::new(FakeFileStorage::default()),
+            Arc::new(InMemoryFileStorage::default()),
         )
     }
 
@@ -387,14 +387,14 @@ mod tests {
         assert_eq!(reply.json()["error"]["code"], "bad_request");
     }
 
-    struct UnsizedStorage(FakeFileStorage);
+    struct UnsizedStorage(InMemoryFileStorage);
 
     #[async_trait::async_trait]
     impl FileStorage for UnsizedStorage {
         async fn put(
             &self,
             key: &str,
-            body: crate::application::gateways::file_storage::ByteStream,
+            body: shared_kernel::storage::ByteStream,
         ) -> Result<(), shared_kernel::UseCaseError> {
             self.0.put(key, body).await
         }
@@ -402,10 +402,8 @@ mod tests {
         async fn get(
             &self,
             key: &str,
-        ) -> Result<
-            Option<crate::application::gateways::file_storage::StoredFile>,
-            shared_kernel::UseCaseError,
-        > {
+        ) -> Result<Option<shared_kernel::storage::StoredFile>, shared_kernel::UseCaseError>
+        {
             Ok(self.0.get(key).await?.map(|mut file| {
                 file.size_bytes = None;
                 file
@@ -414,6 +412,10 @@ mod tests {
 
         async fn delete(&self, key: &str) -> Result<(), shared_kernel::UseCaseError> {
             self.0.delete(key).await
+        }
+
+        async fn delete_prefix(&self, prefix: &str) -> Result<u64, shared_kernel::UseCaseError> {
+            self.0.delete_prefix(prefix).await
         }
     }
 
@@ -616,7 +618,7 @@ mod tests {
         let repository = PgCompanyExportRepository::new(pool.clone());
         let ana = Uuid::now_v7();
         let export = saved(&repository, ana, Some(Utc::now())).await;
-        let storage = UnsizedStorage(FakeFileStorage::with(&export.storage_key(), ZIP));
+        let storage = UnsizedStorage(InMemoryFileStorage::with(&export.storage_key(), ZIP));
         let app = router(pool, Arc::new(storage));
 
         let reply = send(
