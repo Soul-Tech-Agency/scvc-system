@@ -33,7 +33,7 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Review W4 moisture switch (second click lost; filtered list stale) | — | ready | — | — | frontend weighing |
 | Review #35 attachments M1 (MEDIUM): 16 KB/s floor vs 10 min timeout lets slow 60 MB videos be cut; a dropped upload leaves an open S3 multipart / .partial / object without row (abort-on-drop guard in both puts, consistent floor or timeout, S3 lifecycle rule doc); M2: removal deletes objects before marking removed, a half-done removal fails every company export (mark first, or export skips missing files); L1 purge note; L2 preview message mentions WebP | — | ready | — | terminal slot | backend tasks + Integration (S3/local put) |
 | Review #32 Q1/Q2 for PO: a refused ticket corrected after the closing changes the repost; the sobra enters the stock at cost 0 while finance values it at the price | — | waiting | — | — | Product Owner |
-| #46 slice 2: CPF claim by WhatsApp (index on document only for confirmed users — approved) | Backend Developer Ancora | in progress | `build/cpf-claim` | — | QA, security |
+| #46 slice 2: CPF claim by WhatsApp (index on document only for confirmed users — approved) | QA [Backend] Sonda + QA [Security] Guarita | implemented (party 987) | `build/cpf-claim` @ e8db14b4 | — | QA, security |
 | Money cap R$ 100 bi on every typed money input | — | ready after review fixes | — | — | backend every module + Integration |
 | Drop legacy weighing.tickets.final_weight_kg (user approved) | Backend Developer Tara | in progress | `build/drop-final-weight-kg` | — | QA |
 | Frontend text alignment with the updated specs (settings 'Sócio (nome não disponível)', 50 cap, farm description, holidays text, MoneyInput cap, sign-up claim error under the channel, harvest-closing partial names the product with >1) | — | ready after review fixes | — | — | frontend finance/party/procurement |
@@ -49,3 +49,4 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Backend: a workspace-wide check that every routed GET is in the OpenAPI spec (security info, defense in depth) | — | idea | — | — | backend Integration |
 | #58 slice 1 (frontend): hide the grain merchant's screens on a farm | — | waiting for the user: production query result | — | docs/ops/farm-grain-merchant-records.sql run on production | frontend Integration |
 | #58 slice 2 (frontend): the farm's read-only harvest position | — | blocked | — | #39 slice 4 (harvest records + GET /farming/reports/harvest) | frontend finance |
+| #46 slice 2 frontend: the claim message on sign-up (under the channel), remove the too_many_sign_ups handling | — | after #46 slice 2 merge | — | — | frontend party |
