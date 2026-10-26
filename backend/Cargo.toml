@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "crates/audit", "crates/auth", "crates/data_export", "crates/drying", "crates/farming", "crates/finance", "crates/fiscal", "crates/inventory", "crates/notification", "crates/party", "crates/procurement", "crates/shared_kernel", "crates/staff", "crates/tasks", "crates/weighing"]
+members = ["app", "mcp", "crates/audit", "crates/auth", "crates/data_export", "crates/drying", "crates/farming", "crates/finance", "crates/fiscal", "crates/inventory", "crates/notification", "crates/party", "crates/procurement", "crates/shared_kernel", "crates/staff", "crates/tasks", "crates/weighing"]
 
 [workspace.package]
 edition = "2024"
@@ -52,6 +52,7 @@ lettre = { version = "0.11", default-features = false, features = ["builder", "h
 pbkdf2 = "0.12"
 pkcs12 = { version = "0.1", features = ["kdf"] }
 rc2 = "0.9"
+rmcp = { version = "3.7", default-features = false, features = ["server", "transport-streamable-http-server"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 roxmltree = "0.21"
 rust_decimal = "1"
