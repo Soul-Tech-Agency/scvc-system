@@ -7,11 +7,22 @@ use shared_kernel::value_objects::{Channel, Email, LoginCodePurpose, Permission,
 use shared_kernel::{Actor, Caller, CallerKind};
 use uuid::Uuid;
 
+use crate::application::gateways::client_metadata::ClientMetadata;
+use crate::application::ports::assistant_companies::AssistantCompany;
 use crate::application::ports::user_directory::DirectoryUser;
+use crate::application::usecases::assistant::AssistantPolicy;
+use crate::enterprise::entities::assistant_authorization::{
+    AssistantAuthorization, AuthorizationParams,
+};
+use crate::enterprise::entities::assistant_connection::{
+    AssistantConnection, AssistantToken, TokenKind,
+};
 use crate::enterprise::entities::integration_key::IntegrationKey;
 use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
+use crate::enterprise::value_objects::assistant_scope::AssistantScope;
 use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
-use crate::enterprise::value_objects::secret::Secret;
+use crate::enterprise::value_objects::redirect_allow_list::RedirectAllowList;
+use crate::enterprise::value_objects::secret::{Secret, SecretHash};
 
 pub const CATALOG: &[&str] = &[
     "integration_key:create",
@@ -128,4 +139,99 @@ pub fn key(company_id: Uuid, name: &str, granted: &[&str]) -> IntegrationKey {
         &secret(1),
     )
     .unwrap()
+}
+
+pub const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+pub const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+pub const CLIENT_ID: &str = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+pub const REDIRECT_URI: &str = "https://claude.ai/api/mcp/auth_callback";
+pub const RESOURCE: &str = "https://mcp.example.com/mcp";
+
+pub fn policy() -> AssistantPolicy {
+    AssistantPolicy {
+        issuer: "https://api.example.com".to_string(),
+        app_url: "https://app.example.com".to_string(),
+        resource: RESOURCE.to_string(),
+        redirects: RedirectAllowList::new(&[
+            REDIRECT_URI.to_string(),
+            "http://localhost/callback".to_string(),
+        ])
+        .unwrap(),
+    }
+}
+
+pub fn client_metadata() -> ClientMetadata {
+    ClientMetadata {
+        client_id: CLIENT_ID.to_string(),
+        client_name: Some("Claude".to_string()),
+        redirect_uris: vec![
+            REDIRECT_URI.to_string(),
+            "http://localhost/callback".to_string(),
+        ],
+        token_endpoint_auth_method: Some("none".to_string()),
+    }
+}
+
+pub fn authorization_params() -> AuthorizationParams {
+    AuthorizationParams {
+        client_id: CLIENT_ID.to_string(),
+        client_name: "Claude".to_string(),
+        redirect_uri: REDIRECT_URI.to_string(),
+        state: Some("xyz".to_string()),
+        code_challenge: CHALLENGE.to_string(),
+        scopes: vec![AssistantScope::Read],
+        resource: RESOURCE.to_string(),
+    }
+}
+
+pub fn pending_authorization() -> AssistantAuthorization {
+    AssistantAuthorization::new(authorization_params(), Utc::now()).unwrap()
+}
+
+pub fn allowed_authorization(
+    user_id: Uuid,
+    company_id: Uuid,
+    code: &str,
+) -> AssistantAuthorization {
+    let mut authorization = pending_authorization();
+    authorization
+        .allow(
+            user_id,
+            company_id,
+            AssistantScope::Read,
+            SecretHash::of(code),
+            Utc::now(),
+        )
+        .unwrap();
+    authorization
+}
+
+pub fn assistant_company(company_id: Uuid, owner: bool, enabled: bool) -> AssistantCompany {
+    AssistantCompany {
+        company_id,
+        name: "Cerealista Boa Safra".to_string(),
+        owner,
+        assistant_enabled: enabled,
+    }
+}
+
+pub fn connection(user_id: Uuid, company_id: Uuid) -> AssistantConnection {
+    AssistantConnection {
+        id: Uuid::now_v7(),
+        user_id,
+        company_id,
+        client_id: CLIENT_ID.to_string(),
+        client_name: "Claude".to_string(),
+        scope: AssistantScope::Read,
+        resource: RESOURCE.to_string(),
+        created_at: Utc::now(),
+        last_used_at: None,
+        last_refreshed_at: None,
+        revoked_at: None,
+    }
+}
+
+pub fn token(connection: &AssistantConnection, kind: TokenKind) -> (String, AssistantToken) {
+    let secret = Secret::generate(getrandom::fill).unwrap();
+    AssistantToken::issue(connection.id, kind, &secret, Utc::now())
 }

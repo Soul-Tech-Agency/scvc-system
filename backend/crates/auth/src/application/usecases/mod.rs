@@ -1,3 +1,4 @@
+pub mod assistant;
 pub mod clean_up;
 #[cfg(test)]
 pub(crate) mod fixtures;

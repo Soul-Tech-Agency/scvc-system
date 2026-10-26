@@ -1,6 +1,6 @@
 # Module: auth
 
-Login without passwords, confirmation of new accounts, of new contacts, and of company purges, sessions, and integration keys. It also authenticates every request for `app`.
+Login without passwords, confirmation of new accounts, of new contacts, and of company purges, sessions, integration keys, and the AI assistant's OAuth authorization server (connections and tokens). It also authenticates every request for `app`.
 
 **Not this module's responsibility:**
 - User data (name, e-mail, phone, document): `party` module
@@ -17,6 +17,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | `docs/login-and-sessions.md` | How login works, sign-up, `Session`, the login code `register` and sign-up code usecases, the session usecases and routes (`/auth/codes`, `/auth/sessions`), the sessions table | login, logout, sign-up confirmation, or listing and ending sessions |
 | `docs/confirmations.md` | The contact change and company purge confirmations: their flows, usecases, and routes (`/auth/contact-changes`, `/auth/company-purge-confirmations`) | confirming a new e-mail or phone, or a company purge |
 | `docs/integration-keys.md` | `IntegrationKey`, the rules for a key's permissions, this module's permissions, the key usecases, routes, error, and table | creating, listing, changing, or revoking integration keys |
+| `docs/assistant.md` | The AI assistant's OAuth 2.1 authorization server: the flow, clients (CIMD) and the redirect allow-list, the scope catalog, `AssistantAuthorization`, `AssistantConnection`, `AssistantToken`, the usecases, routes (`/oauth/*`, `/auth/assistant/*`, `/assistant-connections`), errors, settings, and tables | anything about connecting, consenting, tokens, introspection, or revoking the assistant |
 | `docs/integration.md` | The `UserDirectory` port, the public queries `app` and `audit` use (`authenticate_session`, `authenticate_key`, `find_integration_keys`), the events published and consumed, the inbox | changing request authentication, or what other modules send to or receive from `auth` |
 
 ## Glossary
@@ -35,6 +36,10 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Sair de todos os dispositivos | end all sessions |
 | Chave de integração | `IntegrationKey` |
 | Revogar chave | `remove` an integration key |
+| Conectar o assistente | `AssistantAuthorization`, then `AssistantConnection` |
+| Assistentes conectados | `AssistantConnection` list |
+| Somente consultar | `AssistantScope::Read` (`read`) |
+| Revogar o assistente | `remove` an assistant connection |
 
 ## Routes
 

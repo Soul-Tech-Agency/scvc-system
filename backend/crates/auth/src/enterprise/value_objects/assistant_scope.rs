@@ -1,0 +1,149 @@
+use shared_kernel::DomainError;
+
+const READ_PERMISSIONS: &[&str] = &[
+    "partner:read",
+    "account:read",
+    "transaction:read",
+    "title:read",
+    "settlement:read",
+    "contract:read",
+    "fixation:read",
+    "contract_link:read",
+    "purchase:read",
+    "sale:read",
+    "board_price:read",
+    "freight:read",
+    "withdrawal:read",
+    "input_purchase:read",
+    "category:read",
+    "finance_report:read",
+    "withholding_tax:read",
+    "commission:read",
+    "quality_standard:read",
+    "invoice:read",
+    "tax_rule:read",
+    "tax_profile:read",
+    "partner_tax_profile:read",
+    "product_tax:read",
+    "product:read",
+    "harvest:read",
+    "movement:read",
+    "stock_balance:read",
+    "purchase_request:read",
+    "quote:read",
+    "task:read",
+    "observation:read",
+    "routine:read",
+    "scale:read",
+    "ticket:read",
+    "participant_alias:read",
+    "product_alias:read",
+    "discount_alias:read",
+    "drying_cost:read",
+    "dryer:read",
+    "drying_shift:read",
+];
+
+pub const NEVER_GRANTED: &[&str] = &[
+    "integration_key:",
+    "partner_payment_account:",
+    "member:",
+    "employee:",
+    "time_punch:",
+    "employee_payment:",
+    "request_record:",
+    "change_record:",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AssistantScope {
+    Read,
+}
+
+impl AssistantScope {
+    pub const ALL: [AssistantScope; 1] = [AssistantScope::Read];
+
+    pub fn parse(value: &str) -> Result<Self, DomainError> {
+        match value {
+            "read" => Ok(Self::Read),
+            _ => Err(DomainError::Invalid {
+                field: "scope",
+                message: "Escolha o que o assistente pode fazer.".to_string(),
+            }),
+        }
+    }
+
+    pub fn parse_requested(value: Option<&str>) -> Result<Vec<Self>, DomainError> {
+        let mut scopes: Vec<Self> = value
+            .unwrap_or_default()
+            .split(' ')
+            .filter(|scope| !scope.is_empty())
+            .map(Self::parse)
+            .collect::<Result<_, _>>()?;
+        if scopes.is_empty() {
+            scopes.push(Self::Read);
+        }
+        scopes.sort();
+        scopes.dedup();
+        Ok(scopes)
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Read => "read",
+        }
+    }
+
+    pub fn permissions(&self) -> &'static [&'static str] {
+        match self {
+            Self::Read => READ_PERMISSIONS,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_only_the_scopes_it_serves() {
+        assert_eq!(AssistantScope::parse("read").unwrap(), AssistantScope::Read);
+        for value in ["write", "READ", "", "staff"] {
+            assert!(AssistantScope::parse(value).is_err(), "{value}");
+        }
+    }
+
+    #[test]
+    fn a_request_without_scope_asks_to_read() {
+        assert_eq!(
+            AssistantScope::parse_requested(None).unwrap(),
+            [AssistantScope::Read]
+        );
+        assert_eq!(
+            AssistantScope::parse_requested(Some("read  read")).unwrap(),
+            [AssistantScope::Read]
+        );
+        assert!(AssistantScope::parse_requested(Some("read write")).is_err());
+    }
+
+    #[test]
+    fn reading_grants_only_read_permissions() {
+        for permission in AssistantScope::Read.permissions() {
+            assert!(permission.ends_with(":read"), "{permission}");
+        }
+    }
+
+    #[test]
+    fn no_scope_grants_a_permission_the_assistant_must_never_have() {
+        for scope in AssistantScope::ALL {
+            for permission in scope.permissions() {
+                assert!(
+                    !NEVER_GRANTED
+                        .iter()
+                        .any(|resource| permission.starts_with(resource)),
+                    "{permission}"
+                );
+            }
+        }
+    }
+}
