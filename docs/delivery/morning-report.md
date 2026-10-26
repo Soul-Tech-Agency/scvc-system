@@ -13,6 +13,8 @@
 - Tarefas e staff ligados ao app, dependências com alerta atualizadas, #46 contas sem e-mail (backend): e65a86a
 - #37 pagamento de funcionários e #21 fatia 1 posição da safra (backend): 2ad4eb9
 - Secagem #38 (custo por saca e caderno do secador) e compras #40 fatia 1 ligadas ao app (backend): 055f301
+- #21 fatia 2 (saldo por dono) e #31 painel de capacidade de recebimento (backend): 5b7b92a
+- Marca 'É umidade' nos descontos da balança: c904423
 - Telas da secagem #38 (custo por saca, secadores e silos, caderno do secador): 83bbb43
 - Telas de pagamento de funcionários (#37) e posição da safra (#21 fatia 1): aeb8e83
 - Telas do staff (funcionários e ponto, fatia 1): 05f04d1

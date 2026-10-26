@@ -16,11 +16,10 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Frontend deps: pnpm override fast-uri>=3.1.9 (security INFO-1, unreachable) | — | idea | — | — | frontend Integration |
 | Frontend tech debt: move local copies of actions-menu, text-link, list-parts, radio-field into components/shared | — | idea | — | — | frontend Integration |
 | Follow-up: explicit table roles under max-sm on the harvest position (Safari/VoiceOver), and a 360 px e2e case | — | idea | — | — | frontend finance / e2e |
-| #21 slice 2 + #31 receiving capacity (backend) — Integration E | DevOps Engate | reviewed (QA + security approved; L-1 cap 408f522 to be QA-checked in E) | `build/integration-e` @ 22ff7d8 | — | integration QA, merge, schema.ts |
 | Design doc: employee-access-dialog.md needs time_punch:update for linking actions | — | not started | — | — | Product Designer |
 | Follow-up: nobody consumes PurchaseApprovalRequested/Decided (notification) and finance doesn't publish PurchaseRequestExpenseChanged | — | idea | — | — | #40 slice 2 |
 | Follow-up: employee payment response with the settlement date ('pago a {nome} em {data}') | — | idea | — | — | backend finance |
 | Follow-up: title page origin notice for employee payments (title.md) | — | idea | — | — | frontend finance |
-| #38 weighing 'É umidade' mark on discount aliases (frontend) | Frontend Developer Pincel | QA: 2 major, 1 minor (fixing) | main checkout | — | frontend QA |
 | Design docs: drying shifts.md reading_count; reading-form.md 200 and popper 'Hora' on the phone; staff employee-access-dialog.md time_punch:update | — | not started | — | — | Product Designer |
 | Permission label for receiving_capacity (after Integration E merges) | — | idea | — | Integration E | frontend Integration |
+| Flaky test: weighing ticket-correction-states.test.tsx:638 ('Salvando…') under load | — | idea | — | — | frontend weighing |
