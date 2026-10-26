@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Document, Email, Phone};
 use uuid::Uuid;
@@ -16,6 +16,7 @@ pub struct User {
     confirmed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    replacements: Vec<DateTime<Utc>>,
 }
 
 pub struct UserRecord {
@@ -27,6 +28,7 @@ pub struct UserRecord {
     pub confirmed_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    pub replacements: Vec<DateTime<Utc>>,
 }
 
 impl User {
@@ -45,6 +47,7 @@ impl User {
             confirmed_at: None,
             created_at: Utc::now(),
             deleted_at: None,
+            replacements: Vec::new(),
         })
     }
 
@@ -58,6 +61,7 @@ impl User {
             confirmed_at: record.confirmed_at,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            replacements: record.replacements,
         })
     }
 
@@ -91,6 +95,21 @@ impl User {
 
     pub fn deleted_at(&self) -> Option<DateTime<Utc>> {
         self.deleted_at
+    }
+
+    pub fn replacements(&self) -> &[DateTime<Utc>] {
+        &self.replacements
+    }
+
+    pub fn replace(&mut self, replaced: &User) {
+        let since = self.created_at - TimeDelta::hours(1);
+        self.replacements = replaced
+            .replacements
+            .iter()
+            .copied()
+            .filter(|at| *at > since)
+            .chain([self.created_at])
+            .collect();
     }
 
     pub fn is_confirmed(&self) -> bool {
@@ -241,6 +260,7 @@ mod tests {
             confirmed_at: None,
             created_at: user.created_at(),
             deleted_at: None,
+            replacements: Vec::new(),
         })
         .unwrap();
 
@@ -286,9 +306,30 @@ mod tests {
             confirmed_at: None,
             created_at: user.created_at(),
             deleted_at: None,
+            replacements: Vec::new(),
         })
         .unwrap();
 
         assert_eq!(restored, user);
+    }
+
+    #[test]
+    fn replace_keeps_the_replacements_of_the_last_hour_and_adds_its_own() {
+        let mut replaced = new_user("Ana").unwrap();
+        replaced.replacements = vec![
+            replaced.created_at() - TimeDelta::minutes(61),
+            replaced.created_at() - TimeDelta::minutes(30),
+        ];
+        let mut user = new_user("Ana").unwrap();
+
+        user.replace(&replaced);
+
+        assert_eq!(
+            user.replacements(),
+            [
+                replaced.created_at() - TimeDelta::minutes(30),
+                user.created_at()
+            ]
+        );
     }
 }

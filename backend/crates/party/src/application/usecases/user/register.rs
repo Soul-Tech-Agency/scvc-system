@@ -9,6 +9,8 @@ use crate::application::repositories::traits::user_repository::UserRepository;
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::user::User;
 
+const MAX_REPLACEMENTS_PER_HOUR: usize = 3;
+
 pub struct RegisterUserRequest {
     pub name: String,
     pub email: Option<String>,
@@ -45,13 +47,23 @@ impl RegisterUserUseCase {
         }
         let phone = Phone::new(&request.phone)?;
         let document = Document::new(&request.document)?;
-        let user = User::new(&request.name, email, phone, document)?;
+        let mut user = User::new(&request.name, email, phone, document)?;
 
         let replaced = self
             .user_repository
             .find_by_document(user.document())
             .await?
             .filter(|stored| !stored.is_confirmed());
+        if let Some(replaced) = &replaced {
+            user.replace(replaced);
+            if user.replacements().len() > MAX_REPLACEMENTS_PER_HOUR {
+                return Err(UseCaseError::RateLimited {
+                    code: "too_many_sign_ups",
+                    message: "Muitos cadastros com este CPF ou CNPJ. Tente de novo em uma hora."
+                        .to_string(),
+                });
+            }
+        }
         let taken = self
             .user_repository
             .find_taken(
@@ -634,5 +646,26 @@ mod tests {
             .data;
 
         assert_eq!(user.document().as_str(), "11222333000181");
+    }
+
+    #[tokio::test]
+    async fn ac9a_refuses_the_fourth_replacement_of_a_document_within_an_hour() {
+        let repository = Arc::new(FakeUserRepository::with(vec![wrong_phone()]));
+        for _ in 0..3 {
+            usecase(&repository)
+                .handle(&anonymous(), without_email("(14) 99999-9999"))
+                .await
+                .unwrap();
+        }
+        let events = repository.events().len();
+
+        match usecase(&repository)
+            .handle(&anonymous(), without_email("(14) 99999-9999"))
+            .await
+        {
+            Err(UseCaseError::RateLimited { code, .. }) => assert_eq!(code, "too_many_sign_ups"),
+            other => panic!("expected too_many_sign_ups, got {:?}", other.err()),
+        }
+        assert_eq!(repository.events().len(), events);
     }
 }

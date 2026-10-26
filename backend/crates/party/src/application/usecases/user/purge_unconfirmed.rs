@@ -77,6 +77,7 @@ mod tests {
             confirmed_at: confirmed.then_some(created_at),
             created_at,
             deleted_at: None,
+            replacements: Vec::new(),
         })
         .unwrap()
     }

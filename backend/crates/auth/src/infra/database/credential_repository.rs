@@ -53,10 +53,12 @@ impl CredentialRepository for PgCredentialRepository {
             .bind(user_id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM auth.login_codes WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE auth.login_codes SET expires_at = LEAST(expires_at, now()) WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("DELETE FROM auth.login_code_attempts WHERE user_id = $1")
             .bind(user_id)
             .execute(&mut *tx)
@@ -121,7 +123,14 @@ mod tests {
     use chrono::{TimeDelta, Utc};
     use shared_kernel::Caller;
 
+    use shared_kernel::value_objects::{Channel, LoginCodePurpose};
+
     use super::*;
+    use crate::application::repositories::traits::login_code_repository::{
+        Issue, LoginCodeRepository,
+    };
+    use crate::enterprise::entities::login_code::{LoginCode, SEND_LIMITS};
+    use crate::infra::database::login_code_repository::PgLoginCodeRepository;
     use crate::infra::database::testing::{migrate, outbox_types};
 
     fn action() -> ActionPerformed {
@@ -202,7 +211,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn purges_the_sessions_codes_and_tries_of_one_user_once(pool: PgPool) {
+    async fn purges_the_sessions_and_tries_and_expires_the_codes_of_one_user_once(pool: PgPool) {
         migrate(&pool).await;
         let repository = PgCredentialRepository::new(pool.clone());
         let (user_id, stranger) = (Uuid::now_v7(), Uuid::now_v7());
@@ -238,10 +247,59 @@ mod tests {
                 .unwrap()
         );
 
-        assert!(repository.count_of_user(user_id).await.unwrap().is_zero());
-        assert_eq!(counts(&pool).await, (1, 0));
+        assert_eq!(counts(&pool).await, (1, 1));
+        let expired: bool = sqlx::query_scalar(
+            "SELECT bool_and(expires_at <= now()) FROM auth.login_codes WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(expired);
         assert_eq!(tries(&pool).await, 1);
         assert_eq!(outbox_types(&pool).await, ["ActionPerformed"]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn replacing_sign_ups_to_one_phone_never_sends_more_than_five_codes_an_hour(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let credentials = PgCredentialRepository::new(pool.clone());
+        let codes = PgLoginCodeRepository::new(pool.clone());
+        let now = Utc::now();
+        let mut issued = 0;
+        for minutes_ago in [55, 45, 35, 25, 15, 5] {
+            let user_id = Uuid::now_v7();
+            let code = LoginCode::new(
+                user_id,
+                LoginCodePurpose::SignUp,
+                None,
+                Channel::WhatsApp,
+                "+5514999999999",
+                "h".to_string(),
+            )
+            .unwrap()
+            .requested_at(now - TimeDelta::minutes(minutes_ago));
+            if codes
+                .issue(&code, &SEND_LIMITS, &action(), &[], None)
+                .await
+                .unwrap()
+                == Issue::Issued
+            {
+                issued += 1;
+            }
+            let entry = InboxEntry {
+                event_id: Uuid::now_v7(),
+                subscriber: "auth.UserPurged",
+            };
+            credentials
+                .purge_user(user_id, &action(), &entry)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(issued, 5);
     }
 
     #[sqlx::test(migrations = false)]

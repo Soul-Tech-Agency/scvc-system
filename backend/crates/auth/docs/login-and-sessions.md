@@ -18,7 +18,7 @@
 3. Confirming the code confirms the account and logs the user in (step 4 above).
 4. Asking for a new code (`POST /auth/codes`) for an unconfirmed user sends a new `SignUp` code.
 5. A user who doesn't confirm within 24 hours is purged by `party`, which frees the e-mail, phone, and document.
-6. Someone who typed a wrong contact signs up again with the same document: `party` replaces the unconfirmed user (see Unconfirmed users in `crates/party/docs/users.md`). `auth` sees a `UserPurged` for the old user, deleting his codes and tries, and a `UserRegistered` for the new one, which gets a `SignUp` code at the new contact. The limits per destination and per user apply as always (`docs/codes-and-security.md`).
+6. Someone who typed a wrong contact signs up again with the same document: `party` replaces the unconfirmed user (see Unconfirmed users in `crates/party/docs/users.md`). `auth` sees a `UserPurged` for the old user, expiring his codes and deleting his tries, and a `UserRegistered` for the new one, which gets a `SignUp` code at the new contact. The limits per destination and per user apply as always, and the old user's expired codes still count in the limits per destination (`docs/codes-and-security.md`).
 
 ## Entities
 
@@ -54,7 +54,7 @@
 | remove | the user themselves | ends one of their sessions; `DELETE /auth/sessions/current` ends the current one (logout) |
 | remove_all | the user themselves | ends all of their sessions ("sair de todos os dispositivos"); a usecase of its own, `RemoveAllSessionsUseCase` |
 | end_of_user | `System` only | `EndUserSessionsUseCase`, called by the `UserRemoved` subscriber: ends all of the user's active sessions; one `ActionPerformed` (`auth.user_removed`) with the count |
-| purge_user_credentials | `System` only | `PurgeUserCredentialsUseCase`, called by the `UserPurged` subscriber: deletes the user's sessions, codes, and tries; one `ActionPerformed` (`auth.user_purged`) with the counts |
+| purge_user_credentials | `System` only | `PurgeUserCredentialsUseCase`, called by the `UserPurged` subscriber: deletes the user's sessions and tries and expires their codes (kept until the cleanup, see Security rules in `docs/codes-and-security.md`); one `ActionPerformed` (`auth.user_purged`) with the counts |
 | get / update / purge | — | not exposed |
 
 ## Routes

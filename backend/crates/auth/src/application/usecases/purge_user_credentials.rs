@@ -105,7 +105,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deletes_the_sessions_codes_and_tries_of_the_purged_user_only() {
+    async fn deletes_the_sessions_and_tries_and_expires_the_codes_of_the_purged_user_only() {
         let user_id = Uuid::now_v7();
         let stranger = Uuid::now_v7();
         let codes = Arc::new(FakeLoginCodeRepository::with(vec![
@@ -146,7 +146,14 @@ mod tests {
                 .iter()
                 .all(|session| session.user_id() == stranger)
         );
-        assert!(codes.all().iter().all(|code| code.user_id() == stranger));
+        let now = chrono::Utc::now();
+        assert_eq!(codes.all().len(), 2);
+        assert!(
+            codes
+                .all()
+                .iter()
+                .all(|code| code.is_usable(now) == (code.user_id() == stranger))
+        );
         assert!(
             codes
                 .tries()

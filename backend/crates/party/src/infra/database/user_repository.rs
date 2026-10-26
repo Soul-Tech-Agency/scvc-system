@@ -15,7 +15,7 @@ use crate::enterprise::value_objects::contact::Contact;
 
 macro_rules! select_users {
     () => {
-        "SELECT id, name, email, phone, document, confirmed_at, created_at, deleted_at FROM party.users"
+        "SELECT id, name, email, phone, document, confirmed_at, created_at, deleted_at, replacements FROM party.users"
     };
 }
 
@@ -29,6 +29,7 @@ struct UserRow {
     confirmed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    replacements: Vec<DateTime<Utc>>,
 }
 
 impl UserRow {
@@ -47,6 +48,7 @@ impl UserRow {
             confirmed_at: self.confirmed_at,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
+            replacements: self.replacements,
         })
         .map_err(corrupt)
     }
@@ -64,8 +66,9 @@ impl PgUserRepository {
 
 async fn insert_user(conn: &mut PgConnection, user: &User) -> Result<(), RepositoryError> {
     sqlx::query(
-        "INSERT INTO party.users (id, name, email, phone, document, confirmed_at, created_at, deleted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "INSERT INTO party.users
+           (id, name, email, phone, document, confirmed_at, created_at, deleted_at, replacements)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(user.id())
     .bind(user.name())
@@ -75,6 +78,7 @@ async fn insert_user(conn: &mut PgConnection, user: &User) -> Result<(), Reposit
     .bind(user.confirmed_at())
     .bind(user.created_at())
     .bind(user.deleted_at())
+    .bind(user.replacements())
     .execute(conn)
     .await?;
     Ok(())
@@ -520,7 +524,8 @@ mod tests {
         let repository = PgUserRepository::new(pool.clone());
         let wrong = unconfirmed_user_without_email("José", "+5514999999998", "52998224725");
         registered(&repository, &wrong).await;
-        let user = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+        let mut user = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+        user.replace(&wrong);
         let purged = EventEnvelope::new(
             &anonymous(),
             &UserPurged {
@@ -555,6 +560,7 @@ mod tests {
             repository.find_by_id(user.id()).await.unwrap(),
             Some(user.clone())
         );
+        assert_eq!(user.replacements(), [user.created_at()]);
         let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM party.users WHERE id = $1")
             .bind(wrong.id())
             .fetch_one(&pool)
@@ -630,7 +636,6 @@ mod tests {
     async fn the_down_migration_refuses_while_a_user_has_no_email(pool: PgPool) {
         let migrator = sqlx::migrate!();
         migrator.run(&pool).await.unwrap();
-        let repository = PgUserRepository::new(pool.clone());
         let user = unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
         sqlx::query(
             "INSERT INTO party.users (id, name, email, phone, document, created_at)
@@ -642,8 +647,13 @@ mod tests {
         .unwrap();
 
         assert!(migrator.undo(&pool, BEFORE_OPTIONAL_EMAIL).await.is_err());
-        let kept = repository.find_by_id(user.id()).await.unwrap().unwrap();
-        assert_eq!(kept.email(), None);
+        let kept: Option<String> =
+            sqlx::query_scalar("SELECT email FROM party.users WHERE id = $1")
+                .bind(user.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(kept, None);
     }
 
     #[sqlx::test(migrations = false)]

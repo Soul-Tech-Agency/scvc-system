@@ -191,6 +191,11 @@ impl LoginCode {
         self
     }
 
+    #[cfg(test)]
+    pub fn expire(&mut self, at: DateTime<Utc>) {
+        self.expires_at = self.expires_at.min(at);
+    }
+
     pub fn is_usable(&self, now: DateTime<Utc>) -> bool {
         self.used_at.is_none() && self.attempts < MAX_ATTEMPTS && now < self.expires_at
     }
