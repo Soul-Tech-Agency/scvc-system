@@ -50,3 +50,4 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #58 slice 1 (frontend): hide the grain merchant's screens on a farm | — | waiting for the user: production query result | — | docs/ops/farm-grain-merchant-records.sql run on production | frontend Integration |
 | #58 slice 2 (frontend): the farm's read-only harvest position | — | blocked | — | #39 slice 4 (harvest records + GET /farming/reports/harvest) | frontend finance |
 | #46 slice 2 frontend: the claim message on sign-up (under the channel), remove the too_many_sign_ups handling | — | after #46 slice 2 merge | — | — | frontend party |
+| #46 slice 3: an e-mail logs in only once proven + M-1 fix (spec f12494b4) | Product Designer Traço | specified; design in progress; migration waits for user approval | — | — | party, auth |
