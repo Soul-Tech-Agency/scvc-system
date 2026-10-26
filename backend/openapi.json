@@ -11081,7 +11081,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, or an open contract of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners`, the three owner totals, and `closing` are always `null` for now (slice 2 and the closing)",
+            "description": "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is always `null` for now (the closing)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11164,6 +11164,82 @@
         ]
       }
     },
+    "/finance/reports/receiving-capacity": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_receiving_capacity",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company nor a sócio, at the lousa in effect). `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivingCapacityBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `receiving_capacity:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/finance/settings": {
       "get": {
         "tags": [
@@ -11177,7 +11253,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00 and no drying and cleaning fee)",
+            "description": "The company's finance settings, or the defaults while nothing was set (a markup of R$ 10,00, no drying and cleaning fee, no sócios, and no payment terms); the sócios ordered by name, `partner_name` `null` when `party` no longer finds him",
             "content": {
               "application/json": {
                 "schema": {
@@ -11250,7 +11326,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables",
+          "description": "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term",
           "content": {
             "application/json": {
               "schema": {
@@ -11301,6 +11377,16 @@
               }
             }
           },
+          "404": {
+            "description": "A sócio that isn't a partner of the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "A waiting withdrawal changed at the same time (`conflict`)",
             "content": {
@@ -11312,7 +11398,7 @@
             }
           },
           "422": {
-            "description": "A negative value (`invalid`, with `field`)",
+            "description": "A negative value, or a payment term below 0 or above 365 (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -34373,6 +34459,29 @@
   },
   "components": {
     "schemas": {
+      "AccountBalanceData": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_name",
+          "balance"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string",
+            "example": "Banco do Brasil"
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "example": 35000000
+          }
+        }
+      },
       "AccountBody": {
         "type": "object",
         "required": [
@@ -39418,6 +39527,26 @@
           }
         }
       },
+      "MissingBoardPriceData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho"
+          }
+        }
+      },
       "MovementBody": {
         "type": "object",
         "required": [
@@ -39975,6 +40104,40 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "OwnerBalanceData": {
+        "type": "object",
+        "required": [
+          "owner_id",
+          "owner_name",
+          "quantity",
+          "group"
+        ],
+        "properties": {
+          "group": {
+            "type": "string",
+            "example": "house"
+          },
+          "owner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "owner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antonio Martins Ramos"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1212600000
           }
         }
       },
@@ -40766,6 +40929,45 @@
           }
         }
       },
+      "PaymentTermsData": {
+        "type": "object",
+        "required": [
+          "buyer_days",
+          "producer_days",
+          "buyer_pays_on",
+          "producer_paid_on",
+          "slack_days",
+          "risk"
+        ],
+        "properties": {
+          "buyer_days": {
+            "type": "integer",
+            "format": "int32",
+            "example": 2
+          },
+          "buyer_pays_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "producer_days": {
+            "type": "integer",
+            "format": "int32",
+            "example": 3
+          },
+          "producer_paid_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "risk": {
+            "type": "boolean"
+          },
+          "slack_days": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          }
+        }
+      },
       "PermissionsBody": {
         "type": "object",
         "required": [
@@ -41040,6 +41242,38 @@
           }
         }
       },
+      "ProductCapacityData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "price_per_sack",
+          "quantity"
+        ],
+        "properties": {
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64",
+            "example": 12000
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 281000000
+          }
+        }
+      },
       "ProductData": {
         "type": "object",
         "required": [
@@ -41186,7 +41420,7 @@
               "null"
             ],
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/OwnerBalanceData"
             }
           },
           "product_id": {
@@ -42477,6 +42711,134 @@
               "42",
               "38"
             ]
+          }
+        }
+      },
+      "ReceivingCapacityBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReceivingCapacityData"
+          }
+        }
+      },
+      "ReceivingCapacityData": {
+        "type": "object",
+        "required": [
+          "accounts",
+          "cash",
+          "receivable_titles",
+          "contracts_to_deliver",
+          "receivable",
+          "producer_payable_titles",
+          "pending_purchases_value",
+          "producer_payables",
+          "shareholders",
+          "third_party",
+          "capacity",
+          "per_product",
+          "no_cash",
+          "missing_board_prices",
+          "terms"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountBalanceData"
+            }
+          },
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 56200000
+          },
+          "cash": {
+            "type": "integer",
+            "format": "int64",
+            "example": 50000000
+          },
+          "contracts_to_deliver": {
+            "type": "integer",
+            "format": "int64",
+            "example": 24200000
+          },
+          "missing_board_prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingBoardPriceData"
+            }
+          },
+          "no_cash": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "pending_purchases_value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "per_product": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductCapacityData"
+            }
+          },
+          "producer_payable_titles": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "producer_payables": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "receivable": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30200000
+          },
+          "receivable_titles": {
+            "type": "integer",
+            "format": "int64",
+            "example": 6000000
+          },
+          "shareholders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareholderData"
+            }
+          },
+          "terms": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentTermsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "third_party": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThirdPartyGrainData"
+            }
           }
         }
       },
@@ -45291,9 +45653,20 @@
         "type": "object",
         "required": [
           "withdrawal_markup_per_sack",
-          "drying_cleaning_fee_per_sack"
+          "drying_cleaning_fee_per_sack",
+          "shareholders",
+          "buyer_payment_business_days",
+          "producer_payment_business_days"
         ],
         "properties": {
+          "buyer_payment_business_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 2
+          },
           "drying_cleaning_fee_per_sack": {
             "type": [
               "integer",
@@ -45301,6 +45674,20 @@
             ],
             "format": "int64",
             "example": 350
+          },
+          "producer_payment_business_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 3
+          },
+          "shareholders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareholderData"
+            }
           },
           "withdrawal_markup_per_sack": {
             "type": "integer",
@@ -45408,6 +45795,26 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "ShareholderData": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "partner_name"
+        ],
+        "properties": {
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco Antonio Martins Ramos"
           }
         }
       },
@@ -46316,6 +46723,58 @@
             ],
             "format": "date",
             "example": "2026-09-30"
+          }
+        }
+      },
+      "ThirdPartyGrainData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "quantity",
+          "board_price_id",
+          "price_per_sack",
+          "value"
+        ],
+        "properties": {
+          "board_price_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 12000
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 120000000
+          },
+          "value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 24000000
           }
         }
       },
@@ -48774,6 +49233,14 @@
       "UpdateSettingsBody": {
         "type": "object",
         "properties": {
+          "buyer_payment_business_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 2
+          },
           "drying_cleaning_fee_per_sack": {
             "type": [
               "integer",
@@ -48781,6 +49248,24 @@
             ],
             "format": "int64",
             "example": 350
+          },
+          "producer_payment_business_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 3
+          },
+          "shareholder_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
           "withdrawal_markup_per_sack": {
             "type": [
