@@ -127,7 +127,7 @@ A change goes back to page 1. "Limpar filtros" puts the period back to Últimos 
 | Secador | the dryer's name; "Secador removido" in `text-muted-foreground` when the name came `null` | left | `dryer_name` |
 | Operador | the member's name; below it "Ajudante: {nome}" when there is one; "Pessoa removida" in `text-muted-foreground` when the name came `null` | left | `operator_name`, `helper_name` |
 | Grão | the product's name; "—" when none | left | `product_name` |
-| Leituras | the count | right, `tabular-nums` | `readings_count` |
+| Leituras | the count | right, `tabular-nums` | `reading_count` |
 | Umidade média | "18,2% → 13,4%" (entrada → saída); "—" with the hidden text "sem leituras" when none | right, `tabular-nums` | `avg_moisture_in`, `avg_moisture_out` |
 | Pontos retirados | one decimal, "4,8" (the header says "pontos" and has `title` "pontos de umidade retirados"); "—" when none | right, `tabular-nums` | `points_removed` |
 | (Ações) | `MoreHorizontal` menu | right | — |

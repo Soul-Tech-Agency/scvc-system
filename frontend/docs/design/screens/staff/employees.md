@@ -69,7 +69,7 @@ The menu button is named "Ações de {nome}".
 | Ver | always | goes to `/funcionarios/{id}` |
 | Editar | owner or `employee:update` | goes to `/funcionarios/{id}/editar` |
 | Ver ponto | owner or `time_punch:read` | goes to `/funcionarios/{id}/ponto` |
-| Dar acesso | owner or both `employee:update` and `member:create`; the employee has no account, or his account is no longer a member | opens `EmployeeAccessDialog` |
+| Dar acesso | owner or `employee:update`, `time_punch:update`, and `member:create`; the employee has no account, or his account is no longer a member | opens `EmployeeAccessDialog` |
 | Ver pagamentos | owner or `employee_payment:read` | goes to `/financeiro/pagamentos-a-funcionarios?funcionario={partner_id}&periodo=todos` |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=employee&registro={id}` |
 | Desligar | owner or `employee:update`; the employee has no `terminated_on` | opens `EmployeeTerminateDialog` |
