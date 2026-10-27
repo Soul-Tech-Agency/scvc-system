@@ -157,7 +157,7 @@ impl User {
             }
             Contact::Phone(phone) => {
                 self.phone = phone.clone();
-                self.phone_proven_at = Some(Utc::now());
+                self.phone_proven_at = Some(shared_kernel::now());
             }
         }
     }
