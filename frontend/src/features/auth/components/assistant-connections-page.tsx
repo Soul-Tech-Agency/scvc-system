@@ -33,6 +33,8 @@ import {
   useRevokeAssistantConnection,
 } from "../api/assistant";
 
+import { scopeLabel } from "./assistant-scopes";
+
 export const CONNECTIONS_TITLE = "Assistentes conectados";
 export const REVOKED_TEXT = "Assistente revogado.";
 export const ALREADY_REVOKED_TEXT = "Esse assistente já tinha sido revogado.";
@@ -42,12 +44,6 @@ export const NEVER_USED_TEXT = "Nunca usado";
 const DESCRIPTION = "Assistentes de IA que trabalham nesta companhia com o acesso de um membro.";
 const VIEWS = ["meus", "companhia"] as const;
 const DAY_MS = 86_400_000;
-const SCOPE_LABELS: Record<string, string> = { read: "Somente consultar" };
-
-export function scopeLabel(scope: string): string {
-  return SCOPE_LABELS[scope] ?? scope;
-}
-
 export function lastUsedText(value: string, now: number): string {
   const day = toCalendarDate(parseISO(value));
   if (day === toCalendarDate(new Date(now))) return `Hoje, ${formatTime(value)}`;

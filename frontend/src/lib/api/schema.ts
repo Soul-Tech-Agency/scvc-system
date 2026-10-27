@@ -148,6 +148,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["auth_assistant_confirmation_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/assistant/authorizations/{id}": {
         parameters: {
             query?: never;
@@ -4483,6 +4499,27 @@ export interface components {
             /** @example (14) 97777-6666 */
             phone: string;
         };
+        ConfirmationBody: {
+            data: components["schemas"]["ConfirmationData"];
+        };
+        ConfirmationData: {
+            batch_sha256: string;
+            confirmation: string;
+            /** Format: date-time */
+            expires_at: string;
+            items: components["schemas"]["ConfirmationItemData"][];
+        };
+        ConfirmationItemBody: {
+            body?: Record<string, never>;
+            /** @example POST */
+            method: string;
+            /** @example /partners */
+            path: string;
+        };
+        ConfirmationItemData: {
+            index: number;
+            item_sha256: string;
+        };
         ConfirmedCompanyPurgeBody: {
             data: components["schemas"]["ConfirmedCompanyPurgeData"];
         };
@@ -5559,6 +5596,11 @@ export interface components {
         InvoiceListBody: {
             data: components["schemas"]["InvoiceData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        IssueConfirmationBody: {
+            items: components["schemas"]["ConfirmationItemBody"][];
+            /** @example party_preview_partners */
+            tool: string;
         };
         IssueData: {
             answers: components["schemas"]["SefazAnswerData"][];
@@ -10421,6 +10463,98 @@ export interface operations {
             };
             /** @description It was revoked at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    auth_assistant_confirmation_register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueConfirmationBody"];
+            };
+        };
+        responses: {
+            /** @description The confirmation token for this exact batch, valid for 10 minutes, for this member, company, and connection; each item is then sent with `Assistant-Confirmation: <confirmation>; item=<index>; batch=<batch_sha256>` */
+            201: {
+                headers: {
+                    /** @description `no-store` */
+                    "Cache-Control"?: string;
+                    /** @description `no-cache` */
+                    Pragma?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmationBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not authenticated (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An item whose write permission the connection's scope (`partners_titles`) or the member lacks (`forbidden`); nothing is registered */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an assistant caller (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No item, an item that isn't a write, or no tool (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 100 items (`too_many_requests`); nothing is registered */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
