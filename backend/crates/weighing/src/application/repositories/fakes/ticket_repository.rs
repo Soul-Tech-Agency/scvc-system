@@ -373,8 +373,22 @@ impl TicketRepository for FakeStore {
         }))
     }
 
-    async fn record_event(&self, event: &ScaleEvent) -> Result<(), RepositoryError> {
-        self.insert_event(event)
+    async fn record_event(
+        &self,
+        event: &ScaleEvent,
+        ticket: Option<&Ticket>,
+    ) -> Result<(), RepositoryError> {
+        self.insert_event(event)?;
+        if let Some(ticket) = ticket
+            && let Err(error) = self.store_ticket(ticket)
+        {
+            self.scale_events
+                .lock()
+                .unwrap()
+                .retain(|stored| stored != event);
+            return Err(error);
+        }
+        Ok(())
     }
 
     async fn save(

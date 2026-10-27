@@ -929,9 +929,18 @@ impl TicketRepository for PgTicketRepository {
         )
     }
 
-    async fn record_event(&self, event: &ScaleEvent) -> Result<(), RepositoryError> {
-        let mut conn = self.pool.acquire().await?;
-        insert_event(&mut conn, event).await
+    async fn record_event(
+        &self,
+        event: &ScaleEvent,
+        ticket: Option<&Ticket>,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        insert_event(&mut tx, event).await?;
+        if let Some(ticket) = ticket {
+            update_ticket(&mut tx, ticket).await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn save(
@@ -2333,7 +2342,7 @@ mod race_tests {
                 .is_none()
         );
         assert!(matches!(
-            repository.record_event(&found).await,
+            repository.record_event(&found, None).await,
             Err(RepositoryError::Conflict(_))
         ));
         let mut removed = ticket.clone();
@@ -2352,6 +2361,36 @@ mod race_tests {
             .await
             .unwrap();
         assert_eq!(event_count(&pool).await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_event_stores_the_last_version_sent_with_the_ticket_or_nothing(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(with_event(&pg, "e-1")).await;
+        let repository = PgTicketRepository::new(pool.clone());
+        let event = |event_id: &str| ScaleEvent {
+            scale_id: ticket.scale_id(),
+            event_id: event_id.to_string(),
+            ticket_id: ticket.id(),
+            fingerprint: "f-2".to_string(),
+        };
+        let mut last = ticket.clone();
+        assert!(last.mark_last_sent("f-2"));
+
+        repository
+            .record_event(&event("e-2"), Some(&last))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            pg.stored(ticket.id()).await.last_sent_fingerprint(),
+            Some("f-2")
+        );
+        assert!(matches!(
+            repository.record_event(&event("e-3"), Some(&last)).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert_eq!(event_count(&pool).await, 2);
     }
 }
 

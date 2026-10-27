@@ -286,9 +286,13 @@ pub(crate) mod testing {
             self.inner.find_event(company_id, scale_id, event_id).await
         }
 
-        async fn record_event(&self, event: &ScaleEvent) -> Result<(), RepositoryError> {
+        async fn record_event(
+            &self,
+            event: &ScaleEvent,
+            ticket: Option<&Ticket>,
+        ) -> Result<(), RepositoryError> {
             self.rival_writes_first().await;
-            self.inner.record_event(event).await
+            self.inner.record_event(event, ticket).await
         }
 
         async fn save(

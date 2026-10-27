@@ -169,7 +169,11 @@ pub trait TicketRepository: Send + Sync {
         event_id: &str,
     ) -> Result<Option<ScaleEvent>, RepositoryError>;
 
-    async fn record_event(&self, event: &ScaleEvent) -> Result<(), RepositoryError>;
+    async fn record_event(
+        &self,
+        event: &ScaleEvent,
+        ticket: Option<&Ticket>,
+    ) -> Result<(), RepositoryError>;
 
     async fn save(
         &self,

@@ -810,6 +810,14 @@ impl Ticket {
         Ok(moves)
     }
 
+    pub fn mark_last_sent(&mut self, fingerprint: &str) -> bool {
+        if self.was_last_sent_as(fingerprint) {
+            return false;
+        }
+        self.last_sent_fingerprint = Some(fingerprint.to_string());
+        true
+    }
+
     fn amend(
         &mut self,
         user_id: Option<Uuid>,

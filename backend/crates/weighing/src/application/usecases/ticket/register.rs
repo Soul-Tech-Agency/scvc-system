@@ -588,8 +588,11 @@ impl RegisterTicketUseCase {
         let Some(id) = event_id else {
             return Ok(ticket);
         };
-        let event = scale_event(&ticket, id, &import.fingerprint());
-        match self.ticket_repository.record_event(&event).await {
+        let fingerprint = import.fingerprint();
+        let event = scale_event(&ticket, id, &fingerprint);
+        let mut last = ticket.clone();
+        let last = last.mark_last_sent(&fingerprint).then_some(&last);
+        match self.ticket_repository.record_event(&event, last).await {
             Ok(()) => Ok(ticket),
             Err(RepositoryError::Conflict(constraint)) => self
                 .repeated(ticket.company_id(), import, event_id)
@@ -2251,7 +2254,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "defect: AC-8, a no-op event does not become the last version sent"]
     async fn a_new_event_matching_a_hand_correction_becomes_the_last_version_sent() {
         let world = World::new().linked();
         let ticket = rejected_with_event(&world, "e-1").await;
