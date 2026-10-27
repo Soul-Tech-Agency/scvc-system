@@ -86,7 +86,7 @@ impl Observation {
             situation: new.situation,
             author_id: new.author_id,
             version: 0,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
         })
     }
 

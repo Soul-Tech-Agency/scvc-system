@@ -656,12 +656,22 @@ async fn read_refuses_an_unknown_operation_and_malformed_arguments_in_pt_br() {
     }
 }
 
-#[derive(Clone, Default)]
-struct Logs(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+type Captured = std::sync::Mutex<std::collections::HashMap<std::thread::ThreadId, Vec<u8>>>;
+
+static CAPTURED: std::sync::OnceLock<&'static Captured> = std::sync::OnceLock::new();
+
+struct Logs;
 
 impl std::io::Write for Logs {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
+        if let Some(captured) = CAPTURED.get() {
+            captured
+                .lock()
+                .unwrap()
+                .entry(std::thread::current().id())
+                .or_default()
+                .extend_from_slice(bytes);
+        }
         Ok(bytes.len())
     }
 
@@ -670,16 +680,24 @@ impl std::io::Write for Logs {
     }
 }
 
+fn capture_logs() {
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        CAPTURED.get_or_init(|| Box::leak(Box::default()));
+        tracing::subscriber::set_global_default(
+            tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::INFO)
+                .with_ansi(false)
+                .with_writer(|| Logs)
+                .finish(),
+        )
+        .unwrap();
+    });
+}
+
 #[tokio::test]
 async fn logs_hold_no_token_argument_or_answer() {
-    let logs = Logs::default();
-    let writer = logs.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::INFO)
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    capture_logs();
     let server = server().await;
     server.call("whoami", json!({})).await;
     server
@@ -694,7 +712,14 @@ async fn logs_hold_no_token_argument_or_answer() {
             json!({ "operation_id": "party_partner_get", "path": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000009" } }),
         )
         .await;
-    let text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    let captured = CAPTURED
+        .get()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .remove(&std::thread::current().id())
+        .unwrap_or_default();
+    let text = String::from_utf8(captured).unwrap();
     assert!(text.contains("tool call"), "{text}");
     for leaked in [
         TOKEN,

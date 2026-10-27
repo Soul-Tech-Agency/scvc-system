@@ -37,7 +37,7 @@ impl Session {
         ip: Option<&str>,
         user_agent: Option<&str>,
     ) -> Result<Self, DomainError> {
-        let created_at = Utc::now();
+        let created_at = shared_kernel::now();
 
         Ok(Self {
             id: Uuid::now_v7(),

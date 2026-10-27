@@ -59,7 +59,7 @@ impl IntegrationKey {
             last_four: secret.last_four().to_string(),
             permissions,
             created_by,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
             revoked_at: None,
         })
     }

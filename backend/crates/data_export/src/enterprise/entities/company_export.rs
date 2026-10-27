@@ -94,7 +94,7 @@ impl CompanyExport {
             attempts: 0,
             stage: Stage::Building { retry: None },
             requester_purged_at: None,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
         })
     }
 

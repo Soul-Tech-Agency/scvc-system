@@ -52,7 +52,7 @@ impl User {
             document,
             confirmation_channel: Some(confirmation_channel),
             confirmed_at: None,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
             deleted_at: None,
             replacements: Vec::new(),
         })
@@ -138,7 +138,7 @@ impl User {
         match contact {
             Contact::Email(email) => {
                 self.email = Some(email.clone());
-                self.email_proven_at = Some(Utc::now());
+                self.email_proven_at = Some(shared_kernel::now());
             }
             Contact::Phone(phone) => self.phone = phone.clone(),
         }
@@ -155,7 +155,7 @@ impl User {
 
     pub fn remove(&mut self) {
         if self.deleted_at.is_none() {
-            self.deleted_at = Some(Utc::now());
+            self.deleted_at = Some(shared_kernel::now());
         }
     }
 }

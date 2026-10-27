@@ -63,7 +63,7 @@ impl WithholdingTax {
             active: draft.active,
             payee_id: draft.payee_id,
             due_day: check_due_day(draft.due_day)?,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
             deleted_at: None,
         })
     }
@@ -172,7 +172,7 @@ impl WithholdingTax {
 
     pub fn remove(&mut self) {
         if self.deleted_at.is_none() {
-            self.deleted_at = Some(Utc::now());
+            self.deleted_at = Some(shared_kernel::now());
         }
     }
 }

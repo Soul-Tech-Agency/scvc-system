@@ -58,7 +58,7 @@ impl Product {
             name,
             category,
             unit,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
             deleted_at: None,
         })
     }

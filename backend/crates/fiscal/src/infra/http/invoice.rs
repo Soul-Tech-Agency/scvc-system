@@ -277,6 +277,7 @@ fn invalid(field: &'static str, message: &str) -> Response {
     .into_response()
 }
 
+#[allow(clippy::result_large_err)]
 async fn attach_form(mut multipart: Multipart) -> Result<AttachInvoiceRequest, Response> {
     let mut request = AttachInvoiceRequest::default();
     let mut fields = TypedFields::default();
@@ -598,6 +599,7 @@ pub async fn remove(
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
+#[allow(clippy::result_large_err)]
 pub async fn retry(
     State(usecases): FiscalState,
     actor: Actor,

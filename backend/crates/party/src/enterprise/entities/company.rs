@@ -63,7 +63,7 @@ impl Company {
             kind,
             assistant_enabled: false,
             version: 1,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
             deleted_at: None,
             members: vec![owner],
             purge_request: None,
@@ -263,7 +263,7 @@ impl Company {
 
     pub fn remove(&mut self) {
         if self.deleted_at.is_none() {
-            self.deleted_at = Some(Utc::now());
+            self.deleted_at = Some(shared_kernel::now());
         }
     }
 

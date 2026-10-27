@@ -675,7 +675,7 @@ mod tests {
                 .then(|| "Contagem".to_string()),
             counterparty_id: None,
             used_in_harvest_id: None,
-            occurred_at: Utc::now(),
+            occurred_at: shared_kernel::now(),
             lines,
         })
         .unwrap()
@@ -906,7 +906,7 @@ mod tests {
 
         let reversal = settled(
             &repository,
-            &Movement::reversal(&expensive, Utc::now()).unwrap(),
+            &Movement::reversal(&expensive, shared_kernel::now()).unwrap(),
         )
         .await;
 
@@ -921,7 +921,7 @@ mod tests {
         assert!(matches!(
             repository
                 .register(
-                    &[Movement::reversal(&expensive, Utc::now()).unwrap()],
+                    &[Movement::reversal(&expensive, shared_kernel::now()).unwrap()],
                     None,
                     &records
                 )
@@ -998,7 +998,8 @@ mod tests {
             .list(
                 origin.company_id(),
                 &MovementFilter {
-                    period: Period::new(Some(Utc::now() + Duration::minutes(1)), None).unwrap(),
+                    period: Period::new(Some(shared_kernel::now() + Duration::minutes(1)), None)
+                        .unwrap(),
                     ..MovementFilter::default()
                 },
                 &page,
@@ -1079,7 +1080,7 @@ mod tests {
                 transfer_purpose: None,
                 reason: None,
                 counterparty_id: None,
-                occurred_at: Utc::now(),
+                occurred_at: shared_kernel::now(),
                 lines: vec![line(&diesel, None, -quantity, LineCost::Average)],
             })
             .unwrap()
@@ -1088,7 +1089,7 @@ mod tests {
         let reversed = settled(&repository, &used(100_000)).await;
         settled(
             &repository,
-            &Movement::reversal(&reversed, Utc::now()).unwrap(),
+            &Movement::reversal(&reversed, shared_kernel::now()).unwrap(),
         )
         .await;
         settled(&repository, &exit_of(&diesel, 1_000)).await;
@@ -1281,7 +1282,7 @@ mod tests {
         let tasks: Vec<_> = (0..8)
             .map(|_| {
                 let repository = repository.clone();
-                let reversal = Movement::reversal(&entry, Utc::now()).unwrap();
+                let reversal = Movement::reversal(&entry, shared_kernel::now()).unwrap();
                 tokio::spawn(async move {
                     repository
                         .register(std::slice::from_ref(&reversal), None, &records)
@@ -1317,7 +1318,7 @@ mod tests {
 
         for _ in 0..5 {
             let entry = settled(&repository, &entry_of(&diesel, None, 100, 50)).await;
-            let reversal = Movement::reversal(&entry, Utc::now()).unwrap();
+            let reversal = Movement::reversal(&entry, shared_kernel::now()).unwrap();
             let exit = exit_of(&diesel, 100);
             let (reversed, taken) = {
                 let (first, second) = (repository.clone(), repository.clone());
@@ -1683,7 +1684,7 @@ mod tests {
             MovementOrigin::InputPurchase(Uuid::now_v7()),
             vec![line(&diesel, None, 10, LineCost::Known(5))],
         );
-        let reversal = Movement::reversal(&earlier, Utc::now()).unwrap();
+        let reversal = Movement::reversal(&earlier, shared_kernel::now()).unwrap();
         let tasks: Vec<_> = [purchased, reversal]
             .into_iter()
             .map(|movement| {
@@ -1771,7 +1772,7 @@ mod tests {
         )
         .await;
         let purge = hold_purge(&pool, "inventory.products", diesel.id()).await;
-        let reversal = Movement::reversal(&earlier, Utc::now()).unwrap();
+        let reversal = Movement::reversal(&earlier, shared_kernel::now()).unwrap();
         let waiting_pool = pool.clone();
         let waiting = tokio::spawn(async move {
             PgMovementRepository::new(waiting_pool)
@@ -1985,7 +1986,11 @@ mod tests {
             ),
         )
         .await;
-        let reversal = register(&repository, &Movement::reversal(&exit, Utc::now()).unwrap()).await;
+        let reversal = register(
+            &repository,
+            &Movement::reversal(&exit, shared_kernel::now()).unwrap(),
+        )
+        .await;
 
         assert_eq!(manual, Registration::Unavailable("harvest"));
         assert!(matches!(reversal, Registration::Registered(_)));
@@ -2199,7 +2204,7 @@ mod tests {
             reason: None,
             counterparty_id: None,
             used_in_harvest_id: Some(harvest.id()),
-            occurred_at: Utc::now(),
+            occurred_at: shared_kernel::now(),
             lines: vec![line(&diesel, None, -4, LineCost::Average)],
         })
         .unwrap();
@@ -2337,7 +2342,11 @@ mod tests {
         let exit = settled(&repository, &exit_of(&diesel, 10)).await;
         settled(&repository, &entry_of(&diesel, None, i64::MAX, 0)).await;
 
-        let refused = register(&repository, &Movement::reversal(&exit, Utc::now()).unwrap()).await;
+        let refused = register(
+            &repository,
+            &Movement::reversal(&exit, shared_kernel::now()).unwrap(),
+        )
+        .await;
 
         assert_eq!(refused, Registration::Overflow(0));
         assert_eq!(count(&pool, "inventory.movements").await, 3);
@@ -2386,7 +2395,7 @@ mod tests {
             reason: None,
             counterparty_id: None,
             used_in_harvest_id: Some(harvest_id),
-            occurred_at: Utc::now(),
+            occurred_at: shared_kernel::now(),
             lines: vec![line(product, None, -quantity, LineCost::Average)],
         })
         .unwrap()

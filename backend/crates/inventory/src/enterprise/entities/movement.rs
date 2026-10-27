@@ -147,7 +147,7 @@ impl Movement {
             counterparty_id: draft.counterparty_id,
             used_in_harvest_id: draft.used_in_harvest_id,
             occurred_at: draft.occurred_at,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
             lines: draft.lines,
             reversed_by_id: None,
         };

@@ -1,4 +1,5 @@
 mod actor;
+mod clock;
 mod error;
 pub mod events;
 #[cfg(feature = "export")]
@@ -15,6 +16,7 @@ pub mod storage;
 pub mod value_objects;
 
 pub use actor::{Actor, Caller, CallerKind, Origin};
+pub use clock::now;
 pub use error::{DomainError, RepositoryError, UseCaseError};
 pub use pagination::{Page, PageMeta, PageRequest};
 #[cfg(feature = "postgres")]

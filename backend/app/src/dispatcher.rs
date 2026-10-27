@@ -580,12 +580,21 @@ mod tests {
             event: &EventEnvelope,
         ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             self.received.lock().unwrap().push(event.id);
-            let failed = self
-                .failures_left
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                    left.checked_sub(1)
-                })
-                .is_ok();
+            let mut left = self.failures_left.load(Ordering::SeqCst);
+            let failed = loop {
+                let Some(next) = left.checked_sub(1) else {
+                    break false;
+                };
+                match self.failures_left.compare_exchange(
+                    left,
+                    next,
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                ) {
+                    Ok(_) => break true,
+                    Err(actual) => left = actual,
+                }
+            };
             if failed {
                 Err("smtp down".into())
             } else {
