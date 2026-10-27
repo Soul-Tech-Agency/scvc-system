@@ -514,6 +514,34 @@ describe("DiscountAliasesPage moisture mark", () => {
     await waitFor(() => expect(screen.queryByRole("switch", { name: "É umidade: Umidade (código 1)" })).not.toBeInTheDocument());
   });
 
+  it("keeps a second row's toggle and refreshes the filtered list when both settle", async () => {
+    serveScales([aScale()]);
+    const rows = [aDiscountAlias({ moisture: false }), aDiscountAlias({ id: "d2", external_id: "2", name: "Impureza", moisture: false })];
+    serveCodes(rows);
+    server.use(
+      http.patch("/discount-aliases/{id}", async ({ params, response }) => {
+        const row = rows.find((item) => item.id === params.id) ?? rows[0];
+        await delay(row.id === "d2" ? 600 : 100);
+        row.moisture = true;
+        return response(200).json({ data: row });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    renderPage(<DiscountAliasesPage />, { searchParams: "?umidade=false" });
+
+    const first = await screen.findByRole("switch", { name: "É umidade: Umidade (código 1)" });
+    const second = screen.getByRole("switch", { name: "É umidade: Impureza (código 2)" });
+    await userEvent.click(first);
+    await userEvent.click(second);
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+    await delay(150);
+    expect(second).toBeChecked();
+    expect(second).toHaveAttribute("aria-disabled", "true");
+    expect(first).not.toHaveAttribute("aria-disabled");
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Nada encontrado")).toBeInTheDocument();
+  });
+
   it("rolls the switch back after the optimistic flip when the API refuses", async () => {
     serveScales([aScale()]);
     serveCodes([aDiscountAlias({ moisture: false })]);
