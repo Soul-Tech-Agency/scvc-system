@@ -16,7 +16,7 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 | Follow-up: nobody consumes PurchaseApprovalRequested/Decided (notification) and finance doesn't publish PurchaseRequestExpenseChanged | — | idea | — | — | #40 slice 2 |
 | Follow-up: employee payment response with the settlement date ('pago a {nome} em {data}') | — | idea | — | — | backend finance |
 | Follow-up: title page origin notice for employee payments (title.md) | — | idea | — | — | frontend finance |
-| Design docs: receiving-capacity.md 'risk ended' text; purchase-requests.md direct link vs the redirect to /pedidos; settings description on a farm; procurement purchase-requests.md status is comma-separated; settings.md 50 sócios and the farm description; drying shifts.md reading_count; reading-form.md 200 and popper 'Hora' on the phone; staff employee-access-dialog.md time_punch:update; tasks attachments.md:80,112 'Envie em JPG, PNG ou WEBP.' (the code already says so); finance contract-barter.md: a 404 shows the API message (no barter-specific text, the API has no entity on 404) | — | not started | — | — | Product Designer |
+| Design docs: receiving-capacity.md 'risk ended' text; purchase-requests.md direct link vs the redirect to /pedidos; settings description on a farm; procurement purchase-requests.md status is comma-separated; settings.md 50 sócios and the farm description; drying shifts.md reading_count; reading-form.md 200 and popper 'Hora' on the phone; staff employee-access-dialog.md time_punch:update; finance contract-form.md:360 a farm's step 1 'starts at Comprador' vs the number field first (reword or confirm); tasks attachments.md:80,112 'Envie em JPG, PNG ou WEBP.' (the code already says so); finance contract-barter.md: a 404 shows the API message (no barter-specific text, the API has no entity on 404) | — | not started | — | — | Product Designer |
 | #35 tasks slice 3 (attachments) carry-over from #33 security: cap the stream at the limit, 61 MB body limit, auth before reading, SHA-256 while streaming | — | idea | — | — | backend tasks slice 3 + security |
 | Shared frontend minor: SectionNav icon color on the non-current tab; OptionCombobox server search | — | idea | — | — | frontend Integration |
 | Flaky: one unidentified vitest failure under full-suite load (besides the 2 fiscal) | — | idea | — | — | frontend QA with a full run at low load |
@@ -27,7 +27,7 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 | procurement PersonFilter offers only the first 20 names (fetchPersonNames("")); switch to server search once OptionCombobox accepts onSearch | — | idea | — | — | frontend procurement + shared |
 | Docs: audit/CLAUDE.md is ~16 KB, over the 8 KB index limit (split into topic files) | — | idea | — | — | PO |
 | Backend: a workspace-wide check that every routed GET is in the OpenAPI spec (security info, defense in depth) | — | idea | — | — | backend Integration |
-| #58 slice 1 (frontend): hide the grain merchant's screens on a farm | Frontend Developer Grafite | in progress | `build/farm-screens` | — | QA, review |
+| #58 slice 1 (frontend): hide the grain merchant's screens on a farm | DevOps Trilho (integration) | reviewed: QA and Code Reviewer approved 4a0665d | `build/farm-screens` @ 4a0665d | — | merge after #46 |
 | #58 slice 2 (frontend): the farm's read-only harvest position | — | ready once #39 slice 4 is integrated | — | — | frontend finance |
 
 
@@ -59,7 +59,7 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 
 | Follow-up: planting-dialog.tsx:360 Skeleton <div> inside DialogDescription <p> (invalid nesting warning) | frontend farming | idea | — | — | farming |
 
-| #46 slices 4-6 backend (unproven phone, other uses of unproven e-mail/phone) | QA Prumo, Code Reviewer Lupa, QA [Security] Vigia; PO Sulco docs | implemented `build/unproven-phone` @ 2967c8c (fill migration approved by the user, committed unchanged) | — | — | party, auth, notification |
+| #46 slices 4-6 backend (unproven phone, other uses of unproven e-mail/phone) | DevOps Trilho (integrating) | reviewed: QA, Code Reviewer, security approved; final 86e887c (QA tests + now(), checked by Maestro) | — | — | party, auth, notification |
 
 
 | Follow-up: harvested_on (and other date filters) without a lower bound: a year outside Postgres DATE range may answer 500 (security H-1, hypothesis, low) | — | idea | — | — | backend farming + shared_kernel date rule |
@@ -69,3 +69,4 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 | Frontend: partner-form-fields/partner-form tests time out in the full run under load (58/58 pass alone, load only; no defect) | — | idea | — | — | run the full suite with --testTimeout=60000 on this server, or a per-file timeout |
 | EasyPanel deploy template (Dockerfiles, deploy/docker-compose.yml, docs/deploy/easypanel.md) | QA [Security] Vigia | implemented (ICP-Brasil roots v5-v13 verified through ITI SHA-512; RustFS storage; MinIO removed); images never built here | `build/deploy` @ 0158202 | — | security review, then the user builds on EasyPanel |
 | Deploy follow-ups: restricted RustFS key for the API (L-1, right after the first deploy); app DB role without SUPERUSER (L-2); pin base images by digest (L-4); ICP-Brasil root renewal (v5 2029-03-02) | — | idea | — | — | DevOps / SRE |
+| #46 slices 4-6 screens (Confirmar celular, phone_proven on the profile, MemberAdded texts) vs the spec and design 72ac937 | — | ready after the backend merge | — | — | frontend party |
