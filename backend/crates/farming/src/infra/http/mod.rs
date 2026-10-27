@@ -290,7 +290,7 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         costs::PlantingExpenseData,
         costs::PlantingCostsData,
         costs::PlantingCostsBody,
-        costs::FiguresData,
+        costs::PlantingFiguresData,
         costs::HarvestComparisonRowData,
         costs::HarvestComparisonData,
         costs::HarvestComparisonBody,

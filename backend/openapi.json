@@ -46255,14 +46255,14 @@
             "example": "second"
           },
           "totals": {
-            "$ref": "#/components/schemas/FiguresData"
+            "$ref": "#/components/schemas/PlantingFiguresData"
           }
         }
       },
       "HarvestComparisonRowData": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/FiguresData"
+            "$ref": "#/components/schemas/PlantingFiguresData"
           },
           {
             "type": "object",
@@ -49274,7 +49274,7 @@
       "PlantingCostsData": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/FiguresData"
+            "$ref": "#/components/schemas/PlantingFiguresData"
           },
           {
             "type": "object",
@@ -49469,6 +49469,109 @@
           "kind": {
             "type": "string",
             "example": "title"
+          }
+        }
+      },
+      "PlantingFiguresData": {
+        "type": "object",
+        "required": [
+          "planted_area_m2",
+          "total",
+          "cost_per_hectare",
+          "cost_per_alqueire_paulista",
+          "cost_per_alqueire_mineiro",
+          "net_grams",
+          "final_grams",
+          "sacks",
+          "sacks_per_hectare",
+          "sacks_per_alqueire_paulista",
+          "sacks_per_alqueire_mineiro",
+          "cost_per_sack"
+        ],
+        "properties": {
+          "cost_per_alqueire_mineiro": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 1306800
+          },
+          "cost_per_alqueire_paulista": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 653400
+          },
+          "cost_per_hectare": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 270000
+          },
+          "cost_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 4500
+          },
+          "final_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 871200000
+          },
+          "net_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 900000000
+          },
+          "planted_area_m2": {
+            "type": "integer",
+            "format": "int64",
+            "example": 2420000
+          },
+          "sacks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 1452000
+          },
+          "sacks_per_alqueire_mineiro": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 29040
+          },
+          "sacks_per_alqueire_paulista": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 14520
+          },
+          "sacks_per_hectare": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 6000
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 65340000
           }
         }
       },

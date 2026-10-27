@@ -41,11 +41,11 @@ pub struct PlantingCostsData {
     #[schema(example = 1_200_000)]
     expenses_total: i64,
     #[serde(flatten)]
-    figures: FiguresData,
+    figures: PlantingFiguresData,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct FiguresData {
+pub struct PlantingFiguresData {
     #[schema(example = 2_420_000)]
     planted_area_m2: i64,
     #[schema(example = 65_340_000)]
@@ -72,7 +72,7 @@ pub struct FiguresData {
     cost_per_sack: Option<i64>,
 }
 
-impl From<&Figures> for FiguresData {
+impl From<&Figures> for PlantingFiguresData {
     fn from(figures: &Figures) -> Self {
         Self {
             planted_area_m2: figures.planted_area_m2,
@@ -163,7 +163,7 @@ pub struct HarvestComparisonRowData {
     #[schema(required = true, example = "Paraúna")]
     property_name: Option<String>,
     #[serde(flatten)]
-    figures: FiguresData,
+    figures: PlantingFiguresData,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -176,7 +176,7 @@ pub struct HarvestComparisonData {
     #[schema(required = true, example = "second")]
     season: Option<String>,
     rows: Vec<HarvestComparisonRowData>,
-    totals: FiguresData,
+    totals: PlantingFiguresData,
 }
 
 impl From<&HarvestComparison> for HarvestComparisonData {

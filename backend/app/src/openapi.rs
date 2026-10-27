@@ -64,21 +64,29 @@ impl Modify for Conventions {
     }
 }
 
+fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
+    vec![
+        party::ApiDoc::openapi(),
+        auth::ApiDoc::openapi(),
+        audit::ApiDoc::openapi(),
+        inventory::ApiDoc::openapi(),
+        weighing::ApiDoc::openapi(),
+        finance::ApiDoc::openapi(),
+        fiscal::ApiDoc::openapi(),
+        tasks::ApiDoc::openapi(),
+        staff::ApiDoc::openapi(),
+        procurement::ApiDoc::openapi(),
+        drying::ApiDoc::openapi(),
+        farming::ApiDoc::openapi(),
+        data_export::ApiDoc::openapi(),
+    ]
+}
+
 pub fn spec() -> utoipa::openapi::OpenApi {
     let mut spec = ApiDoc::openapi();
-    spec.merge(party::ApiDoc::openapi());
-    spec.merge(auth::ApiDoc::openapi());
-    spec.merge(audit::ApiDoc::openapi());
-    spec.merge(inventory::ApiDoc::openapi());
-    spec.merge(weighing::ApiDoc::openapi());
-    spec.merge(finance::ApiDoc::openapi());
-    spec.merge(fiscal::ApiDoc::openapi());
-    spec.merge(tasks::ApiDoc::openapi());
-    spec.merge(staff::ApiDoc::openapi());
-    spec.merge(procurement::ApiDoc::openapi());
-    spec.merge(drying::ApiDoc::openapi());
-    spec.merge(farming::ApiDoc::openapi());
-    spec.merge(data_export::ApiDoc::openapi());
+    for doc in module_docs() {
+        spec.merge(doc);
+    }
     document_the_timeout(&mut spec);
     spec
 }
@@ -166,6 +174,32 @@ pub fn export_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_two_modules_define_different_schemas_under_one_name() {
+        let mut owners = std::collections::BTreeMap::new();
+        let mut clashes = Vec::new();
+        for (index, doc) in std::iter::once(ApiDoc::openapi())
+            .chain(module_docs())
+            .enumerate()
+        {
+            let schemas = doc.components.into_iter().flat_map(|c| c.schemas);
+            for (name, schema) in schemas {
+                let schema = serde_json::to_value(schema).unwrap();
+                match owners.get(&name) {
+                    Some((first, other)) if *other != schema => {
+                        clashes.push(format!("{name} (documents {first} and {index})"));
+                    }
+                    Some(_) => {}
+                    None => {
+                        owners.insert(name, (index, schema));
+                    }
+                }
+            }
+        }
+
+        assert!(clashes.is_empty(), "schema name collisions: {clashes:?}");
+    }
 
     #[test]
     fn declares_the_security_schemes() {
