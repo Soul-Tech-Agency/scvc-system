@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  barterQuantity,
+  barterSentence,
   contractCountText,
   contractInSentence,
   contractShortName,
@@ -140,5 +142,27 @@ describe("grain values and moments", () => {
     );
     expect(contractDeliveriesPath("sale", "c")).toBe("/comercial/vendas?contrato=c&periodo=todos");
     expect(contractPurchasePath("c")).toBe("/comercial/compras/nova?contrato=c");
+  });
+});
+
+describe("barter", () => {
+  it("turns the inputs' total into sacas, to 2 places half up", () => {
+    expect(barterQuantity(12_000_000, 12_000)).toBe(60_000_000);
+    expect(barterQuantity(100, 300)).toBe(19_800);
+    expect(barterQuantity(67, 200)).toBe(20_400);
+    expect(barterQuantity(1, 200)).toBe(600);
+    expect(barterQuantity(1, 201)).toBe(0);
+  });
+
+  it("prefixes the payment sentence", () => {
+    const sentence = "Cada venda é cobrada no dia dela.";
+    expect(barterSentence(60_000_000, 30_000_000, sentence)?.replace(/\u00a0/g, " ")).toBe(
+      "As primeiras 1.000,00 sc pagam a troca, sem movimentar conta. As outras 500,00 sc: cada venda é cobrada no dia dela.",
+    );
+    expect(barterSentence(60_000_000, 0, sentence)).toBe(
+      "Todas as sacas pagam a troca, sem movimentar conta. Se entregar mais que o contrato, o excedente segue: cada venda é cobrada no dia dela.",
+    );
+    expect(barterSentence(0, 30_000_000, sentence)).toBe(sentence);
+    expect(barterSentence(60_000_000, 0, null)).toBeNull();
   });
 });

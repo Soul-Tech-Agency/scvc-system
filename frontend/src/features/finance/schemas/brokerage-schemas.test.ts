@@ -45,6 +45,7 @@ function contractInput(overrides: Partial<ContractFormInput> = {}): ContractForm
     brokerDueOn: "",
     qualityItems: [],
     qualityTouched: false,
+    barter: [],
     ...overrides,
   };
 }

@@ -1,5 +1,6 @@
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
   ArrowUpFromLine,
   BadgeDollarSign,
   Ban,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 
 import { StatusBadge } from "@/components/shared/status-badge";
+import { formatQuantity } from "@/lib/units";
 
 import {
   CONTRACT_KIND_TEXTS,
@@ -93,6 +95,20 @@ export function CommissionStatusBadge({ status }: { status: string }) {
 
 export function OverdueBadge() {
   return <StatusBadge variant="destructive" icon={CalendarX2} label="Vencida" />;
+}
+
+export const OFFSET_LABEL = "Compensado na troca";
+
+export function OffsetBadge() {
+  return <StatusBadge variant="secondary" icon={ArrowLeftRight} label={OFFSET_LABEL} />;
+}
+
+export function BarterProgressBadge({ remaining }: { remaining: number }) {
+  return remaining > 0 ? (
+    <StatusBadge variant="warning" icon={Clock} label={`Faltam ${formatQuantity(remaining, "sc")}`} />
+  ) : (
+    <StatusBadge variant="success" icon={CircleCheck} label="Troca quitada" />
+  );
 }
 
 export function RevertedBadge() {

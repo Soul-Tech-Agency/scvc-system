@@ -1,5 +1,6 @@
 import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
 import { addDays } from "@/lib/period";
+import { GRAMS_PER_SACA, formatQuantity } from "@/lib/units";
 
 export const CONTRACT_KINDS = ["sale", "purchase"] as const;
 export type ContractKind = (typeof CONTRACT_KINDS)[number];
@@ -262,4 +263,29 @@ export function contractWithPartner(contract: NamedContract): string {
 
 export function contractShortName(contract: Pick<NamedContract, "number" | "partner_name">): string {
   return contract.number ?? partnerOfContract(contract);
+}
+
+export function barterQuantity(totalCents: number, pricePerSack: number): number {
+  const hundredths = Math.floor((totalCents * 200 + pricePerSack) / (pricePerSack * 2));
+  return hundredths * (GRAMS_PER_SACA / 100);
+}
+
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+export function barterSentence(barter: number, cash: number, sentence: string | null): string | null {
+  if (sentence === null || barter <= 0) return sentence;
+  if (cash <= 0) {
+    return `Todas as sacas pagam a troca, sem movimentar conta. Se entregar mais que o contrato, o excedente segue: ${lowerFirst(sentence)}`;
+  }
+  return `As primeiras ${formatQuantity(barter, "sc")} pagam a troca, sem movimentar conta. As outras ${formatQuantity(cash, "sc")}: ${lowerFirst(sentence)}`;
+}
+
+export function contractBarterSentence(
+  contract: Parameters<typeof termsOf>[0] & { quantity: number; barter: { quantity: number } | null },
+): string | null {
+  const sentence = contractPaymentSentence(contract);
+  if (!contract.barter) return sentence;
+  return barterSentence(contract.barter.quantity, contract.quantity - contract.barter.quantity, sentence);
 }

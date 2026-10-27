@@ -3,7 +3,14 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import { commissionKeys, contractKeys, financeAccountKeys, settlementKeys, transactionKeys } from "./keys";
+import {
+  commissionKeys,
+  contractKeys,
+  financeAccountKeys,
+  inputPurchaseKeys,
+  settlementKeys,
+  transactionKeys,
+} from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { refreshTitleQueries } from "./titles";
 
@@ -26,6 +33,7 @@ export function refreshAfterSettlement(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
     queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
     queryClient.invalidateQueries({ queryKey: contractKeys.all }),
+    queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.all }),
   ]);
 }
 

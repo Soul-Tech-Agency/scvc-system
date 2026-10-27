@@ -106,6 +106,7 @@ export type ContractFormInput = {
   brokerDueOn: string;
   qualityItems: QualityRowInput[];
   qualityTouched: boolean;
+  barter: string[];
 };
 
 export type BrokerageValues = { broker_id: string; rate: RateTerms; due_on: string | null };
@@ -131,6 +132,7 @@ export type ContractFormValues = {
   brokerage: BrokerageValues | null;
   quality_items: QualityItemBody[] | null;
   qualityTouched: boolean;
+  barter_ids: string[] | null;
 };
 
 export function brokerageBody(values: BrokerageValues): BrokerageBody {
@@ -235,6 +237,7 @@ export function contractFormSchema({
       brokerDueOn: z.string(),
       qualityItems: z.array(qualityRowSchema),
       qualityTouched: z.boolean(),
+      barter: z.array(z.string()),
     })
     .transform((values, context): ContractFormValues => {
       let failed = false;
@@ -339,6 +342,7 @@ export function contractFormSchema({
         brokerage,
         quality_items: sale ? qualityItemsBody(values.qualityItems) : null,
         qualityTouched: values.qualityTouched,
+        barter_ids: sale ? values.barter : null,
       };
     });
 }

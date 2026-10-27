@@ -55,6 +55,7 @@ import {
   type RegisterContractBody,
   type UpdateContractBody,
 } from "../api/contracts";
+import { inputPurchaseKeys } from "../api/keys";
 import { isRateKind, rateText, rateTerms, type RateKind, type RateTerms } from "../lib/brokerage";
 import {
   CONTRACT_KINDS,
@@ -65,12 +66,13 @@ import {
   PAYMENT_MODALITIES,
   PRICINGS,
   PRICING_TEXTS,
-  contractPaymentSentence,
+  contractBarterSentence,
   contractTitle,
   isContractKind,
   isPaymentModality,
   isPricing,
   kindOfContract,
+  barterSentence,
   paymentSentence,
   type ContractKind,
 } from "../lib/contracts";
@@ -94,6 +96,7 @@ import {
 } from "../schemas/contract-schema";
 import { qualityItemErrorPath, rowsOf, sameQualityItems } from "../schemas/quality-items-schema";
 import { BROKER_TEXTS, ContractBrokerFields, fixedDateLocked } from "./contract-broker-fields";
+import { BARTER_TEXTS, ContractBarterFields, useBarterChoice } from "./contract-barter-fields";
 import { CONTRACT_QUALITY_TEXTS, ContractQualityFields } from "./contract-quality-fields";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { ContractPrice, sacks } from "./contract-parts";
@@ -161,7 +164,7 @@ export const CONTRACT_FORM_TEXTS = {
 };
 
 export const CONTRACT_FORM_ID = "contrato";
-export const CONTRACT_DRAFT_VERSION = 1;
+export const CONTRACT_DRAFT_VERSION = 2;
 
 export function registeredText(number: string | null): string {
   return number ? `Contrato ${number} cadastrado.` : CONTRACT_FORM_TEXTS.done;
@@ -186,6 +189,8 @@ export function contractApiErrors(rateKind: RateKind): ApiErrorOptions<ContractF
       harvest_crop_mismatch: "harvest",
       product_not_grain: "product",
       contract_quantity_below_used: "quantity",
+      barter_supplier_not_buyer: "barter",
+      barter_purchase_linked: "barter",
       contract_number_in_use: "number",
       commission_below_paid: "rateFixed",
       title_has_settlements: "brokerDueOn",
@@ -221,6 +226,8 @@ export function contractApiErrors(rateKind: RateKind): ApiErrorOptions<ContractF
       due_on: "brokerDueOn",
       "brokerage.due_on": "brokerDueOn",
       quality_items: "qualityItems",
+      barter: "barter",
+      "barter.input_purchase_ids": "barter",
     },
   };
 }
@@ -238,13 +245,24 @@ type Mode = { kind: "create"; prefill: Prefill } | { kind: "edit"; contract: Con
 
 type Locks = { terms: boolean; harvest: boolean; minQuantity: number };
 
-export function locksOf(contract: Pick<Contract, "delivered" | "fixed" | "covered">): Locks {
+export function locksOf(
+  contract: Pick<Contract, "delivered" | "fixed" | "covered"> & { barter?: Contract["barter"] },
+): Locks {
   const used = contract.delivered > 0 || contract.fixed > 0;
+  const barter = used ? (contract.barter?.quantity ?? 0) : 0;
   return {
     terms: used,
     harvest: used || contract.covered > 0,
-    minQuantity: Math.max(contract.delivered, contract.fixed, contract.covered),
+    minQuantity: Math.max(contract.delivered, contract.fixed, contract.covered, barter),
   };
+}
+
+function barterIdsOf(contract: Contract): string[] {
+  return contract.barter?.input_purchases.map((purchase) => purchase.id) ?? [];
+}
+
+function sameIds(left: string[], right: string[]): boolean {
+  return left.length === right.length && left.every((id) => right.includes(id));
 }
 
 function rateDefaults(brokerage: ContractBrokerage | null): Pick<ContractFormInput, "rateKind" | "ratePerSack" | "ratePercent" | "rateFixed"> {
@@ -289,6 +307,7 @@ function defaultsOf(mode: Mode, today: string): ContractFormInput {
       brokerDueOn: "",
       qualityItems: [],
       qualityTouched: false,
+      barter: [],
     };
   }
   const { contract } = mode;
@@ -317,6 +336,7 @@ function defaultsOf(mode: Mode, today: string): ContractFormInput {
     brokerDueOn: contract.brokerage?.due_on ?? "",
     qualityItems: rowsOf(contract.quality_items),
     qualityTouched: false,
+    barter: barterIdsOf(contract),
   };
 }
 
@@ -342,6 +362,7 @@ export function registerBody(values: ContractFormValues): RegisterContractBody {
     ...(values.kind === "sale" && values.qualityTouched && values.quality_items
       ? { quality_items: values.quality_items }
       : {}),
+    ...(values.barter_ids && values.barter_ids.length > 0 ? { barter: { input_purchase_ids: values.barter_ids } } : {}),
   };
 }
 
@@ -401,6 +422,9 @@ export function contractChanges(
     !sameQualityItems(values.quality_items, contract.quality_items)
   ) {
     body.quality_items = values.quality_items;
+  }
+  if (!locks.terms && values.barter_ids !== null && !sameIds(values.barter_ids, barterIdsOf(contract))) {
+    body.barter = values.barter_ids.length > 0 ? { input_purchase_ids: values.barter_ids } : null;
   }
   return body;
 }
@@ -578,6 +602,8 @@ function useContractSteps({
     !editing && values.harvest ? (values.product ?? "") : null,
   );
   const nextNumber = useNextContractNumber(editing ? null : kind);
+  const barterLocked = editing && locks.terms;
+  const barterChoice = useBarterChoice(form, current, barterLocked);
   const numberTouched = values.numberTouched ?? false;
 
   const partnerMissing = useMissingPartner(editing ? null : (values.partner ?? null));
@@ -638,6 +664,10 @@ function useContractSteps({
 
   const changePricing = (next: string) => {
     if (!isPricing(next)) return;
+    if (next === "to_be_fixed" && form.getValues("barter").length > 0) {
+      form.setValue("barter", [], { shouldDirty: true });
+      onAnnounce(BARTER_TEXTS.pricingCleared);
+    }
     if (next === "fixed" && form.getValues("modality") === "on_fixation") {
       form.setValue("modality", null);
       onAnnounce(CONTRACT_FORM_TEXTS.modalityCleared);
@@ -666,7 +696,11 @@ function useContractSteps({
     kind === "sale" && pricing === "to_be_fixed" ? "fixação" : kind ? CONTRACT_KIND_TEXTS[kind].operation : "operação";
   const showDays = needsDays(modality, term);
   const showDueOn = modality === "term" && term === "date";
-  const sentence = formSentence(values);
+  const baseSentence = formSentence(values);
+  const sentence =
+    kind === "sale" && barterChoice.sacks !== null && barterChoice.cash !== null
+      ? barterSentence(barterChoice.sacks, barterChoice.cash, baseSentence)
+      : baseSentence;
   const fixedDate = modality === "term" && term === "date" && sentence !== null;
   const harvestEditable = !editing || !locks.harvest;
   const harvestHint = (type: string) =>
@@ -761,7 +795,13 @@ function useContractSteps({
                   {...controlProps}
                   ref={field.ref}
                   value={field.value}
-                  onChange={(next) => field.onChange(next)}
+                  onChange={(next) => {
+                    if (next !== field.value && form.getValues("barter").length > 0) {
+                      form.setValue("barter", [], { shouldDirty: true });
+                      onAnnounce(BARTER_TEXTS.otherSupplier);
+                    }
+                    field.onChange(next);
+                  }}
                   onBlur={field.onBlur}
                 />
               )}
@@ -1064,6 +1104,16 @@ function useContractSteps({
       render: () => paymentStep,
     },
     {
+      id: "troca",
+      title: BARTER_TEXTS.title,
+      optional: true,
+      appliesWhen: (each) => each.kind === "sale",
+      fields: ["barter"],
+      render: () => (
+        <ContractBarterFields form={form} current={current} locked={barterLocked} choice={barterChoice} />
+      ),
+    },
+    {
       id: "entrega",
       title: CONTRACT_FORM_TEXTS.delivery,
       fields: ["deliveryFrom", "deliveryUntil", "notes"],
@@ -1086,6 +1136,16 @@ function useRefreshPickers() {
     void queryClient.invalidateQueries({ queryKey: productKeys.all });
     void queryClient.invalidateQueries({ queryKey: harvestKeys.all });
   };
+}
+
+function withBarterPath(error: unknown, sentBarter: boolean): unknown {
+  if (!sentBarter || !isNotFound(error)) return error;
+  return new ApiError({ status: 422, code: "invalid", field: "barter", message: BARTER_TEXTS.gone });
+}
+
+function useRefreshBarter() {
+  const queryClient = useQueryClient();
+  return () => void queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.lists() });
 }
 
 function needsPickerRefresh(error: unknown): boolean {
@@ -1117,6 +1177,7 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
   const { form, today, locks } = useContractFormModel({ kind: "create", prefill });
   const register = useRegisterContract();
   const refreshPickers = useRefreshPickers();
+  const refreshBarter = useRefreshBarter();
   const canReadPartners = useCan("partner:read");
   const canReadProducts = useCan("product:read");
   const canReadHarvests = useCan("harvest:read");
@@ -1147,11 +1208,13 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
         onCancel={() => router.push(COMMERCIAL_PATHS.contracts)}
         onSubmit={async (values) => {
           let created: Contract;
+          const body = registerBody(values);
           try {
-            created = await register.mutateAsync(registerBody(values));
+            created = await register.mutateAsync(body);
           } catch (error) {
             if (needsPickerRefresh(error)) refreshPickers();
-            throw withQualityPath(error);
+            if (body.barter) refreshBarter();
+            throw withBarterPath(withQualityPath(error), body.barter != null);
           }
           notify.success(registeredText(created.number));
           router.push(contractPath(created.id));
@@ -1179,6 +1242,7 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
   const { form, today, locks } = useContractFormModel({ kind: "edit", contract: current });
   const update = useUpdateContract(current.id);
   const refreshPickers = useRefreshPickers();
+  const refreshBarter = useRefreshBarter();
   const canReadHarvests = useCan("harvest:read");
   const canReadCommissions = useCan("commission:read");
   const { announcement, announce } = useAnnouncer();
@@ -1214,8 +1278,9 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
         await update.mutateAsync(body);
       } catch (error) {
         if (needsPickerRefresh(error)) refreshPickers();
+        if (body.barter) refreshBarter();
         if (isApiError(error) && BLOCKING_CODES.includes(error.code)) setBlocking(error.message);
-        throw withQualityPath(error);
+        throw withBarterPath(withQualityPath(error), body.barter != null);
       }
     }
     notify.success(CONTRACT_FORM_TEXTS.saved);
@@ -1297,7 +1362,7 @@ function ContractReadOnly({ contract }: { contract: Contract }) {
         {contract.premium !== null && kind === "purchase" ? (
           <LabeledValue label={CONTRACT_FORM_TEXTS.premium} value={<Money value={contract.premium} per="sc" />} />
         ) : null}
-        <LabeledValue label={CONTRACT_FORM_TEXTS.payment} value={contractPaymentSentence(contract)} />
+        <LabeledValue label={CONTRACT_FORM_TEXTS.payment} value={contractBarterSentence(contract)} />
         <LabeledValue
           label={CONTRACT_FORM_TEXTS.delivery}
           value={`${formatCalendarDate(contract.delivery_from)} a ${formatCalendarDate(contract.delivery_until)}`}

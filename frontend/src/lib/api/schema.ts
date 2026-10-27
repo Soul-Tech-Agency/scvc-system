@@ -3892,6 +3892,58 @@ export interface components {
             branch: string;
             number: string;
         };
+        BarterBody: {
+            input_purchase_ids: string[];
+        };
+        BarterData: {
+            input_purchases: components["schemas"]["BarterPurchaseData"][];
+            /**
+             * Format: int64
+             * @example 7200000
+             */
+            offset_value: number;
+            /**
+             * Format: int64
+             * @example 60000000
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @example 24000000
+             */
+            remaining_quantity: number;
+            /**
+             * Format: int64
+             * @example 4800000
+             */
+            remaining_value: number;
+            /**
+             * Format: int64
+             * @example 12000000
+             */
+            value: number;
+        };
+        BarterPurchaseData: {
+            /** Format: uuid */
+            id: string;
+            /** @example 1234 */
+            invoice_number: string | null;
+            /**
+             * Format: int64
+             * @example 4800000
+             */
+            payable_open_amount: number;
+            /**
+             * Format: date
+             * @example 2025-09-10
+             */
+            purchased_on: string;
+            /**
+             * Format: int64
+             * @example 12000000
+             */
+            total: number;
+        };
         BoardPriceBody: {
             data: components["schemas"]["BoardPriceData"];
         };
@@ -4613,6 +4665,7 @@ export interface components {
         ContractData: {
             /** Format: int64 */
             average_linked_price: number | null;
+            barter: components["schemas"]["BarterData"] | null;
             brokerage: components["schemas"]["ContractBrokerageData"] | null;
             /** Format: date-time */
             closed_at: string | null;
@@ -5418,6 +5471,8 @@ export interface components {
             data: components["schemas"]["InputPurchaseData"];
         };
         InputPurchaseData: components["schemas"]["TitleSummaryData"] & {
+            /** Format: uuid */
+            barter_contract_id: string | null;
             /** Format: uuid */
             category_id: string;
             /** @example Combustível */
@@ -6939,6 +6994,7 @@ export interface components {
             partner_id: string;
         };
         RegisterContractBody: {
+            barter?: components["schemas"]["BarterBody"] | null;
             brokerage?: components["schemas"]["BrokerageBody"] | null;
             /**
              * Format: date
@@ -7921,7 +7977,7 @@ export interface components {
         };
         SettlementData: {
             /** Format: uuid */
-            account_id: string;
+            account_id: string | null;
             /** @example Caixa */
             account_name: string | null;
             /** Format: int64 */
@@ -7938,8 +7994,11 @@ export interface components {
             installment_number: number;
             /** Format: int64 */
             interest: number;
+            /** @example payment */
+            kind: string;
             /** Format: int64 */
             net: number;
+            offset: components["schemas"]["SettlementOffsetData"] | null;
             /** Format: date */
             settled_on: string;
             /** Format: uuid */
@@ -7948,6 +8007,14 @@ export interface components {
         SettlementListBody: {
             data: components["schemas"]["SettlementData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        SettlementOffsetData: {
+            /** Format: uuid */
+            contract_id: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            sale_id: string;
         };
         ShareholderData: {
             /** Format: uuid */
@@ -8691,6 +8758,7 @@ export interface components {
             name?: string | null;
         };
         UpdateContractBody: {
+            barter?: components["schemas"]["BarterBody"] | null;
             brokerage?: components["schemas"]["BrokerageBody"] | null;
             /** Format: date */
             delivery_from?: string | null;
@@ -21699,6 +21767,7 @@ export interface operations {
                 from?: string;
                 /** @example 2026-03-31 */
                 to?: string;
+                in_barter?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -21709,7 +21778,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on` */
+            /** @description The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32936,7 +33005,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's settlements not removed, latest first (`settled_on`, `created_at`, then `id`); `from` and `to` are dates on `settled_on`, both included */
+            /** @description The company's settlements not removed, latest first (`settled_on`, `created_at`, then `id`); `from` and `to` are dates on `settled_on`, both included; `kind` is `payment` (with `account_id`) or `offset` ("Compensado na troca": no account, `offset` names the barter contract and the sale), and `account_id` never finds an offset */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -33171,7 +33240,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed */
+            /** @description The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it */
             200: {
                 headers: {
                     [name: string]: unknown;

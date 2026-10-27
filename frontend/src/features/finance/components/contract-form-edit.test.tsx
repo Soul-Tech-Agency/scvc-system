@@ -309,6 +309,7 @@ describe("contract changes", () => {
     brokerage: null,
     quality_items: null,
     qualityTouched: false,
+    barter_ids: null,
   };
 
   it("computes the update body against the contract", () => {
