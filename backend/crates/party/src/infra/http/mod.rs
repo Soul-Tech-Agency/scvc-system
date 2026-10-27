@@ -700,6 +700,41 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn ac18_me_tells_whether_the_phone_is_proven(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgUserRepository::new(pool.clone());
+        let mut unproven = crate::application::usecases::fixtures::unconfirmed_user(
+            "Maria",
+            "maria@exemplo.com",
+            "+5514988887777",
+            "39053344705",
+        );
+        unproven.confirm(
+            chrono::Utc::now(),
+            Some(shared_kernel::value_objects::Channel::Email),
+        );
+        let proven = crate::application::usecases::fixtures::ana();
+        for user in [&unproven, &proven] {
+            repository
+                .register(
+                    user,
+                    &ActionPerformed::new(&anonymous(), "test", "user", user.id()),
+                    &[],
+                )
+                .await
+                .unwrap();
+        }
+
+        let (_, unproven_body) =
+            send(&pool, As::User(unproven.id()), Method::GET, "/me", None).await;
+        let (_, proven_body) = send(&pool, As::User(proven.id()), Method::GET, "/me", None).await;
+
+        assert_eq!(unproven_body["data"]["phone"], "+5514988887777");
+        assert_eq!(unproven_body["data"]["phone_proven"], false);
+        assert_eq!(proven_body["data"]["phone_proven"], true);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn ac6_a_member_without_email_is_added_by_phone_and_listed_with_a_null_email(
         pool: PgPool,
     ) {
@@ -1054,6 +1089,70 @@ mod tests {
         assert_eq!(body["error"]["code"], "user_not_found");
         assert_eq!(by_phone, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(member_count(&pool, company.id()).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac27_ac28_ac34_ac35_adding_by_an_unproven_contact_is_user_not_found_until_it_is_proven(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let add = |contact: &'static str| {
+            let pool = pool.clone();
+            let (owner_id, company_id) = (owner.id(), company.id());
+            async move {
+                send(
+                    &pool,
+                    As::Owner(owner_id, company_id),
+                    Method::POST,
+                    "/members",
+                    Some(member_request(contact, "restricted", json!([]))),
+                )
+                .await
+            }
+        };
+        let set = |column: &'static str, proven: bool| {
+            let pool = pool.clone();
+            let id = ana.id();
+            async move {
+                let value = if proven { "now()" } else { "NULL" };
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "UPDATE party.users SET {column} = {value} WHERE id = $1"
+                )))
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        };
+
+        set("email_proven_at", false).await;
+        set("phone_proven_at", false).await;
+        for contact in ["ana@example.com", "(14) 99999-9999"] {
+            let (status, body) = add(contact).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{contact}");
+            assert_eq!(body["error"]["code"], "user_not_found", "{contact}");
+        }
+        assert_eq!(member_count(&pool, company.id()).await, 1);
+
+        set("email_proven_at", true).await;
+        let (status, body) = add("(14) 99999-9999").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let (status, body) = add("ana@example.com").await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(member_count(&pool, company.id()).await, 2);
+
+        sqlx::query("DELETE FROM party.members WHERE user_id = $1")
+            .bind(ana.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        set("email_proven_at", false).await;
+        set("phone_proven_at", true).await;
+        let (status, body) = add("ana@example.com").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        let (status, body) = add("(14) 99999-9999").await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
     }
 
     #[sqlx::test(migrations = false)]

@@ -84,15 +84,35 @@ impl RequestCompanyPurgeUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("user"))?;
         let destination = match channel {
-            Channel::Email => user
-                .email()
-                .ok_or_else(|| DomainError::Invalid {
+            Channel::Email => {
+                let email = user.email().ok_or_else(|| DomainError::Invalid {
                     field: "channel",
                     message: "Você não tem e-mail cadastrado. Receba o código pelo WhatsApp."
                         .to_string(),
-                })?
-                .as_str(),
-            Channel::WhatsApp => user.phone().as_str(),
+                })?;
+                if user.email_proven_at().is_none() {
+                    return Err(DomainError::Invalid {
+                        field: "channel",
+                        message:
+                            "Seu e-mail ainda não foi confirmado. Receba o código pelo WhatsApp."
+                                .to_string(),
+                    }
+                    .into());
+                }
+                email.as_str()
+            }
+            Channel::WhatsApp => {
+                if user.phone_proven_at().is_none() {
+                    return Err(DomainError::Invalid {
+                        field: "channel",
+                        message:
+                            "Seu celular ainda não foi confirmado. Receba o código por e-mail."
+                                .to_string(),
+                    }
+                    .into());
+                }
+                user.phone().as_str()
+            }
         };
 
         let purge_request = company.request_purge(user_id, channel)?.clone();
@@ -223,6 +243,98 @@ mod tests {
         assert_eq!(setup.companies.stored(company.id()), Some(company));
         assert!(setup.companies.events().is_empty());
         assert!(setup.companies.actions().is_empty());
+    }
+
+    fn confirmed_by(channel: Channel) -> User {
+        let mut owner = crate::application::usecases::fixtures::unconfirmed_user(
+            "Maria",
+            "maria@example.com",
+            "+5514988887777",
+            "52998224725",
+        );
+        owner.confirm(Utc::now(), Some(channel));
+        owner
+    }
+
+    async fn refused_on_channel(owner: User, channel: Channel) -> String {
+        let company = company_owned_by(owner.id());
+        let setup = setup(vec![owner.clone()], vec![company.clone()]);
+
+        let result = setup
+            .usecase
+            .handle(
+                &owner_of(&company, owner.id()),
+                RequestCompanyPurgeRequest { channel },
+            )
+            .await;
+
+        assert_eq!(setup.companies.stored(company.id()), Some(company));
+        assert!(setup.companies.events().is_empty());
+        assert!(setup.companies.actions().is_empty());
+        match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "channel");
+                message
+            }
+            other => panic!("expected invalid channel, got {:?}", other.err()),
+        }
+    }
+
+    #[tokio::test]
+    async fn ac25_an_owner_with_an_unproven_email_asking_by_email_is_invalid_on_channel() {
+        let message = refused_on_channel(confirmed_by(Channel::WhatsApp), Channel::Email).await;
+
+        assert_eq!(
+            message,
+            "Seu e-mail ainda não foi confirmado. Receba o código pelo WhatsApp."
+        );
+    }
+
+    #[tokio::test]
+    async fn ac25_an_owner_with_an_unproven_email_gets_the_code_by_whatsapp() {
+        let owner = confirmed_by(Channel::WhatsApp);
+        let company = company_owned_by(owner.id());
+        let setup = setup(vec![owner.clone()], vec![company.clone()]);
+
+        setup
+            .usecase
+            .handle(
+                &owner_of(&company, owner.id()),
+                RequestCompanyPurgeRequest {
+                    channel: Channel::WhatsApp,
+                },
+            )
+            .await
+            .unwrap();
+
+        let event = decode::<CompanyPurgeRequested>(&setup.companies.events()[0]);
+        assert_eq!(event.destination, "+5514988887777");
+    }
+
+    #[tokio::test]
+    async fn ac31_an_owner_with_an_unproven_phone_asking_by_whatsapp_is_invalid_on_channel() {
+        let message = refused_on_channel(confirmed_by(Channel::Email), Channel::WhatsApp).await;
+
+        assert_eq!(
+            message,
+            "Seu celular ainda não foi confirmado. Receba o código por e-mail."
+        );
+    }
+
+    #[tokio::test]
+    async fn ac31_an_owner_with_an_unproven_phone_gets_the_code_by_email() {
+        let owner = confirmed_by(Channel::Email);
+        let company = company_owned_by(owner.id());
+        let setup = setup(vec![owner.clone()], vec![company.clone()]);
+
+        setup
+            .usecase
+            .handle(&owner_of(&company, owner.id()), email())
+            .await
+            .unwrap();
+
+        let event = decode::<CompanyPurgeRequested>(&setup.companies.events()[0]);
+        assert_eq!(event.destination, "maria@example.com");
     }
 
     #[tokio::test]

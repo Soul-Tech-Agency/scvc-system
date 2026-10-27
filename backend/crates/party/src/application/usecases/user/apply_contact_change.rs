@@ -225,6 +225,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac21_applying_the_current_unproven_phone_proves_it() {
+        let mut user = crate::application::usecases::fixtures::unconfirmed_user(
+            "Maria",
+            "maria@exemplo.com",
+            "+5514988887777",
+            "52998224725",
+        );
+        user.confirm(
+            chrono::Utc::now(),
+            Some(shared_kernel::value_objects::Channel::Email),
+        );
+        let change = pending(&user, "(14) 98888-7777");
+        let setup = setup(vec![user.clone()], vec![change.clone()]);
+
+        let applied = setup
+            .usecase
+            .handle(&Caller::system(None), confirmed(&change))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert!(applied.phone_proven_at().is_some());
+        let stored = setup.users.stored(user.id()).unwrap();
+        assert_eq!(stored.phone(), user.phone());
+        assert!(stored.phone_proven_at().is_some());
+        assert_eq!(stored.email_proven_at(), user.email_proven_at());
+        let action = setup.changes.actions().pop().unwrap();
+        assert!(action.before.as_ref().unwrap()["phone_proven_at"].is_null());
+        assert!(!action.after.as_ref().unwrap()["phone_proven_at"].is_null());
+    }
+
+    #[tokio::test]
     async fn sets_the_new_phone_and_keeps_the_email() {
         let user = ana();
         let change = pending(&user, "(14) 97777-6666");

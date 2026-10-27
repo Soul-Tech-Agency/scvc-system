@@ -10,6 +10,23 @@ use super::code::Code;
 use super::payment_method::PaymentMethod;
 use super::template::Template;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginWith {
+    EmailOrPhone,
+    Email,
+    Phone,
+}
+
+impl LoginWith {
+    fn text(self) -> &'static str {
+        match self {
+            LoginWith::EmailOrPhone => "e-mail ou telefone",
+            LoginWith::Email => "e-mail",
+            LoginWith::Phone => "telefone",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Content {
     LoginCode(Code),
@@ -27,6 +44,7 @@ pub enum Content {
     },
     MemberAdded {
         company_name: String,
+        login_with: LoginWith,
     },
     CompanyPurgeScheduled {
         company_name: String,
@@ -190,10 +208,17 @@ impl Content {
                     ),
                 )
             }
-            (Content::MemberAdded { company_name }, _) => (
+            (
+                Content::MemberAdded {
+                    company_name,
+                    login_with,
+                },
+                _,
+            ) => (
                 format!("Você foi adicionado à companhia {company_name}"),
                 format!(
-                    "Você foi adicionado à companhia {company_name} no {app_name}. Para acessar, entre com o seu e-mail ou telefone."
+                    "Você foi adicionado à companhia {company_name} no {app_name}. Para acessar, entre com o seu {}.",
+                    login_with.text()
                 ),
             ),
             (
@@ -599,6 +624,7 @@ mod tests {
     fn renders_the_member_added_notice() {
         let content = Content::MemberAdded {
             company_name: "Cerealista Boa Safra".to_string(),
+            login_with: LoginWith::EmailOrPhone,
         };
         let expected_body = "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu e-mail ou telefone.";
 
@@ -610,6 +636,25 @@ mod tests {
             )
         );
         assert_eq!(whatsapp_text(&content), expected_body);
+    }
+
+    #[test]
+    fn ac30_the_member_added_notice_names_the_way_in_that_the_recipient_has() {
+        let body = |login_with| {
+            whatsapp_text(&Content::MemberAdded {
+                company_name: "Cerealista Boa Safra".to_string(),
+                login_with,
+            })
+        };
+
+        assert_eq!(
+            body(LoginWith::Phone),
+            "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu telefone."
+        );
+        assert_eq!(
+            body(LoginWith::Email),
+            "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu e-mail."
+        );
     }
 
     #[test]

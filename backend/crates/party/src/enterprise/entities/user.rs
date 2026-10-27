@@ -13,6 +13,7 @@ pub struct User {
     email: Option<Email>,
     email_proven_at: Option<DateTime<Utc>>,
     phone: Phone,
+    phone_proven_at: Option<DateTime<Utc>>,
     document: Document,
     confirmation_channel: Option<Channel>,
     confirmed_at: Option<DateTime<Utc>>,
@@ -27,6 +28,7 @@ pub struct UserRecord {
     pub email: Option<Email>,
     pub email_proven_at: Option<DateTime<Utc>>,
     pub phone: Phone,
+    pub phone_proven_at: Option<DateTime<Utc>>,
     pub document: Document,
     pub confirmation_channel: Option<Channel>,
     pub confirmed_at: Option<DateTime<Utc>>,
@@ -49,6 +51,7 @@ impl User {
             email,
             email_proven_at: None,
             phone,
+            phone_proven_at: None,
             document,
             confirmation_channel: Some(confirmation_channel),
             confirmed_at: None,
@@ -65,6 +68,7 @@ impl User {
             email: record.email,
             email_proven_at: record.email_proven_at,
             phone: record.phone,
+            phone_proven_at: record.phone_proven_at,
             document: record.document,
             confirmation_channel: record.confirmation_channel,
             confirmed_at: record.confirmed_at,
@@ -92,6 +96,17 @@ impl User {
 
     pub fn phone(&self) -> &Phone {
         &self.phone
+    }
+
+    pub fn phone_proven_at(&self) -> Option<DateTime<Utc>> {
+        self.phone_proven_at
+    }
+
+    pub fn proves(&self, contact: &Contact) -> bool {
+        match contact {
+            Contact::Email(_) => self.email_proven_at.is_some(),
+            Contact::Phone(_) => self.phone_proven_at.is_some(),
+        }
     }
 
     pub fn document(&self) -> &Document {
@@ -140,7 +155,10 @@ impl User {
                 self.email = Some(email.clone());
                 self.email_proven_at = Some(shared_kernel::now());
             }
-            Contact::Phone(phone) => self.phone = phone.clone(),
+            Contact::Phone(phone) => {
+                self.phone = phone.clone();
+                self.phone_proven_at = Some(shared_kernel::now());
+            }
         }
     }
 
@@ -149,6 +167,9 @@ impl User {
             self.confirmed_at = Some(at);
             if channel == Some(Channel::Email) && self.email.is_some() {
                 self.email_proven_at = Some(at);
+            }
+            if channel == Some(Channel::WhatsApp) {
+                self.phone_proven_at = Some(at);
             }
         }
     }
@@ -271,6 +292,7 @@ mod tests {
             email: user.email().cloned(),
             email_proven_at: None,
             phone: user.phone().clone(),
+            phone_proven_at: None,
             document: user.document().clone(),
             confirmation_channel: Some(Channel::Email),
             confirmed_at: None,
@@ -319,6 +341,7 @@ mod tests {
             email: None,
             email_proven_at: None,
             phone: user.phone().clone(),
+            phone_proven_at: None,
             document: user.document().clone(),
             confirmation_channel: Some(Channel::WhatsApp),
             confirmed_at: None,
@@ -387,5 +410,65 @@ mod tests {
             new_user("Ana").unwrap().confirmation_channel(),
             Some(Channel::Email)
         );
+    }
+    #[test]
+    fn ac22_confirming_a_whatsapp_code_proves_the_phone() {
+        let mut user = new_user("Ana").unwrap();
+        let at = Utc::now();
+
+        user.confirm(at, Some(Channel::WhatsApp));
+
+        assert_eq!(user.phone_proven_at(), Some(at));
+    }
+
+    #[test]
+    fn ac18_confirming_an_email_code_leaves_the_phone_unproven() {
+        let mut user = new_user("Ana").unwrap();
+
+        user.confirm(Utc::now(), Some(Channel::Email));
+
+        assert!(user.is_confirmed());
+        assert_eq!(user.phone_proven_at(), None);
+    }
+
+    #[test]
+    fn an_event_without_the_channel_proves_no_phone() {
+        let mut user = new_user("Ana").unwrap();
+
+        user.confirm(Utc::now(), None);
+
+        assert_eq!(user.phone_proven_at(), None);
+    }
+
+    #[test]
+    fn ac22_changing_the_phone_proves_it_and_changing_the_email_keeps_the_proof() {
+        let mut user = new_user("Ana").unwrap();
+        user.confirm(Utc::now(), Some(Channel::Email));
+
+        user.change_contact(&Contact::parse("nova@example.com").unwrap());
+        assert_eq!(user.phone_proven_at(), None);
+
+        user.change_contact(&Contact::parse("(14) 97777-6666").unwrap());
+        let proven_at = user.phone_proven_at();
+        assert!(proven_at.is_some());
+
+        user.change_contact(&Contact::parse("outra@example.com").unwrap());
+        assert_eq!(user.phone_proven_at(), proven_at);
+    }
+
+    #[test]
+    fn a_contact_is_proven_only_when_its_own_proof_is_set() {
+        let mut user = new_user("Ana").unwrap();
+        let email = Contact::parse("ana@example.com").unwrap();
+        let phone = Contact::parse("(14) 99999-9999").unwrap();
+        assert!(!user.proves(&email));
+        assert!(!user.proves(&phone));
+
+        user.confirm(Utc::now(), Some(Channel::Email));
+        assert!(user.proves(&email));
+        assert!(!user.proves(&phone));
+
+        user.change_contact(&phone);
+        assert!(user.proves(&phone));
     }
 }

@@ -19415,7 +19415,7 @@
         ],
         "operationId": "party_user_request_contact_change",
         "requestBody": {
-          "description": "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone. The user's current e-mail while unproven (`email_proven: false`) is accepted, to prove it",
+          "description": "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone. The user's current e-mail or phone while unproven (`email_proven` or `phone_proven` false) is accepted, to prove it",
           "content": {
             "application/json": {
               "schema": {
@@ -19477,7 +19477,7 @@
             }
           },
           "422": {
-            "description": "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`)",
+            "description": "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current proven phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -57783,6 +57783,7 @@
           "email",
           "email_proven",
           "phone",
+          "phone_proven",
           "document",
           "confirmed_at",
           "created_at",
@@ -57831,6 +57832,9 @@
           "phone": {
             "type": "string",
             "example": "+5514999999999"
+          },
+          "phone_proven": {
+            "type": "boolean"
           }
         }
       },

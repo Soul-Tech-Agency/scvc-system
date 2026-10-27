@@ -621,6 +621,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac19_an_unproven_phone_gets_the_answer_of_an_unknown_contact_and_nothing_is_sent() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let maria = DirectoryUser {
+            phone_proven: false,
+            ..jose(true, true, Channel::Email)
+        };
+
+        let response = usecase(&repository, vec![maria])
+            .handle(&anonymous(), request("(14) 99999-9999"))
+            .await
+            .unwrap();
+
+        assert!(response.data.is_none());
+        assert!(repository.all().is_empty());
+        assert!(repository.actions().is_empty());
+        assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ac19_the_email_of_a_user_with_an_unproven_phone_still_gets_a_login_code() {
+        let repository = Arc::new(FakeLoginCodeRepository::default());
+        let maria = DirectoryUser {
+            phone_proven: false,
+            ..jose(true, true, Channel::Email)
+        };
+
+        let issued = usecase(&repository, vec![maria])
+            .handle(&anonymous(), request("jose@exemplo.com"))
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+        assert_eq!(issued.login_code.channel(), Channel::Email);
+    }
+
+    #[tokio::test]
     async fn ac14_a_proven_email_gets_a_login_code() {
         let repository = Arc::new(FakeLoginCodeRepository::default());
 

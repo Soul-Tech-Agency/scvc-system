@@ -30,6 +30,7 @@ impl auth::UserDirectory for PartyUserDirectory {
                 email: user.email,
                 email_proven: user.email_proven,
                 phone: user.phone,
+                phone_proven: user.phone_proven,
                 confirmed: user.confirmed,
                 confirmation_channel: user.confirmation_channel,
             }))

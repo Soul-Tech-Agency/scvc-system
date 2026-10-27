@@ -8,7 +8,6 @@ use crate::application::repositories::traits::company_repository::CompanyReposit
 use crate::application::repositories::traits::user_repository::UserRepository;
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::member::Member;
-use crate::enterprise::entities::user::User;
 use crate::enterprise::value_objects::contact::Contact;
 use crate::enterprise::value_objects::member::role::Role;
 
@@ -59,7 +58,7 @@ impl RegisterMemberUseCase {
             .user_repository
             .find_by_contact(&contact)
             .await?
-            .filter(User::is_confirmed)
+            .filter(|user| user.is_confirmed() && user.proves(&contact))
             .ok_or_else(|| DomainError::Rule {
                 code: "user_not_found",
                 message: "Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro.".to_string(),
@@ -102,6 +101,7 @@ impl RegisterMemberUseCase {
 
 #[cfg(test)]
 mod tests {
+    use crate::enterprise::entities::user::User;
     use uuid::Uuid;
 
     use super::*;
@@ -244,6 +244,55 @@ mod tests {
         );
         assert!(s.companies.actions().is_empty());
         assert!(s.companies.events().is_empty());
+    }
+
+    fn confirmed_by(channel: shared_kernel::value_objects::Channel, document: &str) -> User {
+        let mut user = unconfirmed_user("Maria", "maria@example.com", "+5514988887777", document);
+        user.confirm(chrono::Utc::now(), Some(channel));
+        user
+    }
+
+    #[tokio::test]
+    async fn ac27_an_unproven_email_is_user_not_found_and_the_phone_still_adds_the_user() {
+        let unproven = confirmed_by(
+            shared_kernel::value_objects::Channel::WhatsApp,
+            "39053344705",
+        );
+        let s = setup_with(vec![unproven.clone()], vec![]);
+        let owner = owner_of(&s.company, s.owner.id());
+
+        assert_user_not_found(
+            s.usecase
+                .handle(&owner, request("maria@example.com", Role::Restricted, &[]))
+                .await,
+        );
+        assert!(s.companies.actions().is_empty());
+        let added = s
+            .usecase
+            .handle(&owner, request("(14) 98888-7777", Role::Restricted, &[]))
+            .await
+            .unwrap();
+        assert_eq!(added.data.user_id(), unproven.id());
+    }
+
+    #[tokio::test]
+    async fn ac34_an_unproven_phone_is_user_not_found_and_the_email_still_adds_the_user() {
+        let unproven = confirmed_by(shared_kernel::value_objects::Channel::Email, "39053344705");
+        let s = setup_with(vec![unproven.clone()], vec![]);
+        let owner = owner_of(&s.company, s.owner.id());
+
+        assert_user_not_found(
+            s.usecase
+                .handle(&owner, request("(14) 98888-7777", Role::Restricted, &[]))
+                .await,
+        );
+        assert!(s.companies.actions().is_empty());
+        let added = s
+            .usecase
+            .handle(&owner, request("maria@example.com", Role::Restricted, &[]))
+            .await
+            .unwrap();
+        assert_eq!(added.data.user_id(), unproven.id());
     }
 
     #[tokio::test]

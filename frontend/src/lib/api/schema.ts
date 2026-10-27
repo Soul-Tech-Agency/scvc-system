@@ -9192,6 +9192,7 @@ export interface components {
             name: string;
             /** @example +5514999999999 */
             phone: string;
+            phone_proven: boolean;
         };
         VersionBody: {
             /**
@@ -23675,7 +23676,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone. The user's current e-mail while unproven (`email_proven: false`) is accepted, to prove it */
+        /** @description Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone. The user's current e-mail or phone while unproven (`email_proven` or `phone_proven` false) is accepted, to prove it */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RequestContactChangeBody"];
@@ -23727,7 +23728,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`) */
+            /** @description Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current proven phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`) */
             422: {
                 headers: {
                     [name: string]: unknown;

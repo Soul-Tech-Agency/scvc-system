@@ -49,6 +49,7 @@ pub struct UserData {
     email_proven: bool,
     #[schema(example = "+5514999999999")]
     phone: String,
+    phone_proven: bool,
     #[schema(example = "52998224725")]
     document: String,
     #[schema(required = true)]
@@ -72,6 +73,7 @@ impl From<&User> for UserBody {
                 email: user.email().map(|email| email.as_str().to_string()),
                 email_proven: user.email_proven_at().is_some(),
                 phone: user.phone().as_str().to_string(),
+                phone_proven: user.phone_proven_at().is_some(),
                 document: user.document().as_str().to_string(),
                 confirmed_at: user.confirmed_at(),
                 created_at: user.created_at(),
@@ -291,7 +293,7 @@ pub async fn purge(
     security(("session" = [])),
     request_body(
         content = RequestContactChangeBody,
-        description = "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone. The user's current e-mail while unproven (`email_proven: false`) is accepted, to prove it"
+        description = "Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone. The user's current e-mail or phone while unproven (`email_proven` or `phone_proven` false) is accepted, to prove it"
     ),
     responses(
         (status = 202, description = "The pending change. The user's e-mail or phone changes only after the code sent to the new contact is confirmed (`POST /auth/contact-changes`); a new request replaces the pending one of the same channel and its code. Above 1 code per minute or 5 per hour for the same contact, the answer is the same but no code is sent", body = ContactChangeBody),
@@ -299,7 +301,7 @@ pub async fn purge(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "The caller is not a user (`forbidden`), or the `Origin` is not allowed (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The user no longer exists (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`)", body = ErrorBody),
+        (status = 422, description = "Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current proven phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`)", body = ErrorBody),
         (status = 429, description = "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*` and `POST /users`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

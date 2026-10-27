@@ -6,7 +6,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `UserDirectory` | `find_by_contact(contact)`: the user's id, e-mail (`None` for a user without one), whether the e-mail is proven, phone, whether they are confirmed, and the channel chosen at sign-up (`None` for users registered before it was kept) | `party::find_user_by_contact` |
+| `UserDirectory` | `find_by_contact(contact)`: the user's id, e-mail (`None` for a user without one), whether the e-mail is proven, phone, whether the phone is proven, whether they are confirmed, and the channel chosen at sign-up (`None` for users registered before it was kept) | `party::find_user_by_contact` |
 | `AssistantCompanyDirectory` | `companies_of(user_id)`: `Vec<AssistantCompany>` (`company_id`, `name`, `owner`, `assistant_enabled`) of the companies the user is a current member of | `party::find_assistant_companies` |
 
 ## Gateways

@@ -86,6 +86,7 @@ pub fn directory_user(email: &str, phone: &str, confirmed: bool) -> DirectoryUse
         email: Some(Email::new(email).unwrap()),
         email_proven: confirmed,
         phone: Phone::new(phone).unwrap(),
+        phone_proven: confirmed,
         confirmed,
         confirmation_channel: Some(Channel::Email),
     }

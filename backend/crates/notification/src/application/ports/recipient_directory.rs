@@ -8,7 +8,19 @@ pub struct Recipient {
     pub user_id: Uuid,
     pub name: String,
     pub email: Option<Email>,
+    pub email_proven: bool,
     pub phone: Phone,
+    pub phone_proven: bool,
+}
+
+impl Recipient {
+    pub fn usable_email(&self) -> Option<&Email> {
+        self.email.as_ref().filter(|_| self.email_proven)
+    }
+
+    pub fn usable_phone(&self) -> Option<&Phone> {
+        self.phone_proven.then_some(&self.phone)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

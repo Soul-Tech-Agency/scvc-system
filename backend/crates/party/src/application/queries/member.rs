@@ -16,6 +16,8 @@ pub struct MemberContact {
     pub user_id: Uuid,
     pub name: String,
     pub email: Option<Email>,
+    pub email_proven: bool,
     pub phone: Phone,
+    pub phone_proven: bool,
     pub owner: bool,
 }

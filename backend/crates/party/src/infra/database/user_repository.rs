@@ -17,7 +17,7 @@ use crate::enterprise::value_objects::contact::Contact;
 
 macro_rules! select_users {
     () => {
-        "SELECT id, name, email, email_proven_at, phone, document, confirmation_channel, confirmed_at, created_at, deleted_at, replacements FROM party.users"
+        "SELECT id, name, email, email_proven_at, phone, phone_proven_at, document, confirmation_channel, confirmed_at, created_at, deleted_at, replacements FROM party.users"
     };
 }
 
@@ -28,6 +28,7 @@ struct UserRow {
     email: Option<String>,
     email_proven_at: Option<DateTime<Utc>>,
     phone: String,
+    phone_proven_at: Option<DateTime<Utc>>,
     document: String,
     confirmation_channel: Option<String>,
     confirmed_at: Option<DateTime<Utc>>,
@@ -49,6 +50,7 @@ impl UserRow {
                 .map_err(corrupt)?,
             email_proven_at: self.email_proven_at,
             phone: Phone::new(&self.phone).map_err(corrupt)?,
+            phone_proven_at: self.phone_proven_at,
             document: Document::new(&self.document).map_err(corrupt)?,
             confirmation_channel: self
                 .confirmation_channel
@@ -89,8 +91,8 @@ async fn insert_user(conn: &mut PgConnection, user: &User) -> Result<(), Reposit
     sqlx::query(
         "INSERT INTO party.users
            (id, name, email, phone, document, confirmed_at, created_at, deleted_at, replacements,
-            email_proven_at, confirmation_channel)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            email_proven_at, confirmation_channel, phone_proven_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(user.id())
     .bind(user.name())
@@ -103,6 +105,7 @@ async fn insert_user(conn: &mut PgConnection, user: &User) -> Result<(), Reposit
     .bind(user.replacements())
     .bind(user.email_proven_at())
     .bind(user.confirmation_channel().map(|channel| channel.as_str()))
+    .bind(user.phone_proven_at())
     .execute(conn)
     .await?;
     Ok(())
@@ -289,12 +292,16 @@ impl UserRepository for PgUserRepository {
             return Err(RepositoryError::Conflict("party.users".to_string()));
         }
 
-        sqlx::query("UPDATE party.users SET confirmed_at = $2, email_proven_at = $3 WHERE id = $1")
-            .bind(user.id())
-            .bind(user.confirmed_at())
-            .bind(user.email_proven_at())
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE party.users SET confirmed_at = $2, email_proven_at = $3, phone_proven_at = $4
+             WHERE id = $1",
+        )
+        .bind(user.id())
+        .bind(user.confirmed_at())
+        .bind(user.email_proven_at())
+        .bind(user.phone_proven_at())
+        .execute(&mut *tx)
+        .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         sqlx::query("DELETE FROM party.users WHERE id = ANY($1)")
             .bind(&purged)
@@ -713,6 +720,37 @@ mod tests {
         let stored = repository.find_by_id(user.id()).await.unwrap().unwrap();
         assert_eq!(stored.confirmation_channel(), Some(Channel::Email));
         assert!(stored.email_proven_at().is_some());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn stores_the_proof_of_the_phone_only_for_a_whatsapp_confirmation(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgUserRepository::new(pool.clone());
+        let mut by_whatsapp =
+            unconfirmed_user_without_email("José", "+5514999999999", "52998224725");
+        let mut by_email =
+            unconfirmed_user("Ana", "ana@example.com", "+5514988888888", "11144477735");
+        registered(&repository, &by_whatsapp).await;
+        registered(&repository, &by_email).await;
+        by_whatsapp.confirm(Utc::now(), Some(Channel::WhatsApp));
+        by_email.confirm(Utc::now(), Some(Channel::Email));
+
+        for user in [&by_whatsapp, &by_email] {
+            repository
+                .confirm(user, &action(user), &entry(), &[])
+                .await
+                .unwrap();
+        }
+
+        let proven = repository
+            .find_by_id(by_whatsapp.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let unproven = repository.find_by_id(by_email.id()).await.unwrap().unwrap();
+        assert!(proven.phone_proven_at().is_some());
+        assert_eq!(unproven.phone_proven_at(), None);
+        assert!(unproven.email_proven_at().is_some());
     }
 
     #[sqlx::test(migrations = false)]

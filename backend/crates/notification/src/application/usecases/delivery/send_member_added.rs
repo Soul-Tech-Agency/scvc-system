@@ -6,10 +6,10 @@ use uuid::Uuid;
 
 use super::{Outgoing, deliver, require_system};
 use crate::application::gateways::message_gateway::MessageGateway;
-use crate::application::ports::recipient_directory::RecipientDirectory;
+use crate::application::ports::recipient_directory::{Recipient, RecipientDirectory};
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::enterprise::entities::delivery::Delivery;
-use crate::enterprise::value_objects::delivery::content::Content;
+use crate::enterprise::value_objects::delivery::content::{Content, LoginWith};
 
 pub struct SendMemberAddedRequest {
     pub user_id: Uuid,
@@ -26,6 +26,17 @@ pub struct SendMemberAddedUseCase {
     recipient_directory: Arc<dyn RecipientDirectory>,
     message_gateway: Arc<dyn MessageGateway>,
     app_name: String,
+}
+
+fn login_with(recipient: &Recipient) -> LoginWith {
+    match (
+        recipient.usable_email().is_some(),
+        recipient.usable_phone().is_some(),
+    ) {
+        (true, false) => LoginWith::Email,
+        (false, _) => LoginWith::Phone,
+        (true, true) => LoginWith::EmailOrPhone,
+    }
 }
 
 impl SendMemberAddedUseCase {
@@ -58,13 +69,17 @@ impl SendMemberAddedUseCase {
         }
 
         let members = self.recipient_directory.members(actor.company_id()).await?;
-        let content = Content::MemberAdded {
-            company_name: request.company_name,
-        };
         let outgoing = members
             .iter()
             .filter(|member| member.recipient.user_id == request.user_id)
-            .flat_map(|member| Outgoing::by_email_and_whatsapp(&member.recipient, content.clone()))
+            .flat_map(|member| {
+                let recipient = &member.recipient;
+                let content = Content::MemberAdded {
+                    company_name: request.company_name.clone(),
+                    login_with: login_with(recipient),
+                };
+                Outgoing::by_email_and_whatsapp(recipient, content)
+            })
             .collect();
 
         let deliveries = deliver(
@@ -174,7 +189,64 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].channel, Channel::WhatsApp);
         assert_eq!(sent[0].destination, "+5514999999999");
+        assert_eq!(
+            sent[0].body,
+            "Você foi adicionado à companhia Cerealista Boa Safra no Safra. Para acessar, entre com o seu telefone."
+        );
         assert_eq!(setup.repository.all().len(), 1);
+        assert!(setup.repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn ac26_a_member_with_an_unproven_email_is_told_by_whatsapp_only_to_enter_with_the_phone()
+    {
+        let company_id = Uuid::now_v7();
+        let mut ana = ana();
+        ana.email_proven = false;
+        let setup =
+            setup(FakeRecipientDirectory::default().with_members(company_id, vec![member(&ana)]));
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request(ana.user_id))
+            .await
+            .unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].channel, Channel::WhatsApp);
+        assert!(
+            sent[0]
+                .body
+                .ends_with("Para acessar, entre com o seu telefone.")
+        );
+    }
+
+    #[tokio::test]
+    async fn ac32_a_member_with_an_unproven_phone_is_told_by_email_only_to_enter_with_the_email() {
+        let company_id = Uuid::now_v7();
+        let mut ana = ana();
+        ana.phone_proven = false;
+        let setup =
+            setup(FakeRecipientDirectory::default().with_members(company_id, vec![member(&ana)]));
+        let request = request(ana.user_id);
+        let entry = request.inbox;
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request)
+            .await
+            .unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].channel, Channel::Email);
+        assert_eq!(sent[0].destination, "ana@example.com");
+        assert!(
+            sent[0]
+                .body
+                .ends_with("Para acessar, entre com o seu e-mail.")
+        );
         assert!(setup.repository.inbox_has(&entry));
     }
 

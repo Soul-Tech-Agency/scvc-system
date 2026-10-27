@@ -21,7 +21,9 @@ pub fn recipient(name: &str, email: &str, phone: &str) -> Recipient {
         user_id: Uuid::now_v7(),
         name: name.to_string(),
         email: Some(Email::new(email).unwrap()),
+        email_proven: true,
         phone: Phone::new(phone).unwrap(),
+        phone_proven: true,
     }
 }
 

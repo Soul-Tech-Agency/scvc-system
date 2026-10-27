@@ -31,7 +31,9 @@ struct ContactRow {
     id: Uuid,
     name: String,
     email: Option<String>,
+    email_proven: bool,
     phone: String,
+    phone_proven: bool,
     owner: bool,
 }
 
@@ -218,7 +220,8 @@ pub async fn find_member_contacts(
     company_id: Uuid,
 ) -> Result<Vec<MemberContact>, RepositoryError> {
     let rows: Vec<ContactRow> = sqlx::query_as(
-        "SELECT u.id, u.name, u.email, u.phone, m.role = 'owner' AS owner
+        "SELECT u.id, u.name, u.email, u.email_proven_at IS NOT NULL AS email_proven, u.phone,
+                u.phone_proven_at IS NOT NULL AS phone_proven, m.role = 'owner' AS owner
          FROM party.members m
          JOIN party.users u ON u.id = m.user_id
          JOIN party.companies c ON c.id = m.company_id
@@ -236,7 +239,9 @@ pub async fn find_member_contacts(
                 user_id: row.id,
                 name: row.name,
                 email: stored_email(row.email.as_deref())?,
+                email_proven: row.email_proven,
                 phone: Phone::new(&row.phone).map_err(corrupt)?,
+                phone_proven: row.phone_proven,
                 owner: row.owner,
             })
         })
@@ -321,7 +326,16 @@ pub async fn find_company_document(
         .transpose()
 }
 
-type UserContactRow = (Uuid, Option<String>, bool, String, bool, Option<String>);
+type UserContactRow = (
+    Uuid,
+    Option<String>,
+    bool,
+    String,
+    bool,
+    bool,
+    Option<String>,
+);
+type ContactsRow = (Uuid, String, Option<String>, bool, String, bool);
 
 pub async fn find_user_by_contact(
     pool: &PgPool,
@@ -332,8 +346,8 @@ pub async fn find_user_by_contact(
         Contact::Phone(phone) => (None, Some(phone.as_str())),
     };
     let row: Option<UserContactRow> = sqlx::query_as(
-        "SELECT id, email, email_proven_at IS NOT NULL, phone, confirmed_at IS NOT NULL,
-                    confirmation_channel
+        "SELECT id, email, email_proven_at IS NOT NULL, phone, phone_proven_at IS NOT NULL,
+                    confirmed_at IS NOT NULL, confirmation_channel
              FROM party.users
              WHERE deleted_at IS NULL AND (email = $1 OR phone = $2)",
     )
@@ -343,12 +357,13 @@ pub async fn find_user_by_contact(
     .await?;
 
     row.map(
-        |(id, email, email_proven, phone, confirmed, confirmation_channel)| {
+        |(id, email, email_proven, phone, phone_proven, confirmed, confirmation_channel)| {
             Ok(UserSummary {
                 id,
                 email: stored_email(email.as_deref())?,
                 email_proven,
                 phone: Phone::new(&phone).map_err(corrupt)?,
+                phone_proven,
                 confirmed,
                 confirmation_channel: confirmation_channel
                     .map(|channel| channel.parse::<Channel>())
@@ -364,8 +379,9 @@ pub async fn find_user_contacts(
     pool: &PgPool,
     ids: &[Uuid],
 ) -> Result<Vec<UserContact>, RepositoryError> {
-    let rows: Vec<(Uuid, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT id, name, email, phone FROM party.users
+    let rows: Vec<ContactsRow> = sqlx::query_as(
+        "SELECT id, name, email, email_proven_at IS NOT NULL, phone, phone_proven_at IS NOT NULL
+         FROM party.users
          WHERE id = ANY($1) AND deleted_at IS NULL",
     )
     .bind(ids)
@@ -373,14 +389,18 @@ pub async fn find_user_contacts(
     .await?;
 
     rows.into_iter()
-        .map(|(user_id, name, email, phone)| {
-            Ok(UserContact {
-                user_id,
-                name,
-                email: stored_email(email.as_deref())?,
-                phone: Phone::new(&phone).map_err(corrupt)?,
-            })
-        })
+        .map(
+            |(user_id, name, email, email_proven, phone, phone_proven)| {
+                Ok(UserContact {
+                    user_id,
+                    name,
+                    email: stored_email(email.as_deref())?,
+                    email_proven,
+                    phone: Phone::new(&phone).map_err(corrupt)?,
+                    phone_proven,
+                })
+            },
+        )
         .collect()
 }
 
@@ -388,8 +408,9 @@ pub async fn find_owner_contacts(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<UserContact>, RepositoryError> {
-    let rows: Vec<(Uuid, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT u.id, u.name, u.email, u.phone
+    let rows: Vec<ContactsRow> = sqlx::query_as(
+        "SELECT u.id, u.name, u.email, u.email_proven_at IS NOT NULL, u.phone,
+                u.phone_proven_at IS NOT NULL
          FROM party.members m
          JOIN party.users u ON u.id = m.user_id
          WHERE m.company_id = $1 AND m.role = 'owner'
@@ -401,14 +422,18 @@ pub async fn find_owner_contacts(
     .await?;
 
     rows.into_iter()
-        .map(|(user_id, name, email, phone)| {
-            Ok(UserContact {
-                user_id,
-                name,
-                email: stored_email(email.as_deref())?,
-                phone: Phone::new(&phone).map_err(corrupt)?,
-            })
-        })
+        .map(
+            |(user_id, name, email, email_proven, phone, phone_proven)| {
+                Ok(UserContact {
+                    user_id,
+                    name,
+                    email: stored_email(email.as_deref())?,
+                    email_proven,
+                    phone: Phone::new(&phone).map_err(corrupt)?,
+                    phone_proven,
+                })
+            },
+        )
         .collect()
 }
 
@@ -630,14 +655,18 @@ mod tests {
                     user_id: f.owner.id(),
                     name: "Bruno".to_string(),
                     email: f.owner.email().cloned(),
+                    email_proven: true,
                     phone: f.owner.phone().clone(),
+                    phone_proven: true,
                     owner: true,
                 },
                 MemberContact {
                     user_id: f.ana.id(),
                     name: "Ana".to_string(),
                     email: f.ana.email().cloned(),
+                    email_proven: true,
                     phone: f.ana.phone().clone(),
+                    phone_proven: true,
                     owner: false,
                 },
             ]
@@ -662,6 +691,59 @@ mod tests {
                 kind: CompanyKind::GrainMerchant,
             }]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac32_the_contacts_tell_which_of_the_email_and_the_phone_are_proven(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgUserRepository::new(pool.clone());
+        let mut by_email = unconfirmed_user(
+            "Maria",
+            "maria@example.com",
+            "+5514988887777",
+            "39053344705",
+        );
+        let mut by_whatsapp = unconfirmed_user(
+            "Pedro",
+            "pedro@example.com",
+            "+5514977776666",
+            "11144477735",
+        );
+        for user in [&by_email, &by_whatsapp] {
+            repository
+                .register(user, &action(user.id()), &[])
+                .await
+                .unwrap();
+        }
+        by_email.confirm(chrono::Utc::now(), Some(Channel::Email));
+        by_whatsapp.confirm(chrono::Utc::now(), Some(Channel::WhatsApp));
+        for user in [&by_email, &by_whatsapp] {
+            repository
+                .confirm(
+                    user,
+                    &action(user.id()),
+                    &shared_kernel::events::InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "party.test",
+                    },
+                    &[],
+                )
+                .await
+                .unwrap();
+        }
+
+        let contacts = find_user_contacts(&pool, &[by_email.id(), by_whatsapp.id()])
+            .await
+            .unwrap();
+
+        let flags = |id: Uuid| {
+            contacts
+                .iter()
+                .find(|contact| contact.user_id == id)
+                .map(|contact| (contact.email_proven, contact.phone_proven))
+        };
+        assert_eq!(flags(by_email.id()), Some((true, false)));
+        assert_eq!(flags(by_whatsapp.id()), Some((false, true)));
     }
 
     #[sqlx::test(migrations = false)]
@@ -692,9 +774,11 @@ mod tests {
         assert_eq!(by_email.id, f.ana.id());
         assert!(by_email.confirmed);
         assert!(by_email.email_proven);
+        assert!(by_email.phone_proven);
         assert_eq!(by_phone.id, pending.id());
         assert!(!by_phone.confirmed);
         assert!(!by_phone.email_proven);
+        assert!(!by_phone.phone_proven);
         assert_eq!(by_phone.confirmation_channel, Some(Channel::Email));
         assert_eq!(unknown, None);
     }
@@ -714,7 +798,9 @@ mod tests {
                 user_id: f.ana.id(),
                 name: "Ana".to_string(),
                 email: f.ana.email().cloned(),
+                email_proven: true,
                 phone: f.ana.phone().clone(),
+                phone_proven: true,
             }]
         );
     }
@@ -893,7 +979,9 @@ mod tests {
                 user_id: f.owner.id(),
                 name: "Bruno".to_string(),
                 email: f.owner.email().cloned(),
+                email_proven: true,
                 phone: f.owner.phone().clone(),
+                phone_proven: true,
             }]
         );
         assert!(elsewhere.is_empty());
