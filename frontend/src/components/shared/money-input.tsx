@@ -13,7 +13,7 @@ import {
   MONEY_TOO_LARGE_MESSAGE,
   formatCentsDigits,
   formatMoneyInput,
-  isKeepableCents,
+  isWithinMoneyCap,
   parseMoneyDigits,
   significantDigits,
 } from "@/lib/money";
@@ -43,7 +43,7 @@ export function MoneyInput({
       : formatMoneyInput(isInvalidNumber(value) ? null : value);
 
   const emit = (digits: string) => {
-    if (isKeepableCents(digits)) {
+    if (isWithinMoneyCap(digits)) {
       setTooLarge(null);
       onChange(Number(digits));
       return;
@@ -60,6 +60,7 @@ export function MoneyInput({
       onChange(null);
       return;
     }
+    if (tooLarge === null && !isWithinMoneyCap(digits)) return;
     emit(digits);
   };
 

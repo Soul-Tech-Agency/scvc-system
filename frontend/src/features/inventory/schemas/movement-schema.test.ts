@@ -75,8 +75,8 @@ describe("movement form validation", () => {
   });
 
   it("says a total cost too large to be exact is too large, only where the cost is asked for", () => {
-    const tooLarge = { invalid: "Valor grande demais. Confira o número." };
-    expect(messages({ kind: "entry", cost: tooLarge }).cost).toBe("Valor grande demais. Confira o número.");
+    const tooLarge = { invalid: "Informe um valor de até R$ 100.000.000.000,00." };
+    expect(messages({ kind: "entry", cost: tooLarge }).cost).toBe("Informe um valor de até R$ 100.000.000.000,00.");
     expect(movementFormSchema.safeParse(input({ kind: "entry", cost: tooLarge })).success).toBe(false);
     expect(messages({ kind: "exit", cost: tooLarge })).toEqual({});
     expect(valid({ kind: "exit", cost: tooLarge }).cost).toBeNull();

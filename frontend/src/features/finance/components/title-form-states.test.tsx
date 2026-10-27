@@ -220,10 +220,11 @@ describe("TitleCreatePage: the values", () => {
     await fillPayable();
     const total = screen.getByRole("textbox", { name: "Valor total" });
     await userEvent.clear(total);
-    await userEvent.type(total, "99999999999999999");
+    await userEvent.click(total);
+    await userEvent.paste("99999999999999999");
     await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
 
-    expect(await screen.findByText("Valor grande demais. Confira o número.")).toBeInTheDocument();
+    expect(await screen.findByText("Informe um valor de até R$ 100.000.000.000,00.")).toBeInTheDocument();
   });
 
   it("limits the description to the API's 200 characters and shows the example", () => {

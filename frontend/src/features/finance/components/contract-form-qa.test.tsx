@@ -186,9 +186,10 @@ describe("Cadastrar contrato: the numbers", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Quantidade" }), "99999999999999999999");
     await userEvent.tab();
     expect(await screen.findByText("Quantidade grande demais. Confira o número.")).toBeInTheDocument();
-    await userEvent.type(screen.getByRole("textbox", { name: "Preço por saca" }), "99999999999999999999");
+    await userEvent.click(screen.getByRole("textbox", { name: "Preço por saca" }));
+    await userEvent.paste("99999999999999999999");
     await userEvent.tab();
-    expect(await screen.findByText("Valor grande demais. Confira o número.")).toBeInTheDocument();
+    expect(await screen.findByText("Informe um valor de até R$ 100.000.000.000,00.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     expect(screen.getByRole("heading", { level: 2, name: STEP_NAMES.price })).toBeInTheDocument();
   });

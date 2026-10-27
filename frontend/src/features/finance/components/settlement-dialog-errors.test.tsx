@@ -213,10 +213,11 @@ describe("SettlementDialog: closing and the keyboard", () => {
     const dialog = await open();
     const value = within(dialog).getByRole("textbox", { name: "Valor pago" });
     await userEvent.clear(value);
-    await userEvent.type(value, "99999999999999999");
+    await userEvent.click(value);
+    await userEvent.paste("99999999999999999");
     await give(dialog);
 
-    expect(await within(dialog).findByText("Valor grande demais. Confira o número.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Informe um valor de até R$ 100.000.000.000,00.")).toBeInTheDocument();
   });
 
   it("asks for the account when the company has two and none was chosen", async () => {
