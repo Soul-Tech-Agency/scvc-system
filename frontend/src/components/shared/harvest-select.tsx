@@ -68,6 +68,7 @@ export type HarvestSelectProps = {
   leadingOptions?: readonly PickerOption[];
   trailingOptions?: readonly PickerOption[];
   optionNote?: (value: string) => ReactNode;
+  isOptionDisabled?: (value: string) => boolean;
   required?: boolean;
   pickDefault?: (harvests: readonly Harvest[]) => Harvest | undefined;
   placeholder?: string;
@@ -115,6 +116,7 @@ export function HarvestSelect({
   leadingOptions = [],
   trailingOptions = [],
   optionNote,
+  isOptionDisabled,
   required = false,
   pickDefault,
   placeholder = HARVEST_PLACEHOLDER,
@@ -139,8 +141,9 @@ export function HarvestSelect({
     enabled:
       canRead && !required && value !== null && specialLabel === null && !listed && !list.isPending,
   });
+  const choosable = isOptionDisabled ? harvests.filter((harvest) => !isOptionDisabled(harvest.id)) : harvests;
   const fallback =
-    required && list.isSuccess && !listed ? (pickDefault?.(harvests) ?? harvests[0]) : undefined;
+    required && list.isSuccess && !listed ? (pickDefault?.(choosable) ?? choosable[0]) : undefined;
   const picked = useRef<string | null>(null);
 
   useEffect(() => {
@@ -248,7 +251,12 @@ export function HarvestSelect({
               <p className="px-2 py-1.5 text-sm text-muted-foreground">{HARVEST_EMPTY_TEXT}</p>
             ) : (
               harvests.map((harvest) => (
-                <SelectItem key={harvest.id} value={harvest.id} textValue={harvest.name}>
+                <SelectItem
+                  key={harvest.id}
+                  value={harvest.id}
+                  textValue={harvest.name}
+                  disabled={isOptionDisabled?.(harvest.id)}
+                >
                   <OptionContent
                     label={harvest.name}
                     details={[harvestOptionLine(harvest), optionNote?.(harvest.id)]}

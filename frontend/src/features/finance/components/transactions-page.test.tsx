@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { periodDateParams, todayInBrasilia } from "@/lib/period";
-import { errorBody } from "@/test/factories";
+import { aHarvest, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -13,16 +13,21 @@ import { restrictedTo } from "@/test/render";
 import {
   ACCOUNT_ID,
   CASH_ID,
+  PLANTING_ID,
   aCashBox,
   aCategory,
+  aPlanting,
   aTransaction,
   anAccount,
 } from "../test/factories";
 import {
+  farmCompany,
   lastQuery,
   renderPage,
   serveAccounts,
   serveCategories,
+  serveHarvests,
+  servePlantings,
   serveTransactions,
 } from "../test/helpers";
 import { TransactionsPage } from "./transactions-page";
@@ -321,5 +326,48 @@ describe("TransactionsPage", () => {
     expect(screen.getByRole("combobox", { name: /^Conta: Sicredi Principal/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Filtros" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Sentido: Todos" })).not.toBeInTheDocument();
+  });
+});
+
+describe("TransactionsPage talhão", () => {
+  const harvested = aTransaction({
+    description: "Colheita terceirizada",
+    planting_id: PLANTING_ID,
+    planting_name: "Talhão A · Soja 2025/26",
+  });
+
+  function farmSetup() {
+    serveHarvests([aHarvest()]);
+    servePlantings([aPlanting()]);
+    return setup([harvested]);
+  }
+
+  it("shows the talhão on the second line and filters by it on a farm", async () => {
+    const served = farmSetup();
+    renderPage(<TransactionsPage />, { company: farmCompany });
+    const table = await screen.findByRole("table", { name: "Lançamentos das contas" });
+    expect(within(table).getByText("Manual · Outras despesas · Talhão A · Soja 2025/26")).toBeInTheDocument();
+
+    expect(await screen.findByRole("combobox", { name: "Safra: Soja 2025/26" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Talhão: Todos" }));
+    expect(await screen.findByRole("option", { name: "Todos" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("option", { name: /^Talhão A/ }));
+    await waitFor(() => expect(lastQuery(served).get("planting_id")).toBe(PLANTING_ID));
+  });
+
+  it("opened from a link, filters by the talhão with a chip that removes it", async () => {
+    const served = farmSetup();
+    renderPage(<TransactionsPage />, { company: farmCompany, searchParams: `?plantio=${PLANTING_ID}` });
+    await waitFor(() => expect(lastQuery(served).get("planting_id")).toBe(PLANTING_ID));
+    await userEvent.click(await screen.findByRole("button", { name: "Só deste talhão (remover filtro)" }));
+    await waitFor(() => expect(lastQuery(served).get("planting_id")).toBeNull());
+  });
+
+  it("has no talhão filter for a grain merchant", async () => {
+    const served = farmSetup();
+    renderPage(<TransactionsPage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("table", { name: "Lançamentos das contas" });
+    expect(screen.queryByRole("combobox", { name: /^Talhão/ })).not.toBeInTheDocument();
+    expect(lastQuery(served).get("planting_id")).toBeNull();
   });
 });

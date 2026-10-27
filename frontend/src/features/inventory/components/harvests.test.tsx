@@ -23,6 +23,14 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const soja = aHarvest({ id: "h1" });
 const milho = aHarvest({ id: "h2", name: "Milho 2025", crop: "corn", starts_on: "2025-02-01", ends_on: "2025-07-31" });
+const safrinha = aHarvest({
+  id: "h3",
+  name: "Milho safrinha 2026",
+  crop: "corn",
+  season: "second",
+  starts_on: "2026-01-01",
+  ends_on: "2026-08-31",
+});
 
 describe("HarvestsPage", () => {
   beforeEach(() => {
@@ -46,6 +54,17 @@ describe("HarvestsPage", () => {
     expect(rows[1]).toHaveTextContent("30/04/2026");
     expect(within(rows[2]).queryByText("Em andamento")).toBeNull();
     expect(screen.getByText("2 safras")).toBeInTheDocument();
+  });
+
+  it("shows the type, or a dash read as não informado", async () => {
+    serveHarvests(() => [soja, safrinha]);
+    renderPage(<HarvestsPage />);
+
+    const table = await screen.findByRole("table", { name: "Lista de safras" });
+    const rows = within(table).getAllByRole("row");
+    expect(within(rows[0]).getByRole("columnheader", { name: "Tipo" })).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent("—não informado");
+    expect(rows[2]).toHaveTextContent("2ª safra (safrinha)");
   });
 
   it("filters by crop and by a date inside the period", async () => {
@@ -135,6 +154,16 @@ describe("HarvestsPage", () => {
     const list = await screen.findByRole("list", { name: "Lista de safras" });
     expect(list).toHaveTextContent("01/09/2025 a 30/04/2026");
   });
+
+  it("joins the type to the crop on a phone", async () => {
+    setViewportWidth(360);
+    serveHarvests(() => [soja, safrinha]);
+    renderPage(<HarvestsPage />);
+
+    const list = await screen.findByRole("list", { name: "Lista de safras" });
+    expect(within(list).getByText("Milho · 2ª safra (safrinha)")).toBeInTheDocument();
+    expect(within(list).getByText("Soja")).toBeInTheDocument();
+  });
 });
 
 describe("HarvestCreatePage", () => {
@@ -164,6 +193,54 @@ describe("HarvestCreatePage", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/estoque/safras"));
     expect(body).toEqual({ crop: "soybean", starts_on: "2025-09-01", ends_on: "2026-04-30", name: "Soja 2025/26" });
     expect(success).toHaveBeenCalledWith("Safra cadastrada.");
+  });
+
+  it("offers the type, puts its word in the name, and sends it", async () => {
+    let body: unknown = null;
+    server.use(
+      http.post("/harvests", async ({ request, response }) => {
+        body = await request.json();
+        return response(201).json({ data: safrinha });
+      }),
+    );
+    renderPage(<HarvestCreatePage />);
+
+    const group = screen.getByRole("group", { name: "Tipo da safra (opcional)" });
+    expect(within(group).getAllByRole("radio").map((radio) => radio.getAttribute("aria-checked"))).toEqual([
+      "true",
+      "false",
+      "false",
+      "false",
+    ]);
+    const second = within(group).getByRole("radio", { name: "2ª safra (safrinha)" });
+    expect(second).toHaveAccessibleDescription(
+      "Use quando a mesma cultura tem mais de uma safra no ano, como o milho.",
+    );
+    await userEvent.click(screen.getByRole("combobox", { name: "Cultura" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Milho" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Início" }), "01012026");
+    await userEvent.type(screen.getByRole("textbox", { name: "Fim" }), "31082026");
+    expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Milho 2026");
+    expect(screen.getByText("Nome sugerido: Milho 2026.")).toHaveAttribute("role", "status");
+    await userEvent.click(second);
+    expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Milho safrinha 2026");
+    expect(screen.getByText("Nome sugerido: Milho safrinha 2026.")).toBeInTheDocument();
+    await userEvent.clear(screen.getByRole("textbox", { name: "Nome" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), "Milho safrinha 2026");
+    await userEvent.click(within(group).getByRole("radio", { name: "3ª safra (inverno)" }));
+    expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Milho safrinha 2026");
+    expect(screen.queryByText("Nome sugerido: Milho inverno 2026.")).not.toBeInTheDocument();
+    await userEvent.click(second);
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar safra" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/estoque/safras"));
+    expect(body).toEqual({
+      crop: "corn",
+      season: "second",
+      starts_on: "2026-01-01",
+      ends_on: "2026-08-31",
+      name: "Milho safrinha 2026",
+    });
   });
 
   it("validates the period", async () => {
@@ -245,13 +322,56 @@ describe("HarvestEditPage", () => {
     expect(body).toEqual({ ends_on: "2026-05-15" });
   });
 
+  it("sends null when the type is cleared", async () => {
+    let body: unknown = null;
+    server.use(
+      http.get("/harvests/{id}", ({ response }) => response(200).json({ data: safrinha })),
+      http.patch("/harvests/{id}", async ({ request, response }) => {
+        body = await request.json();
+        return response(200).json({ data: safrinha });
+      }),
+    );
+    renderPage(<HarvestEditPage id="h3" />);
+
+    expect(await screen.findByRole("radio", { name: "2ª safra (safrinha)" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "Sem tipo" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/estoque/safras"));
+    expect(body).toEqual({ season: null });
+  });
+
+  it("shows an overlap of the same type under the dates in edit", async () => {
+    const message = "O período se sobrepõe ao da safra Milho safrinha 2025, da mesma cultura e do mesmo tipo.";
+    server.use(
+      http.get("/harvests/{id}", ({ response }) => response(200).json({ data: milho })),
+      http.patch("/harvests/{id}", ({ response }) => response(422).json(errorBody("harvest_overlap", message))),
+    );
+    renderPage(<HarvestEditPage id="h2" />);
+
+    await userEvent.click(await screen.findByRole("radio", { name: "2ª safra (safrinha)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Início" })).toHaveAttribute("aria-invalid", "true");
+  });
+
   it("is read-only without harvest:update", async () => {
     server.use(http.get("/harvests/{id}", ({ response }) => response(200).json({ data: soja })));
     renderPage(<HarvestEditPage id="h1" />, { membership: restrictedTo("harvest:read") });
 
     expect(await screen.findByText("Você pode ver estes dados, mas não pode alterá-los.")).toBeInTheDocument();
     expect(screen.getByText("01/09/2025")).toBeInTheDocument();
+    expect(screen.getByText("Tipo da safra").nextElementSibling).toHaveTextContent("não informado");
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("shows the type in words when read-only", async () => {
+    server.use(http.get("/harvests/{id}", ({ response }) => response(200).json({ data: safrinha })));
+    renderPage(<HarvestEditPage id="h3" />, { membership: restrictedTo("harvest:read") });
+
+    expect(await screen.findByText("2ª safra (safrinha)")).toBeInTheDocument();
   });
 
   it("offers Remover safra in the read-only view to who may delete", async () => {

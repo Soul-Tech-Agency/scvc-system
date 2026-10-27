@@ -44,19 +44,34 @@ function report(context: z.RefinementCtx, issues: Issue[], input: unknown): bool
   return issues.length > 0;
 }
 
-export type HarvestUpdateValues = {
+export const NO_SEASON = "none";
+
+export type HarvestSeason = "first" | "second" | "third";
+
+type PeriodAndName = {
   name: string;
   starts_on: string;
   ends_on: string;
 };
 
-export type HarvestCreateValues = HarvestUpdateValues & { crop: string };
+export type HarvestUpdateValues = PeriodAndName & { season: HarvestSeason | null };
+
+export type HarvestCreateValues = PeriodAndName & { crop: string; season?: HarvestSeason };
 
 const periodAndName = {
+  season: z.enum([NO_SEASON, "first", "second", "third"]).optional(),
   starts_on: z.string(),
   ends_on: z.string(),
   name: z.string(),
 };
+
+function seasonOf(value: string | null | undefined): HarvestSeason | null {
+  return value === "first" || value === "second" || value === "third" ? value : null;
+}
+
+export function seasonInput(season: string | null): HarvestSeason | typeof NO_SEASON {
+  return seasonOf(season) ?? NO_SEASON;
+}
 
 export const harvestUpdateSchema = z
   .object(periodAndName)
@@ -65,6 +80,7 @@ export const harvestUpdateSchema = z
     if (report(context, issues, values)) return z.NEVER;
     return {
       name: values.name.trim(),
+      season: seasonOf(values.season),
       starts_on: values.starts_on.trim(),
       ends_on: values.ends_on.trim(),
     };
@@ -79,8 +95,10 @@ export const harvestCreateSchema = z
       ...nameIssues(values.name),
     ];
     if (report(context, issues, values) || values.crop === null) return z.NEVER;
+    const season = seasonOf(values.season);
     return {
       crop: values.crop,
+      ...(season ? { season } : {}),
       name: values.name.trim(),
       starts_on: values.starts_on.trim(),
       ends_on: values.ends_on.trim(),

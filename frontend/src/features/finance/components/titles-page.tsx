@@ -39,6 +39,7 @@ import { historyPath, newTitlePath, originPath, titleEditPath, titleHref } from 
 import { CategorySelect } from "./category-select";
 import { TitleBadges } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { PlantingChip, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { SettlementDialog } from "./settlement-dialog";
@@ -121,6 +122,7 @@ const titleFilters = {
   categoria: parseAsString,
   origem: parseAsString,
   origem_id: parseAsString,
+  plantio: parseAsString,
 };
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
@@ -131,6 +133,7 @@ type FilterValues = {
   parceiro: string | null;
   categoria: string | null;
   origem: string | null;
+  plantio: string | null;
 };
 
 function nextInstallment(title: Title) {
@@ -212,6 +215,7 @@ function SecondLine({ title }: { title: Title }) {
   return (
     <span className="text-sm text-muted-foreground wrap-anywhere">
       {`${title.partner_name ?? REMOVED_PARTNER_LABEL} · ${title.category_name ?? REMOVED_CATEGORY_LABEL}`}
+      {title.kind === "payable" && title.planting_name ? ` · ${title.planting_name}` : null}
     </span>
   );
 }
@@ -232,10 +236,14 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const canCreate = useCan("title:create");
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const pagination = usePaginationParams();
-  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(titleFilters);
+  const { filters, setFilters, clearFilters, activeKeys: listedKeys } = useListFilters(titleFilters);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
   const period = usePeriodParams({ defaultPreset: DEFAULT_TITLE_PERIOD, kind: "due" });
   const [today] = useState(() => todayInBrasilia());
+  const withPlanting = useShowsPlanting() && kind === "payable";
+  const [linkedPlanting] = useState(() => filters.plantio !== null);
+  const plantingFilter = withPlanting ? filters.plantio : null;
+  const activeKeys = listedKeys.filter((key) => key !== "plantio" || plantingFilter !== null);
   const originOnly = filters.origem !== null && filters.origem_id !== null;
   const shownStatus: StatusFilter | null = filters.situacao ?? (originOnly ? "todas" : null);
   const status: StatusFilter = shownStatus ?? "open";
@@ -248,6 +256,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     ...(filters.categoria ? { category_id: filters.categoria } : {}),
     ...(filters.origem ? { origin: filters.origem } : {}),
     ...(filters.origem && filters.origem_id ? { origin_id: filters.origem_id } : {}),
+    ...(plantingFilter ? { planting_id: plantingFilter } : {}),
   };
   const titles = useTitles(params);
   const overdue = useOverdueTitles(kind);
@@ -389,6 +398,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     parceiro: filters.parceiro,
     categoria: filters.categoria,
     origem: filters.origem,
+    plantio: plantingFilter,
   };
 
   const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
@@ -443,6 +453,10 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     />
   );
 
+  const plantingControl = (value: string | null, change: (next: string | null) => void) =>
+    withPlanting ? <PlantingFilter value={value} onChange={change} /> : null;
+  const filterCount = withPlanting ? 1 : 0;
+
   const chip =
     filters.origem && filters.origem_id ? (
       <div className="flex">
@@ -459,6 +473,8 @@ function TitlesList({ kind }: { kind: TitleKind }) {
         </Button>
       </div>
     ) : null;
+  const plantingChip =
+    linkedPlanting && plantingFilter ? <PlantingChip onRemove={() => setFilters({ plantio: null })} /> : null;
 
   let filterArea: ReactNode;
   if (isDesktop) {
@@ -473,9 +489,10 @@ function TitlesList({ kind }: { kind: TitleKind }) {
             {partnerControl(draft.parceiro, (parceiro) => change({ parceiro }))}
             {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
             {originControl(draft.origem, (origem) => change({ origem }))}
+            {plantingControl(draft.plantio, (plantio) => change({ plantio }))}
           </>
         )}
-        filterCount={5}
+        filterCount={5 + filterCount}
         activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
@@ -494,9 +511,10 @@ function TitlesList({ kind }: { kind: TitleKind }) {
               {partnerControl(draft.parceiro, (parceiro) => change({ parceiro }))}
               {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
               {originControl(draft.origem, (origem) => change({ origem }))}
+              {plantingControl(draft.plantio, (plantio) => change({ plantio }))}
             </>
           )}
-          filterCount={3}
+          filterCount={3 + filterCount}
           activeCount={activeKeys.filter((key) => key !== "situacao" && key !== "origem_id").length}
           isFiltered={isFiltered}
           onClear={clearAll}
@@ -519,6 +537,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
       <div className="mb-2 flex flex-col gap-3">
         {filterArea}
         {chip}
+        {plantingChip}
       </div>
       {totals && total !== undefined && status !== "settled" ? (
         <p

@@ -564,6 +564,13 @@ function StepFormSteps<
     const section = sectionRef.current;
     if (request.scroll) headerRef.current?.scrollIntoView?.({ block: "start" });
     if (request.focus === "restore") {
+      const alert = section?.querySelector<HTMLElement>("[data-form-alert]");
+      const invalid = section?.querySelector<HTMLElement>(`[aria-invalid="true"]:is(${FORM_CONTROL})`);
+      const target = alert ?? invalid;
+      if (target) {
+        target.focus();
+        return;
+      }
       if (formRef.current) restoreFocus(formRef.current, request.element);
       return;
     }

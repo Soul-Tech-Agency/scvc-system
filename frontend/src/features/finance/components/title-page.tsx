@@ -54,6 +54,7 @@ import {
 } from "../lib/paths";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { OverdueBadge, SystemCategoryBadge, TitleKindBadge, TitleStatusBadge } from "./finance-badges";
+import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
@@ -593,6 +594,12 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
             }
           />
           <LabeledValue label="Origem" value={<TitleOrigin title={title} withFixation />} />
+          {title.planting_id ? (
+            <LabeledValue
+              label={PLANTING_TEXTS.filter}
+              value={<PlantingValue id={title.planting_id} name={title.planting_name} />}
+            />
+          ) : null}
           <LabeledValue label="Total" value={<Money value={title.amount} />} />
           <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
           <LabeledValue label="Em aberto" value={<Money value={title.open_amount} />} />

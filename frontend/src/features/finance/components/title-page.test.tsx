@@ -9,8 +9,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
-import { renderPage, serveAccounts, serveTitle } from "../test/helpers";
+import { PLANTING_ID, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
+import { farmCompany, renderPage, serveAccounts, serveTitle } from "../test/helpers";
 import { TitlePage } from "./title-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -179,5 +179,37 @@ describe("TitlePage", () => {
     expect(screen.queryByRole("button", { name: "Mais ações" })).not.toBeInTheDocument();
     expect(screen.getByText("CPFL")).toBeInTheDocument();
     expect(screen.getByText("Nenhuma baixa nesta conta.")).toBeInTheDocument();
+  });
+});
+
+describe("TitlePage talhão", () => {
+  const withPlanting = aTitle({ planting_id: PLANTING_ID, planting_name: "Talhão A · Soja 2025/26" });
+
+  it("links the talhão of the conta for a member with field:read", async () => {
+    resetNavigation();
+    serveTitle(() => withPlanting);
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { company: farmCompany });
+    expect(await screen.findByRole("link", { name: "Talhão A · Soja 2025/26" })).toHaveAttribute(
+      "href",
+      `/lavoura/plantios/${PLANTING_ID}`,
+    );
+    expect(screen.getByText("Talhão")).toBeInTheDocument();
+  });
+
+  it("shows it as text without field:read, and nothing when the conta has no talhão", async () => {
+    resetNavigation();
+    serveTitle(() => withPlanting);
+    const { unmount } = renderPage(<TitlePage id={TITLE_ID} kind="payable" />, {
+      company: farmCompany,
+      membership: restrictedTo("title:read"),
+    });
+    expect(await screen.findByText("Talhão A · Soja 2025/26")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Talhão A · Soja 2025/26" })).not.toBeInTheDocument();
+    unmount();
+
+    serveTitle(() => aTitle());
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { company: farmCompany });
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText("Talhão")).not.toBeInTheDocument();
   });
 });

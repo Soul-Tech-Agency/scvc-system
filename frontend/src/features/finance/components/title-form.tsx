@@ -31,6 +31,7 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { partnerKeys } from "@/lib/records/partners";
+import { plantingKeys } from "@/lib/records/plantings";
 
 import { categoryKeys } from "../api/keys";
 import {
@@ -59,6 +60,7 @@ import { titleFormSchema, type TitleFormInput, type TitleFormValues } from "../s
 import { CategorySelect } from "./category-select";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { InstallmentsField, InstallmentsTable } from "./installments-field";
+import { PlantingField, useShowsPlanting } from "./planting-field";
 
 export const TITLE_FORM_TEXTS = {
   descriptionHelp: "Exemplo: Conta de energia de outubro.",
@@ -104,7 +106,12 @@ const API_ERRORS: ApiErrorOptions<TitleFormInput> = {
     title_total_fixed: "none",
     title_has_settlements: "none",
   },
-  fields: { partner_id: "partner", category_id: "category", description: "description" },
+  fields: {
+    partner_id: "partner",
+    category_id: "category",
+    description: "description",
+    planting_id: "planting",
+  },
 };
 
 type Mode =
@@ -119,6 +126,7 @@ function defaultsOf(mode: Mode, partner: string | null, today: string): TitleFor
       category: null,
       total: null,
       installments: [{ due_on: today, amount: null }],
+      planting: null,
     };
   }
   const { title } = mode;
@@ -131,6 +139,7 @@ function defaultsOf(mode: Mode, partner: string | null, today: string): TitleFor
       due_on: installment.due_on,
       amount: installment.amount,
     })),
+    planting: title.planting_id,
   };
 }
 
@@ -138,6 +147,7 @@ function changesOf(title: TitleDetail, values: TitleFormValues): UpdateTitleBody
   const body: UpdateTitleBody = {};
   if (values.description !== title.description) body.description = values.description;
   if (values.category !== title.category_id) body.category_id = values.category;
+  if (values.planting !== title.planting_id) body.planting_id = values.planting;
   const original = title.installments.map((installment) => ({
     due_on: installment.due_on,
     amount: installment.amount,
@@ -180,6 +190,8 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const update = useUpdateTitle(current?.id ?? "");
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
+  const withPlanting = useShowsPlanting() && kind === "payable" && !generated;
+  const planting = useWatch({ control: form.control, name: "planting" });
   const another = useRef(false);
   const focusAfterSave = useRef(false);
   const [fieldsKey, setFieldsKey] = useState(0);
@@ -210,6 +222,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
       queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
+      queryClient.invalidateQueries({ queryKey: plantingKeys.all }),
     ]);
 
   const refresh = async () => {
@@ -259,6 +272,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         description: values.description,
         category_id: values.category,
         installments: values.installments ?? [],
+        ...(withPlanting && values.planting ? { planting_id: values.planting } : {}),
       });
     } catch (error) {
       handleError(error);
@@ -275,6 +289,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
       category: values.category,
       total: null,
       installments: [{ due_on: today, amount: null }],
+      planting: null,
     });
     setFieldsKey((key) => key + 1);
     focusAfterSave.current = true;
@@ -400,6 +415,14 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
             )}
           />
         </div>
+        {withPlanting ? (
+          <PlantingField
+            control={form.control}
+            name="planting"
+            value={planting}
+            onCleared={() => form.setValue("planting", null)}
+          />
+        ) : null}
         {locked && current ? (
           <div className="flex flex-col gap-4">
             <LabeledValueList>

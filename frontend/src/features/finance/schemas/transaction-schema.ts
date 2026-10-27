@@ -27,12 +27,13 @@ export type TransactionFormInput = {
   date: string;
   description: string;
   category: string | null;
+  planting: string | null;
 };
 
 type Common = { account: string; amount: number; date: string; description: string };
 
 export type TransactionFormValues =
-  | (Common & { kind: "entrada" | "saida"; category: string })
+  | (Common & { kind: "entrada" | "saida"; category: string; planting: string | null })
   | (Common & { kind: "transferencia"; toAccount: string });
 
 type Issue = [keyof TransactionFormInput, string];
@@ -53,6 +54,7 @@ export const transactionFormSchema = z
     date: z.string(),
     description: z.string(),
     category: z.string().nullable(),
+    planting: z.string().nullable(),
   })
   .transform((values, context): TransactionFormValues => {
     const issues: Issue[] = [];
@@ -99,5 +101,10 @@ export const transactionFormSchema = z
     if (values.kind === "transferencia") {
       return { ...common, kind: values.kind, toAccount: values.toAccount ?? "" };
     }
-    return { ...common, kind: values.kind, category: values.category ?? "" };
+    return {
+      ...common,
+      kind: values.kind,
+      category: values.category ?? "",
+      planting: values.kind === "saida" ? values.planting : null,
+    };
   });

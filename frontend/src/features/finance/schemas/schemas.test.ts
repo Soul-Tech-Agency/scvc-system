@@ -87,6 +87,7 @@ const entry: TransactionFormInput = {
   date: "2026-11-05",
   description: " Depósito de venda no balcão ",
   category: "c1",
+  planting: null,
 };
 
 describe("transactionFormSchema", () => {
@@ -98,7 +99,15 @@ describe("transactionFormSchema", () => {
       date: "2026-11-05",
       description: "Depósito de venda no balcão",
       category: "c1",
+      planting: null,
     });
+  });
+
+  it("keeps the talhão only on a saída", () => {
+    expect(transactionFormSchema.parse({ ...entry, kind: "saida", planting: "pl1" })).toMatchObject({
+      planting: "pl1",
+    });
+    expect(transactionFormSchema.parse({ ...entry, planting: "pl1" })).toMatchObject({ planting: null });
   });
 
   it("gives a transfer with both accounts and no category", () => {

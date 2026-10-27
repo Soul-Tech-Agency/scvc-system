@@ -106,3 +106,13 @@ export function productCountText(count: number): string {
 export function harvestCountText(count: number): string {
   return plural(count, "safra", "safras");
 }
+
+export const HARVEST_SEASON_TEXTS: Readonly<Record<string, { label: string; word: string }>> = {
+  first: { label: "1ª safra (verão)", word: "verão" },
+  second: { label: "2ª safra (safrinha)", word: "safrinha" },
+  third: { label: "3ª safra (inverno)", word: "inverno" },
+};
+
+export function harvestSeasonText(season: string | null | undefined): string | null {
+  return season ? (HARVEST_SEASON_TEXTS[season]?.label ?? null) : null;
+}

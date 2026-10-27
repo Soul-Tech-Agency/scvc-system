@@ -1,0 +1,163 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { router } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+
+import {
+  APPLICATION_ID,
+  FIELD_ID,
+  HARVEST_ID,
+  PLANTING_ID,
+  aPlanting,
+  anApplication,
+  anItem,
+  aField,
+  renderPage,
+  serveFields,
+  servePlantings,
+  somePlantingCosts,
+} from "../test/helpers";
+import { PlantingPage } from "./planting-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+function serveCosts(costs = somePlantingCosts()) {
+  server.use(http.get("/plantings/{id}/costs", ({ response }) => response(200).json({ data: costs })));
+}
+
+describe("PlantingPage", () => {
+  it("answers how much the talhão spent in the safra, with each application and expense", async () => {
+    servePlantings();
+    serveCosts();
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Talhão A · Soja 2025/26" })).toBeInTheDocument();
+    expect(screen.getByText(/Paraúna · Soja · 242,00 ha · 100,00 alq. paulista · 50,00 alq. mineiro plantados · plantio em 20\/09\/2025 · cultivar BMX Desafio/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Registrar aplicação" })).toHaveAttribute(
+      "href",
+      `/lavoura/aplicacoes/nova?plantio=${PLANTING_ID}`,
+    );
+    expect(await screen.findByRole("heading", { name: "O custo do talhão" })).toBeInTheDocument();
+    expect(screen.getByText("R$ 12.500,00")).toBeInTheDocument();
+    expect(screen.getByText("R$ 51,65 / ha")).toBeInTheDocument();
+
+    const applications = screen.getByRole("table", { name: "Aplicações lançadas neste talhão" });
+    expect(within(applications).getByRole("link", { name: "10/11/2025 a 11/11/2025" })).toHaveAttribute(
+      "href",
+      `/lavoura/aplicacoes/${APPLICATION_ID}`,
+    );
+    expect(within(applications).getByText(/Pulverização · 242,00/)).toBeInTheDocument();
+    expect(within(applications).getAllByText("100 ml por alq. paulista").length).toBeGreaterThan(0);
+    expect(within(applications).getByRole("rowheader", { name: "Total das aplicações" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a lista de aplicações" })).toHaveAttribute(
+      "href",
+      `/lavoura/aplicacoes?safra=${HARVEST_ID}&talhao=${FIELD_ID}`,
+    );
+
+    const expenses = screen.getByRole("table", { name: "Despesas ligadas a este talhão" });
+    expect(within(expenses).getByRole("link", { name: "Pulverização aérea" })).toHaveAttribute(
+      "href",
+      "/financeiro/contas-a-pagar/01960000-0000-7000-8000-000000000c51",
+    );
+    expect(within(expenses).getByText("Conta a pagar")).toBeInTheDocument();
+    expect(screen.getByText("Entra o valor total de cada conta, paga ou não, na data do primeiro vencimento.")).toBeInTheDocument();
+  });
+
+  it("marks products without cost and shows the empty sections", async () => {
+    servePlantings();
+    serveCosts(
+      somePlantingCosts({
+        applications: [anApplication({ cost: 0, items: [anItem({ cost: 0 })] })],
+        expenses: [],
+        expenses_total: 0,
+      }),
+    );
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+    expect((await screen.findAllByText("Sem custo no estoque")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Nenhuma despesa ligada a este talhão/)).toBeInTheDocument();
+  });
+
+  it("shows a plantio without applications with the way to register one", async () => {
+    servePlantings();
+    serveCosts(somePlantingCosts({ applications: [], applications_total: 0 }));
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+    expect(await screen.findByText("Nenhuma aplicação lançada neste talhão ainda.")).toBeInTheDocument();
+  });
+
+  it("shows the plantio without the costs to a member without field_cost:read", async () => {
+    servePlantings();
+    renderPage(<PlantingPage id={PLANTING_ID} />, { membership: restrictedTo("field:read") });
+    expect(await screen.findByText("Você pode ver o plantio, mas não os custos.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar aplicação" })).not.toBeInTheDocument();
+  });
+
+  it("shows the API's message when the costs cannot be read", async () => {
+    servePlantings();
+    server.use(
+      http.get("/plantings/{id}/costs", ({ response }) =>
+        response(503).json({
+          error: { code: "gateway_error", message: "Não foi possível ler o financeiro agora.", field: null },
+        }),
+      ),
+    );
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+    expect(await screen.findByText("Não foi possível ler o financeiro agora.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Talhão A · Soja 2025/26" })).toBeInTheDocument();
+  });
+
+  it("links back to the talhão and removes the plantio from its menu", async () => {
+    servePlantings();
+    serveCosts();
+    serveFields([aField()]);
+    server.use(
+      http.delete("/plantings/{id}", ({ response }) => response(200).json({ data: aPlanting() })),
+    );
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+    await screen.findByRole("heading", { level: 1, name: "Talhão A · Soja 2025/26" });
+    expect(
+      screen.getAllByRole("link").some((link) => link.getAttribute("href") === `/lavoura/talhoes/${FIELD_ID}`),
+    ).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    expect(await screen.findByRole("menuitem", { name: "Ver o talhão" })).toHaveAttribute("href", `/lavoura/talhoes/${FIELD_ID}`);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remover plantio" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).queryByRole("link", { name: "Ver o plantio" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/lavoura/talhoes/${FIELD_ID}`));
+  });
+
+  it("waits for the talhão's area before editing and keeps the planted-area limit", async () => {
+    servePlantings();
+    serveCosts();
+    let release: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/fields/{id}", async ({ response }) => {
+        await ready;
+        return response(200).json({ data: aField() });
+      }),
+    );
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+    await screen.findByRole("heading", { level: 1, name: "Talhão A · Soja 2025/26" });
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Editar plantio" }));
+    const dialog = await screen.findByRole("dialog", { name: "Editar plantio" });
+    expect(within(dialog).getByTestId("planting-dialog-skeleton")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("textbox", { name: "Área plantada" })).not.toBeInTheDocument();
+    release();
+    const area = await within(dialog).findByRole("textbox", { name: "Área plantada" });
+    await userEvent.clear(area);
+    await userEvent.type(area, "101");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    expect(await within(dialog).findByText("A área plantada não pode passar da área do talhão.")).toBeInTheDocument();
+  });
+});
