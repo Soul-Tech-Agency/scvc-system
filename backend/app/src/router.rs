@@ -3766,6 +3766,172 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn ac18_to_ac23_an_unproven_phone_logs_nobody_in_until_a_whatsapp_code_proves_it(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let sign_up = |name: &str, email: &str, phone: &str, document: &str| {
+            json!({
+                "name": name, "email": email, "phone": phone, "document": document,
+                "confirmation_channel": "email"
+            })
+        };
+        let (status, _, _) = api
+            .call(
+                "POST",
+                "/users",
+                None,
+                None,
+                Some(sign_up(
+                    "Maria",
+                    "maria@example.com",
+                    "(14) 98888-7777",
+                    "390.533.447-05",
+                )),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let code = api.sent_code().await;
+        let (status, headers, body) = api
+            .call(
+                "POST",
+                "/auth/sessions",
+                None,
+                None,
+                Some(json!({ "contact": "maria@example.com", "code": code })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let token = session_cookie(&headers);
+        let (_, _, me) = api.call("GET", "/me", Some(&token), None, None).await;
+        assert_eq!(me["data"]["phone"], "+5514988887777");
+        assert_eq!(me["data"]["phone_proven"], false);
+
+        let sent_before = api.sent_with("login_code").await.len();
+        let (known, _, known_body) = api
+            .call(
+                "POST",
+                "/auth/codes",
+                None,
+                None,
+                Some(json!({ "contact": "(14) 98888-7777" })),
+            )
+            .await;
+        let (unknown, _, unknown_body) = api
+            .call(
+                "POST",
+                "/auth/codes",
+                None,
+                None,
+                Some(json!({ "contact": "(14) 91111-2222" })),
+            )
+            .await;
+        assert_eq!(known, StatusCode::ACCEPTED, "{known_body}");
+        assert_eq!(unknown, StatusCode::ACCEPTED);
+        assert_eq!(known_body, unknown_body);
+        assert_eq!(api.sent_with("login_code").await.len(), sent_before);
+        let (status, _, refused) = api
+            .call(
+                "POST",
+                "/auth/sessions",
+                None,
+                None,
+                Some(json!({ "contact": "(14) 98888-7777", "code": "123456" })),
+            )
+            .await;
+        let (unknown_status, _, unknown_refused) = api
+            .call(
+                "POST",
+                "/auth/sessions",
+                None,
+                None,
+                Some(json!({ "contact": "(14) 91111-2222", "code": "123456" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(status, unknown_status);
+        assert_eq!(refused, unknown_refused);
+        assert_eq!(refused["error"]["code"], "invalid_code");
+
+        sqlx::query("UPDATE auth.login_codes SET created_at = created_at - interval '5 minutes'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let (status, _, _) = api
+            .call(
+                "POST",
+                "/auth/codes",
+                None,
+                None,
+                Some(json!({ "contact": "maria@example.com" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(api.sent_with("login_code").await.len(), sent_before + 1);
+
+        let (status, _, taken) = api
+            .call(
+                "POST",
+                "/users",
+                None,
+                None,
+                Some(sign_up(
+                    "Pedro",
+                    "pedro@example.com",
+                    "(14) 98888-7777",
+                    "529.982.247-25",
+                )),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{taken}");
+        assert_eq!(taken["error"]["code"], "phone_in_use");
+
+        let pending = ask_contact_change(&api, &token, json!({ "phone": "(14) 98888-7777" })).await;
+        assert_eq!(pending["data"]["channel"], "whatsapp");
+        let sent = api.sent_with("contact_change_code").await;
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].destination, "+5514988887777");
+        let (status, answer) = confirm_contact_change(
+            &api,
+            &token,
+            json!({ "phone": "(14) 98888-7777", "code": code_in(&sent[0]) }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        api.dispatcher.deliver_pending().await;
+        let (_, _, me) = api.call("GET", "/me", Some(&token), None, None).await;
+        assert_eq!(me["data"]["phone_proven"], true);
+
+        sqlx::query("UPDATE auth.login_codes SET created_at = created_at - interval '5 minutes'")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let (status, _, _) = api
+            .call(
+                "POST",
+                "/auth/codes",
+                None,
+                None,
+                Some(json!({ "contact": "(14) 98888-7777" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let sent = api.sent_with("login_code").await;
+        let last = sent.last().unwrap();
+        assert_eq!(last.destination, "+5514988887777");
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/auth/sessions",
+                None,
+                None,
+                Some(json!({ "contact": "(14) 98888-7777", "code": code_in(last) })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    #[sqlx::test]
     async fn ac8_only_the_code_of_the_last_request_works(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;

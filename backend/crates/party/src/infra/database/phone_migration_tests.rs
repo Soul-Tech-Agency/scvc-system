@@ -270,3 +270,59 @@ async fn without_the_audit_the_fill_keeps_only_the_phones_with_no_proven_email(p
         Some(at(CONFIRMED))
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_fill_runs_again_without_changes_and_its_down_leaves_the_data_and_the_column(
+    pool: PgPool,
+) {
+    migrate_before_fill(&pool, true).await;
+    let by_whatsapp = user(
+        &pool,
+        Some("jose@example.com"),
+        true,
+        "+5514922222222",
+        true,
+    )
+    .await;
+    sign_up_try(&pool, by_whatsapp, "whatsapp", "+5514922222222").await;
+    let by_email = user(&pool, Some("ana@example.com"), true, "+5514911111111", true).await;
+    let ids = [by_whatsapp, by_email];
+    sqlx::migrate!().run(&pool).await.unwrap();
+    let filled = all(&pool, &ids).await;
+
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/20261028000100_fill_user_phone_proven_at.up.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(all(&pool, &ids).await, filled);
+
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/20261028000100_fill_user_phone_proven_at.down.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(all(&pool, &ids).await, filled);
+
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/20261028000000_add_user_phone_proof.down.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/20261028000000_add_user_phone_proof.up.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/20261028000100_fill_user_phone_proven_at.up.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(all(&pool, &ids).await, filled);
+}
