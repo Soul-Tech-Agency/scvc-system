@@ -20,6 +20,7 @@ import { useActiveCompany } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
 import { isApiError } from "@/lib/api/api-error";
 import type { AssistantConnection, AssistantConnectionView } from "@/lib/assistant-connections";
+import { APP_NAME } from "@/lib/brand";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatDate, formatDateTime, formatTime, toCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -107,7 +108,7 @@ function Connections({ view, isOwner }: { view: AssistantConnectionView; isOwner
     ...connection,
     own: connection.user_id === myId,
     memberName: names.data?.get(connection.user_id) ?? null,
-  }));
+  })).sort((a, b) => (b.last_used_at ?? "").localeCompare(a.last_used_at ?? ""));
 
   const askRevoke = (row: Row) => {
     const ids = rows?.map((item) => item.id) ?? [];
@@ -159,7 +160,7 @@ function Connections({ view, isOwner }: { view: AssistantConnectionView; isOwner
     ? "Nenhum assistente conectado."
     : companyView
       ? "Nenhum membro conectou um assistente nesta companhia."
-      : "Para conectar, abra o Claude, adicione o Marco e escolha esta companhia.";
+      : `Para conectar, abra o Claude, adicione o ${APP_NAME} e escolha esta companhia.`;
 
   const title = target && !target.own ? `Revogar o assistente de ${target.memberName ?? "membro"}?` : "Revogar o assistente?";
   const description = target

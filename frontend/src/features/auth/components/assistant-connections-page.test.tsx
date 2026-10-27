@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { AssistantConnection } from "@/lib/assistant-connections";
+import { APP_NAME } from "@/lib/brand";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { aCompany, aMember, aUser, errorBody, pageOf } from "@/test/factories";
@@ -123,6 +124,23 @@ describe("AssistantConnectionsPage", { timeout: 20_000 }, () => {
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
+  it("lists the last used first and the never used last", async () => {
+    const older = aConnection({ id: "01960000-0000-7000-8000-0000000000e3", last_used_at: "2026-10-18T09:00:00Z" });
+    serve({ company: [beto, older, mine] });
+    renderPage({ search: "?ver=companhia" });
+    const table = await screen.findByRole("table", { name: "Assistentes conectados à companhia" });
+    await within(table).findByText("Beto Lima");
+    const lastUsed = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell").at(-2)?.textContent);
+    expect(lastUsed).toEqual([
+      expect.stringContaining("20/10/2026 08:12"),
+      expect.stringContaining("18/10/2026 06:00"),
+      "Nunca usado",
+    ]);
+  });
+
   it("revokes after confirming, toasts, and drops the row", async () => {
     const success = vi.spyOn(notify, "success").mockReturnValue("t");
     const { removed } = serve();
@@ -176,7 +194,7 @@ describe("AssistantConnectionsPage", { timeout: 20_000 }, () => {
     renderPage({ membership: restrictedTo() });
     expect(await screen.findByText("Nenhum assistente conectado")).toBeInTheDocument();
     expect(
-      screen.getByText("Para conectar, abra o Claude, adicione o Marco e escolha esta companhia."),
+      screen.getByText(`Para conectar, abra o Claude, adicione o ${APP_NAME} e escolha esta companhia.`),
     ).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
   });

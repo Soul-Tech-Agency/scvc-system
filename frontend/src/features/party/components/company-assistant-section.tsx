@@ -49,10 +49,12 @@ function EnableDialog({
   company,
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   company: Company;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus: (event: Event) => void;
 }) {
   const update = useUpdateCompanyAssistant(company.id);
   const checkboxId = useId();
@@ -99,6 +101,7 @@ function EnableDialog({
           event.preventDefault();
           checkbox.current?.focus();
         }}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
           <DialogTitle>Ativar o assistente de IA?</DialogTitle>
@@ -177,6 +180,7 @@ export function CompanyAssistantSection({ company, isOwner }: { company: Company
   const count = connections.data?.meta.total ?? 0;
   const [enabling, setEnabling] = useState(false);
   const [disabling, setDisabling] = useState(false);
+  const toggle = useRef<HTMLDivElement>(null);
 
   return (
     <section aria-labelledby="assistente" className="flex flex-col gap-4">
@@ -218,7 +222,7 @@ export function CompanyAssistantSection({ company, isOwner }: { company: Company
         {isOwner ? null : <p className="text-muted-foreground">Só o dono pode ativar ou desativar.</p>}
       </div>
       {isOwner ? (
-        <div className="flex justify-end">
+        <div ref={toggle} className="flex justify-end">
           {enabled ? (
             <Button
               type="button"
@@ -237,7 +241,15 @@ export function CompanyAssistantSection({ company, isOwner }: { company: Company
       ) : null}
       {isOwner ? (
         <>
-          <EnableDialog company={company} open={enabling} onOpenChange={setEnabling} />
+          <EnableDialog
+            company={company}
+            open={enabling}
+            onOpenChange={setEnabling}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              toggle.current?.querySelector("button")?.focus();
+            }}
+          />
           <ConfirmDialog
             open={disabling}
             onOpenChange={setDisabling}

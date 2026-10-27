@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -45,8 +46,18 @@ function serve(connections: AssistantConnection[] = [connection, { ...connection
   return { bodies, companyHeaders };
 }
 
+function SectionFromCache({ initial, isOwner }: { initial: Company; isOwner: boolean }) {
+  const { data } = useQuery({
+    queryKey: companyKeys.detail(initial.id),
+    queryFn: () => initial,
+    initialData: initial,
+    staleTime: Infinity,
+  });
+  return <CompanyAssistantSection company={data} isOwner={isOwner} />;
+}
+
 function renderSection(company: Company, isOwner = true) {
-  return renderWithProviders(<CompanyAssistantSection company={company} isOwner={isOwner} />);
+  return renderWithProviders(<SectionFromCache initial={company} isOwner={isOwner} />);
 }
 
 describe("connected counts", () => {
@@ -84,6 +95,7 @@ describe("CompanyAssistantSection", { timeout: 20_000 }, () => {
     expect(companyHeaders).toEqual([aCompany().id]);
     expect(queryClient.getQueryData<Company>(companyKeys.detail(aCompany().id))?.assistant_enabled).toBe(true);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Desativar o assistente" })).toHaveFocus());
     success.mockRestore();
   });
 
