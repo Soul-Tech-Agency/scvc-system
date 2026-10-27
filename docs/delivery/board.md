@@ -59,7 +59,7 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 
 | Follow-up: planting-dialog.tsx:360 Skeleton <div> inside DialogDescription <p> (invalid nesting warning) | frontend farming | idea | — | — | farming |
 
-| #46 slices 4-6 (unproven phone, other uses of unproven e-mail/phone): specified 3aa6a9bf, designed 72ac9371 | backend-dev party/auth/notification, then frontend party | ready (after the server move); slice 4 migration needs user approval | — | — | party, auth, notification |
+| #46 slices 4-6 backend (unproven phone, other uses of unproven e-mail/phone) | QA Prumo, Code Reviewer Lupa, QA [Security] Vigia; PO Sulco docs | implemented `build/unproven-phone` @ 2967c8c (fill migration approved by the user, committed unchanged) | — | — | party, auth, notification |
 
 
 | Follow-up: harvested_on (and other date filters) without a lower bound: a year outside Postgres DATE range may answer 500 (security H-1, hypothesis, low) | — | idea | — | — | backend farming + shared_kernel date rule |
@@ -67,3 +67,5 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 | Release checkpoint: Playwright with the real backend + 360 px check for the barter screens (no barter e2e spec yet) | DevOps / QA [Integration & E2E] | idea | — | — | before publishing |
 | Follow-up: ~1000 other Utc::now() calls not truncated to µs (only entity constructors covered by tests use shared_kernel::now()); add a backend rule "stored and compared timestamps use shared_kernel::now()" and sweep (Code Reviewer LOW 1 on 6c08d61) | — | idea | — | — | backend Integration |
 | Frontend: partner-form-fields/partner-form tests time out in the full run under load (58/58 pass alone, load only; no defect) | — | idea | — | — | run the full suite with --testTimeout=60000 on this server, or a per-file timeout |
+| EasyPanel deploy template (Dockerfiles, deploy/docker-compose.yml, docs/deploy/easypanel.md) | QA [Security] Vigia | implemented (ICP-Brasil roots v5-v13 verified through ITI SHA-512; RustFS storage; MinIO removed); images never built here | `build/deploy` @ 0158202 | — | security review, then the user builds on EasyPanel |
+| Deploy follow-ups: restricted RustFS key for the API (L-1, right after the first deploy); app DB role without SUPERUSER (L-2); pin base images by digest (L-4); ICP-Brasil root renewal (v5 2029-03-02) | — | idea | — | — | DevOps / SRE |

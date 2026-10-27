@@ -1,0 +1,8 @@
+# 2026-10-27 — Production deploy template for EasyPanel
+
+- Scope: Dockerfiles (backend api and mcp, non-root, multi-stage; frontend Next.js standalone), deploy/docker-compose.yml (Postgres 16 not public, api, mcp, web, RustFS 1.0.1 behind its own https domain with the console off), deploy/env.example, docs/deploy/easypanel.md (pt-BR guide: Resend through SMTP, Evolution API, domains, first boot, backups, read-only console, update, migration to Cloudflare R2), ICP-Brasil root certificates v5, v10, v11, v12, v13 (the API refuses to start in production without them). User decisions: providers Resend + Evolution API; storage RustFS now, Cloudflare R2 later; APP_NAME "SCVC Sistemas".
+- Revision: build/deploy a1992a7, 43b1a03, 0158202, plus the guide fixes after the security review.
+- Gates: QA [Security] approved 0158202 (0 critical/high/medium, 5 low, 4 info), ICP-Brasil roots re-downloaded independently and byte-identical, ITI SHA-512 of the ZIPs checked. No code change in the application.
+- Not verified: no image was built here (no Docker on this server); RustFS, Traefik and EasyPanel behavior come from their docs. The first build on EasyPanel is the test.
+- PROVISÓRIA: ITI publishes only the SHA-512 of the ZIPs on the same host, so the roots' authenticity rests on the authenticated TLS chain plus that hash; MinIO dropped (archived project).
+- Follow-ups: a restricted RustFS key for the API right after the first deploy (L-1); an application database role without SUPERUSER, migrations with another role (L-2); pin base images by digest after the first good build (L-4); renew ICP-Brasil roots (v5 expires 2029-03-02).
