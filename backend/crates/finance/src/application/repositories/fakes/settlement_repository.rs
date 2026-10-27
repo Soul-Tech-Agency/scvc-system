@@ -6,6 +6,7 @@ use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::settlement_repository::{
     SettlementFilter, SettlementRepository,
 };
+use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::Settlement;
 
 #[async_trait]
@@ -42,7 +43,7 @@ impl SettlementRepository for FakeFinance {
                 filter.title_id.is_none_or(|id| settlement.title_id() == id)
                     && filter
                         .account_id
-                        .is_none_or(|id| settlement.account_id() == id)
+                        .is_none_or(|id| settlement.account_id() == Some(id))
                     && filter.period.contains(settlement.settled_on())
             })
             .cloned()
@@ -81,5 +82,84 @@ impl SettlementRepository for FakeFinance {
             )
         });
         Ok(settlements)
+    }
+
+    async fn of_offset(
+        &self,
+        company_id: Uuid,
+        offset_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError> {
+        Ok(self
+            .state()
+            .settlements
+            .iter()
+            .filter(|settlement| {
+                settlement.company_id() == company_id
+                    && settlement.offset_id() == Some(offset_id)
+                    && !settlement.is_removed()
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
+        Ok(self
+            .state()
+            .offsets
+            .iter()
+            .find(|offset| {
+                offset.company_id() == company_id && offset.id() == id && !offset.is_removed()
+            })
+            .cloned())
+    }
+
+    async fn offsets(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Offset>, RepositoryError> {
+        Ok(self
+            .state()
+            .offsets
+            .iter()
+            .filter(|offset| offset.company_id() == company_id && ids.contains(&offset.id()))
+            .cloned()
+            .collect())
+    }
+
+    async fn offsets_of_contract(
+        &self,
+        company_id: Uuid,
+        contract_id: Uuid,
+    ) -> Result<Vec<Offset>, RepositoryError> {
+        Ok(self
+            .state()
+            .offsets
+            .iter()
+            .filter(|offset| {
+                offset.company_id() == company_id
+                    && offset.contract_id() == contract_id
+                    && !offset.is_removed()
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn offsets_of_sale(
+        &self,
+        company_id: Uuid,
+        sale_id: Uuid,
+    ) -> Result<Vec<Offset>, RepositoryError> {
+        Ok(self
+            .state()
+            .offsets
+            .iter()
+            .filter(|offset| {
+                offset.company_id() == company_id
+                    && offset.sale_id() == sale_id
+                    && !offset.is_removed()
+            })
+            .cloned()
+            .collect())
     }
 }

@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::settlement_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::barter::reverse_offset;
 use crate::enterprise::entities::settlement::Settlement;
 
 pub struct RemoveSettlementRequest {
@@ -38,6 +39,17 @@ impl RemoveSettlementUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
+        if let Some(offset_id) = stored.offset_id() {
+            let mut changes = Changes::default();
+            let titles = reverse_offset(&self.repositories, actor, offset_id, &mut changes).await?;
+            changes
+                .titles
+                .extend(titles.into_iter().map(Stored::Changed));
+            let mut settlement = stored;
+            settlement.remove();
+            self.repositories.unit_of_work.commit(changes).await?;
+            return Ok(RemoveSettlementResponse { data: settlement });
+        }
         let mut title = self
             .repositories
             .titles

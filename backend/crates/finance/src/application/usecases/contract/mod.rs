@@ -70,6 +70,7 @@ pub fn contract_json(contract: &Contract) -> serde_json::Value {
         "delivery_until": contract.delivery_until(),
         "notes": contract.notes(),
         "closed_at": contract.closed_at(),
+        "barter_purchase_ids": contract.barter_purchase_ids(),
         "created_at": contract.created_at(),
         "deleted_at": contract.deleted_at(),
     })

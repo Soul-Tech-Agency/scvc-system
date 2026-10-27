@@ -233,6 +233,18 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
             }
         }
     }
+    for change in &changes.contracts {
+        let contract = change.entity();
+        if state.contracts.iter().any(|stored| {
+            stored.id() != contract.id()
+                && stored
+                    .barter_purchase_ids()
+                    .iter()
+                    .any(|id| contract.barter_purchase_ids().contains(id))
+        }) {
+            return Err(conflict("barter_purchases_pkey"));
+        }
+    }
     for change in &changes.links {
         let link = change.entity();
         if state.links.iter().any(|stored| {
@@ -360,6 +372,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.titles.is_empty()
             || !changes.purged_titles.is_empty()
             || !changes.settlements.is_empty()
+            || !changes.offsets.is_empty()
             || !changes.board_prices.is_empty()
             || !changes.deleted_board_prices.is_empty()
             || changes.settings.is_some()
@@ -393,6 +406,7 @@ impl UnitOfWork for FakeFinance {
             titles,
             purged_titles,
             settlements,
+            offsets,
             board_prices,
             deleted_board_prices,
             settings,
@@ -465,6 +479,7 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|purged| purged.id() == stored.id())
         });
+        apply_plain!(state.offsets, offsets);
         apply_plain!(state.settlements, settlements);
         state.board_prices.extend(board_prices);
         state.board_prices.retain(|stored| {

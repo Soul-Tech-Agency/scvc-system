@@ -14,7 +14,9 @@ pub fn settlement_json(settlement: &Settlement) -> serde_json::Value {
         "company_id": settlement.company_id(),
         "title_id": settlement.title_id(),
         "installment_number": settlement.installment_number(),
+        "kind": settlement.kind().as_str(),
         "account_id": settlement.account_id(),
+        "offset_id": settlement.offset_id(),
         "amount": settlement.amount(),
         "interest": settlement.interest(),
         "discount": settlement.discount(),
@@ -25,8 +27,10 @@ pub fn settlement_json(settlement: &Settlement) -> serde_json::Value {
 }
 
 pub fn label_ids<'a>(settlements: impl Iterator<Item = &'a Settlement>) -> LabelIds {
-    LabelIds {
-        accounts: settlements.map(Settlement::account_id).collect(),
-        ..LabelIds::default()
+    let mut ids = LabelIds::default();
+    for settlement in settlements {
+        ids.accounts.extend(settlement.account_id());
+        ids.offsets.extend(settlement.offset_id());
     }
+    ids
 }

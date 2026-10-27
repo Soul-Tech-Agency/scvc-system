@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -29,8 +31,14 @@ impl InputPurchaseRepository for FakeFinance {
         filter: &InputPurchaseFilter,
         page: &PageRequest,
     ) -> Result<Page<InputPurchase>, RepositoryError> {
-        let mut purchases: Vec<InputPurchase> = self
-            .state()
+        let state = self.state();
+        let in_barter = |id: Uuid| {
+            state
+                .contracts
+                .iter()
+                .any(|contract| contract.barter_purchase_ids().contains(&id))
+        };
+        let mut purchases: Vec<InputPurchase> = state
             .input_purchases
             .iter()
             .filter(|purchase| purchase.company_id() == company_id)
@@ -45,6 +53,9 @@ impl InputPurchaseRepository for FakeFinance {
                         .status
                         .is_none_or(|status| purchase.status() == status)
                     && filter.period.contains(purchase.purchased_on())
+                    && filter
+                        .in_barter
+                        .is_none_or(|wanted| in_barter(purchase.id()) == wanted)
             })
             .cloned()
             .collect();
@@ -55,6 +66,27 @@ impl InputPurchaseRepository for FakeFinance {
                 purchase.id(),
             ))
         });
+        drop(state);
         Ok(paginate(purchases, page))
+    }
+
+    async fn barter_contracts(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Uuid>, RepositoryError> {
+        Ok(self
+            .state()
+            .contracts
+            .iter()
+            .filter(|contract| contract.company_id() == company_id)
+            .flat_map(|contract| {
+                contract
+                    .barter_purchase_ids()
+                    .iter()
+                    .filter(|id| ids.contains(id))
+                    .map(move |id| (*id, contract.id()))
+            })
+            .collect())
     }
 }

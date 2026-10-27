@@ -12,6 +12,7 @@ pub struct GetInputPurchaseRequest {
 pub struct GetInputPurchaseResponse {
     pub data: InputPurchase,
     pub labels: Labels,
+    pub barter_contract_id: Option<Uuid>,
 }
 
 pub struct GetInputPurchaseUseCase {
@@ -48,7 +49,14 @@ impl GetInputPurchaseUseCase {
         )
         .await?;
 
+        let barter_contract_id = self
+            .repositories
+            .input_purchases
+            .barter_contracts(actor.company_id(), &[purchase.id()])
+            .await?
+            .remove(&purchase.id());
         Ok(GetInputPurchaseResponse {
+            barter_contract_id,
             data: purchase,
             labels,
         })

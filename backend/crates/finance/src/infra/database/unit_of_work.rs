@@ -26,6 +26,7 @@ use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::Sale;
@@ -456,8 +457,8 @@ async fn write_settlement(
             sqlx::query(
                 "INSERT INTO finance.settlements
                    (id, company_id, title_id, installment_number, account_id, amount, interest,
-                    discount, settled_on, created_at, deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                    discount, settled_on, created_at, deleted_at, kind, offset_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             )
             .bind(settlement.id())
             .bind(settlement.company_id())
@@ -470,6 +471,8 @@ async fn write_settlement(
             .bind(settlement.settled_on())
             .bind(settlement.created_at())
             .bind(settlement.deleted_at())
+            .bind(settlement.kind().as_str())
+            .bind(settlement.offset_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -485,6 +488,85 @@ async fn write_settlement(
             .await?;
             expect_one(updated.rows_affected(), "settlements")?;
         }
+    }
+    Ok(())
+}
+
+async fn write_offset(
+    conn: &mut PgConnection,
+    change: &Stored<Offset>,
+) -> Result<(), RepositoryError> {
+    match change {
+        Stored::New(offset) => {
+            sqlx::query(
+                "INSERT INTO finance.offsets
+                   (id, company_id, contract_id, sale_id, amount, settled_on, created_at,
+                    deleted_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            )
+            .bind(offset.id())
+            .bind(offset.company_id())
+            .bind(offset.contract_id())
+            .bind(offset.sale_id())
+            .bind(offset.amount())
+            .bind(offset.settled_on())
+            .bind(offset.created_at())
+            .bind(offset.deleted_at())
+            .execute(&mut *conn)
+            .await
+            .map_err(write_error)?;
+        }
+        Stored::Changed(offset) => {
+            let updated = sqlx::query(
+                "UPDATE finance.offsets SET deleted_at = $3
+                 WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(offset.id())
+            .bind(offset.company_id())
+            .bind(offset.deleted_at())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "offsets")?;
+        }
+    }
+    Ok(())
+}
+
+async fn write_barter(conn: &mut PgConnection, contract: &Contract) -> Result<(), RepositoryError> {
+    let ids = contract.barter_purchase_ids();
+    sqlx::query(
+        "DELETE FROM finance.barter_purchases
+         WHERE contract_id = $1 AND company_id = $2 AND input_purchase_id <> ALL($3)",
+    )
+    .bind(contract.id())
+    .bind(contract.company_id())
+    .bind(ids)
+    .execute(&mut *conn)
+    .await?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO finance.barter_purchases (input_purchase_id, company_id, contract_id, created_at)
+         SELECT id, $2, $3, now() FROM unnest($1::uuid[]) AS id
+         ON CONFLICT (input_purchase_id) DO NOTHING",
+    )
+    .bind(ids)
+    .bind(contract.company_id())
+    .bind(contract.id())
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    let linked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.barter_purchases
+         WHERE contract_id = $1 AND input_purchase_id = ANY($2)",
+    )
+    .bind(contract.id())
+    .bind(ids)
+    .fetch_one(&mut *conn)
+    .await?;
+    if usize::try_from(linked).ok() != Some(ids.len()) {
+        return Err(conflict("barter_purchases_pkey"));
     }
     Ok(())
 }
@@ -644,7 +726,7 @@ async fn write_contract(
             expect_one(updated.rows_affected(), "contracts")?;
         }
     }
-    Ok(())
+    write_barter(conn, change.entity()).await
 }
 
 async fn claim_suggested_number(
@@ -1686,6 +1768,9 @@ impl UnitOfWork for PgUnitOfWork {
         apply_months(&mut tx, &changes.monthly_withholdings).await?;
         for title in &changes.purged_titles {
             purge_title(&mut tx, title).await?;
+        }
+        for change in &changes.offsets {
+            write_offset(&mut tx, change).await?;
         }
         for change in &changes.settlements {
             write_settlement(&mut tx, change).await?;

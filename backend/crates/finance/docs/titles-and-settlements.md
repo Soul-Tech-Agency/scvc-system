@@ -59,7 +59,7 @@ Each settlement creates one transaction, with origin `Settlement`: `In` for a re
 
 An **offset** (compensação) of a barter settles a receivable and a payable of the same partner together, for the same amount, with no account and no account movement; reversing one reverses the other (see Barter in `docs/contracts.md`).
 
-**Technical design of the offset** (accepted in `docs/adr/0003-barter-offset.md` at the repository root, not built):
+**Technical design of the offset** (accepted in `docs/adr/0003-barter-offset.md` at the repository root, built):
 
 - A settlement has a `kind` (`SettlementKind`): `Payment { account_id }`, every settlement above, or `Offset { offset_id }`: no account, `interest` and `discount` 0, no transaction, no `account.check_date`. `Title::settle` and `unsettle` are the same for both, so `has_settlements()` and every guard on it see offsets.
 - `Offset` (aggregate): `id`, `company_id`, `contract_id`, `sale_id`, `amount`, `settled_on` (the sale's date), its settlements (one on the sale's receivable, one or more on the payables' installments, each side summing `amount`), `created_at`, `deleted_at`. `Offset::plan` (pure) takes `min(receivable open, barter left, payables open)`, the payables' installments oldest `due_on` first.
@@ -111,5 +111,5 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 |---|---|
 | `finance.titles` | titles; with `version`; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set and the title isn't removed (an operation's removed title doesn't block a new one) |
 | `finance.installments` | installments; primary key `(title_id, number)` |
-| `finance.settlements` | settlements; for the barter (ADR 0003, additive, not built): `kind` (`payment` default / `offset`), `offset_id` (references `finance.offsets`), `account_id` nullable, and a `CHECK` tying `account_id` to `payment` and `offset_id`, zero interest and discount to `offset` |
-| `finance.offsets` | a barter's offsets (ADR 0003, not built); index `(contract_id) WHERE deleted_at IS NULL` and on `sale_id` |
+| `finance.settlements` | settlements; for the barter (ADR 0003, additive): `kind` (`payment` default / `offset`), `offset_id` (references `finance.offsets`), `account_id` nullable, and a `CHECK` tying `account_id` to `payment` and `offset_id`, zero interest and discount to `offset` |
+| `finance.offsets` | a barter's offsets (ADR 0003); index `(contract_id) WHERE deleted_at IS NULL` and on `sale_id` |

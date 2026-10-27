@@ -1,4 +1,5 @@
 pub mod account;
+pub mod barter;
 pub mod board_price;
 pub mod brokerage;
 pub mod category;
@@ -75,6 +76,7 @@ use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
+use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -341,6 +343,7 @@ pub struct Labels {
     origin_statuses: HashMap<Uuid, String>,
     commissions: HashMap<Uuid, Commission>,
     plantings: HashMap<Uuid, PlantingInfo>,
+    offsets: HashMap<Uuid, Offset>,
 }
 
 impl Labels {
@@ -397,6 +400,10 @@ impl Labels {
     pub fn commission_of(&self, delivery_id: Uuid) -> Option<&Commission> {
         self.commissions.get(&delivery_id)
     }
+
+    pub fn offset(&self, id: Uuid) -> Option<&Offset> {
+        self.offsets.get(&id)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -414,6 +421,7 @@ pub struct LabelIds {
     pub origin_statuses: Vec<TitleOrigin>,
     pub commissions: Vec<Uuid>,
     pub plantings: Vec<Uuid>,
+    pub offsets: Vec<Uuid>,
 }
 
 fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
@@ -562,6 +570,16 @@ pub async fn load_labels(
             if let Some(delivery_id) = commission.origin().id() {
                 labels.commissions.insert(delivery_id, commission);
             }
+        }
+    }
+    let offset_ids = unique(ids.offsets);
+    if !offset_ids.is_empty() {
+        for offset in repositories
+            .settlements
+            .offsets(company_id, &offset_ids)
+            .await?
+        {
+            labels.offsets.insert(offset.id(), offset);
         }
     }
     Ok(labels)

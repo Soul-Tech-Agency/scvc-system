@@ -78,6 +78,65 @@ pub struct RegisterContractBody {
     notes: Option<String>,
     brokerage: Option<BrokerageBody>,
     quality_items: Option<Vec<QualityItemBody>>,
+    barter: Option<BarterBody>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BarterBody {
+    input_purchase_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BarterPurchaseData {
+    id: Uuid,
+    #[schema(example = "2025-09-10")]
+    purchased_on: NaiveDate,
+    #[schema(required = true, example = "1234")]
+    invoice_number: Option<String>,
+    #[schema(example = 12_000_000)]
+    total: i64,
+    #[schema(example = 4_800_000)]
+    payable_open_amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BarterData {
+    input_purchases: Vec<BarterPurchaseData>,
+    #[schema(example = 12_000_000)]
+    value: i64,
+    #[schema(example = 60_000_000)]
+    quantity: i64,
+    #[schema(example = 7_200_000)]
+    offset_value: i64,
+    #[schema(example = 4_800_000)]
+    remaining_value: i64,
+    #[schema(example = 24_000_000)]
+    remaining_quantity: i64,
+}
+
+impl BarterData {
+    fn of(view: &ContractView) -> Option<Self> {
+        let barter = view.barter.as_ref()?;
+        Some(Self {
+            input_purchases: barter
+                .purchases
+                .iter()
+                .map(|item| BarterPurchaseData {
+                    id: item.purchase.id(),
+                    purchased_on: item.purchase.purchased_on(),
+                    invoice_number: item.purchase.invoice_number().map(str::to_string),
+                    total: item.purchase.total(),
+                    payable_open_amount: item.payable_open_amount,
+                })
+                .collect(),
+            value: barter.value,
+            quantity: barter.quantity,
+            offset_value: barter.offset_value,
+            remaining_value: barter.remaining_value,
+            remaining_quantity: barter.remaining_quantity,
+        })
+    }
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -111,6 +170,9 @@ pub struct UpdateContractBody {
     #[schema(value_type = Option<BrokerageBody>)]
     brokerage: Option<Option<BrokerageBody>>,
     quality_items: Option<Vec<QualityItemBody>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<BarterBody>)]
+    barter: Option<Option<BarterBody>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -222,6 +284,8 @@ pub struct ContractData {
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
     quality_items: Vec<QualityItemData>,
+    #[schema(required = true)]
+    barter: Option<BarterData>,
 }
 
 impl ContractData {
@@ -273,6 +337,7 @@ impl ContractData {
             created_at: contract.created_at(),
             deleted_at: contract.deleted_at(),
             quality_items: QualityItemData::list(&view.quality_items),
+            barter: BarterData::of(view),
         }
     }
 }
@@ -377,6 +442,7 @@ pub async fn register(
                     notes: body.notes,
                     brokerage: body.brokerage.map(BrokerageBody::input),
                     quality_items: body.quality_items.map(item_inputs),
+                    barter_purchase_ids: body.barter.map(|barter| barter.input_purchase_ids),
                 },
             )
             .await?;
@@ -546,6 +612,9 @@ pub async fn update(
                     None => BrokeragePatch::Remove,
                 }),
                 quality_items: body.quality_items.map(item_inputs),
+                barter_purchase_ids: body
+                    .barter
+                    .map(|barter| barter.map_or_else(Vec::new, |barter| barter.input_purchase_ids)),
             },
         )
         .await?;

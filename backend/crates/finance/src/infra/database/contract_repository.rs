@@ -21,7 +21,10 @@ macro_rules! select_contracts {
         "SELECT id, company_id, kind, number, partner_id, product_id, harvest_id, quantity,
                 pricing, price_per_sack, premium, payment_modality, payment_term_days,
                 payment_due_on, delivery_from, delivery_until, notes, closed_at, version,
-                created_at, deleted_at
+                created_at, deleted_at,
+                ARRAY(SELECT b.input_purchase_id FROM finance.barter_purchases b
+                      WHERE b.contract_id = finance.contracts.id
+                      ORDER BY b.input_purchase_id) AS barter_purchase_ids
          FROM finance.contracts"
     };
 }
@@ -87,6 +90,7 @@ struct ContractRow {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    barter_purchase_ids: Vec<Uuid>,
 }
 
 impl ContractRow {
@@ -112,6 +116,7 @@ impl ContractRow {
             delivery_until: self.delivery_until,
             notes: self.notes,
             closed_at: self.closed_at,
+            barter_purchase_ids: self.barter_purchase_ids,
             version: self.version,
             created_at: self.created_at,
             deleted_at: self.deleted_at,

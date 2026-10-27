@@ -2,6 +2,7 @@ use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::entities::offset::barter_quantity;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
@@ -136,6 +137,7 @@ pub struct Contract {
     delivery_until: NaiveDate,
     notes: Option<String>,
     closed_at: Option<DateTime<Utc>>,
+    barter_purchase_ids: Vec<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -175,6 +177,7 @@ pub struct ContractRecord {
     pub delivery_until: NaiveDate,
     pub notes: Option<String>,
     pub closed_at: Option<DateTime<Utc>>,
+    pub barter_purchase_ids: Vec<Uuid>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
@@ -206,6 +209,26 @@ fn check_premium(
         ));
     }
     Ok(None)
+}
+
+fn check_barter(
+    kind: ContractKind,
+    pricing: Pricing,
+    barter_purchase_ids: &[Uuid],
+) -> Result<(), DomainError> {
+    if barter_purchase_ids.is_empty() {
+        return Ok(());
+    }
+    if kind != ContractKind::Sale {
+        return Err(invalid("barter", "A troca só vale para contrato de venda."));
+    }
+    if pricing.is_to_be_fixed() {
+        return Err(invalid(
+            "pricing",
+            "A troca precisa de preço fixo no contrato.",
+        ));
+    }
+    Ok(())
 }
 
 fn check_delivery(from: NaiveDate, until: NaiveDate) -> Result<(), DomainError> {
@@ -245,6 +268,7 @@ impl Contract {
             delivery_until: terms.delivery_until,
             notes: NOTES.optional(terms.notes)?,
             closed_at: None,
+            barter_purchase_ids: Vec::new(),
             version: 0,
             created_at: Utc::now(),
             deleted_at: None,
@@ -261,6 +285,7 @@ impl Contract {
             record.pricing,
         )?;
         check_delivery(record.delivery_from, record.delivery_until)?;
+        check_barter(record.kind, record.pricing, &record.barter_purchase_ids)?;
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -281,6 +306,7 @@ impl Contract {
             delivery_until: record.delivery_until,
             notes: NOTES.optional(record.notes.as_deref())?,
             closed_at: record.closed_at,
+            barter_purchase_ids: record.barter_purchase_ids,
             version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
@@ -425,9 +451,36 @@ impl Contract {
     ) -> Result<(), DomainError> {
         let premium = check_premium(self.kind, pricing, premium)?;
         let payment = PaymentTerms::new(modality, term_days, due_on, pricing)?;
+        check_barter(self.kind, pricing, &self.barter_purchase_ids)?;
         self.pricing = pricing;
         self.premium = premium;
         self.payment = payment;
+        Ok(())
+    }
+
+    pub fn barter_purchase_ids(&self) -> &[Uuid] {
+        &self.barter_purchase_ids
+    }
+
+    pub fn set_barter(&mut self, mut ids: Vec<Uuid>) -> Result<(), DomainError> {
+        ids.sort();
+        ids.dedup();
+        check_barter(self.kind, self.pricing, &ids)?;
+        self.barter_purchase_ids = ids;
+        Ok(())
+    }
+
+    pub fn barter_quantity(&self, value: i64) -> Result<i64, DomainError> {
+        barter_quantity(value, self.pricing.price_per_sack().unwrap_or(0))
+    }
+
+    pub fn check_barter_quantity(&self, value: i64) -> Result<(), DomainError> {
+        if self.barter_quantity(value)? > self.quantity {
+            return Err(invalid(
+                "barter",
+                "A troca passa da quantidade do contrato.",
+            ));
+        }
         Ok(())
     }
 
@@ -670,6 +723,7 @@ mod tests {
             delivery_until: date("2026-04-30"),
             notes: None,
             closed_at: None,
+            barter_purchase_ids: Vec::new(),
             version: 0,
             created_at: moment.parse().unwrap(),
             deleted_at: None,
@@ -743,6 +797,96 @@ mod tests {
                 code: "contract_closed",
                 ..
             })
+        ));
+    }
+
+    #[test]
+    fn only_a_fixed_sale_contract_takes_a_barter_part() {
+        let ids = vec![Uuid::now_v7()];
+        let mut sale = Contract::new(
+            Uuid::now_v7(),
+            terms(
+                ContractKind::Sale,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+        )
+        .unwrap();
+        sale.set_barter(vec![ids[0], ids[0]]).unwrap();
+        assert_eq!(sale.barter_purchase_ids(), ids.as_slice());
+        assert_eq!(
+            sale.set_terms(
+                Pricing::ToBeFixed,
+                None,
+                PaymentModality::OnDelivery,
+                None,
+                None
+            )
+            .map_err(|error| match error {
+                DomainError::Invalid { field, .. } => field,
+                _ => "other",
+            }),
+            Err("pricing")
+        );
+
+        let mut to_be_fixed = Contract::new(
+            Uuid::now_v7(),
+            terms(
+                ContractKind::Sale,
+                Pricing::ToBeFixed,
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+        )
+        .unwrap();
+        assert!(matches!(
+            to_be_fixed.set_barter(ids.clone()),
+            Err(DomainError::Invalid { field: "pricing", message }) if message == "A troca precisa de preço fixo no contrato."
+        ));
+        assert!(to_be_fixed.set_barter(Vec::new()).is_ok());
+
+        let mut purchase = Contract::new(
+            Uuid::now_v7(),
+            terms(
+                ContractKind::Purchase,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+        )
+        .unwrap();
+        assert!(matches!(
+            purchase.set_barter(ids),
+            Err(DomainError::Invalid {
+                field: "barter",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_barter_worth_more_sacks_than_the_contract_is_refused() {
+        let mut contract = Contract::new(
+            Uuid::now_v7(),
+            terms(
+                ContractKind::Sale,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+        )
+        .unwrap();
+        contract.set_quantity(90_000_000).unwrap();
+
+        assert!(contract.check_barter_quantity(18_000_000).is_ok());
+        assert!(matches!(
+            contract.check_barter_quantity(18_012_000),
+            Err(DomainError::Invalid { field: "barter", message }) if message == "A troca passa da quantidade do contrato."
         ));
     }
 }

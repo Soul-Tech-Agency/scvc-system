@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::NaiveDate;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use uuid::Uuid;
@@ -16,12 +18,14 @@ pub struct ListInputPurchasesRequest {
     pub status: Option<String>,
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
+    pub in_barter: Option<bool>,
 }
 
 pub struct ListInputPurchasesResponse {
     pub data: Vec<InputPurchase>,
     pub meta: PageMeta,
     pub labels: Labels,
+    pub barter_contracts: HashMap<Uuid, Uuid>,
 }
 
 pub struct ListInputPurchasesUseCase {
@@ -49,6 +53,7 @@ impl ListInputPurchasesUseCase {
             product_id: request.product_id,
             status: parse(request.status.as_deref())?,
             period: DatePeriod::new(request.from, request.to)?,
+            in_barter: request.in_barter,
         };
 
         let purchases = self
@@ -64,7 +69,14 @@ impl ListInputPurchasesUseCase {
         )
         .await?;
 
+        let ids: Vec<Uuid> = purchases.items.iter().map(InputPurchase::id).collect();
+        let barter_contracts = self
+            .repositories
+            .input_purchases
+            .barter_contracts(actor.company_id(), &ids)
+            .await?;
         Ok(ListInputPurchasesResponse {
+            barter_contracts,
             meta: PageMeta::new(&page, purchases.total),
             data: purchases.items,
             labels,
@@ -87,6 +99,7 @@ mod tests {
             status: None,
             from: None,
             to: None,
+            in_barter: None,
         }
     }
 

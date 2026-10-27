@@ -15,6 +15,7 @@ use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
@@ -68,6 +69,7 @@ pub struct Changes {
     pub titles: Vec<Stored<Title>>,
     pub purged_titles: Vec<Title>,
     pub settlements: Vec<Stored<Settlement>>,
+    pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
     pub deleted_board_prices: Vec<BoardPrice>,
     pub settings: Option<SettingsChange>,

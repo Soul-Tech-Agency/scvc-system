@@ -43,13 +43,25 @@ pub struct RegisterSettlementBody {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementOffsetData {
+    id: Uuid,
+    contract_id: Uuid,
+    sale_id: Uuid,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct SettlementData {
     id: Uuid,
     title_id: Uuid,
     installment_number: i16,
-    account_id: Uuid,
+    #[schema(example = "payment")]
+    kind: String,
+    #[schema(required = true)]
+    account_id: Option<Uuid>,
     #[schema(required = true, example = "Caixa")]
     account_name: Option<String>,
+    #[schema(required = true)]
+    offset: Option<SettlementOffsetData>,
     amount: i64,
     interest: i64,
     discount: i64,
@@ -66,8 +78,20 @@ impl SettlementData {
             id: settlement.id(),
             title_id: settlement.title_id(),
             installment_number: settlement.installment_number(),
+            kind: settlement.kind().as_str().to_string(),
             account_id: settlement.account_id(),
-            account_name: labels.account(settlement.account_id()).map(str::to_string),
+            account_name: settlement
+                .account_id()
+                .and_then(|id| labels.account(id))
+                .map(str::to_string),
+            offset: settlement
+                .offset_id()
+                .and_then(|id| labels.offset(id))
+                .map(|offset| SettlementOffsetData {
+                    id: offset.id(),
+                    contract_id: offset.contract_id(),
+                    sale_id: offset.sale_id(),
+                }),
             amount: settlement.amount(),
             interest: settlement.interest(),
             discount: settlement.discount(),
@@ -160,7 +184,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(SettlementListQuery),
     responses(
-        (status = 200, description = "The company's settlements not removed, latest first (`settled_on`, `created_at`, then `id`); `from` and `to` are dates on `settled_on`, both included", body = SettlementListBody),
+        (status = 200, description = "The company's settlements not removed, latest first (`settled_on`, `created_at`, then `id`); `from` and `to` are dates on `settled_on`, both included; `kind` is `payment` (with `account_id`) or `offset` (\"Compensado na troca\": no account, `offset` names the barter contract and the sale), and `account_id` never finds an offset", body = SettlementListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:read` (`forbidden`)", body = ErrorBody),
@@ -233,7 +257,7 @@ pub async fn get(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The settlement's id")),
     responses(
-        (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed", body = SettlementBody),
+        (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it", body = SettlementBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),

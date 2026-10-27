@@ -32,7 +32,9 @@ macro_rules! filter_input_purchases {
               WHERE i.input_purchase_id = p.id AND i.product_id = $3))
             AND ($4::text IS NULL OR p.status = $4)
             AND ($5::date IS NULL OR p.purchased_on >= $5)
-            AND ($6::date IS NULL OR p.purchased_on <= $6)"
+            AND ($6::date IS NULL OR p.purchased_on <= $6)
+            AND ($7::boolean IS NULL OR EXISTS (
+              SELECT 1 FROM finance.barter_purchases b WHERE b.input_purchase_id = p.id) = $7)"
     };
 }
 
@@ -130,7 +132,7 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         let rows = sqlx::query_as::<_, InputPurchaseRow>(concat!(
             select_input_purchases!(),
             filter_input_purchases!(),
-            " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC LIMIT $7 OFFSET $8"
+            " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC LIMIT $8 OFFSET $9"
         ))
         .bind(company_id)
         .bind(filter.supplier_id)
@@ -138,6 +140,7 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         .bind(status)
         .bind(filter.period.from())
         .bind(filter.period.to())
+        .bind(filter.in_barter)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&mut *conn)
@@ -152,9 +155,26 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         .bind(status)
         .bind(filter.period.from())
         .bind(filter.period.to())
+        .bind(filter.in_barter)
         .fetch_one(&mut *conn)
         .await?;
         let items = assemble(&mut conn, rows).await?;
         Ok(Page { items, total })
+    }
+
+    async fn barter_contracts(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Uuid>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT input_purchase_id, contract_id FROM finance.barter_purchases
+             WHERE company_id = $1 AND input_purchase_id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
     }
 }

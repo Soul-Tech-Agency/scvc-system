@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::NaiveDate;
-use shared_kernel::{DomainError, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{Repositories, rule};
+use super::{Repositories, barter, rule};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
@@ -312,10 +312,11 @@ pub async fn fixation_titles(
 
 pub async fn undo_sale(
     repositories: &Repositories,
-    company_id: Uuid,
+    actor: &Actor,
     mut sale: Sale,
     changes: &mut Changes,
 ) -> Result<Sale, UseCaseError> {
+    let company_id = actor.company_id();
     if sale.is_priced_by_fixations() {
         let titles = fixation_titles(repositories, company_id, &sale).await?;
         match release_fixation_items(&sale, &titles) {
@@ -326,7 +327,14 @@ pub async fn undo_sale(
             None => sale.undo(true),
         }
     } else {
-        let title = title_of(repositories, company_id, TitleOrigin::Sale(sale.id())).await?;
+        let mut title = title_of(repositories, company_id, TitleOrigin::Sale(sale.id())).await?;
+        let mut offset = false;
+        if let Some(title) = title.as_mut() {
+            offset = barter::undo_offsets(repositories, actor, &sale, title, changes).await?;
+        }
+        if offset && let Some(title) = title.as_ref().filter(|title| title.has_settlements()) {
+            changes.titles.push(Stored::Changed(title.clone()));
+        }
         let kept = undo_title(title, changes);
         sale.undo(kept);
     }

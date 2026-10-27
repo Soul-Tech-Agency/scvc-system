@@ -8,12 +8,13 @@ use super::corrupt;
 use crate::application::repositories::traits::settlement_repository::{
     SettlementFilter, SettlementRepository,
 };
+use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::settlement::{Settlement, SettlementRecord};
 
 macro_rules! select_settlements {
     () => {
-        "SELECT id, company_id, title_id, installment_number, account_id, amount, interest,
-                discount, settled_on, created_at, deleted_at
+        "SELECT id, company_id, title_id, installment_number, account_id, offset_id, amount,
+                interest, discount, settled_on, created_at, deleted_at
          FROM finance.settlements"
     };
 }
@@ -34,7 +35,8 @@ struct SettlementRow {
     company_id: Uuid,
     title_id: Uuid,
     installment_number: i16,
-    account_id: Uuid,
+    account_id: Option<Uuid>,
+    offset_id: Option<Uuid>,
     amount: i64,
     interest: i64,
     discount: i64,
@@ -51,9 +53,45 @@ impl SettlementRow {
             title_id: self.title_id,
             installment_number: self.installment_number,
             account_id: self.account_id,
+            offset_id: self.offset_id,
             amount: self.amount,
             interest: self.interest,
             discount: self.discount,
+            settled_on: self.settled_on,
+            created_at: self.created_at,
+            deleted_at: self.deleted_at,
+        })
+        .map_err(corrupt)
+    }
+}
+
+macro_rules! select_offsets {
+    () => {
+        "SELECT id, company_id, contract_id, sale_id, amount, settled_on, created_at, deleted_at
+         FROM finance.offsets"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct OffsetRow {
+    id: Uuid,
+    company_id: Uuid,
+    contract_id: Uuid,
+    sale_id: Uuid,
+    amount: i64,
+    settled_on: NaiveDate,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl OffsetRow {
+    fn into_offset(self) -> Result<Offset, RepositoryError> {
+        Offset::restore(OffsetRecord {
+            id: self.id,
+            company_id: self.company_id,
+            contract_id: self.contract_id,
+            sale_id: self.sale_id,
+            amount: self.amount,
             settled_on: self.settled_on,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
@@ -144,6 +182,94 @@ impl SettlementRepository for PgSettlementRepository {
         .await?
         .into_iter()
         .map(SettlementRow::into_settlement)
+        .collect()
+    }
+
+    async fn of_offset(
+        &self,
+        company_id: Uuid,
+        offset_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError> {
+        sqlx::query_as::<_, SettlementRow>(concat!(
+            select_settlements!(),
+            " WHERE company_id = $1 AND offset_id = $2 AND deleted_at IS NULL
+              ORDER BY created_at, id"
+        ))
+        .bind(company_id)
+        .bind(offset_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(SettlementRow::into_settlement)
+        .collect()
+    }
+
+    async fn offset(&self, company_id: Uuid, id: Uuid) -> Result<Option<Offset>, RepositoryError> {
+        sqlx::query_as::<_, OffsetRow>(concat!(
+            select_offsets!(),
+            " WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL"
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(OffsetRow::into_offset)
+        .transpose()
+    }
+
+    async fn offsets(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Offset>, RepositoryError> {
+        sqlx::query_as::<_, OffsetRow>(concat!(
+            select_offsets!(),
+            " WHERE company_id = $1 AND id = ANY($2)"
+        ))
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(OffsetRow::into_offset)
+        .collect()
+    }
+
+    async fn offsets_of_contract(
+        &self,
+        company_id: Uuid,
+        contract_id: Uuid,
+    ) -> Result<Vec<Offset>, RepositoryError> {
+        sqlx::query_as::<_, OffsetRow>(concat!(
+            select_offsets!(),
+            " WHERE company_id = $1 AND contract_id = $2 AND deleted_at IS NULL
+              ORDER BY created_at, id"
+        ))
+        .bind(company_id)
+        .bind(contract_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(OffsetRow::into_offset)
+        .collect()
+    }
+
+    async fn offsets_of_sale(
+        &self,
+        company_id: Uuid,
+        sale_id: Uuid,
+    ) -> Result<Vec<Offset>, RepositoryError> {
+        sqlx::query_as::<_, OffsetRow>(concat!(
+            select_offsets!(),
+            " WHERE company_id = $1 AND sale_id = $2 AND deleted_at IS NULL
+              ORDER BY created_at, id"
+        ))
+        .bind(company_id)
+        .bind(sale_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(OffsetRow::into_offset)
         .collect()
     }
 }

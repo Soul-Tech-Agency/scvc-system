@@ -69,6 +69,8 @@ const CONTRACT_QUALITY_ITEMS: &str = "financeiro/classificacao_dos_contratos.csv
 const HARVEST_CLOSINGS: &str = "financeiro/fechamentos_de_safra.csv";
 const HARVEST_CLOSING_OWNERS: &str = "financeiro/saldos_dos_fechamentos.csv";
 const HARVEST_CLOSING_TICKETS: &str = "financeiro/tickets_das_sobras.csv";
+const BARTER_PURCHASES: &str = "financeiro/trocas.csv";
+const OFFSETS: &str = "financeiro/compensacoes.csv";
 
 const PAGE_ROWS: i64 = 1_000;
 const FIRST_LINE: (Uuid, i16) = (Uuid::nil(), 0);
@@ -114,6 +116,8 @@ pub async fn export_company(
         harvest_closings(&mut tx, company_id).await?,
         harvest_closing_owners(&mut tx, company_id).await?,
         harvest_closing_tickets(&mut tx, company_id).await?,
+        barter_purchases(&mut tx, company_id).await?,
+        offsets(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -492,9 +496,11 @@ async fn installments(
 #[derive(FromRow)]
 struct SettlementRow {
     id: Uuid,
+    kind: String,
+    offset_id: Option<Uuid>,
     title_id: Uuid,
     installment_number: i16,
-    account_id: Uuid,
+    account_id: Option<Uuid>,
     amount: i64,
     interest: i64,
     discount: i64,
@@ -518,11 +524,13 @@ async fn settlements(
         "Data da baixa",
         "Criada em",
         "Estornada em",
+        "Tipo",
+        "Id da compensação",
     ]);
     each_row(
         conn,
         "SELECT id, title_id, installment_number, account_id, amount, interest, discount,
-                settled_on, created_at, deleted_at
+                settled_on, created_at, deleted_at, kind, offset_id
          FROM finance.settlements
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -535,13 +543,19 @@ async fn settlements(
                 CsvField::uuid(row.id),
                 CsvField::uuid(row.title_id),
                 CsvField::integer(i64::from(row.installment_number)),
-                CsvField::uuid(row.account_id),
+                row.account_id.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::money(row.amount),
                 CsvField::money(row.interest),
                 CsvField::money(row.discount),
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
+                CsvField::text(if row.kind == "offset" {
+                    "Compensação na troca"
+                } else {
+                    "Pagamento"
+                }),
+                row.offset_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -2082,6 +2096,92 @@ async fn quality_items(
     )
     .await?;
     csv.finish(path).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct BarterPurchaseRow {
+    input_purchase_id: Uuid,
+    contract_id: Uuid,
+    created_at: DateTime<Utc>,
+}
+
+async fn barter_purchases(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new(["Id do contrato", "Id da compra de insumos", "Criada em"]);
+    each_row(
+        conn,
+        "SELECT input_purchase_id, contract_id, created_at
+         FROM finance.barter_purchases
+         WHERE company_id = $1 AND input_purchase_id > $2
+         ORDER BY input_purchase_id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &BarterPurchaseRow| row.input_purchase_id,
+        |row: BarterPurchaseRow| {
+            csv.row([
+                CsvField::uuid(row.contract_id),
+                CsvField::uuid(row.input_purchase_id),
+                CsvField::date_time(row.created_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(BARTER_PURCHASES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct OffsetRow {
+    id: Uuid,
+    contract_id: Uuid,
+    sale_id: Uuid,
+    amount: i64,
+    settled_on: NaiveDate,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn offsets(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do contrato",
+        "Id da venda",
+        "Valor",
+        "Data",
+        "Criada em",
+        "Estornada em",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, contract_id, sale_id, amount, settled_on, created_at, deleted_at
+         FROM finance.offsets
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &OffsetRow| row.id,
+        |row: OffsetRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::uuid(row.contract_id),
+                CsvField::uuid(row.sale_id),
+                CsvField::money(row.amount),
+                CsvField::date(row.settled_on),
+                CsvField::date_time(row.created_at),
+                removal(row.deleted_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(OFFSETS).map_err(corrupt)
 }
 
 #[cfg(test)]
