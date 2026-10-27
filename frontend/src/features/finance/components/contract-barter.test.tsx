@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { seriousAxeViolations } from "@/test/axe";
 import { errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -105,6 +106,7 @@ describe("ContractCreatePage, troca por insumos", () => {
     expect(plain(figures)).toContain("1.000,00");
     expect(plain(figures)).toContain("R$ 120.000,00");
     expect(plain(figures)).toContain("500,00");
+    expect(await seriousAxeViolations()).toEqual([]);
 
     await continueTo(STEP_NAMES.delivery);
     await continueTo(STEP_NAMES.saleExtras);
@@ -229,6 +231,7 @@ describe("ContractPage, troca por insumos", () => {
     const heading = await screen.findByRole("heading", { level: 2, name: "Troca por insumos" });
     const section = heading.closest("section");
     if (!section) throw new Error("No section");
+    expect(await seriousAxeViolations()).toEqual([]);
     const text = plain(section);
     expect(text).toContain("Faltam 400,00 sc");
     expect(text).toContain("1.000,00 sc (R$ 120.000,00)");
@@ -291,6 +294,7 @@ describe("TitlePage, Compensado na troca", () => {
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
 
     expect((await screen.findAllByText("Compensado na troca"))[0]).toBeInTheDocument();
+    expect(await seriousAxeViolations()).toEqual([]);
     expect(screen.getAllByRole("link", { name: "Ver contrato" })[0]).toHaveAttribute(
       "href",
       `/comercial/contratos/${CONTRACT_ID}`,
@@ -305,6 +309,7 @@ describe("TitlePage, Compensado na troca", () => {
 
     await userEvent.click(screen.getAllByRole("button", { name: "Estornar a compensação de 12/03/2026" })[0] as HTMLElement);
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar a compensação de 12/03/2026?" });
+    expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
     expect(plain(dialog)).toContain(
       "A compensação é desfeita dos dois lados: a conta a receber da venda e a conta a pagar dos insumos voltam a ficar em aberto em R$ 72.000,00. Nenhuma conta bancária muda. A compensação continua no registro de alterações.",
     );

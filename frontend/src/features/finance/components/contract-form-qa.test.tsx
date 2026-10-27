@@ -228,6 +228,8 @@ describe("Cadastrar contrato: the numbers", () => {
     const days = screen.getByRole("textbox", { name: "Dias" });
     await userEvent.clear(days);
     await userEvent.type(days, "7{Enter}");
+    await stepHeading(STEP_NAMES.barter);
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     await stepHeading(STEP_NAMES.delivery);
     await continueTo(STEP_NAMES.saleExtras);
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));

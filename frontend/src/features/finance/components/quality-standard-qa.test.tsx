@@ -350,7 +350,7 @@ describe("The standard on the contract (AC-2 to AC-7, AC-9)", () => {
     const umidade = await screen.findByRole("textbox", { name: "Limite do item 1" });
     await userEvent.clear(umidade);
     await userEvent.type(umidade, "13");
-    for (let step = 0; step < 4; step += 1) await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    for (let step = 0; step < 5; step += 1) await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
     await userEvent.click(screen.getByRole("radio", { name: "Compra" }));
     await userEvent.click(screen.getByRole("combobox", { name: /Produtor|Parceiro/ }));
     await userEvent.click(await screen.findByRole("option", { name: /^Produtor A/ }));
