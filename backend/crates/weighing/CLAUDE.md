@@ -102,7 +102,5 @@ Each topic file lists the tables of its subject.
 
 ## Pending (do not implement until defined)
 
-- **The resend by event id's details** (backlog #45; questions 1 to 4 in `docs/product/features/scale-resend-by-event.md` at the repository root): whether a send without `event_id` keeps the content rule; whether the same id with other data answers 409; whether a new event's data is compared with the scale's last version or the ticket now; the id's format. The decided part is in Import in `docs/scales-and-import.md`.
-
 
 - **Subjects of a `register` record linked later.** A ticket's `register` record has no subjects when its participants are linked to partners only later (scales create aliases unlinked), so a partner purge never anonymizes the plates and names in that record. Should there be a rule for it? Until decided, `subject_ids` are taken from the links at the time of the record, and linking an alias later never changes past audit records.

@@ -95,6 +95,24 @@ Which purchase contract covers which sale contract, and for how much: for planni
 - `Pricing`: `Fixed(price_per_sack)` or `ToBeFixed`. Stored as two columns: `pricing` (`fixed` / `to_be_fixed`) and `price_per_sack` (`NULL` for `to_be_fixed`).
 - `PaymentModality`: `Term` (a prazo), `OnFixation` (por fixação), or `OnDelivery` (sobre rodas). Stored as `term` / `on_fixation` / `on_delivery`.
 
+## Barter
+
+A sale contract paid, in whole or in part, in inputs (the troca): the buyer delivers fertilizer, seed, or other inputs before the harvest, and the company pays them in sacas. Decided by the user, 2026-10-27 (backlog #60); spec: `docs/product/features/barter.md` (at the repository root). Both company kinds (see `docs/company-kinds.md`: sale contracts).
+
+- **The barter part** is on the sale contract: the input purchases it pays (see `docs/input-purchases.md`), each linked to one contract only, and their sacas = their total ÷ the contract's `price_per_sack`, to 2 places. The input purchases stay as they are, with their payable.
+- Only a `Fixed` contract has a barter part (`ToBeFixed`: `DomainError::Invalid` with field `pricing`, "A troca precisa de preço fixo no contrato.").
+- Only input purchases whose `supplier_id` is the contract's buyer (`partner_id`) (else code `barter_supplier_not_buyer`); a triangular troca (inputs from a third party) is not supported.
+- **Part in troca, part in money:** the contract's sacas beyond the barter part follow its `payment_modality`, as any sale.
+- **Paying the troca (offset):** each sale delivered under the contract makes its receivable as today (see Titles in `docs/stock-and-pricing.md`); while the barter part isn't paid, the receivable is offset against the inputs' payables, oldest due first, up to the amount left: both titles get a settlement of kind offset ("Compensado na troca", see Settlement in `docs/titles-and-settlements.md`), with no account and no account movement. The rest of the receivable, beyond the barter part, stays open by the contract's modality.
+- Cancelling the sale, or reversing (estorno) either settlement of an offset, reverses both sides together.
+- **Short at the closing:** when the contract closes with barter sacas not delivered, the inputs' payables keep the rest open, in money, on their own due dates; the contract shows "Troca não quitada: {n} sacas".
+- The offsets move no account: the inputs stay an expense of their category and the grain a sale, each on its own date. `inventory` and `fiscal` don't change.
+
+| Code | Status | Message | When |
+|---|---|---|---|
+| `barter_supplier_not_buyer` | 422 | A troca só paga insumos comprados do próprio comprador do contrato. | a barter part with an input purchase of another supplier |
+| `barter_purchase_linked` | 422 | Esta compra de insumos já está em outro contrato de troca. | an input purchase already in another contract's barter part |
+
 ## Usecases
 
 ### Contract, Fixation, and ContractLink

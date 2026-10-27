@@ -57,6 +57,8 @@ A payment of an installment (baixa).
 
 Each settlement creates one transaction, with origin `Settlement`: `In` for a receivable, `Out` for a payable, of `amount + interest - discount`, which must be greater than 0.
 
+An **offset** (compensação) of a barter settles a receivable and a payable of the same partner together, for the same amount, with no account and no account movement; reversing one reverses the other (see Barter in `docs/contracts.md`).
+
 ### Value objects
 
 - `TitleKind`: `Payable` or `Receivable`. Stored as `payable` / `receivable`.

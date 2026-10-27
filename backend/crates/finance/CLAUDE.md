@@ -97,6 +97,5 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 ## Pending (do not implement until defined)
 
-- **Barter** (a sale contract paid in inputs, backlog #60): every rule is open; questions in `docs/product/features/barter.md` at the repository root. Until decided, a contract is paid only in money.
 
 - Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.

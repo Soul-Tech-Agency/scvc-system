@@ -77,6 +77,4 @@ Users and companies don't follow the standard routes, because they act on the lo
 
 ## Pending (do not implement until defined)
 
-- **Links between companies' details** (backlog #61; questions 1 to 5 in `docs/product/features/farm-balance-at-grain-merchant.md` at the repository root): who creates a link, whether the partner's document must be the farm's, how the cerealista's harvests match the farm's safra, the permission in the cerealista, and how many cerealistas a farm links to. The decided part is in `docs/company-links.md`.
-
 1. **Document dispute:** decided: when the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.
