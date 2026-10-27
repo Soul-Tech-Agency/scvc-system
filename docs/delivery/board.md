@@ -53,4 +53,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Idea: a way out for a field application stuck in Requested (malformed stock answer) | PO | idea | — | — | farming |
 | #61 slice 1 backend: company links | Backend Developer Elo | in progress | `build/company-links` | — | party |
 
-| #57 MCP S5 frontend (consent, connections, owner enablement) | — | implemented; moved from the main checkout to its own branch; needs a merge of build/first-round + schema.ts regen, then frontend QA + e2e | `build/mcp-s5-fe` @ 517ef0c0 | — | auth, party, lib |
+
+| Follow-up: consent page scheme-checks redirect_to before leaving (security L-1, defense in depth) | frontend auth | idea | — | — | auth |
+| Integration check: full vitest + full pnpm e2e on build/first-round after tonight's merges | frontend QA (no owner) | ready | build/first-round | — | all |
