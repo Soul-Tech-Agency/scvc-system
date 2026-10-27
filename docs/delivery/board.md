@@ -1,6 +1,6 @@
 # Delivery board
 
-Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25; local commits since then are not pushed).
+Current state only. Branch `build/first-round` (pushed at 1470ec2 on 2026-10-27). Since 2026-10-27 afternoon the team runs on the Linux server: main checkout /srv/www/scvc-sistemas/repo, worktrees in /srv/www/scvc-sistemas/wt/.
 
 | Slice | Owner | Status | Revision | Blockers | Next step |
 |---|---|---|---|---|---|
@@ -18,7 +18,7 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Follow-up: nobody consumes PurchaseApprovalRequested/Decided (notification) and finance doesn't publish PurchaseRequestExpenseChanged | — | idea | — | — | #40 slice 2 |
 | Follow-up: employee payment response with the settlement date ('pago a {nome} em {data}') | — | idea | — | — | backend finance |
 | Follow-up: title page origin notice for employee payments (title.md) | — | idea | — | — | frontend finance |
-| Design docs: receiving-capacity.md 'risk ended' text; purchase-requests.md direct link vs the redirect to /pedidos; settings description on a farm; procurement purchase-requests.md status is comma-separated; settings.md 50 sócios and the farm description; drying shifts.md reading_count; reading-form.md 200 and popper 'Hora' on the phone; staff employee-access-dialog.md time_punch:update | — | not started | — | — | Product Designer |
+| Design docs: receiving-capacity.md 'risk ended' text; purchase-requests.md direct link vs the redirect to /pedidos; settings description on a farm; procurement purchase-requests.md status is comma-separated; settings.md 50 sócios and the farm description; drying shifts.md reading_count; reading-form.md 200 and popper 'Hora' on the phone; staff employee-access-dialog.md time_punch:update; finance contract-barter.md: a 404 shows the API message (no barter-specific text, the API has no entity on 404) | — | not started | — | — | Product Designer |
 | Permission label for receiving_capacity (after Integration E merges) | — | idea | — | Integration E | frontend Integration |
 | #35 tasks slice 3 (attachments) carry-over from #33 security: cap the stream at the limit, 61 MB body limit, auth before reading, SHA-256 while streaming | — | idea | — | — | backend tasks slice 3 + security |
 | Shared frontend minor: SectionNav icon color on the non-current tab; OptionCombobox server search | — | idea | — | — | frontend Integration |
@@ -72,12 +72,19 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 
 | PO: close Q-12 in mcp-assistant.md (user kept 'always allow', 2026-10-27) | PO | ready | — | — | docs |
 
-| #60 slice 1 screens (barter on the contract, offset badge) | frontend-dev (finish: 2 old finance tests skip the Troca step, pnpm build, axe), then frontend QA | WIP bb5e2917, pushed | `build/barter-fe` | — | finance |
-| #39 slice 4 backend: harvest records, yields, cost per saca, harvest comparison | backend QA (after the move) | implemented e8f83480, pushed | `build/harvest-records` | — | farming |
-| Money cap R$ 100 bi on every money input | backend QA (on the server) | implemented 7d963326, pushed; workspace tests not run | `build/money-cap` | — | shared_kernel + modules |
+| #60 slice 1 screens (barter on the contract, offset badge) | DevOps Trilho (integration) | reviewed: QA (vitest level, axe in tests), Code Reviewer and security approved 54c8d79; cbf8d72 adds only whitespace + the QA tests (checked by Maestro, git diff -w) | `build/barter-fe` @ 3ee594f (cbf8d72 + barter.md decisions, docs only) | — | merge after harvest records and money cap |
+| #39 slice 4 backend: harvest records, yields, cost per saca, harvest comparison | Backend Developer Cinzel (100 t cap, cost per saca only harvested plantios), PO Sulco (docs), then QA Joeira, Lupa, Vigia recheck | in progress (ccc8232 approved before the user decisions) | `build/harvest-records` @ ccc8232 | — | delta, recheck, then merge after the Linux baseline |
+| Money cap R$ 100 bi on every money input | DevOps Trilho (commit Prumo's test), then integration | QA verified on the commit itself (Prumo: no defect, 1 low field-path note; workspace failures identical to the Linux baseline), reviewed, security approved | `build/money-cap` @ 7d963326 | — | verdicts |
 
 | Follow-up: planting-dialog.tsx:360 Skeleton <div> inside DialogDescription <p> (invalid nesting warning) | frontend farming | idea | — | — | farming |
 
 | #46 slices 4-6 (unproven phone, other uses of unproven e-mail/phone): specified 3aa6a9bf, designed 72ac9371 | backend-dev party/auth/notification, then frontend party | ready (after the server move); slice 4 migration needs user approval | — | — | party, auth, notification |
 
-| On the server: rerun frontend step-form-lifecycle.test.tsx and payment-accounts-a11y.test.tsx (3 failures seen in a killed full run under load, likely timeouts) + full vitest and backend workspace on build/first-round | frontend QA / DevOps | first task on the server | build/first-round @ 89f63bf0 | — | all |
+| On the server: rerun frontend step-form-lifecycle.test.tsx and payment-accounts-a11y.test.tsx (3 failures seen in a killed full run under load, likely timeouts) + full vitest and backend workspace on build/first-round | DevOps Trilho | in progress (env setup + baseline) | build/first-round @ 1470ec2 | — | all |
+
+| Linux baseline: clippy on rustc 1.99.1 (result_large_err fiscal/tasks, deprecated fetch_update app dispatcher) and 24 repository test failures (timestamp precision suspected) + mcp logs test | QA Prumo | Code Reviewer approved (2 low), security approved (0 findings); workspace 7469 passed / 0 failed, clippy clean | `build/linux-baseline` @ 6c08d61 | — | verdicts, then merge first |
+| Per-worktree Postgres (parallel sqlx::test runs on one PG delete each other's test DBs) | DevOps Trilho | in progress | — | — | update server-setup.md |
+| Follow-up: harvested_on (and other date filters) without a lower bound: a year outside Postgres DATE range may answer 500 (security H-1, hypothesis, low) | — | idea | — | — | backend farming + shared_kernel date rule |
+| Follow-up: 404 answers carry no entity (shared_kernel http.rs:80), so screens can't say which record vanished (e.g. a barter input purchase) | — | idea | — | — | Software Architect / backend shared_kernel |
+| Release checkpoint: Playwright with the real backend + 360 px check for the barter screens (no barter e2e spec yet) | DevOps / QA [Integration & E2E] | idea | — | — | before publishing |
+| Follow-up: ~1000 other Utc::now() calls not truncated to µs (only entity constructors covered by tests use shared_kernel::now()); add a backend rule "stored and compared timestamps use shared_kernel::now()" and sweep (Code Reviewer LOW 1 on 6c08d61) | — | idea | — | — | backend Integration |
