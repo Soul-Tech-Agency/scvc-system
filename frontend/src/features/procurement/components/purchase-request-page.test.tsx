@@ -230,7 +230,7 @@ describe("PurchaseRequestPage", () => {
   it("shows the canceled request read-only", async () => {
     serveSettings(false);
     serveRequest(
-      quoting({ status: "canceled", cancellation: { reason: "Não precisa mais", canceled_at: "2026-10-15T09:00:00-03:00", protocol: "x" } }),
+      quoting({ status: "canceled", cancellation: { reason: "Não precisa mais", canceled_at: "2026-10-15T09:00:00-03:00" } }),
     );
     renderPage(<PurchaseRequestPage id="request-12" />);
     expect(await heading("Situação: Cancelado")).toBeInTheDocument();

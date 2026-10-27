@@ -3651,7 +3651,7 @@ export interface components {
             started_on: string;
             /** @example insufficient_stock */
             stock_rejection: string | null;
-            stock_status: components["schemas"]["StockStatusData"];
+            stock_status: components["schemas"]["ApplicationStockStatusData"];
         };
         ApplicationItemBody: {
             dose_area_unit: components["schemas"]["AreaUnitData"];
@@ -3706,6 +3706,8 @@ export interface components {
             data: components["schemas"]["ApplicationData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** @enum {string} */
+        ApplicationStockStatusData: "requested" | "posted" | "rejected" | "reversal_requested" | "canceled";
         ApprovalData: {
             /**
              * Format: int64
@@ -3970,7 +3972,7 @@ export interface components {
         CancellationData: {
             /** Format: date-time */
             canceled_at: string;
-            protocol: string;
+            /** @example Não precisa mais */
             reason: string;
         };
         CategoryBody: {
@@ -5552,6 +5554,12 @@ export interface components {
         InvoiceBody: {
             data: components["schemas"]["InvoiceData"];
         };
+        InvoiceCancellationData: {
+            /** Format: date-time */
+            canceled_at: string;
+            protocol: string;
+            reason: string;
+        };
         InvoiceData: {
             access_key: string | null;
             /** Format: date-time */
@@ -5604,7 +5612,7 @@ export interface components {
         };
         IssueData: {
             answers: components["schemas"]["SefazAnswerData"][];
-            cancellation: components["schemas"]["CancellationData"] | null;
+            cancellation: components["schemas"]["InvoiceCancellationData"] | null;
             /** @example homologation */
             environment: string;
             /** @example authorized */
