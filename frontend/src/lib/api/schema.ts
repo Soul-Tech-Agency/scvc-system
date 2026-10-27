@@ -516,6 +516,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/company-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["party_company_link_list"];
+        put?: never;
+        post: operations["party_company_link_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/company-links/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["party_company_link_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/company/assistant": {
         parameters: {
             query?: never;
@@ -4375,6 +4407,29 @@ export interface components {
         CompanyExportStatus: "building" | "ready" | "expired";
         /** @enum {string} */
         CompanyKind: "farm" | "grain_merchant";
+        CompanyLinkBody: {
+            data: components["schemas"]["CompanyLinkData"];
+        };
+        CompanyLinkData: {
+            /** Format: date-time */
+            created_at: string;
+            farm: components["schemas"]["CompanyLinkSideData"];
+            grain_merchant: components["schemas"]["CompanyLinkSideData"];
+            /** Format: uuid */
+            id: string;
+            partner: components["schemas"]["CompanyLinkSideData"] | null;
+            partner_removed: boolean;
+        };
+        CompanyLinkListBody: {
+            data: components["schemas"]["CompanyLinkData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        CompanyLinkSideData: {
+            /** Format: uuid */
+            id: string;
+            /** @example Fazenda Boa Vista */
+            name: string;
+        };
         CompanyListBody: {
             data: components["schemas"]["CompanyData"][];
             meta: components["schemas"]["PageMeta"];
@@ -6827,6 +6882,12 @@ export interface components {
             /** @example Cerealista Boa Safra */
             name: string;
         };
+        RegisterCompanyLinkBody: {
+            /** Format: uuid */
+            farm_company_id: string;
+            /** Format: uuid */
+            partner_id: string;
+        };
         RegisterContractBody: {
             brokerage?: components["schemas"]["BrokerageBody"] | null;
             /**
@@ -7310,6 +7371,8 @@ export interface components {
             /** @example inbound */
             direction: string;
             discounts?: components["schemas"]["ImportedDiscountBody"][] | null;
+            /** @example balanca-1-9001-1 */
+            event_id?: string | null;
             /** @example 9001 */
             external_id: string;
             /**
@@ -13048,6 +13111,261 @@ export interface operations {
             };
             /** @description The file storage failed (`gateway_error`) */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_company_link_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The links where the active company is the farm or the cerealista, newest first; `partner` is `null` on the farm's side and for a member without `partner:read` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyLinkListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a user, such as an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company does not exist (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_company_link_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterCompanyLinkBody"];
+            };
+        };
+        responses: {
+            /** @description The link between the farm and the active company (the cerealista) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyLinkBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an owner of the cerealista, not a member of the farm (or no such farm), or not a user (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such partner in the cerealista, or it is removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The farm is already linked to this cerealista (`company_link_exists`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a farm and a cerealista (`invalid_company_kind`), or the partner's document is not the farm's (`link_partner_not_company`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_company_link_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The link's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link, deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyLinkBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner of the farm or the cerealista removes (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such link with the active company on either side (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The link was removed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -34890,14 +35208,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it */
+        /** @description A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterTicketBody"];
             };
         };
         responses: {
-            /** @description The scale already sent this ticket: with the same data (as first sent, as last sent, or as it is now after a correction), the ticket as it is now, unchanged; with other data, the ticket updated with them, with a correction without a user ("Corrigido pela balança"), and checked for the stock again */
+            /** @description The scale already sent this ticket: with an `event_id` already applied and the same data, the ticket as it is now, unchanged; with a new `event_id` and the data the scale sent last or the ticket's current data, or without `event_id` and the data as first sent, as last sent, or as it is now after a correction, the ticket as it is now, unchanged; with other data, the ticket updated with them, with a correction without a user ("Corrigido pela balança"), and checked for the stock again */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34951,7 +35269,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); or a write at the same time (`conflict`) */
+            /** @description The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -34960,7 +35278,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places), also on a resend, which then changes nothing */
+            /** @description Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places, or `event_id` blank, with a control character, or above 200 characters), also on a resend, which then changes nothing */
             422: {
                 headers: {
                     [name: string]: unknown;
