@@ -97,6 +97,6 @@ Each topic file lists its own tables; `finance.inbox` is in `docs/integration.md
 
 ## Pending (do not implement until defined)
 
-- How a farm reads its grain balance at the cerealista, for its harvest position: the balance is in the cerealista's company (the farm as a partner there), and no cross-company read exists; only the stock transfer between companies of the same owner (same document root) reads another company, and a farm on a CPF and a cerealista on a CNPJ never share a root (backlog #61).
+- **Barter** (a sale contract paid in inputs, backlog #60): every rule is open; questions in `docs/product/features/barter.md` at the repository root. Until decided, a contract is paid only in money.
 
 - Whether manual records should be able to reference a partner, so a partner purge anonymizes their text. Today manual transactions, accounts, and categories have no subject, so a partner purge never anonymizes the text marked in their audit records.

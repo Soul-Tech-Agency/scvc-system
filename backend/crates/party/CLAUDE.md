@@ -18,6 +18,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | `docs/company-purge.md` | `CompanyPurgeRequest`, the purge usecases and routes, the purge flow (request, code, 24 hours, start, purge, a removed company), their errors and table | anything about purging a company |
 | `docs/partners.md` | `Partner`, `PartnerType`, the partners' personal data, the partner usecases and the `search` filter, their error and tables | registering, listing, changing, or purging partners |
 | `docs/payment-accounts.md` | `PartnerPaymentAccount`: a partner's ways to be paid (PIX, bank account, boleto, cheque, cash), the primary one, their personal data, the owners' notice, usecases, routes, errors, and table | a partner's payment accounts, or purging a partner |
+| `docs/company-links.md` | links between companies: a farm ↔ its partner record in a cerealista, who sets and who reads them | anything a company reads from another company through a link (#61, #50) |
 | `docs/integration.md` | Concurrency (the `Company` aggregate), the public queries other modules and `app` use (including `export_company`), the events published and consumed, the inbox | changing what other modules read or receive from `party`, or the company and member writes |
 
 ## Glossary
@@ -75,5 +76,7 @@ Users and companies don't follow the standard routes, because they act on the lo
 - An update that changes nothing writes nothing and records no `ActionPerformed`.
 
 ## Pending (do not implement until defined)
+
+- **Links between companies' details** (backlog #61; questions 1 to 5 in `docs/product/features/farm-balance-at-grain-merchant.md` at the repository root): who creates a link, whether the partner's document must be the farm's, how the cerealista's harvests match the farm's safra, the permission in the cerealista, and how many cerealistas a farm links to. The decided part is in `docs/company-links.md`.
 
 1. **Document dispute:** decided: when the real owner of a CNPJ or CPF finds it already registered by someone else, they contact the platform's support, which resolves it by hand. How (a platform admin, above companies) is proposed in `docs/product/features/platform-admin.md` (at the repository root), not approved yet.

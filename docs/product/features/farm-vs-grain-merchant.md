@@ -50,4 +50,4 @@ The menu shows Lousa, Retiradas, grain Compras, Impostos retidos, the finance Co
 
 ## Open questions
 
-1. **The farm's balance at the cerealista** (Pending in `backend/crates/finance/CLAUDE.md`): it lives in the cerealista's company, where the farm is a partner; the only cross-company read is the transfer between companies of the same owner (same document root), and a farm on the owner's CPF and a cerealista on a CNPJ never share a root. Options: (a) a link between companies the owner sets (the farm ↔ its partner record in the cerealista), read by a member of both, as the transfer requires today [recommended: explicit, reuses the membership check]; (b) the same-root rule widened to "the farm's document is a partner of the cerealista"; (c) the farm types the balance by hand. Also ties to backlog #50 (colheitas read from the cerealista's tickets), which needs the same link.
+1. ~~The farm's balance at the cerealista~~: resolved 2026-10-27, option (a), a link between companies set by the owner; specified in [farm-balance-at-grain-merchant](farm-balance-at-grain-merchant.md) (#61).

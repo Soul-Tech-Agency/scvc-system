@@ -47,7 +47,7 @@ A farm sees a read-only harvest position (decided by the user, 2026-10-26; see `
 | fixed | Fixado | of them, `fixed` (a `Fixed` contract counts its whole quantity) |
 | to sell | A vender | produced − contracted; below 0 shown as sold above the production |
 
-- The balance at the cerealista isn't shown: it lives in the cerealista's company (see Pending in `CLAUDE.md`).
+- **The balance at the cerealista** ("Saldo na cerealista", backlog #61, decided 2026-10-27): the farm's partner record's grain balance in each cerealista linked to the farm (see `crates/party/docs/company-links.md`), read only by a member of both companies; nothing of the cerealista's is written or shown besides it. Which harvests match and the permission in the cerealista are Pending in `party` (spec: `docs/product/features/farm-balance-at-grain-merchant.md` at the repository root).
 - A farm member sees it with `field_cost:read` (or as owner) for the produced and `contract:read` for the contracts; one without either sees that block as unavailable.
 
 ## The sobra técnica
