@@ -5325,6 +5325,16 @@
               }
             }
           },
+          "403": {
+            "description": "Not a user, such as an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "The company does not exist (`not_found`)",
             "content": {
@@ -5362,9 +5372,6 @@
         "security": [
           {
             "session": []
-          },
-          {
-            "integration_key": []
           }
         ]
       },

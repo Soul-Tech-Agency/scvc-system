@@ -130,7 +130,7 @@ pub async fn register(
     path = "/company-links",
     operation_id = "party_company_link_list",
     tag = "party",
-    security(("session" = []), ("integration_key" = [])),
+    security(("session" = [])),
     params(
         CompanyLinkListQuery,
     ),
@@ -138,6 +138,7 @@ pub async fn register(
         (status = 200, description = "The links where the active company is the farm or the cerealista, newest first; `partner` is `null` on the farm's side", body = CompanyLinkListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a user, such as an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
         (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),

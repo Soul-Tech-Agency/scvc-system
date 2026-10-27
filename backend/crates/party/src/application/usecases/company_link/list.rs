@@ -32,6 +32,7 @@ impl ListCompanyLinksUseCase {
         actor: &Actor,
         request: ListCompanyLinksRequest,
     ) -> Result<ListCompanyLinksResponse, UseCaseError> {
+        actor.caller().require_user()?;
         let page = PageRequest::new(request.page, request.per_page)?;
         let links = self
             .company_link_repository
@@ -78,6 +79,20 @@ mod tests {
             assert_eq!(listed.data, std::slice::from_ref(&link));
             assert_eq!(listed.meta.total, 1);
         }
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_is_forbidden() {
+        let sides = sides();
+        let usecase = ListCompanyLinksUseCase::new(Arc::new(FakeCompanyLinkRepository::with(
+            vec![view(&sides)],
+        )));
+        let key = Actor::integration(None, Uuid::now_v7(), sides.farm.id(), Default::default());
+
+        assert!(matches!(
+            usecase.handle(&key, request()).await,
+            Err(UseCaseError::Forbidden(_))
+        ));
     }
 
     #[tokio::test]
