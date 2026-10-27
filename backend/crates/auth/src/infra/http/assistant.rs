@@ -21,6 +21,7 @@ use crate::application::usecases::assistant::decide::{
 use crate::application::usecases::assistant::get_authorization::{
     GetAuthorizationRequest, GetAuthorizationUseCase,
 };
+use crate::application::usecases::assistant::issue_confirmation::IssueConfirmationUseCase;
 use crate::application::usecases::assistant::list_connections::{
     ConnectionView, ListConnectionsRequest, ListConnectionsUseCase,
 };
@@ -50,6 +51,7 @@ pub struct AssistantUseCases {
     pub revoke_token: RevokeTokenUseCase,
     pub list_connections: ListConnectionsUseCase,
     pub remove_connection: RemoveConnectionUseCase,
+    pub issue_confirmation: IssueConfirmationUseCase,
 }
 
 type AssistantState = State<Arc<AssistantUseCases>>;

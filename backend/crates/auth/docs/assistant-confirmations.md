@@ -1,0 +1,45 @@
+# Assistant confirmations (preview and confirmation token)
+
+Every write by the AI assistant is two calls: a preview, which writes nothing in the modules and registers the exact batch here, and the write, which the API runs only for an item of a registered batch (decision A3; [mcp-assistant](../../../../docs/product/features/mcp-assistant.md) AC-13, AC-14, AC-24 to AC-27; [ADR 0001](../../../../docs/adr/0001-mcp-server.md), Decision 4). The confirmations live in `auth` (not in `app` as the ADR first sketched); `app`'s middleware calls this module's public functions.
+
+## AssistantConfirmation
+
+| Field | Type | Rule |
+|---|---|---|
+| token | `scc_` + 256 random bits | shown once to the caller; stored only as SHA-256 |
+| batch_sha256 | hex | SHA-256 of the canonical JSON array of the items' `item_sha256`, in order |
+| owner | member, company, connection | of the assistant caller that registered it |
+| tool | text, at most 64 | the MCP tool that previewed it |
+| items | 1 to 100 | each: `index` (from 0), `item_sha256`, state |
+| expires_at | 10 minutes after creation | |
+
+- An item is one API write: `method` (POST, PUT, PATCH, or DELETE), `path` (with its query, as sent), and the JSON `body` (`null` when empty). `item_sha256` is the SHA-256 of the canonical JSON of `{ "method", "path", "body" }`, the method in upper case. Canonical JSON: object keys sorted at every level, no spaces, arrays in order, scalars as `serde_json` writes them (RFC 8785 for the integers and strings these bodies use).
+- Item states: `pending` → `running` (one conditional `UPDATE ... WHERE state = 'pending'`) → `done` (2xx, with its status and answer) or `failed` (4xx, with its status and answer). A 5xx leaves the item `running`.
+- Only an assistant caller registers a confirmation (any other caller: 404 `not_found`). More than 100 items: 429 `too_many_requests`, "Muitas solicitações do assistente. Tente novamente em instantes.", nothing registered. No item, an item that isn't a write, or no tool: 422 `invalid`.
+
+## The check on a write
+
+The assistant sends each item with `Assistant-Confirmation: <token>; item=<index>; batch=<batch_sha256>`. `auth::claim_confirmed_item(pool, actor, header, method, path_and_query, body)` answers, in this order:
+
+| Case | Answer |
+|---|---|
+| no header, or not `scc_...; item=<n>; batch=<hex>` | 403 `forbidden` |
+| unknown token, or another member, company, or connection | 404 `not_found` |
+| expired | 409 `confirmation_expired`, "A confirmação expirou. Gere uma nova prévia." |
+| every item `done` or `failed` | 409 `confirmation_used`, "Esta confirmação já foi usada." |
+| `batch` differs from the stored one, unknown index, or the request hashes to another `item_sha256` | 409 `confirmation_changed`, "O lote mudou depois da prévia. Gere uma nova prévia." |
+| item `pending` | `ConfirmedItem::Run`: moved to `running`; the route runs as usual |
+| item `running` for less than 2 minutes (a concurrent repeat) | 409 `confirmation_running`, "Este item ainda está sendo gravado. Aguarde e confira na tela." |
+| item `running` for 2 minutes or more (interrupted by a failure) | 409 `confirmation_unconfirmed`, "Não confirmado; confira na tela."; never retried with that token |
+| item `done` or `failed` | `ConfirmedItem::Replay`: its stored status and answer, without running again |
+
+After the route answers, `auth::finish_confirmed_item(pool, actor, run, status, body)` stores the answer. Since the batch hash travels with every item, a batch changed in anything is refused at its first item, before any write.
+
+## Table
+
+| Table | What |
+|---|---|
+| `auth.assistant_confirmations` | one row per preview: token hash (unique), batch hash, member, company, connection, tool, item count, created, expires |
+| `auth.assistant_confirmation_items` | primary key `(confirmation_id, index)`: `item_sha256`, `state`, `started_at`, `status`, `response` (JSONB), `finished_at` |
+
+Rows expired over 24 hours ago are deleted by the assistant's clean-up job, with the tokens.

@@ -11,8 +11,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
 
+mod writes;
+
 const SECRET: &str = "introspection-secret";
 const TOKEN: &str = "sca_valid";
+const WRITER: &str = "sca_writer";
 const USER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000001";
 const COMPANY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000002";
 const CONNECTION: &str = "0190a8a8-7b1c-7c3e-8f00-000000000003";
@@ -26,7 +29,8 @@ async fn listen(router: Router) -> SocketAddr {
 }
 
 fn authorized(headers: &HeaderMap) -> bool {
-    headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(&format!("Bearer {TOKEN}"))
+    let bearer = headers.get("authorization").and_then(|v| v.to_str().ok());
+    (bearer == Some(&format!("Bearer {TOKEN}")) || bearer == Some(&format!("Bearer {WRITER}")))
         && headers.get("x-mcp-secret").and_then(|v| v.to_str().ok()) == Some(SECRET)
 }
 
@@ -58,14 +62,15 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                         return StatusCode::UNAUTHORIZED.into_response();
                     }
                     let token = form.iter().find(|(k, _)| k == "token").map(|(_, v)| v.as_str());
+                    let scope = if token == Some(WRITER) { "partners_titles" } else { "read" };
                     let aud = match token {
-                        Some(TOKEN) => resource,
+                        Some(TOKEN) | Some(WRITER) => resource,
                         Some("sca_other") => "https://other.example.com/mcp".to_owned(),
                         _ => return Json(json!({ "active": false })).into_response(),
                     };
                     Json(json!({
                         "active": true, "sub": USER, "company_id": COMPANY,
-                        "connection_id": CONNECTION, "scope": "read", "aud": aud,
+                        "connection_id": CONNECTION, "scope": scope, "aud": aud,
                     }))
                     .into_response()
                 }
@@ -192,9 +197,13 @@ impl Server {
     }
 
     async fn call(&self, tool: &str, arguments: Value) -> (bool, String) {
+        self.call_as(TOKEN, tool, arguments).await
+    }
+
+    async fn call_as(&self, token: &str, tool: &str, arguments: Value) -> (bool, String) {
         let response = self
             .rpc(
-                Some(TOKEN),
+                Some(token),
                 "tools/call",
                 json!({ "name": tool, "arguments": arguments }),
             )
@@ -226,7 +235,7 @@ async fn a_call_without_a_token_gets_401_with_the_resource_metadata() {
         .replace("/mcp", "/.well-known/oauth-protected-resource/mcp");
     assert_eq!(
         challenge,
-        format!("Bearer resource_metadata=\"{metadata_url}\"")
+        format!("Bearer resource_metadata=\"{metadata_url}\", scope=\"read partners_titles\"")
     );
 
     let metadata: Value = server
@@ -242,6 +251,10 @@ async fn a_call_without_a_token_gets_401_with_the_resource_metadata() {
     assert_eq!(
         metadata["authorization_servers"],
         json!(["https://api.example.com"])
+    );
+    assert_eq!(
+        metadata["scopes_supported"],
+        json!(["read", "partners_titles"])
     );
 }
 

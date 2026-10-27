@@ -1,6 +1,9 @@
+pub mod claim_confirmed_item;
 pub mod clean_up;
 pub mod decide;
+pub mod finish_confirmed_item;
 pub mod get_authorization;
+pub mod issue_confirmation;
 pub mod list_connections;
 pub mod purge_of;
 pub mod remove_connection;

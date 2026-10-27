@@ -11,9 +11,13 @@ pub use application::ports::user_directory::{DirectoryUser, UserDirectory};
 pub use application::queries::assistant::AssistantTokenIdentity;
 pub use application::queries::integration_key::{IntegrationKeySummary, KeyIdentity};
 pub use application::queries::session::SessionIdentity;
+pub use application::usecases::assistant::claim_confirmed_item::{ConfirmedItem, ItemRun};
 pub use enterprise::value_objects::assistant_scope::NEVER_GRANTED as ASSISTANT_NEVER_GRANTED;
 pub use enterprise::value_objects::contact::Contact;
 pub use enterprise::value_objects::login_code::code_secret::CodeSecret;
+pub use infra::confirmations::{
+    CONFIRMATION_HEADER, CONFIRMATIONS_PATH, claim_confirmed_item, finish_confirmed_item,
+};
 pub use infra::database::queries::{
     authenticate_assistant_token, authenticate_key, authenticate_session, find_integration_keys,
 };

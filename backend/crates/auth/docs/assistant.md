@@ -21,6 +21,7 @@
 | Scope | Shown as | Permissions |
 |---|---|---|
 | `read` | Somente consultar | the `:read` permissions listed in `AssistantScope::Read` (`enterprise/value_objects/assistant_scope.rs`) |
+| `partners_titles` | Consultar e cadastrar parceiros e contas | everything `read` has, plus `partner:create`, `partner:update`, `title:create`, `title:update` (slice 2: creations and edits only; every write goes through a preview, see `docs/assistant-confirmations.md`) |
 
 - Never in any scope (`NEVER_GRANTED`, exported as `auth::ASSISTANT_NEVER_GRANTED`): `integration_key:*`, `partner_payment_account:*`, `member:*`, `employee:*`, `time_punch:*` (decision A5), `employee_payment:*` (A5), and the audit's `request_record:*` and `change_record:*`. A test checks every scope against it.
 - The list is explicit, so a new module's permission is never given to the assistant until it is added here. The app's test that every catalog `:read` permission is either in a scope or in `NEVER_GRANTED` belongs to the integration (`app`).

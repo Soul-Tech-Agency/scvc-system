@@ -1,0 +1,349 @@
+use std::sync::Arc;
+
+use chrono::Utc;
+use serde_json::Value;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::issue_confirmation::owner_of;
+use crate::application::repositories::traits::assistant_confirmation_repository::AssistantConfirmationRepository;
+use crate::application::usecases::conflict;
+use crate::enterprise::entities::assistant_confirmation::{
+    Claim, ItemClaim, Refusal, TOKEN_PREFIX, item_sha256,
+};
+use crate::enterprise::value_objects::secret::SecretHash;
+
+pub struct ClaimConfirmedItemRequest {
+    pub header: Option<String>,
+    pub method: String,
+    pub path: String,
+    pub body: Option<Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemRun {
+    pub confirmation_id: Uuid,
+    pub index: i32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ConfirmedItem {
+    Run(ItemRun),
+    Replay { status: u16, response: Value },
+}
+
+pub struct ClaimConfirmedItemResponse {
+    pub data: ConfirmedItem,
+}
+
+struct Header<'a> {
+    token: &'a str,
+    index: i32,
+    batch_sha256: &'a str,
+}
+
+fn parse(header: &str) -> Option<Header<'_>> {
+    let mut parts = header.split(';').map(str::trim);
+    let token = parts
+        .next()
+        .filter(|token| token.starts_with(TOKEN_PREFIX))?;
+    let (mut index, mut batch_sha256) = (None, None);
+    for part in parts {
+        match part.split_once('=')? {
+            ("item", value) => index = Some(value.parse().ok()?),
+            ("batch", value) => batch_sha256 = Some(value),
+            _ => return None,
+        }
+    }
+    Some(Header {
+        token,
+        index: index?,
+        batch_sha256: batch_sha256?,
+    })
+}
+
+fn refused(refusal: Refusal) -> UseCaseError {
+    match refusal {
+        Refusal::NotFound => UseCaseError::NotFound("assistant_confirmation"),
+        Refusal::Changed => conflict(
+            "confirmation_changed",
+            "O lote mudou depois da prévia. Gere uma nova prévia.",
+        ),
+        Refusal::Expired => conflict(
+            "confirmation_expired",
+            "A confirmação expirou. Gere uma nova prévia.",
+        ),
+        Refusal::Used => conflict("confirmation_used", "Esta confirmação já foi usada."),
+        Refusal::Running => conflict(
+            "confirmation_running",
+            "Este item ainda está sendo gravado. Aguarde e confira na tela.",
+        ),
+        Refusal::Unconfirmed => conflict(
+            "confirmation_unconfirmed",
+            "Não confirmado; confira na tela.",
+        ),
+    }
+}
+
+pub struct ClaimConfirmedItemUseCase {
+    confirmation_repository: Arc<dyn AssistantConfirmationRepository>,
+}
+
+impl ClaimConfirmedItemUseCase {
+    pub fn new(confirmation_repository: Arc<dyn AssistantConfirmationRepository>) -> Self {
+        Self {
+            confirmation_repository,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ClaimConfirmedItemRequest,
+    ) -> Result<ClaimConfirmedItemResponse, UseCaseError> {
+        let owner = owner_of(actor)?;
+        let header = request
+            .header
+            .as_deref()
+            .and_then(parse)
+            .ok_or(UseCaseError::Forbidden("assistant"))?;
+        let confirmation = self
+            .confirmation_repository
+            .find_by_token(&SecretHash::of(header.token))
+            .await?
+            .ok_or_else(|| refused(Refusal::NotFound))?;
+        let hash = request
+            .body
+            .map(|body| item_sha256(&request.method.to_ascii_uppercase(), &request.path, &body))
+            .unwrap_or_default();
+        let now = Utc::now();
+        let claim = ItemClaim {
+            batch_sha256: header.batch_sha256,
+            index: header.index,
+            item_sha256: &hash,
+        };
+        let data = match confirmation.claim(owner, &claim, now).map_err(refused)? {
+            Claim::Replay { status, response } => ConfirmedItem::Replay { status, response },
+            Claim::Run => {
+                if !self
+                    .confirmation_repository
+                    .start_item(confirmation.id, header.index, now)
+                    .await?
+                {
+                    return Err(refused(Refusal::Running));
+                }
+                ConfirmedItem::Run(ItemRun {
+                    confirmation_id: confirmation.id,
+                    index: header.index,
+                })
+            }
+        };
+        Ok(ClaimConfirmedItemResponse { data })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::application::repositories::fakes::assistant_confirmation_repository::FakeAssistantConfirmationRepository;
+    use crate::application::usecases::assistant::issue_confirmation::{
+        IssueConfirmationRequest, IssueConfirmationUseCase, IssuedConfirmation,
+    };
+    use crate::application::usecases::fixtures::restricted;
+    use crate::enterprise::entities::assistant_confirmation::{ItemInput, ItemState};
+
+    struct Setup {
+        repository: Arc<FakeAssistantConfirmationRepository>,
+        actor: Actor,
+        issued: IssuedConfirmation,
+    }
+
+    fn body(name: &str) -> Value {
+        json!({ "name": name, "types": ["producer"] })
+    }
+
+    async fn setup() -> Setup {
+        let repository = Arc::new(FakeAssistantConfirmationRepository::default());
+        let actor = restricted(Uuid::now_v7(), &[]).with_assistant_connection(Uuid::now_v7());
+        let issued = IssueConfirmationUseCase::new(repository.clone())
+            .handle(
+                &actor,
+                IssueConfirmationRequest {
+                    tool: "party_preview_partners".to_string(),
+                    items: ["Ana", "Bia"]
+                        .into_iter()
+                        .map(|name| ItemInput {
+                            method: "POST".to_string(),
+                            path: "/partners".to_string(),
+                            body: body(name),
+                        })
+                        .collect(),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        Setup {
+            repository,
+            actor,
+            issued,
+        }
+    }
+
+    impl Setup {
+        fn header(&self, index: usize) -> Option<String> {
+            Some(format!(
+                "{}; item={index}; batch={}",
+                self.issued.token, self.issued.batch_sha256
+            ))
+        }
+
+        async fn claim(
+            &self,
+            actor: &Actor,
+            header: Option<String>,
+            name: &str,
+        ) -> Result<ConfirmedItem, UseCaseError> {
+            ClaimConfirmedItemUseCase::new(self.repository.clone())
+                .handle(
+                    actor,
+                    ClaimConfirmedItemRequest {
+                        header,
+                        method: "POST".to_string(),
+                        path: "/partners".to_string(),
+                        body: Some(body(name)),
+                    },
+                )
+                .await
+                .map(|response| response.data)
+        }
+
+        fn confirmation_id(&self) -> Uuid {
+            self.repository.confirmations.lock().unwrap()[0].id
+        }
+    }
+
+    fn code(error: UseCaseError) -> &'static str {
+        match error {
+            UseCaseError::Conflict { code, .. } => code,
+            UseCaseError::NotFound(_) => "not_found",
+            UseCaseError::Forbidden(_) => "forbidden",
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_previewed_item_runs_once_and_its_repeat_conflicts_while_running() {
+        let setup = setup().await;
+
+        let first = setup
+            .claim(&setup.actor, setup.header(1), "Bia")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            first,
+            ConfirmedItem::Run(ItemRun {
+                confirmation_id: setup.confirmation_id(),
+                index: 1
+            })
+        );
+        assert!(matches!(
+            setup.repository.state(setup.confirmation_id(), 1),
+            ItemState::Running { .. }
+        ));
+        let repeat = setup.claim(&setup.actor, setup.header(1), "Bia").await;
+        assert_eq!(code(repeat.err().unwrap()), "confirmation_running");
+    }
+
+    #[tokio::test]
+    async fn a_write_without_a_token_or_with_a_malformed_one_is_forbidden() {
+        let setup = setup().await;
+        for header in [
+            None,
+            Some("scc_x".to_string()),
+            Some("sca_x; item=0; batch=a".to_string()),
+        ] {
+            let error = setup
+                .claim(&setup.actor, header, "Ana")
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(code(error), "forbidden");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_changed_body_writes_nothing() {
+        let setup = setup().await;
+
+        let error = setup
+            .claim(&setup.actor, setup.header(0), "Carla")
+            .await
+            .err()
+            .unwrap();
+
+        assert_eq!(code(error), "confirmation_changed");
+        assert_eq!(
+            setup.repository.state(setup.confirmation_id(), 0),
+            ItemState::Pending
+        );
+    }
+
+    #[tokio::test]
+    async fn another_member_or_connection_gets_not_found() {
+        let setup = setup().await;
+        let stranger = restricted(setup.actor.company_id(), &[])
+            .with_assistant_connection(setup.actor.caller().assistant_connection_id().unwrap());
+        let other_connection =
+            restricted(setup.actor.company_id(), &[]).with_assistant_connection(Uuid::now_v7());
+
+        for actor in [stranger, other_connection] {
+            let error = setup
+                .claim(&actor, setup.header(0), "Ana")
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(code(error), "not_found");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_finished_item_replays_its_answer_and_a_fully_run_token_is_used() {
+        let setup = setup().await;
+        let id = setup.confirmation_id();
+        {
+            let mut confirmations = setup.repository.confirmations.lock().unwrap();
+            confirmations[0].items[0].state = ItemState::Done {
+                status: 201,
+                response: json!({ "data": { "name": "Ana" } }),
+            };
+        }
+
+        let replay = setup
+            .claim(&setup.actor, setup.header(0), "Ana")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            replay,
+            ConfirmedItem::Replay {
+                status: 201,
+                response: json!({ "data": { "name": "Ana" } })
+            }
+        );
+        setup.repository.confirmations.lock().unwrap()[0].items[1].state = ItemState::Failed {
+            status: 422,
+            response: Value::Null,
+        };
+        let error = setup
+            .claim(&setup.actor, setup.header(0), "Ana")
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(code(error), "confirmation_used");
+        assert_eq!(setup.repository.state(id, 1).as_str(), "failed");
+    }
+}

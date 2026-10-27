@@ -596,7 +596,8 @@ impl AssistantRepository for PgAssistantRepository {
     async fn count_stale(&self, before: DateTime<Utc>) -> Result<i64, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM auth.assistant_authorizations WHERE created_at < $1)
-                  + (SELECT count(*) FROM auth.assistant_tokens WHERE expires_at < $1)",
+                  + (SELECT count(*) FROM auth.assistant_tokens WHERE expires_at < $1)
+             + (SELECT count(*) FROM auth.assistant_confirmations WHERE expires_at < $1)",
         )
         .bind(before)
         .fetch_one(&self.pool)
@@ -614,6 +615,10 @@ impl AssistantRepository for PgAssistantRepository {
             .execute(&mut *tx)
             .await?;
         sqlx::query("DELETE FROM auth.assistant_tokens WHERE expires_at < $1")
+            .bind(before)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM auth.assistant_confirmations WHERE expires_at < $1")
             .bind(before)
             .execute(&mut *tx)
             .await?;

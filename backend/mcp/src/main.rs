@@ -5,6 +5,7 @@ mod http;
 mod limits;
 mod privacy;
 mod tools;
+mod writes;
 
 #[cfg(test)]
 mod tests;
@@ -47,6 +48,7 @@ pub fn state(config: &Config) -> Result<State, Box<dyn std::error::Error + Send 
         )?,
         catalog: Catalog::embedded()?,
         limiter: Limiter::new(CALLS_PER_MINUTE, Duration::from_secs(60)),
+        writes: Limiter::new(writes::WRITES_PER_HOUR, Duration::from_secs(3600)),
         rejected: Rejected::default(),
     })
 }

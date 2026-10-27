@@ -1,4 +1,5 @@
 mod assistant;
+mod assistant_confirmation;
 mod integration_key;
 mod login_code;
 mod session;
@@ -28,6 +29,7 @@ use crate::application::repositories::traits::session_repository::SessionReposit
 use crate::application::usecases::assistant::AssistantPolicy;
 use crate::application::usecases::assistant::decide::DecideAuthorizationUseCase;
 use crate::application::usecases::assistant::get_authorization::GetAuthorizationUseCase;
+use crate::application::usecases::assistant::issue_confirmation::IssueConfirmationUseCase;
 use crate::application::usecases::assistant::list_connections::ListConnectionsUseCase;
 use crate::application::usecases::assistant::remove_connection::RemoveConnectionUseCase;
 use crate::application::usecases::assistant::revoke_token::RevokeTokenUseCase;
@@ -47,6 +49,7 @@ use crate::application::usecases::session::remove::RemoveSessionUseCase;
 use crate::application::usecases::session::remove_all::RemoveAllSessionsUseCase;
 use crate::enterprise::value_objects::redirect_allow_list::RedirectAllowList;
 use crate::enterprise::value_objects::secret::SecretHash;
+use crate::infra::database::assistant_confirmation_repository::PgAssistantConfirmationRepository;
 use crate::infra::database::assistant_repository::PgAssistantRepository;
 use crate::infra::database::integration_key_repository::PgIntegrationKeyRepository;
 use crate::infra::database::login_code_repository::PgLoginCodeRepository;
@@ -191,7 +194,7 @@ pub fn assistant_router(
 
     let usecases = assistant::AssistantUseCases {
         introspection_secret: SecretHash::of(&settings.introspection_secret),
-        pool,
+        pool: pool.clone(),
         start_authorization: StartAuthorizationUseCase::new(
             repository.clone(),
             client_metadata,
@@ -207,6 +210,9 @@ pub fn assistant_router(
         revoke_token: RevokeTokenUseCase::new(repository.clone()),
         list_connections: ListConnectionsUseCase::new(repository.clone()),
         remove_connection: RemoveConnectionUseCase::new(repository),
+        issue_confirmation: IssueConfirmationUseCase::new(Arc::new(
+            PgAssistantConfirmationRepository::new(pool.clone()),
+        )),
         policy,
     };
 
@@ -235,6 +241,10 @@ pub fn assistant_router(
         .route(
             "/assistant-connections/{id}",
             delete(assistant::remove_connection),
+        )
+        .route(
+            "/assistant/confirmations",
+            post(assistant_confirmation::register),
         )
         .with_state(Arc::new(usecases)))
 }
@@ -265,6 +275,7 @@ pub fn assistant_router(
         assistant::deny,
         assistant::list_connections,
         assistant::remove_connection,
+        assistant_confirmation::register,
     ),
     components(schemas(
         login_code::RegisterLoginCodeBody,
@@ -290,6 +301,11 @@ pub fn assistant_router(
         integration_key::IntegrationKeyBody,
         integration_key::NewIntegrationKeyBody,
         integration_key::IntegrationKeyListBody,
+        assistant_confirmation::ConfirmationItemBody,
+        assistant_confirmation::IssueConfirmationBody,
+        assistant_confirmation::ConfirmationItemData,
+        assistant_confirmation::ConfirmationData,
+        assistant_confirmation::ConfirmationBody,
         assistant::AuthorizationServerMetadata,
         assistant::OAuthError,
         assistant::TokenForm,
