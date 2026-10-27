@@ -1,0 +1,7 @@
+# 2026-10-27 — #58 slice 1: a farm no longer sees the grain merchant's screens
+
+- Scope: docs/product/features/farm-vs-grain-merchant.md slice 1 (AC-2..AC-7), user decisions of 2026-10-26: on a farm, lousa, grain purchases, withdrawals, withheld taxes (Funrural), harvest closing and the finance settings are hidden (menu, routes through GrainMerchantOnly → "Esta área não existe para a sua companhia" without API calls, purchase tabs, permission matrix); contracts are sale only (list, filters, form, detail; a purchase contract by id is not available); "Fechar safra" and "Ver compras sem preço" are off on the harvest position. Restricted on the screens only (API enforcement later). The production data check was not needed: there is no production yet (user, 2026-10-27).
+- Revision: build/farm-screens 17392db, 4a0665d (QA tests + review lows).
+- Gates: QA [Frontend] approved (7 farm tests added, 173 + 7 tests pass); Code Reviewer approved 4a0665d (4 low: two fixed, one covered by the QA tests, one to the designer). No security review (screen gating only; the API still answers by permission).
+- Not verified: Playwright (release checkpoint).
+- Follow-ups: contract-form.md wording "starts at Comprador" (designer); legacy-data links to purchases from fiscal, commissions and stock origins land on the not-available page; the permission matrix enforced in the API (later, recorded by the PO).
