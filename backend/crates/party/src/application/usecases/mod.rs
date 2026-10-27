@@ -1,4 +1,5 @@
 pub mod company;
+pub mod company_link;
 #[cfg(test)]
 pub(crate) mod fixtures;
 pub mod member;

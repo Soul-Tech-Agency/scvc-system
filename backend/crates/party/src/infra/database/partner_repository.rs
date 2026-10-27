@@ -344,6 +344,10 @@ impl PartnerRepository for PgPartnerRepository {
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM party.company_links WHERE partner_id = $1")
+            .bind(partner.id())
+            .execute(&mut *tx)
+            .await?;
         let deleted = sqlx::query("DELETE FROM party.partners WHERE id = $1 AND company_id = $2")
             .bind(partner.id())
             .bind(partner.company_id())

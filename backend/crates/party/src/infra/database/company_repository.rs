@@ -572,6 +572,13 @@ impl CompanyRepository for PgCompanyRepository {
                 "party.companies.version".to_string(),
             ));
         }
+        sqlx::query(
+            "DELETE FROM party.company_links
+             WHERE farm_company_id = $1 OR grain_merchant_company_id = $1",
+        )
+        .bind(company.id())
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("DELETE FROM party.partners WHERE company_id = $1")
             .bind(company.id())
             .execute(&mut *tx)

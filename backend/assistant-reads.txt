@@ -99,6 +99,7 @@ inventory_product_get                     open
 inventory_product_list                    open
 inventory_stock_balance_list              open
 party_company_get                         open
+party_company_link_list                   open
 party_company_list                        closed
 party_member_get                          closed
 party_member_list                         closed
