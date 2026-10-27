@@ -235,6 +235,11 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
 
 export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = {
   receiving_capacity: ["grain_merchant"],
+  board_price: ["grain_merchant"],
+  purchase: ["grain_merchant"],
+  withdrawal: ["grain_merchant"],
+  withholding_tax: ["grain_merchant"],
+  harvest_closing: ["grain_merchant"],
 };
 
 export function servesKind(

@@ -13,13 +13,14 @@ import { Money, Quantity } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { NotAvailableState } from "@/components/shared/not-available-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
@@ -395,6 +396,7 @@ function ProgressLine({ label, value, of }: { label: string; value: number; of: 
 }
 
 function ProgressSection({ contract }: { contract: Contract }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const kind = kindOfContract(contract.kind);
   const texts = CONTRACT_KIND_TEXTS[kind];
   const toBeFixed = contract.pricing === "to_be_fixed";
@@ -418,8 +420,12 @@ function ProgressSection({ contract }: { contract: Contract }) {
         {kind === "sale" && toBeFixed && contract.unpriced_delivered !== null ? (
           <ProgressLine label="Entregue sem preço" value={contract.unpriced_delivered} of={null} />
         ) : null}
-        <ProgressLine label={texts.covered} value={contract.covered} of={contract.quantity} />
-        <ProgressLine label={texts.uncovered} value={contract.uncovered} of={contract.quantity} />
+        {isFarm ? null : (
+          <>
+            <ProgressLine label={texts.covered} value={contract.covered} of={contract.quantity} />
+            <ProgressLine label={texts.uncovered} value={contract.uncovered} of={contract.quantity} />
+          </>
+        )}
       </dl>
     </section>
   );
@@ -437,6 +443,7 @@ type Opened =
 
 function ContractView({ contract }: { contract: Contract }) {
   const router = useRouter();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const [today] = useState(() => todayInBrasilia());
   const kind = kindOfContract(contract.kind);
   const otherWord = CONTRACT_KIND_TEXTS[otherKind(kind)].word;
@@ -450,7 +457,7 @@ function ContractView({ contract }: { contract: Contract }) {
     buy: useCan("purchase:create"),
     readPurchases: useCan("purchase:read"),
     readSales: useCan("sale:read"),
-    link: useCan("contract_link:create"),
+    link: useCan("contract_link:create") && !isFarm,
     updateLink: useCan("contract_link:update"),
     removeLink: useCan("contract_link:delete"),
     readLinks: useCan("contract_link:read"),
@@ -461,7 +468,7 @@ function ContractView({ contract }: { contract: Contract }) {
   };
   const queryClient = useQueryClient();
   const fixations = useContractFixations(contract.id, { enabled: saleToBeFixed && can.readFixations });
-  const links = useContractLinks(contract, { enabled: can.readLinks });
+  const links = useContractLinks(contract, { enabled: can.readLinks && !isFarm });
   const purchases = usePurchases(
     { contract_id: contract.id, per_page: LATEST_DELIVERIES },
     { enabled: kind === "purchase" && can.readPurchases },
@@ -643,23 +650,25 @@ function ContractView({ contract }: { contract: Contract }) {
       ) : null}
       {fixationsSection}
       {deliveriesSection}
-      <LinksSection
-        contract={contract}
-        state={{
-          rows: links.data?.data,
-          isPending: links.isPending,
-          error: links.error,
-          onRetry: () => void links.refetch(),
-        }}
-        canRead={can.readLinks}
-        canCreate={open && can.link}
-        canUpdate={open && can.updateLink}
-        canRemove={open && can.removeLink}
-        headingRef={linksHeading}
-        onCreate={() => show({ kind: "link", link: null })}
-        onEdit={(link) => show({ kind: "link", link })}
-        onRemove={(link) => show({ kind: "remove-link", link })}
-      />
+      {isFarm ? null : (
+        <LinksSection
+          contract={contract}
+          state={{
+            rows: links.data?.data,
+            isPending: links.isPending,
+            error: links.error,
+            onRetry: () => void links.refetch(),
+          }}
+          canRead={can.readLinks}
+          canCreate={open && can.link}
+          canUpdate={open && can.updateLink}
+          canRemove={open && can.removeLink}
+          headingRef={linksHeading}
+          onCreate={() => show({ kind: "link", link: null })}
+          onEdit={(link) => show({ kind: "link", link })}
+          onRemove={(link) => show({ kind: "remove-link", link })}
+        />
+      )}
       {can.history ? (
         <TextLink href={historyPath("contract", contract.id)} className="self-start">
           {CONTRACT_PAGE_TEXTS.history}
@@ -751,6 +760,7 @@ function LoadingContract() {
 }
 
 function ContractLoader({ id }: { id: string }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const contract = useContract(id);
   if (contract.isPending) return <LoadingContract />;
   if (isForbidden(contract.error)) return <ForbiddenState />;
@@ -765,6 +775,7 @@ function ContractLoader({ id }: { id: string }) {
       </div>
     );
   }
+  if (isFarm && kindOfContract(contract.data.kind) === "purchase") return <NotAvailableState />;
   return <ContractView contract={contract.data} />;
 }
 

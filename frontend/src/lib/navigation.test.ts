@@ -27,7 +27,7 @@ describe("visibleNavigation", () => {
   const STOCK = ["Estoque", ["Saldos", "Movimentos", "Produtos", "Safras"]];
   const COMMERCIAL = [
     "Comercial",
-    ["Contratos", "Lousa", "Compras", "Vendas", "Retiradas", "Posição da safra", "Padrões de classificação"],
+    ["Contratos", "Compras", "Vendas", "Posição da safra", "Padrões de classificação"],
   ];
   const MERCHANT_COMMERCIAL = [
     "Comercial",
@@ -40,6 +40,21 @@ describe("visibleNavigation", () => {
       "Retiradas",
       "Posição da safra",
       "Padrões de classificação",
+    ],
+  ];
+  const FARM_FINANCE = [
+    "Financeiro",
+    [
+      "Contas a pagar",
+      "Contas a receber",
+      "Contas e caixa",
+      "Lançamentos",
+      "Compras de insumos",
+      "Fretes",
+      "Comissões",
+      "Pagamentos a funcionários",
+      "Categorias",
+      "Resumo por categoria",
     ],
   ];
   const FINANCE = [
@@ -76,7 +91,7 @@ describe("visibleNavigation", () => {
       ["Lavoura", ["Aplicações", "Talhões"]],
       STOCK,
       COMMERCIAL,
-      FINANCE,
+      FARM_FINANCE,
       FISCAL,
       ...REST,
     ]);
@@ -173,16 +188,21 @@ describe("visibleNavigation", () => {
   });
 
   it("shows the finance settings to whoever works with sales or withdrawals", () => {
-    expect(labels(visibleNavigation("farm", restricted("withdrawal:read")))).toEqual([
+    expect(labels(visibleNavigation("grain_merchant", restricted("withdrawal:read")))).toEqual([
       ["Comercial", ["Retiradas"]],
       ["Financeiro", ["Configurações"]],
+      ["Tarefas", ["Minhas tarefas"]],
+      ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
+    ]);
+    expect(labels(visibleNavigation("farm", restricted("withdrawal:read", "sale:read")))).toEqual([
+      ["Comercial", ["Vendas"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
   });
 
   it("shows the withheld taxes to whoever reads purchases or the taxes", () => {
-    expect(labels(visibleNavigation("farm", restricted("withholding_tax:read")))).toEqual([
+    expect(labels(visibleNavigation("grain_merchant", restricted("withholding_tax:read")))).toEqual([
       ["Financeiro", ["Impostos retidos"]],
       ["Tarefas", ["Minhas tarefas"]],
       ["Companhia", ["Dados da companhia", "Assistentes conectados"]],

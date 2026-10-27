@@ -26,7 +26,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { TOO_LARGE_VALUE_TEXT, formatDate, formatTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -278,7 +278,8 @@ export function HarvestProductFigures({
   mode?: FiguresMode;
 }) {
   const links = mode !== "kept";
-  const canReadPurchases = useCan("purchase:read") && links;
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  const canReadPurchases = useCan("purchase:read") && links && !isFarm;
   const canReadSales = useCan("sale:read") && links;
   const canReadContracts = useCan("contract:read") && links;
   const canReadBalances = useCan("stock_balance:read") && links;
@@ -483,8 +484,11 @@ function HarvestPosition() {
     enabled: canReadHarvests,
   });
   const position = useHarvestPosition(harvestId);
-  const canClose = useCan("harvest_closing:create");
-  const closings = useHarvestClosings(harvestId, 1, { enabled: position.data?.closing === null });
+  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
+  const canClose = useCan("harvest_closing:create") && isGrainMerchant;
+  const closings = useHarvestClosings(harvestId, 1, {
+    enabled: isGrainMerchant && position.data?.closing === null,
+  });
 
   if (isForbidden(position.error)) return <ForbiddenState />;
 

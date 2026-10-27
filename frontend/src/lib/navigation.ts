@@ -232,7 +232,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Lousa",
     href: "/comercial/lousa",
     icon: TrendingUp,
-    kinds: EVERY_KIND,
+    kinds: ["grain_merchant"],
     requires: "board_price:read",
   },
   {
@@ -248,8 +248,16 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Compras",
     href: "/comercial/compras",
     icon: ShoppingCart,
-    kinds: EVERY_KIND,
+    kinds: ["grain_merchant"],
     requires: ["purchase:read", "purchase_request:read"],
+  },
+  {
+    group: "commercial",
+    label: "Compras",
+    href: "/comercial/compras/pedidos",
+    icon: ShoppingCart,
+    kinds: ["farm"],
+    requires: "purchase_request:read",
   },
   {
     group: "commercial",
@@ -264,7 +272,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Retiradas",
     href: "/comercial/retiradas",
     icon: PackageOpen,
-    kinds: EVERY_KIND,
+    kinds: ["grain_merchant"],
     requires: "withdrawal:read",
   },
   {
@@ -337,7 +345,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Impostos retidos",
     href: "/financeiro/impostos-retidos",
     icon: Percent,
-    kinds: EVERY_KIND,
+    kinds: ["grain_merchant"],
     requires: ["purchase:read", "withholding_tax:read"],
   },
   {
@@ -377,7 +385,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Configurações",
     href: "/financeiro/configuracoes",
     icon: SlidersHorizontal,
-    kinds: EVERY_KIND,
+    kinds: ["grain_merchant"],
     requires: ["sale:read", "withdrawal:read"],
   },
   {
