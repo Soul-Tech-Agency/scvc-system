@@ -90,7 +90,11 @@ async fn write(
             json!({ "data": { "id": PARTNER, "name": body["name"] } }),
         ),
     };
-    ledger.answers.insert(index, (status, answer.clone()));
+    let summary = match answer["data"].get("id") {
+        Some(id) => json!({ "data": { "id": id } }),
+        None => answer.clone(),
+    };
+    ledger.answers.insert(index, (status, summary));
     (status, Json(answer)).into_response()
 }
 
@@ -288,7 +292,8 @@ async fn each_item_answers_on_its_own_and_a_repeat_replays_without_running_again
 
     let (_, second) = apply(&server, &shown["apply"]).await;
 
-    assert_eq!(second["items"][0], first["items"][0]);
+    assert_eq!(second["items"][0]["status"], "done");
+    assert_eq!(second["items"][0]["data"], json!({ "id": PARTNER }));
     assert_eq!(second["items"][1], first["items"][1]);
     assert_eq!(ledger.lock().unwrap().runs, runs + 1);
 }
