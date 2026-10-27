@@ -62,6 +62,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 
 | Follow-up: barter views N+1 on GET /contracts lists (finance barter.rs:48-58, 128-174) | backend finance | idea | — | — | finance |
 
-| build/farming-enum (schema renames ApplicationStockStatusData, InvoiceCancellationData; backend QA approved) | Maestro | merge after Engate's check; then schema.ts regen + drop 'protocol' in procurement purchase-request-page.test.tsx:233 | `build/farming-enum` @ 44eb3781 | — | farming, fiscal, frontend procurement |
 
 | Designer: update the assistant consent screen spec with the approved notice text (2026-10-27) | Product Designer | ready | — | — | docs |
