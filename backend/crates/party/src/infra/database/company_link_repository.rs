@@ -566,6 +566,17 @@ mod tests {
         );
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_company_still_exports_its_own_links(pool: PgPool) {
+        let seeded = seed(&pool).await;
+
+        soft_remove(&pool, &seeded.merchant).await;
+
+        let merchant = exported_links(&pool, seeded.merchant.id()).await;
+        assert!(merchant.contains(&seeded.link.id().to_string()));
+        assert!(merchant.contains(&seeded.link.partner_id().to_string()));
+    }
+
     async fn audits(pool: &PgPool, action: &str) -> Vec<(Uuid, serde_json::Value)> {
         sqlx::query_as(
             "SELECT (payload->'payload'->>'company_id')::uuid, payload->'payload'->'subject_ids'
