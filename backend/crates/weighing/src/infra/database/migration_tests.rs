@@ -912,3 +912,68 @@ async fn the_kg_columns_are_dropped_when_every_value_matches_and_the_down_file_r
     crate::migrate(&pool).await.unwrap();
     assert_eq!(discount_kg_columns(&pool).await, 0);
 }
+
+#[sqlx::test(migrations = false)]
+async fn tickets_written_after_the_grams_keep_their_weights_through_the_kg_drop_and_its_revert(
+    pool: PgPool,
+) {
+    use crate::application::usecases::ticket::register::{
+        ImportedDiscountRequest, RegisterTicketRequest,
+    };
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let whole = pg.import(pg.request()).await;
+    let fraction = pg
+        .import(RegisterTicketRequest {
+            external_id: "9002".to_string(),
+            discounts: vec![
+                ImportedDiscountRequest {
+                    external_id: "1".to_string(),
+                    name: "Umidade".to_string(),
+                    measured_value: None,
+                    discount_percentage: None,
+                    weight_kg: Decimal::from_str("540.5").unwrap(),
+                },
+                ImportedDiscountRequest {
+                    external_id: "2".to_string(),
+                    name: "Impureza".to_string(),
+                    measured_value: None,
+                    discount_percentage: None,
+                    weight_kg: Decimal::from(100),
+                },
+            ],
+            ..pg.request()
+        })
+        .await;
+    let grams = (
+        grams_of(&pool, whole.id()).await,
+        grams_of(&pool, fraction.id()).await,
+    );
+    assert_eq!(grams.0.0, vec![540_000]);
+    assert_eq!(grams.1.0, vec![540_500, 100_000]);
+
+    sqlx::migrate!()
+        .undo(&pool, DROP_DISCOUNT_WEIGHT_KG_VERSION - 1)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        discount_kg_of(&pool, whole.id()).await,
+        (vec![Some(540)], Some(540))
+    );
+    assert_eq!(
+        discount_kg_of(&pool, fraction.id()).await,
+        (vec![None, Some(100)], None)
+    );
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(discount_kg_columns(&pool).await, 0);
+    assert_eq!(
+        (
+            grams_of(&pool, whole.id()).await,
+            grams_of(&pool, fraction.id()).await
+        ),
+        grams
+    );
+    assert_eq!(pg.stored(fraction.id()).await, fraction);
+}

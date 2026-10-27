@@ -2249,4 +2249,27 @@ mod tests {
         assert_eq!(world.store.tickets(), [ticket]);
         assert_eq!(event_ids(&world), ["e-1"]);
     }
+
+    #[tokio::test]
+    #[ignore = "defect: AC-8, a no-op event does not become the last version sent"]
+    async fn a_new_event_matching_a_hand_correction_becomes_the_last_version_sent() {
+        let world = World::new().linked();
+        let ticket = rejected_with_event(&world, "e-1").await;
+        correct_plate_by_hand(&world, ticket.id()).await;
+        send(
+            &world,
+            RegisterTicketRequest {
+                tractor_plate: Some("XYZ9A87".to_string()),
+                ..event(&world, "e-2")
+            },
+        )
+        .await
+        .unwrap();
+
+        let back = send(&world, event(&world, "e-3")).await.unwrap().data;
+
+        assert_eq!(back.tractor_plate().unwrap().as_str(), "ABC1D23");
+        assert_eq!(back.corrections().len(), 2);
+        assert_eq!(back.corrections()[1].reason(), "Corrigido pela balança");
+    }
 }
