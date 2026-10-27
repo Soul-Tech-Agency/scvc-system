@@ -45,14 +45,12 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Backend: a workspace-wide check that every routed GET is in the OpenAPI spec (security info, defense in depth) | — | idea | — | — | backend Integration |
 | #58 slice 1 (frontend): hide the grain merchant's screens on a farm | — | waiting for the user: production query result | — | docs/ops/farm-grain-merchant-records.sql run on production | frontend Integration |
 | #58 slice 2 (frontend): the farm's read-only harvest position | — | blocked | — | #39 slice 4 (harvest records + GET /farming/reports/harvest) | frontend finance |
-| #46 slices 2+3 frontend: claim message on sign-up, remove too_many_sign_ups, schema.ts regen, profile 'Confirmar e-mail' (design 2c8db65c) | Vitral (next) | after the merge and the MCP screens | — | — | frontend party |
-| #46 slice 3: an e-mail logs in only once proven + M-1 fix (spec f12494b4) | DevOps Engate (merge 9e589dc5 into build/first-round); frontend by Vitral after the MCP screens | backend QA verified + security approved; design 2c8db65c | — | — | party, auth |
 | #57 MCP slice 2 backend: preview + confirmation token, partners and manual titles | Backend Developer Selo | in progress | `build/mcp-slice2` | — | mcp, auth (app/party/finance as shared changes) |
 
 | #45 slice 3 resend by event_id + drop old kg columns (approved) | Backend Developer Tara | in progress | `build/scale-event-id` | — | weighing |
-| #46 slices 2+3 frontend | Frontend Developer Vitral | in progress | `build/accounts-email-fe` | — | party, auth |
-| #57 MCP S5 frontend QA + e2e | — | implemented, uncommitted in main checkout; waits for a slot (swap high) | main checkout | — | auth, party, lib |
 
 | #39 screens: field applications, planting costs, plantio on titles/lançamentos (farms only) | — | ready (backend integrated) | — | — | frontend farming, finance |
 | Idea: a way out for a field application stuck in Requested (malformed stock answer) | PO | idea | — | — | farming |
 | #61 slice 1 backend: company links | Backend Developer Elo | in progress | `build/company-links` | — | party |
+
+| #57 MCP S5 frontend (consent, connections, owner enablement) | — | implemented; moved from the main checkout to its own branch; needs a merge of build/first-round + schema.ts regen, then frontend QA + e2e | `build/mcp-s5-fe` @ 517ef0c0 | — | auth, party, lib |

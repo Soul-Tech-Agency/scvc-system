@@ -2,8 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleAlert } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { CircleAlert, Clock } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { useForm } from "react-hook-form";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -14,6 +14,7 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { PageHeader } from "@/components/shared/page-header";
 import { SectionNav } from "@/components/shared/section-nav";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -31,7 +32,7 @@ import { ACCOUNT_SECTION_LABEL, ACCOUNT_SECTION_LINKS } from "@/lib/routes";
 import { contactOf, type ContactChannel } from "../api/contact-changes";
 import { useRemoveMe, useUpdateMe } from "../api/users";
 import { profileSchema, type ProfileInput, type ProfileValues } from "../schemas/profile-schema";
-import { ContactChangeDialog } from "./contact-change-dialog";
+import { ContactChangeDialog, type ContactChangeMode } from "./contact-change-dialog";
 import {
   ContactChangeStatus,
   useContactChangeProgress,
@@ -39,6 +40,9 @@ import {
 } from "./contact-change-status";
 import { NO_EMAIL } from "./no-email";
 import { SaveButton } from "./save-button";
+
+export const UNPROVEN_EMAIL_BADGE = "Não confirmado";
+export const UNPROVEN_EMAIL_HELP = 'Confirme o e-mail para também poder entrar com ele. Não é seu? Use "Alterar e-mail".';
 
 const CONTACT_CHANGE_HELP =
   "Ao trocar o e-mail ou o celular, enviamos um código para o novo contato. Você sai dos outros aparelhos.";
@@ -63,7 +67,7 @@ function ProfileSkeleton() {
 type ContactRowsProps = {
   me: Me;
   applying: Readonly<Record<ContactChannel, ApplyingChange | null>>;
-  onChangeContact: (channel: ContactChannel) => void;
+  onChangeContact: (channel: ContactChannel, mode?: ContactChangeMode) => void;
   onRetry: (channel: ContactChannel) => void;
 };
 
@@ -77,14 +81,17 @@ function ChangeContactButton({
   waiting,
   adding,
   onChangeContact,
+  buttonRef,
 }: {
   channel: ContactChannel;
   waiting: boolean;
   adding: boolean;
   onChangeContact: (channel: ContactChannel) => void;
+  buttonRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <Button
+      ref={buttonRef}
       type="button"
       variant="outline"
       aria-label={adding ? undefined : CHANGE_LABEL[channel]}
@@ -99,8 +106,71 @@ function ChangeContactButton({
   );
 }
 
+function UnprovenEmail({
+  email,
+  waiting,
+  onChangeContact,
+}: {
+  email: string;
+  waiting: boolean;
+  onChangeContact: (channel: ContactChannel, mode?: ContactChangeMode) => void;
+}) {
+  const helpId = useId();
+  const buttonClasses = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:h-11";
+  return (
+    <>
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 break-words">{email}</span>
+        <Badge variant="warning">
+          <Clock aria-hidden="true" />
+          {UNPROVEN_EMAIL_BADGE}
+        </Badge>
+      </span>
+      <span id={helpId} className="mt-1 block text-sm text-muted-foreground">
+        {UNPROVEN_EMAIL_HELP}
+      </span>
+      <span className="mt-2 flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          aria-describedby={helpId}
+          aria-disabled={waiting || undefined}
+          onClick={() => {
+            if (!waiting) onChangeContact("email", "confirm");
+          }}
+          className={buttonClasses}
+        >
+          Confirmar e-mail
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-describedby={helpId}
+          aria-disabled={waiting || undefined}
+          onClick={() => {
+            if (!waiting) onChangeContact("email", "change");
+          }}
+          className={buttonClasses}
+        >
+          Alterar e-mail
+        </Button>
+      </span>
+    </>
+  );
+}
+
 function ContactRows({ me, applying, onChangeContact, onRetry }: ContactRowsProps) {
-  const row = (channel: ContactChannel, label: string, value: ReactNode) => {
+  const unproven = me.email !== null && !me.email_proven;
+  const emailButton = useRef<HTMLButtonElement>(null);
+  const wasUnproven = useRef(unproven);
+
+  useEffect(() => {
+    if (wasUnproven.current && !unproven) emailButton.current?.focus();
+    wasUnproven.current = unproven;
+  }, [unproven]);
+
+  const row = (channel: ContactChannel, label: string, value: ReactNode, withAction = true) => {
     const change = applying[channel];
     return (
       <>
@@ -109,12 +179,15 @@ function ContactRows({ me, applying, onChangeContact, onRetry }: ContactRowsProp
             label={label}
             value={value}
             action={
-              <ChangeContactButton
-                channel={channel}
-                waiting={change !== null && !change.stalled}
-                adding={contactOf(me, channel) === null}
-                onChangeContact={onChangeContact}
-              />
+              withAction ? (
+                <ChangeContactButton
+                  channel={channel}
+                  waiting={change !== null && !change.stalled}
+                  adding={contactOf(me, channel) === null}
+                  onChangeContact={onChangeContact}
+                  buttonRef={channel === "email" ? emailButton : undefined}
+                />
+              ) : null
             }
           />
         </LabeledValueList>
@@ -123,24 +196,36 @@ function ContactRows({ me, applying, onChangeContact, onRetry }: ContactRowsProp
           change={change}
           current={contactOf(me, channel)}
           onRetry={() => onRetry(channel)}
-          onRestart={() => onChangeContact(channel)}
+          onRestart={() => onChangeContact(channel, change?.mode === "confirm" ? "confirm" : undefined)}
         />
       </>
     );
   };
 
+  const emailChange = applying.email;
   return (
     <div className="flex flex-col gap-3">
-      {row(
-        "email",
-        "E-mail",
-        me.email ?? (
-          <>
-            <span className="block text-muted-foreground">{NO_EMAIL}</span>
-            <span className="block text-sm text-muted-foreground">Com um e-mail você também recebe códigos e avisos por ele.</span>
-          </>
-        ),
-      )}
+      {me.email !== null && unproven
+        ? row(
+            "email",
+            "E-mail",
+            <UnprovenEmail
+              email={me.email}
+              waiting={emailChange !== null && !emailChange.stalled}
+              onChangeContact={onChangeContact}
+            />,
+            false,
+          )
+        : row(
+            "email",
+            "E-mail",
+            me.email ?? (
+              <>
+                <span className="block text-muted-foreground">{NO_EMAIL}</span>
+                <span className="block text-sm text-muted-foreground">Com um e-mail você também recebe códigos e avisos por ele.</span>
+              </>
+            ),
+          )}
       {row("phone", "Celular", <span className="tabular-nums">{formatPhone(me.phone)}</span>)}
       <LabeledValueList>
         <LabeledValue
@@ -221,9 +306,11 @@ export function ProfilePage() {
   const progress = useContactChangeProgress();
   const [changing, setChanging] = useState(false);
   const [channel, setChannel] = useState<ContactChannel>("email");
+  const [mode, setMode] = useState<ContactChangeMode>("change");
 
-  const changeContact = (next: ContactChannel) => {
+  const changeContact = (next: ContactChannel, nextMode?: ContactChangeMode) => {
     setChannel(next);
+    setMode(nextMode ?? (me.data && contactOf(me.data, next) === null ? "add" : "change"));
     setChanging(true);
   };
 
@@ -252,9 +339,10 @@ export function ProfilePage() {
         <ContactChangeDialog
           channel={channel}
           current={contactOf(me.data, channel)}
+          mode={mode}
           open={changing}
           onOpenChange={setChanging}
-          onConfirmed={(destination) => progress.start(channel, destination, contactOf(me.data, channel) === null)}
+          onConfirmed={(destination) => progress.start(channel, destination, mode)}
         />
         <Separator />
         <section aria-labelledby="remover-conta" className="flex flex-col gap-4">
@@ -281,7 +369,7 @@ export function ProfilePage() {
           open={confirming}
           onOpenChange={setConfirming}
           title="Remover sua conta?"
-          description={`Você perde o acesso a todas as companhias e não consegue mais entrar com ${me.data.email === null ? "este celular" : "este e-mail ou celular"}.`}
+          description={`Você perde o acesso a todas as companhias e não consegue mais entrar com ${me.data.email === null || !me.data.email_proven ? "este celular" : "este e-mail ou celular"}.`}
           confirmText="REMOVER"
           confirmLabel="Remover minha conta"
           pendingLabel="Removendo…"

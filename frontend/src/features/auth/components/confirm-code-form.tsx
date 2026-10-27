@@ -55,7 +55,7 @@ const LINK_CLASSES = "h-auto min-h-11 px-0 md:min-h-6";
 
 function texts(flow: PublicFlow | null): { title: string; description: ReactNode } {
   if (flow?.purpose === "sign_up") {
-    const channel = flow.alternate === null ? " por WhatsApp" : "";
+    const channel = isPhoneContact(flow.contact) ? " por WhatsApp" : "";
     return {
       title: "Confirme seu cadastro",
       description: `Enviamos um código de 6 dígitos${channel} para ${formatContact(flow.contact)}. O código vale por 10 minutos.`,
@@ -70,7 +70,7 @@ function texts(flow: PublicFlow | null): { title: string; description: ReactNode
       ) : (
         <>
           <span className="block">{sent}</span>
-          <span className="mt-2 block">Cadastrou só com o celular? Use outro contato e digite o celular.</span>
+          <span className="mt-2 block">Cadastrou pelo WhatsApp ou ainda não confirmou seu e-mail? Use outro contato e digite o celular.</span>
         </>
       ),
     };
@@ -111,7 +111,7 @@ export function ConfirmCodeForm({ returnPath }: { returnPath: string | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const formId = useId();
-  const { flow, setFlow } = usePublicFlow();
+  const { flow } = usePublicFlow();
   const createSession = useCreateSession();
   const requestCode = useRequestCode();
   const [knownFlow] = useState(() => flow);
@@ -185,13 +185,6 @@ export function ConfirmCodeForm({ returnPath }: { returnPath: string | null }) {
     await askCode(toApiContact(form.getValues("contact")));
   };
 
-  const switchChannel = async () => {
-    if (!flow?.alternate) return;
-    const next = flow.alternate;
-    if (!(await askCode(next))) return;
-    form.setValue("contact", next);
-    setFlow({ ...flow, contact: next, alternate: flow.contact, codeRequestedAt: Date.now() });
-  };
 
   return (
     <AuthCard title={title} description={description}>
@@ -232,17 +225,6 @@ export function ConfirmCodeForm({ returnPath }: { returnPath: string | null }) {
             onResend={() => void resend()}
             pending={requestCode.isPending}
           />
-          {flow?.purpose === "sign_up" && flow.alternate ? (
-            <Button
-              type="button"
-              variant="link"
-              disabled={requestCode.isPending}
-              onClick={() => void switchChannel()}
-              className={LINK_CLASSES}
-            >
-              {isPhoneContact(flow.alternate) ? "Receber por WhatsApp" : "Receber por e-mail"}
-            </Button>
-          ) : null}
           {flow?.purpose === "login" ? (
             <Button asChild variant="link" className={LINK_CLASSES}>
               <Link href={withReturnPath(SIGN_IN_PATH, returnPath)}>Usar outro contato</Link>

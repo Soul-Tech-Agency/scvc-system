@@ -17,7 +17,6 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 const signUp: PublicFlow = {
   contact: "ana@fazenda.com.br",
   purpose: "sign_up",
-  alternate: "+5514999991111",
   codeRequestedAt: 0,
 };
 

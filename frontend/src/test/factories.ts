@@ -19,6 +19,7 @@ export function aUser(overrides: Partial<UserData> = {}): UserData {
     id: "01960000-0000-7000-8000-000000000001",
     name: "Luan Vinicius Dias",
     email: "luan@fazenda.com.br",
+    email_proven: true,
     phone: "+5514999991111",
     document: "52998224725",
     confirmed_at: "2026-10-10T11:00:00Z",

@@ -141,7 +141,7 @@ test.describe("Criar conta", () => {
 
     await page.getByRole("button", { name: "Criar conta" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Confirme seu cadastro" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Receber por e-mail" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Receber por/ })).toHaveCount(0);
     expect(await wcagViolations(page)).toEqual([]);
   });
 });

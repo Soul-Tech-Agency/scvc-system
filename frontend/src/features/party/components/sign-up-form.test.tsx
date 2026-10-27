@@ -4,6 +4,7 @@ import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PublicFlowProvider } from "@/lib/public-flow";
+import { seriousAxeViolations } from "@/test/axe";
 import { aUser, errorBody } from "@/test/factories";
 import { FlowProbe, flowOf } from "@/test/flow-probe";
 import { http } from "@/test/msw/http";
@@ -114,20 +115,42 @@ describe("SignUpForm", () => {
     expect(flowOf(screen.getByTestId("flow"))).toEqual({
       contact: "+5514999999999",
       purpose: "sign_up",
-      alternate: null,
       codeRequestedAt: 0,
     });
   });
 
-  it("shows too_many_sign_ups in an alert with the API's message", async () => {
-    const message = "Muitos cadastros com este CPF ou CNPJ. Tente de novo em uma hora.";
-    server.use(http.post("/users", ({ response }) => response(429).json(errorBody("too_many_sign_ups", message))));
+  it("puts the claim's refusal of the e-mail channel under the channel and goes back to WhatsApp", async () => {
+    const message =
+      "Este CPF ou CNPJ tem um cadastro esperando confirmação. Receba o código pelo WhatsApp para confirmar que é seu.";
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/users", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return bodies.length === 1
+          ? response(422).json(errorBody("invalid", message, "confirmation_channel"))
+          : response(201).json({ data: aUser({ confirmed_at: null }) });
+      }),
+    );
     renderForm();
 
     await fillValid();
+    await userEvent.click(screen.getByRole("radio", { name: "E-mail" }));
     await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    const whatsApp = screen.getByRole("radio", { name: "WhatsApp" });
+    await waitFor(() => expect(screen.getByRole("radiogroup")).toContainElement(document.activeElement as HTMLElement));
+    expect(whatsApp).toBeChecked();
+    expect(whatsApp).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("radiogroup")).toHaveAccessibleDescription(message);
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+    expect(await seriousAxeViolations()).toEqual([]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar"));
+    expect(bodies[0]).toMatchObject({ confirmation_channel: "email" });
+    expect(bodies[1]).toMatchObject({ confirmation_channel: "whatsapp" });
+    expect(flowOf(screen.getByTestId("flow"))).toMatchObject({ contact: "+5514999991111" });
   });
 
   it("validates every field and focuses the first invalid", async () => {
@@ -155,7 +178,7 @@ describe("SignUpForm", () => {
     expect(screen.getByText("Informe o celular com DDD.")).toBeInTheDocument();
   });
 
-  it("creates the account and goes to /confirmar with the chosen contact and the other one", async () => {
+  it("creates the account and goes to /confirmar with only the chosen contact", async () => {
     const sent = registering();
     renderForm("/parceiros");
 
@@ -175,7 +198,6 @@ describe("SignUpForm", () => {
     expect(flowOf(screen.getByTestId("flow"))).toEqual({
       contact: "+5514999991111",
       purpose: "sign_up",
-      alternate: "ana@fazenda.com.br",
       codeRequestedAt: 0,
     });
   });
@@ -192,14 +214,12 @@ describe("SignUpForm", () => {
     expect(sent[0]).toMatchObject({ confirmation_channel: "email" });
     expect(flowOf(screen.getByTestId("flow"))).toMatchObject({
       contact: "ana@fazenda.com.br",
-      alternate: "+5514999991111",
     });
   });
 
   it.each([
     ["email_in_use", "Este e-mail já está em uso por outra conta.", EMAIL],
     ["phone_in_use", "Este telefone já está em uso por outra conta.", "Celular"],
-    ["document_in_use", "Este CPF ou CNPJ já está em uso por outra conta.", "CPF ou CNPJ"],
   ])("puts the 409 %s under its field with the way to sign in", async (code, message, label) => {
     server.use(http.post("/users", ({ response }) => response(409).json(errorBody(code, message))));
     renderForm();
@@ -210,8 +230,20 @@ describe("SignUpForm", () => {
     await waitFor(() => expect(field(label)).toHaveFocus());
     expect(field(label)).toHaveAttribute("aria-invalid", "true");
     expect(field(label)).toHaveAccessibleDescription(
-      `${message} Se a conta é sua e ainda não foi confirmada, use Entrar para receber um novo código.`,
+      `${message} Se a conta é sua e ainda não foi confirmada, use Entrar com o contato pelo qual escolheu receber o código.`,
     );
+  });
+
+  it("puts the 409 document_in_use under the document without the way to sign in", async () => {
+    const message = "Este CPF ou CNPJ já está em uso por outra conta.";
+    server.use(http.post("/users", ({ response }) => response(409).json(errorBody("document_in_use", message))));
+    renderForm();
+
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() => expect(field("CPF ou CNPJ")).toHaveFocus());
+    expect(field("CPF ou CNPJ")).toHaveAccessibleDescription(message);
   });
 
   it("puts a 422 invalid under the field it names", async () => {

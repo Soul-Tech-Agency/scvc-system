@@ -1108,6 +1108,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/field-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["farming_application_list"];
+        put?: never;
+        post: operations["farming_application_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/field-applications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["farming_application_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/field-applications/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["farming_application_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/field-applications/{id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["farming_application_resend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/fields": {
         parameters: {
             query?: never;
@@ -2146,6 +2210,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["farming_planting_update"];
+        trace?: never;
+    };
+    "/plantings/{id}/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["farming_planting_costs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/plantings/{id}/purge": {
@@ -3464,6 +3544,120 @@ export interface components {
         AdjustmentDirectionData: "increase" | "decrease";
         /** @enum {string} */
         AdjustmentKindData: "add" | "change" | "disregard";
+        ApplicationBody: {
+            data: components["schemas"]["ApplicationData"];
+        };
+        ApplicationData: {
+            /**
+             * Format: int64
+             * @example 2420000
+             */
+            applied_area_m2: number;
+            /**
+             * Format: int64
+             * @example 242000
+             */
+            area_per_pump_m2: number | null;
+            /**
+             * Format: int64
+             * @example 50000
+             */
+            cost: number;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date
+             * @example 2025-11-11
+             */
+            ended_on: string | null;
+            /** Format: uuid */
+            field_id: string | null;
+            /** @example Talhão A */
+            field_name: string | null;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+            /** Format: uuid */
+            id: string;
+            items: components["schemas"]["ApplicationItemData"][];
+            notes: string | null;
+            operation: components["schemas"]["FieldOperationData"] | null;
+            /** Format: uuid */
+            planting_id: string;
+            /** @example Paraúna */
+            property_name: string | null;
+            /**
+             * Format: int64
+             * @example 1000
+             */
+            pumps: number | null;
+            /** Format: uuid */
+            rejected_product_id: string | null;
+            /** @example Disperse */
+            rejected_product_name: string | null;
+            /**
+             * Format: date
+             * @example 2025-11-10
+             */
+            started_on: string;
+            /** @example insufficient_stock */
+            stock_rejection: string | null;
+            stock_status: components["schemas"]["StockStatusData"];
+        };
+        ApplicationItemBody: {
+            dose_area_unit: components["schemas"]["AreaUnitData"];
+            /**
+             * Format: int64
+             * @example 100
+             */
+            dose_per_area: number;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example 10000
+             */
+            quantity: number;
+        };
+        ApplicationItemData: {
+            /**
+             * Format: int64
+             * @example 50000
+             */
+            cost: number | null;
+            dose_area_unit: components["schemas"]["AreaUnitData"];
+            /**
+             * Format: int64
+             * @example 100
+             */
+            dose_per_area: number;
+            /**
+             * Format: int64
+             * @example 1000
+             */
+            dose_per_pump: number | null;
+            /** Format: uuid */
+            movement_id: string | null;
+            /** @example agrochemical */
+            product_category: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Disperse */
+            product_name: string | null;
+            product_subcategory: string | null;
+            /** @example liter */
+            product_unit: string | null;
+            /**
+             * Format: int64
+             * @example 10000
+             */
+            quantity: number;
+        };
+        ApplicationListBody: {
+            data: components["schemas"]["ApplicationData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
         ApprovalData: {
             /**
              * Format: int64
@@ -3509,6 +3703,8 @@ export interface components {
             data: components["schemas"]["AreaData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** @enum {string} */
+        AreaUnitData: "hectare" | "alqueire_paulista" | "alqueire_mineiro";
         AttachInvoiceForm: {
             access_key?: string | null;
             /** Format: date */
@@ -4836,6 +5032,8 @@ export interface components {
             data: components["schemas"]["FieldData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** @enum {string} */
+        FieldOperationData: "planting" | "fertilizing" | "spraying" | "fueling" | "other";
         FiguresData: {
             /** Format: int64 */
             concluded_in_month: number;
@@ -5494,7 +5692,7 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         /** @enum {string} */
-        MovementOriginData: "manual" | "ticket" | "purchase" | "input_purchase" | "harvest_closing" | "reversal";
+        MovementOriginData: "manual" | "ticket" | "purchase" | "input_purchase" | "harvest_closing" | "field_application" | "reversal";
         NamesBody: {
             data: string[];
         };
@@ -5833,6 +6031,44 @@ export interface components {
         PlantingBody: {
             data: components["schemas"]["PlantingData"];
         };
+        PlantingCostsBody: {
+            data: components["schemas"]["PlantingCostsData"];
+        };
+        PlantingCostsData: {
+            applications: components["schemas"]["ApplicationData"][];
+            /**
+             * Format: int64
+             * @example 50000
+             */
+            applications_total: number;
+            /**
+             * Format: int64
+             * @example 25000
+             */
+            cost_per_alqueire_mineiro: number | null;
+            /**
+             * Format: int64
+             * @example 12500
+             */
+            cost_per_alqueire_paulista: number | null;
+            /**
+             * Format: int64
+             * @example 5165
+             */
+            cost_per_hectare: number | null;
+            expenses: components["schemas"]["PlantingExpenseData"][];
+            /**
+             * Format: int64
+             * @example 1200000
+             */
+            expenses_total: number;
+            planting: components["schemas"]["PlantingData"];
+            /**
+             * Format: int64
+             * @example 1250000
+             */
+            total: number;
+        };
         PlantingData: {
             /** Format: date-time */
             created_at: string;
@@ -5873,6 +6109,26 @@ export interface components {
              * @example 2026-01-01
              */
             starts_on: string | null;
+        };
+        PlantingExpenseData: {
+            /**
+             * Format: int64
+             * @example 1200000
+             */
+            amount: number;
+            /** @example Serviços */
+            category_name: string | null;
+            /**
+             * Format: date
+             * @example 2025-11-10
+             */
+            date: string;
+            /** @example Pulverização aérea */
+            description: string;
+            /** Format: uuid */
+            id: string;
+            /** @example title */
+            kind: string;
         };
         PlantingListBody: {
             data: components["schemas"]["PlantingData"][];
@@ -6512,6 +6768,34 @@ export interface components {
              */
             opening_on: string;
         };
+        RegisterApplicationBody: {
+            /**
+             * Format: int64
+             * @example 2420000
+             */
+            applied_area_m2?: number | null;
+            /**
+             * Format: int64
+             * @example 242000
+             */
+            area_per_pump_m2?: number | null;
+            /**
+             * Format: date
+             * @example 2025-11-11
+             */
+            ended_on?: string | null;
+            items: components["schemas"]["ApplicationItemBody"][];
+            /** @example Vento fraco pela manhã */
+            notes?: string | null;
+            operation?: components["schemas"]["FieldOperationData"] | null;
+            /** Format: uuid */
+            planting_id: string;
+            /**
+             * Format: date
+             * @example 2025-11-10
+             */
+            started_on: string;
+        };
         RegisterAreaBody: {
             /** @example Silos e Armazenagem */
             name?: string;
@@ -7069,6 +7353,8 @@ export interface components {
             kind: string;
             /** Format: uuid */
             partner_id: string;
+            /** Format: uuid */
+            planting_id?: string | null;
         };
         RegisterTransactionBody: {
             /** Format: uuid */
@@ -7089,6 +7375,8 @@ export interface components {
              * @example 2026-03-10
              */
             occurred_on: string;
+            /** Format: uuid */
+            planting_id?: string | null;
         };
         RegisterUserBody: {
             confirmation_channel: components["schemas"]["Channel"];
@@ -8077,6 +8365,10 @@ export interface components {
             partner_id: string;
             /** @example Posto Estrada */
             partner_name: string | null;
+            /** Format: uuid */
+            planting_id: string | null;
+            /** @example Talhão A · Soja 2025/26 */
+            planting_name: string | null;
             /** Format: int64 */
             settled_amount: number;
             /** @example partial */
@@ -8225,6 +8517,10 @@ export interface components {
             origin: string;
             /** Format: uuid */
             origin_id: string | null;
+            /** Format: uuid */
+            planting_id: string | null;
+            /** @example Talhão A · Soja 2025/26 */
+            planting_name: string | null;
             /** Format: uuid */
             title_id: string | null;
         };
@@ -8666,6 +8962,8 @@ export interface components {
             category_id?: string | null;
             description?: string | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
+            /** Format: uuid */
+            planting_id?: string | null;
             /**
              * Format: int64
              * @example 0
@@ -8707,6 +9005,7 @@ export interface components {
             document: string;
             /** @example ana@example.com */
             email: string | null;
+            email_proven: boolean;
             /** Format: uuid */
             id: string;
             name: string;
@@ -17449,6 +17748,442 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    farming_application_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                planting_id?: string;
+                field_id?: string;
+                harvest_id?: string;
+                property_id?: string;
+                product_id?: string;
+                stock_status?: "requested" | "posted" | "rejected" | "reversal_requested" | "canceled";
+                /** @example 2025-11-01 */
+                started_from?: string;
+                /** @example 2025-11-30 */
+                started_to?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's applications, canceled ones included, by `started_on` (newest first) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_application:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or period (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_application_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterApplicationBody"];
+            };
+        };
+        responses: {
+            /** @description The application, `Requested`: its products are asked of the farm's own stock */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_application:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such plantio (or it was removed) or product in the company, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The plantio changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_application_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The application's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The application; a product, safra, or talhão no longer found has its names `null` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_application:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such application in the company, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_application_cancel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The application's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The application: `ReversalRequested` when its products had left the stock, `Canceled` when the stock had refused it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_application:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such application in the company, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Still waiting for the stock (`application_awaiting_stock`), or already canceled (`application_canceled`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_application_resend: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The application's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The application, `Requested` again with the same items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_application:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such application in the company, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not `Rejected` (`application_not_resendable`), or the farm's own stock doesn't hold an item's quantity (`insufficient_stock`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     farming_field_list: {
         parameters: {
             query?: {
@@ -22411,7 +23146,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone */
+        /** @description Exactly one of `email` or `phone`: the new contact. The code goes to it, by e-mail to an e-mail and by WhatsApp to a phone. The user's current e-mail while unproven (`email_proven: false`) is accepted, to prove it */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RequestContactChangeBody"];
@@ -22463,7 +23198,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current contact (`contact_unchanged`), or the contact of another user (`contact_in_use`) */
+            /** @description Not a valid e-mail or phone (`invalid`, with `field` `email` or `phone`), the user's current phone or proven e-mail (`contact_unchanged`), or the contact of another user (`contact_in_use`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -26242,6 +26977,78 @@ export interface operations {
             };
             /** @description Invalid data (`invalid`, with `field`: a planted area above the talhão's) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_planting_costs: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The plantio's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plantio's cost in its safra: its `Posted` applications (newest first, with dates, operation, products, doses, quantities, and costs), its `finance` expenses (by date), the totals, and the cost per ha, per alqueire paulista, and per alqueire mineiro in cents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlantingCostsBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_cost:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such plantio in the company, it was removed, or the company is not a farm (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -35127,6 +35934,7 @@ export interface operations {
                 /** @example purchase */
                 origin?: string;
                 origin_id?: string;
+                planting_id?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -35246,7 +36054,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The partner or the category doesn't exist in the company (`not_found`) */
+            /** @description The partner, the category, or the plantio (`planting_id`, removed or of another company) doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -35264,7 +36072,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`) */
+            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -35460,7 +36268,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: the description, the category, and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one */
+        /** @description Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTitleBody"];
@@ -35503,7 +36311,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such title or category in the company (`not_found`) */
+            /** @description No such title, category, or plantio (removed or of another company) in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -35521,7 +36329,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) */
+            /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -35647,6 +36455,7 @@ export interface operations {
                 /** @example out */
                 direction?: string;
                 category_id?: string;
+                planting_id?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -35766,7 +36575,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The account or the category doesn't exist in the company, or was removed (`not_found`) */
+            /** @description The account, the category, or the plantio (`planting_id`) doesn't exist in the company, or was removed (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -35784,7 +36593,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`) */
+            /** @description An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -36016,7 +36825,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The e-mail (`email_in_use`), the phone (`phone_in_use`), or the document (`document_in_use`) belongs to another user */
+            /** @description The e-mail (`email_in_use`), the phone (`phone_in_use`), or the document (`document_in_use`) belongs to another user; a document held only by unconfirmed users is a claim, registered beside them */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -36025,7 +36834,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`) */
+            /** @description Invalid data (`invalid`, with `field`); a claim asking for its code by e-mail is `invalid` on `confirmation_channel` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -36034,7 +36843,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too many requests from this IP (`too_many_requests`), or more than 3 replacements of the same document in an hour (`too_many_sign_ups`) */
+            /** @description Too many requests from this IP (`too_many_requests`) */
             429: {
                 headers: {
                     [name: string]: unknown;

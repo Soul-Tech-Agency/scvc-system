@@ -21,14 +21,12 @@ const WRONG = "Código incorreto ou vencido. Confira os números ou peça um nov
 const signUp: PublicFlow = {
   contact: "ana@fazenda.com.br",
   purpose: "sign_up",
-  alternate: "+5514999991111",
   codeRequestedAt: 0,
 };
 
 const login: PublicFlow = {
   contact: "+5514999991111",
   purpose: "login",
-  alternate: null,
   codeRequestedAt: 0,
 };
 
@@ -66,7 +64,7 @@ function sessionApi({
 describe("ConfirmCodeForm", () => {
   beforeEach(() => resetNavigation());
 
-  it("names the sign-up flow and offers the other channel", () => {
+  it("names the sign-up flow and offers no other channel", () => {
     renderForm(signUp);
 
     expect(screen.getByRole("heading", { level: 1, name: "Confirme seu cadastro" })).toBeInTheDocument();
@@ -74,7 +72,7 @@ describe("ConfirmCodeForm", () => {
       screen.getByText("Enviamos um código de 6 dígitos para ana@fazenda.com.br. O código vale por 10 minutos."),
     ).toBeInTheDocument();
     expect(code()).toHaveFocus();
-    expect(screen.getByRole("button", { name: "Receber por WhatsApp" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Receber por/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "E-mail ou celular" })).not.toBeInTheDocument();
     expect(document.title).toBe("Confirme seu cadastro · Management");
   });
@@ -94,8 +92,8 @@ describe("ConfirmCodeForm", () => {
     );
   });
 
-  it("says the code went by WhatsApp to a sign-up without e-mail, with no other channel", () => {
-    renderForm({ contact: "+5514999999999", purpose: "sign_up", alternate: null, codeRequestedAt: 0 });
+  it("says the code went by WhatsApp to a sign-up that chose it, with no other channel", () => {
+    renderForm({ contact: "+5514999999999", purpose: "sign_up", codeRequestedAt: 0 });
 
     expect(
       screen.getByText("Enviamos um código de 6 dígitos por WhatsApp para (14) 99999-9999. O código vale por 10 minutos."),
@@ -106,13 +104,15 @@ describe("ConfirmCodeForm", () => {
   it("offers the way back to the celular to a login by e-mail", () => {
     renderForm({ ...login, contact: "jose@fazenda.com.br" });
 
-    expect(screen.getByText("Cadastrou só com o celular? Use outro contato e digite o celular.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Cadastrou pelo WhatsApp ou ainda não confirmou seu e-mail? Use outro contato e digite o celular."),
+    ).toBeInTheDocument();
   });
 
   it("says nothing about the celular to a login by phone", () => {
     renderForm(login);
 
-    expect(screen.queryByText(/Cadastrou só com o celular/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cadastrou pelo WhatsApp/)).not.toBeInTheDocument();
   });
 
   it("asks for the contact too after a reload", () => {
@@ -273,7 +273,7 @@ describe("ConfirmCodeForm", () => {
     expect(await screen.findByText("Informe seu e-mail ou celular.")).toBeInTheDocument();
   });
 
-  it("sends the code to the other contact of the sign-up and switches the screen to it", async () => {
+  it("asks a new sign-up code only at the contact of the chosen channel", async () => {
     vi.spyOn(notify, "success").mockImplementation(() => 1);
     let sent: unknown = null;
     server.use(
@@ -285,18 +285,15 @@ describe("ConfirmCodeForm", () => {
     const api = sessionApi();
     renderForm(signUp);
 
-    await userEvent.click(screen.getByRole("button", { name: "Receber por WhatsApp" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Pedir novo código" }));
 
+    await waitFor(() => expect(sent).toEqual({ contact: "ana@fazenda.com.br" }));
     expect(
-      await screen.findByText(
-        "Enviamos um código de 6 dígitos para (14) 99999-1111. O código vale por 10 minutos.",
-      ),
+      screen.getByText("Enviamos um código de 6 dígitos para ana@fazenda.com.br. O código vale por 10 minutos."),
     ).toBeInTheDocument();
-    expect(sent).toEqual({ contact: "+5514999991111" });
-    expect(screen.getByRole("button", { name: "Receber por e-mail" })).toBeInTheDocument();
 
     await userEvent.type(code(), "012345");
-    await waitFor(() => expect(api.sent).toEqual([{ contact: "+5514999991111", code: "012345" }]));
+    await waitFor(() => expect(api.sent).toEqual([{ contact: "ana@fazenda.com.br", code: "012345" }]));
   });
 
   it("shows a 429 on a new code in the alert", async () => {
