@@ -46,7 +46,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #58 slice 2 (frontend): the farm's read-only harvest position | — | blocked | — | #39 slice 4 (harvest records + GET /farming/reports/harvest) | frontend finance |
 
 
-| #39 screens: field applications, planting costs, plantio on titles/lançamentos (farms only) | — | ready (backend integrated) | — | — | frontend farming, finance |
 | Idea: a way out for a field application stuck in Requested (malformed stock answer) | PO | idea | — | — | farming |
 
 
