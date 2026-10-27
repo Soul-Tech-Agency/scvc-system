@@ -60,8 +60,8 @@ pub(crate) mod testing {
 
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
-        Admission, Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey,
-        TicketRepository,
+        Admission, Admit, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases, TicketFilter,
+        TicketKey, TicketRepository,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
@@ -275,6 +275,24 @@ pub(crate) mod testing {
         ) -> Result<Ticket, RepositoryError> {
             self.rival_writes_first().await;
             self.inner.resend(candidates, apply).await
+        }
+
+        async fn find_event(
+            &self,
+            company_id: Uuid,
+            scale_id: Uuid,
+            event_id: &str,
+        ) -> Result<Option<ScaleEvent>, RepositoryError> {
+            self.inner.find_event(company_id, scale_id, event_id).await
+        }
+
+        async fn record_event(
+            &self,
+            event: &ScaleEvent,
+            ticket: Option<&Ticket>,
+        ) -> Result<(), RepositoryError> {
+            self.rival_writes_first().await;
+            self.inner.record_event(event, ticket).await
         }
 
         async fn save(

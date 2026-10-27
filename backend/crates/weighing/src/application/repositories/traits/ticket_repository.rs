@@ -46,10 +46,19 @@ impl TicketAliases {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScaleEvent {
+    pub scale_id: Uuid,
+    pub event_id: String,
+    pub ticket_id: Uuid,
+    pub fingerprint: String,
+}
+
 pub struct Admission {
     pub ticket: Ticket,
     pub action: ActionPerformed,
     pub events: Vec<EventEnvelope>,
+    pub scale_event: Option<ScaleEvent>,
 }
 
 pub type Admit<'a> = dyn Fn(&TicketAliases) -> Result<Admission, DomainError> + Send + Sync + 'a;
@@ -152,6 +161,19 @@ pub trait TicketRepository: Send + Sync {
         candidates: &TicketAliases,
         apply: &Admit<'_>,
     ) -> Result<Ticket, RepositoryError>;
+
+    async fn find_event(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        event_id: &str,
+    ) -> Result<Option<ScaleEvent>, RepositoryError>;
+
+    async fn record_event(
+        &self,
+        event: &ScaleEvent,
+        ticket: Option<&Ticket>,
+    ) -> Result<(), RepositoryError>;
 
     async fn save(
         &self,

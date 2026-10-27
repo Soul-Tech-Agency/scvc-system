@@ -219,7 +219,10 @@ async fn the_discount_weights_become_grams_and_nothing_else_changes(pool: PgPool
     )
     .await;
 
-    crate::migrate(&pool).await.unwrap();
+    sqlx::migrate!()
+        .run_to(DROP_DISCOUNT_WEIGHT_KG_VERSION - 1, &pool)
+        .await
+        .unwrap();
 
     let tickets_after = rows(
         &pool,
@@ -710,4 +713,267 @@ async fn the_legacy_final_weight_kg_column_is_dropped_and_the_down_file_recreate
 
     assert_eq!(final_weight_kg_columns(&pool).await, 1);
     assert_eq!(kilograms_of(&pool, posted).await, before);
+}
+
+const SCALE_EVENTS_VERSION: i64 = 20261027120000;
+
+#[sqlx::test(migrations = false)]
+async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_it_was(
+    pool: PgPool,
+) {
+    use crate::application::usecases::ticket::register::RegisterTicketRequest;
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    let mut resend = pg.request();
+    resend.scale_code = "48299".to_string();
+    pg.import(resend).await;
+    let tickets =
+        "SELECT (to_jsonb(t) - 'discount_weight_kg')::text FROM weighing.tickets t ORDER BY id";
+    let corrections = "SELECT (c.*)::text FROM weighing.ticket_corrections c ORDER BY corrected_at";
+    let before = (rows(&pool, tickets).await, rows(&pool, corrections).await);
+    pg.import(RegisterTicketRequest {
+        event_id: Some("e-1".to_string()),
+        scale_code: "48299".to_string(),
+        ..pg.request()
+    })
+    .await;
+    assert_eq!(
+        (rows(&pool, tickets).await, rows(&pool, corrections).await),
+        before
+    );
+
+    sqlx::migrate!()
+        .undo(&pool, SCALE_EVENTS_VERSION - 1)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (rows(&pool, tickets).await, rows(&pool, corrections).await),
+        before
+    );
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(pg.stored(ticket.id()).await.scale_code(), "48299");
+}
+
+const DROP_DISCOUNT_WEIGHT_KG_VERSION: i64 = 20261027130000;
+
+async fn discount_kg_columns(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns
+         WHERE table_schema = 'weighing'
+           AND ((table_name = 'ticket_discounts' AND column_name = 'weight_kg')
+             OR (table_name = 'tickets' AND column_name = 'discount_weight_kg'))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn discount_kg_of(pool: &PgPool, ticket: Uuid) -> (Vec<Option<i32>>, Option<i32>) {
+    let discounts: Vec<Option<i32>> = sqlx::query_scalar(
+        "SELECT weight_kg FROM weighing.ticket_discounts WHERE ticket_id = $1 ORDER BY position",
+    )
+    .bind(ticket)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let discount: Option<i32> =
+        sqlx::query_scalar("SELECT discount_weight_kg FROM weighing.tickets WHERE id = $1")
+            .bind(ticket)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    (discounts, discount)
+}
+
+async fn before_the_kg_drop(pool: &PgPool) -> (Uuid, Uuid) {
+    let (company_id, scale_id, aliases) = old_world(pool).await;
+    let posted = old_posted_ticket_250(pool, company_id, scale_id, aliases).await;
+    let fraction = old_ticket(
+        pool,
+        company_id,
+        scale_id,
+        OldTicket {
+            external_id: "254",
+            tare: 15_000,
+            gross: 33_000,
+            discount_kg: 540,
+            status: "reverted",
+            movement: false,
+            removed: false,
+        },
+    )
+    .await;
+    old_discount(pool, fraction, aliases[0], 0, 540).await;
+    sqlx::migrate!()
+        .run_to(DROP_DISCOUNT_WEIGHT_KG_VERSION - 1, pool)
+        .await
+        .unwrap();
+    for sql in [
+        "UPDATE weighing.ticket_discounts SET weight_kg = NULL, weight_grams = 540500
+         WHERE ticket_id = $1",
+        "UPDATE weighing.tickets SET discount_weight_kg = NULL, discount_weight_grams = 540500
+         WHERE id = $1",
+    ] {
+        sqlx::query(sql).bind(fraction).execute(pool).await.unwrap();
+    }
+    (posted, fraction)
+}
+
+async fn drop_applied(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM weighing._sqlx_migrations WHERE version = $1 AND success",
+    )
+    .bind(DROP_DISCOUNT_WEIGHT_KG_VERSION)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn the_kg_drop_refuses(pool: &PgPool, mismatch: &'static str) {
+    let (posted, _) = before_the_kg_drop(pool).await;
+    sqlx::query(mismatch)
+        .bind(posted)
+        .execute(pool)
+        .await
+        .unwrap();
+    let kg = discount_kg_of(pool, posted).await;
+    let grams = grams_of(pool, posted).await;
+
+    let refused = crate::migrate(pool).await;
+
+    assert!(refused.is_err());
+    assert_eq!(discount_kg_columns(pool).await, 2);
+    assert_eq!(discount_kg_of(pool, posted).await, kg);
+    assert_eq!(grams_of(pool, posted).await, grams);
+    assert_eq!(drop_applied(pool).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_kg_drop_stops_and_drops_nothing_when_a_ticket_kg_is_not_its_grams(pool: PgPool) {
+    the_kg_drop_refuses(
+        &pool,
+        "UPDATE weighing.tickets SET discount_weight_kg = 958 WHERE id = $1",
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_kg_drop_stops_and_drops_nothing_when_a_discount_kg_is_not_its_grams(pool: PgPool) {
+    the_kg_drop_refuses(
+        &pool,
+        "UPDATE weighing.ticket_discounts SET weight_kg = 856 WHERE ticket_id = $1 AND position = 0",
+    )
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_kg_columns_are_dropped_when_every_value_matches_and_the_down_file_restores_them(
+    pool: PgPool,
+) {
+    let (posted, fraction) = before_the_kg_drop(&pool).await;
+    let posted_kg = discount_kg_of(&pool, posted).await;
+    let grams = (
+        grams_of(&pool, posted).await,
+        grams_of(&pool, fraction).await,
+    );
+    assert_eq!(posted_kg, (vec![Some(857), Some(100)], Some(957)));
+    assert_eq!(discount_kg_of(&pool, fraction).await, (vec![None], None));
+
+    crate::migrate(&pool).await.unwrap();
+
+    assert_eq!(discount_kg_columns(&pool).await, 0);
+    assert_eq!(drop_applied(&pool).await, 1);
+    assert_eq!(
+        (
+            grams_of(&pool, posted).await,
+            grams_of(&pool, fraction).await
+        ),
+        grams
+    );
+
+    sqlx::migrate!()
+        .undo(&pool, DROP_DISCOUNT_WEIGHT_KG_VERSION - 1)
+        .await
+        .unwrap();
+
+    assert_eq!(discount_kg_columns(&pool).await, 2);
+    assert_eq!(discount_kg_of(&pool, posted).await, posted_kg);
+    assert_eq!(discount_kg_of(&pool, fraction).await, (vec![None], None));
+    assert_eq!(
+        (
+            grams_of(&pool, posted).await,
+            grams_of(&pool, fraction).await
+        ),
+        grams
+    );
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(discount_kg_columns(&pool).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn tickets_written_after_the_grams_keep_their_weights_through_the_kg_drop_and_its_revert(
+    pool: PgPool,
+) {
+    use crate::application::usecases::ticket::register::{
+        ImportedDiscountRequest, RegisterTicketRequest,
+    };
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let whole = pg.import(pg.request()).await;
+    let fraction = pg
+        .import(RegisterTicketRequest {
+            external_id: "9002".to_string(),
+            discounts: vec![
+                ImportedDiscountRequest {
+                    external_id: "1".to_string(),
+                    name: "Umidade".to_string(),
+                    measured_value: None,
+                    discount_percentage: None,
+                    weight_kg: Decimal::from_str("540.5").unwrap(),
+                },
+                ImportedDiscountRequest {
+                    external_id: "2".to_string(),
+                    name: "Impureza".to_string(),
+                    measured_value: None,
+                    discount_percentage: None,
+                    weight_kg: Decimal::from(100),
+                },
+            ],
+            ..pg.request()
+        })
+        .await;
+    let grams = (
+        grams_of(&pool, whole.id()).await,
+        grams_of(&pool, fraction.id()).await,
+    );
+    assert_eq!(grams.0.0, vec![540_000]);
+    assert_eq!(grams.1.0, vec![540_500, 100_000]);
+
+    sqlx::migrate!()
+        .undo(&pool, DROP_DISCOUNT_WEIGHT_KG_VERSION - 1)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        discount_kg_of(&pool, whole.id()).await,
+        (vec![Some(540)], Some(540))
+    );
+    assert_eq!(
+        discount_kg_of(&pool, fraction.id()).await,
+        (vec![None, Some(100)], None)
+    );
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(discount_kg_columns(&pool).await, 0);
+    assert_eq!(
+        (
+            grams_of(&pool, whole.id()).await,
+            grams_of(&pool, fraction.id()).await
+        ),
+        grams
+    );
+    assert_eq!(pg.stored(fraction.id()).await, fraction);
 }

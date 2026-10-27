@@ -212,15 +212,15 @@ mod tests {
             .await,
             "accepted"
         );
-        let net: (i32, i64, Option<i32>) = sqlx::query_as(
-            "SELECT net_weight_kg, final_weight_grams, discount_weight_kg FROM weighing.tickets
+        let net: (i32, i64) = sqlx::query_as(
+            "SELECT net_weight_kg, final_weight_grams FROM weighing.tickets
              WHERE scale_id = $1 AND external_id = '7'",
         )
         .bind(scale)
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(net, (100, 0, None));
+        assert_eq!(net, (100, 0));
     }
 
     #[sqlx::test(migrations = false)]

@@ -152,7 +152,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO weighing.tickets
                (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
-                gross_weight_kg, discount_weight_kg, first_weighing_at, second_weighing_at,
+                gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
                 tractor_plate, trailer_plates, sent_fingerprint, created_at)
              VALUES ($1, $2, $3, '1', 'T-1', $4, 15000, 48000, 0, $5 - interval '35 minutes', $5,
                      $6, $7, 'f', now())",

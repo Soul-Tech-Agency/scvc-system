@@ -35542,7 +35542,7 @@
           }
         ],
         "requestBody": {
-          "description": "A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it",
+          "description": "A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it",
           "content": {
             "application/json": {
               "schema": {
@@ -35554,7 +35554,7 @@
         },
         "responses": {
           "200": {
-            "description": "The scale already sent this ticket: with the same data (as first sent, as last sent, or as it is now after a correction), the ticket as it is now, unchanged; with other data, the ticket updated with them, with a correction without a user (\"Corrigido pela balança\"), and checked for the stock again",
+            "description": "The scale already sent this ticket: with an `event_id` already applied and the same data, the ticket as it is now, unchanged; with a new `event_id` and the data the scale sent last or the ticket's current data, or without `event_id` and the data as first sent, as last sent, or as it is now after a correction, the ticket as it is now, unchanged; with other data, the ticket updated with them, with a correction without a user (\"Corrigido pela balança\"), and checked for the stock again",
             "content": {
               "application/json": {
                 "schema": {
@@ -35614,7 +35614,7 @@
             }
           },
           "409": {
-            "description": "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); or a write at the same time (`conflict`)",
+            "description": "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -35624,7 +35624,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places), also on a resend, which then changes nothing",
+            "description": "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places, or `event_id` blank, with a control character, or above 200 characters), also on a resend, which then changes nothing",
             "content": {
               "application/json": {
                 "schema": {
@@ -51177,6 +51177,13 @@
             "items": {
               "$ref": "#/components/schemas/ImportedDiscountBody"
             }
+          },
+          "event_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "balanca-1-9001-1"
           },
           "external_id": {
             "type": "string",

@@ -119,6 +119,7 @@ pub fn request(scale_id: Uuid) -> RegisterTicketRequest {
             weight_kg: decimal("540"),
         }],
         third_party: false,
+        event_id: None,
     }
 }
 

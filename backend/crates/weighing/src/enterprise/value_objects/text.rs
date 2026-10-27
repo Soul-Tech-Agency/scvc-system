@@ -23,6 +23,13 @@ pub const EXTERNAL_ID: TextRules = TextRules {
     too_long: "O ID do ticket na balança deve ter no máximo 200 caracteres.",
 };
 
+pub const EVENT_ID: TextRules = TextRules {
+    field: "event_id",
+    missing: "Informe o ID do evento da balança.",
+    invalid: "O ID do evento da balança tem caracteres inválidos.",
+    too_long: "O ID do evento da balança deve ter no máximo 200 caracteres.",
+};
+
 pub const SCALE_CODE: TextRules = TextRules {
     field: "scale_code",
     missing: "Informe o código do ticket.",
