@@ -9,12 +9,14 @@ export { normalizeSearch };
 
 export const ALL_OPTION_VALUE = "__todos__";
 
-export function filterOptions<T extends { label: string }>(
+export function filterOptions<T extends { label: string; keywords?: string }>(
   options: readonly T[],
   search: string,
 ): readonly T[] {
   const query = normalizeSearch(search);
-  return query ? options.filter((option) => normalizeSearch(option.label).includes(query)) : options;
+  return query
+    ? options.filter((option) => normalizeSearch(`${option.label} ${option.keywords ?? ""}`).includes(query))
+    : options;
 }
 
 export type OptionComboboxProps = {
@@ -33,6 +35,8 @@ export type OptionComboboxProps = {
   emptyText: string;
   countText: (count: number) => string;
   footer?: ReactNode;
+  emptyAction?: ReactNode;
+  clearLabel?: string;
   isLoading?: boolean;
   isError?: boolean;
   onRetry?: () => void;
@@ -62,6 +66,8 @@ export function OptionCombobox({
   emptyText,
   countText,
   footer,
+  emptyAction,
+  clearLabel,
   isLoading,
   isError,
   onRetry,
@@ -106,6 +112,8 @@ export function OptionCombobox({
       emptyText={emptyText}
       countText={countText}
       footer={footer}
+      emptyAction={emptyAction}
+      clearLabel={isFilter ? undefined : clearLabel}
       disabled={disabled}
       className={className}
       onBlur={onBlur}

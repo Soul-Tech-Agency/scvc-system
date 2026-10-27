@@ -46,6 +46,7 @@ export type ComboboxOption = {
   value: string;
   label: string;
   description?: ReactNode;
+  keywords?: string;
   disabled?: boolean;
 };
 

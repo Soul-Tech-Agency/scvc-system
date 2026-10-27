@@ -685,3 +685,29 @@ export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): Withdrawal
     ...overrides,
   };
 }
+
+type PlantingData = components["schemas"]["PlantingData"];
+
+export const PLANTING_ID = "01960000-0000-7000-8000-0000000007a1";
+export const PLANTING_HARVEST_ID = "01960000-0000-7000-8000-0000000000f1";
+
+export function aPlanting(overrides: Partial<PlantingData> = {}): PlantingData {
+  return {
+    id: PLANTING_ID,
+    field_id: "01960000-0000-7000-8000-0000000007b1",
+    field_name: "Talhão A",
+    property_name: "Fazenda Boa Vista",
+    harvest_id: PLANTING_HARVEST_ID,
+    harvest_name: "Soja 2025/26",
+    crop: "soybean",
+    cultivar: null,
+    season: null,
+    planted_area_m2: 242_000,
+    planted_on: null,
+    starts_on: null,
+    ends_on: null,
+    created_at: "2026-10-10T12:00:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}

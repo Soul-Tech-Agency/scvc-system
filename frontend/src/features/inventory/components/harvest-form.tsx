@@ -40,12 +40,14 @@ import { harvestQueryOptions, type Harvest } from "@/lib/records/harvests";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useHarvest, useRegisterHarvest, useUpdateHarvest } from "../api/harvests";
-import { optionCountText } from "../lib/labels";
+import { HARVEST_SEASON_TEXTS, harvestSeasonText, optionCountText } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { useFocusAfterSubmit } from "../lib/use-focus-after-submit";
 import { harvestNameSuggestion } from "../lib/stock-math";
 import {
+  NO_SEASON,
   harvestCreateSchema,
+  seasonInput,
   harvestUpdateSchema,
   type HarvestCreateInput,
   type HarvestCreateValues,
@@ -53,12 +55,20 @@ import {
   type HarvestUpdateValues,
 } from "../schemas/harvest-schema";
 import { BlocksSkeleton, ConflictAlert, ReadOnlyNotice, TitleSkeleton } from "./detail-parts";
+import { RadioField } from "./radio-field";
 import { RemoveHarvestDialog } from "./remove-dialogs";
 
 const LIST_PATH = "/estoque/safras";
 const TRAIL = [{ label: "Safras", href: LIST_PATH }] as const;
 const NAME_HELP = "Como a safra aparece nas listas e nos movimentos.";
-const OVERLAP_HELP = "Safras da mesma cultura não podem se sobrepor. Culturas diferentes podem.";
+const OVERLAP_HELP =
+  "Safras da mesma cultura e do mesmo tipo não podem se sobrepor. Culturas ou tipos diferentes podem.";
+const SEASON_LEGEND = "Tipo da safra (opcional)";
+const SEASON_HELP = "Use quando a mesma cultura tem mais de uma safra no ano, como o milho.";
+const SEASON_OPTIONS = [
+  { value: NO_SEASON, label: "Sem tipo" },
+  ...Object.entries(HARVEST_SEASON_TEXTS).map(([value, { label }]) => ({ value, label })),
+];
 const DATES_KEEP_STOCK = "Mudar as datas não move o estoque que já está na safra.";
 const OVERLAP = "harvest_overlap";
 
@@ -175,19 +185,46 @@ const UPDATE_ERRORS: ApiErrorOptions<HarvestUpdateInput> = {
   codes: { harvest_name_in_use: "name", harvest_overlap: "none", conflict: "none" },
 };
 
-function suggestionOf(crop: string | null, startsOn: string, endsOn: string): string | null {
+function suggestionOf(
+  crop: string | null,
+  season: string | undefined,
+  startsOn: string,
+  endsOn: string,
+): string | null {
   if (!crop || !isCalendarDate(startsOn) || !isCalendarDate(endsOn)) return null;
-  return harvestNameSuggestion(cropLabel(crop), startsOn, endsOn);
+  const word = season ? HARVEST_SEASON_TEXTS[season]?.word : undefined;
+  return harvestNameSuggestion(cropLabel(crop), startsOn, endsOn, word);
+}
+
+function SeasonField<TFieldValues extends FieldValues & { season?: string }, TTransformed>({
+  control,
+  onChanged,
+}: {
+  control: Control<TFieldValues, unknown, TTransformed>;
+  onChanged?: () => void;
+}) {
+  return (
+    <RadioField
+      control={control}
+      name={"season" as Path<TFieldValues>}
+      legend={SEASON_LEGEND}
+      options={SEASON_OPTIONS}
+      description={SEASON_HELP}
+      onValueChange={onChanged}
+      className="md:flex md:flex-wrap"
+    />
+  );
 }
 
 function HarvestCreateForm() {
   const router = useRouter();
   const register = useRegisterHarvest();
   const nameTyped = useRef(false);
+  const [announcement, setAnnouncement] = useState("");
   const form = useForm<HarvestCreateInput, unknown, HarvestCreateValues>({
     resolver: zodResolver(harvestCreateSchema),
     mode: "onTouched",
-    defaultValues: { crop: null, starts_on: "", ends_on: "", name: "" },
+    defaultValues: { crop: null, season: NO_SEASON, starts_on: "", ends_on: "", name: "" },
   });
   const focusLater = useFocusAfterSubmit(form.control);
 
@@ -198,9 +235,10 @@ function HarvestCreateForm() {
   const suggest = () => {
     if (nameTyped.current) return;
     const current = form.getValues();
-    const suggestion = suggestionOf(current.crop, current.starts_on, current.ends_on);
+    const suggestion = suggestionOf(current.crop, current.season, current.starts_on, current.ends_on);
     if (suggestion !== null && suggestion !== current.name) {
       form.setValue("name", suggestion, { shouldDirty: true });
+      setAnnouncement(`Nome sugerido: ${suggestion}.`);
     }
   };
 
@@ -241,6 +279,7 @@ function HarvestCreateForm() {
             />
           )}
         />
+        <SeasonField control={form.control} onChanged={suggest} />
         <PeriodFields control={form.control} help={OVERLAP_HELP} onChanged={suggest} />
         <FormField
           control={form.control}
@@ -259,6 +298,9 @@ function HarvestCreateForm() {
             />
           )}
         />
+        <p role="status" className="sr-only">
+          {announcement}
+        </p>
         <p className="text-sm text-muted-foreground">A cultura não poderá ser alterada depois.</p>
         <FormActions
           submitLabel="Cadastrar safra"
@@ -278,7 +320,12 @@ function HarvestUpdateForm({ harvest }: { harvest: Harvest }) {
   const form = useForm<HarvestUpdateInput, unknown, HarvestUpdateValues>({
     resolver: zodResolver(harvestUpdateSchema),
     mode: "onTouched",
-    defaultValues: { name: harvest.name, starts_on: harvest.starts_on, ends_on: harvest.ends_on },
+    defaultValues: {
+      name: harvest.name,
+      season: seasonInput(harvest.season),
+      starts_on: harvest.starts_on,
+      ends_on: harvest.ends_on,
+    },
   });
   const focusLater = useFocusAfterSubmit(form.control);
 
@@ -287,6 +334,7 @@ function HarvestUpdateForm({ harvest }: { harvest: Harvest }) {
     const current = form.formState.defaultValues;
     const changed = {
       ...(values.name !== current?.name ? { name: values.name } : {}),
+      ...((values.season ?? NO_SEASON) !== current?.season ? { season: values.season } : {}),
       ...(values.starts_on !== current?.starts_on ? { starts_on: values.starts_on } : {}),
       ...(values.ends_on !== current?.ends_on ? { ends_on: values.ends_on } : {}),
     };
@@ -303,7 +351,12 @@ function HarvestUpdateForm({ harvest }: { harvest: Harvest }) {
 
   const refresh = async () => {
     const fresh = await queryClient.fetchQuery({ ...harvestQueryOptions(harvest.id), staleTime: 0 });
-    form.reset({ name: fresh.name, starts_on: fresh.starts_on, ends_on: fresh.ends_on });
+    form.reset({
+      name: fresh.name,
+      season: seasonInput(fresh.season),
+      starts_on: fresh.starts_on,
+      ends_on: fresh.ends_on,
+    });
     setConflict(null);
   };
 
@@ -314,6 +367,7 @@ function HarvestUpdateForm({ harvest }: { harvest: Harvest }) {
         <LabeledValue label="Cultura" value={cropLabel(harvest.crop)} />
       </LabeledValueList>
       <p className="text-sm text-muted-foreground">A cultura não pode ser alterada.</p>
+      <SeasonField control={form.control} />
       <PeriodFields control={form.control} help={`${OVERLAP_HELP} ${DATES_KEEP_STOCK}`} />
       <FormField
         control={form.control}
@@ -335,6 +389,7 @@ function HarvestReadOnly({ harvest }: { harvest: Harvest }) {
       <LabeledValueList>
         <LabeledValue label="Nome" value={harvest.name} />
         <LabeledValue label="Cultura" value={cropLabel(harvest.crop)} />
+        <LabeledValue label="Tipo da safra" value={harvestSeasonText(harvest.season)} />
         <LabeledValue
           label="Início"
           value={<span className="tabular-nums">{formatCalendarDate(harvest.starts_on)}</span>}

@@ -70,5 +70,7 @@ describe("names", () => {
     expect(harvestNameSuggestion("Capim Panicum (mombaça, tanzânia)", "2025-01-01", "2025-12-31")).toBe(
       "Capim Panicum 2025",
     );
+    expect(harvestNameSuggestion("Milho", "2026-01-01", "2026-08-31", "safrinha")).toBe("Milho safrinha 2026");
+    expect(harvestNameSuggestion("Milho", "2025-09-01", "2026-07-31", "verão")).toBe("Milho verão 2025/26");
   });
 });

@@ -73,6 +73,7 @@ describe("visibleNavigation", () => {
 
   it("shows every item to an owner, in group order, with the scale only for a cerealista", () => {
     expect(labels(visibleNavigation("farm", owner))).toEqual([
+      ["Lavoura", ["Aplicações", "Talhões"]],
       STOCK,
       COMMERCIAL,
       FINANCE,
@@ -274,7 +275,7 @@ describe("visibleNavigation", () => {
 describe("homeHref", () => {
   it("is the first visible item", () => {
     expect(homeHref("grain_merchant", owner)).toBe("/balanca/tickets");
-    expect(homeHref("farm", owner)).toBe("/estoque/saldos");
+    expect(homeHref("farm", owner)).toBe("/lavoura/aplicacoes");
     expect(homeHref("grain_merchant", restricted("stock_balance:read"))).toBe("/estoque/saldos");
     expect(homeHref("farm", restricted("contract:read", "partner:read"))).toBe(
       "/comercial/contratos",

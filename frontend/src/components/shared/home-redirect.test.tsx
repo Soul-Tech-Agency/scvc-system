@@ -62,7 +62,7 @@ describe("HomeRedirect", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/tarefas/minhas"));
   });
 
-  it("waits for the employee's link before redirecting, and keeps an owner who is an employee on Saldos", async () => {
+  it("waits for the employee's link before redirecting, and keeps an owner who is an employee on Aplicações", async () => {
     replace.mockClear();
     const seen = serveOwnEmployee(200);
     renderWithProviders(
@@ -70,7 +70,7 @@ describe("HomeRedirect", () => {
     );
 
     expect(replace).not.toHaveBeenCalled();
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/estoque/saldos"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/lavoura/aplicacoes"));
     expect(seen).toHaveLength(1);
   });
 

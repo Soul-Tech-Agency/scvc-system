@@ -40,6 +40,7 @@ import { FINANCE_PATHS, historyPath, titlePath } from "../lib/paths";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { PlantingChip, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTransactionDialog } from "./remove-transaction-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -69,6 +70,7 @@ const transactionFilters = {
   conta: parseAsString,
   sentido: parseAsStringLiteral(DIRECTIONS),
   categoria: parseAsString,
+  plantio: parseAsString,
 };
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
@@ -78,6 +80,7 @@ type FilterValues = {
   conta: string | null;
   sentido: Direction | null;
   categoria: string | null;
+  plantio: string | null;
 };
 
 function directionOf(transaction: Transaction): Direction {
@@ -130,7 +133,8 @@ function OriginLine({
     }
     return <>{text}</>;
   }
-  return <>{`Manual · ${transaction.category_name ?? REMOVED_CATEGORY_LABEL}`}</>;
+  const planting = transaction.planting_name ? ` · ${transaction.planting_name}` : "";
+  return <>{`Manual · ${transaction.category_name ?? REMOVED_CATEGORY_LABEL}${planting}`}</>;
 }
 
 function AmountIn({ transaction }: { transaction: Transaction }) {
@@ -222,10 +226,14 @@ function TransactionsList() {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const periodRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
-  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(transactionFilters);
+  const { filters, setFilters, clearFilters, activeKeys: listedKeys } = useListFilters(transactionFilters);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
   const period = usePeriodParams({ defaultPreset: DEFAULT_PERIOD, allowAll: true });
   const [today] = useState(() => todayInBrasilia());
+  const withPlanting = useShowsPlanting();
+  const [linkedPlanting] = useState(() => filters.plantio !== null);
+  const plantingFilter = withPlanting ? filters.plantio : null;
+  const activeKeys = listedKeys.filter((key) => key !== "plantio" || plantingFilter !== null);
   const accounts = useAccounts(undefined, { enabled: canReadAccounts });
   const accountCount = accounts.data?.meta.total;
   const params: TransactionListParams = {
@@ -234,6 +242,7 @@ function TransactionsList() {
     ...(filters.conta ? { account_id: filters.conta } : {}),
     ...(filters.sentido ? { direction: filters.sentido } : {}),
     ...(filters.categoria ? { category_id: filters.categoria } : {}),
+    ...(plantingFilter ? { planting_id: plantingFilter } : {}),
   };
   const transactions = useTransactions(params);
   const actionsFor = useTransactionActions((conta) => setFilters({ conta }));
@@ -357,6 +366,7 @@ function TransactionsList() {
     conta: filters.conta,
     sentido: filters.sentido,
     categoria: filters.categoria,
+    plantio: plantingFilter,
   };
 
   const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
@@ -391,6 +401,10 @@ function TransactionsList() {
     <CategorySelect variant="filter" value={value} onChange={(next) => change(next)} />
   );
 
+  const plantingControl = (value: string | null, change: (next: string | null) => void) =>
+    withPlanting ? <PlantingFilter value={value} onChange={change} /> : null;
+  const filterCount = 4 + (withPlanting ? 1 : 0);
+
   let filterArea: ReactNode;
   if (isDesktop) {
     filterArea = (
@@ -403,9 +417,10 @@ function TransactionsList() {
             {periodControl(draft.period, (next) => change({ period: next }))}
             {directionControl(draft.sentido, (sentido) => change({ sentido }))}
             {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
+            {plantingControl(draft.plantio, (plantio) => change({ plantio }))}
           </>
         )}
-        filterCount={4}
+        filterCount={filterCount}
         activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
@@ -423,9 +438,10 @@ function TransactionsList() {
             <>
               {directionControl(draft.sentido, (sentido) => change({ sentido }))}
               {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
+              {plantingControl(draft.plantio, (plantio) => change({ plantio }))}
             </>
           )}
-          filterCount={4}
+          filterCount={filterCount}
           activeCount={activeKeys.filter((key) => key !== "conta").length}
           isFiltered={isFiltered}
           onClear={clearAll}
@@ -449,7 +465,10 @@ function TransactionsList() {
         }
         primaryAction={canCreate ? <CreateLink href={newHref}>Novo lançamento</CreateLink> : null}
       />
-      <div className="mb-4">{filterArea}</div>
+      <div className="mb-4 flex flex-col gap-3">
+        {filterArea}
+        {linkedPlanting && plantingFilter ? <PlantingChip onRemove={() => setFilters({ plantio: null })} /> : null}
+      </div>
       <DataTable<Transaction>
         caption={TRANSACTIONS_TEXTS.caption}
         columns={columns}

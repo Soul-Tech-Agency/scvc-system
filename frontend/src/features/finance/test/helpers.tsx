@@ -22,6 +22,8 @@ type TicketData = components["schemas"]["TicketData"];
 type PartnerData = components["schemas"]["PartnerData"];
 type ProductData = components["schemas"]["ProductData"];
 type HarvestData = components["schemas"]["HarvestData"];
+type CompanyData = components["schemas"]["CompanyData"];
+type PlantingData = components["schemas"]["PlantingData"];
 type BoardPriceData = components["schemas"]["BoardPriceData"];
 type ContractData = components["schemas"]["ContractData"];
 type FixationData = components["schemas"]["FixationData"];
@@ -269,6 +271,24 @@ export function serveTickets(rows: TicketData[]): Served {
   return record;
 }
 
+export function servePlantings(rows: PlantingData[]): Served {
+  const record = served();
+  server.use(
+    http.get("/plantings", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      const harvest = query.get("harvest_id");
+      const data = harvest ? rows.filter((row) => row.harvest_id === harvest) : rows;
+      return response(200).json({ data, meta: meta(query, data.length) });
+    }),
+    http.get("/plantings/{id}", ({ params, response }) => {
+      const planting = rows.find((row) => row.id === params.id);
+      return planting ? response(200).json({ data: planting }) : response(404).json(NOT_FOUND);
+    }),
+  );
+  return record;
+}
+
 export function serveHarvests(rows: HarvestData[]): Served {
   const record = served();
   server.use(
@@ -499,6 +519,7 @@ export function lastQuery(record: Served): URLSearchParams {
 }
 
 export const activeCompany = aCompany();
+export const farmCompany = aCompany({ name: "Fazenda Boa Vista", kind: "farm" });
 
 export function renderPage(
   ui: ReactElement,
@@ -506,7 +527,9 @@ export function renderPage(
     membership,
     searchParams = "",
     onUrlUpdate,
+    company = activeCompany,
   }: {
+    company?: CompanyData;
     membership?: ActiveCompany["membership"];
     searchParams?: string;
     onUrlUpdate?: OnUrlUpdateFunction;
@@ -516,6 +539,6 @@ export function renderPage(
     <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
       {ui}
     </NuqsTestingAdapter>,
-    { company: activeCompany, ...(membership ? { membership } : {}) },
+    { company, ...(membership ? { membership } : {}) },
   );
 }

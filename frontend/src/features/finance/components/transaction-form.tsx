@@ -2,10 +2,11 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
+import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -17,6 +18,7 @@ import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
@@ -24,6 +26,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { plantingKeys } from "@/lib/records/plantings";
 
 import { useAccounts, useTransfer, type Account } from "../api/accounts";
 import { categoryKeys, financeAccountKeys } from "../api/keys";
@@ -42,6 +45,7 @@ import {
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
+import { PlantingField, useShowsPlanting } from "./planting-field";
 import { RadioField } from "./radio-field";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -97,6 +101,7 @@ const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
     occurred_on: "date",
     category_id: "category",
     direction: "kind",
+    planting_id: "planting",
   },
 };
 
@@ -139,6 +144,37 @@ function BalanceNote({
   );
 }
 
+export const MORE_DETAILS = "Mais detalhes (opcional)";
+
+function MoreDetails({
+  form,
+}: {
+  form: UseFormReturn<TransactionFormInput, unknown, TransactionFormValues>;
+}) {
+  const [opened, setOpened] = useState(false);
+  const { errors } = useFormState({ control: form.control, name: "planting" });
+  const planting = useWatch({ control: form.control, name: "planting" });
+  const open = opened || Boolean(errors.planting);
+  return (
+    <Collapsible open={open} onOpenChange={setOpened}>
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="ghost" className="-ml-3 h-11" aria-expanded={open}>
+          <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
+          {MORE_DETAILS}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pt-2">
+        <PlantingField
+          control={form.control}
+          name="planting"
+          value={planting}
+          onCleared={() => form.setValue("planting", null)}
+        />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 function TransactionForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -153,10 +189,12 @@ function TransactionForm() {
     date: today,
     description: defaultDescription(url.tipo),
     category: null,
+    planting: null,
   }));
   const canReadAccounts = useCan("account:read");
   const canReadCategories = useCan("category:read");
   const canCreateAccounts = useCan("account:create");
+  const showsPlanting = useShowsPlanting();
   const accounts = useAccounts(undefined, { enabled: canReadAccounts });
   const register = useRegisterTransaction();
   const transfer = useTransfer();
@@ -223,6 +261,7 @@ function TransactionForm() {
       form.setValue("description", defaultDescription(chosen));
     }
     if (chosen !== "transferencia") form.setValue("toAccount", null);
+    if (chosen !== "saida") form.setValue("planting", null);
     form.clearErrors();
     messages.unshift(KIND_TEXT[chosen].shown);
     setAnnouncement(messages.join(". "));
@@ -232,6 +271,7 @@ function TransactionForm() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
       queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: plantingKeys.all }),
     ]);
 
   const onSubmit = async (valid: TransactionFormValues) => {
@@ -258,6 +298,7 @@ function TransactionForm() {
           occurred_on: valid.date,
           description: valid.description,
           category_id: valid.category,
+          ...(valid.planting ? { planting_id: valid.planting } : {}),
         });
       }
     } catch (error) {
@@ -284,6 +325,7 @@ function TransactionForm() {
       date: valid.date,
       description: defaultDescription(valid.kind),
       category: null,
+      planting: null,
     });
     focusAfterSave.current = true;
     setStatus(`${done} ${TRANSACTION_FORM_TEXTS.cleared}`);
@@ -476,6 +518,7 @@ function TransactionForm() {
                 )}
               />
             ) : null}
+            {kind === "saida" && showsPlanting ? <MoreDetails form={form} /> : null}
             <FormActions
               submitLabel={KIND_TEXT[kind].submit}
               pendingLabel="Registrando…"

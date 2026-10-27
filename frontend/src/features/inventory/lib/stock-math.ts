@@ -70,8 +70,9 @@ export function harvestNameSuggestion(
   cropLabel: string,
   startsOn: string,
   endsOn: string,
+  seasonWord?: string,
 ): string {
-  const crop = suggestedName(cropLabel);
+  const crop = seasonWord ? `${suggestedName(cropLabel)} ${seasonWord}` : suggestedName(cropLabel);
   const startYear = startsOn.slice(0, 4);
   const endYear = endsOn.slice(0, 4);
   return startYear === endYear ? `${crop} ${startYear}` : `${crop} ${startYear}/${endYear.slice(2)}`;

@@ -52,7 +52,7 @@ const UNIT_TEXT: Record<MeasureUnit, string> = {
   g: "g",
 };
 
-type InputProps = Omit<ComponentProps<"input">, "value" | "defaultValue" | "onChange" | "type">;
+type InputProps = Omit<ComponentProps<"input">, "value" | "defaultValue" | "onChange" | "type"> & { unitLabel?: string };
 
 export type StandardQuantityInputProps<U extends MeasureUnit = QuantityUnit> = InputProps & {
   value: NumberFieldValue;
@@ -87,7 +87,7 @@ export type QuantityInputProps<U extends MeasureUnit = QuantityUnit> =
   | KgDecimalQuantityInputProps
   | DecimalModeQuantityInputProps;
 
-const MODE_PROPS: ReadonlySet<string> = new Set(["base", "decimals", "unit"]);
+const MODE_PROPS: ReadonlySet<string> = new Set(["base", "decimals", "unit", "unitLabel"]);
 
 function inputAttributes(props: object): InputProps {
   return Object.fromEntries(Object.entries(props).filter(([key]) => !MODE_PROPS.has(key)));
@@ -153,6 +153,7 @@ function StandardQuantityInput<U extends MeasureUnit>({
   units,
   onUnitChange,
   base,
+  unitLabel = UNIT_SELECT_LABEL,
   className,
   disabled,
   ...props
@@ -215,7 +216,7 @@ function StandardQuantityInput<U extends MeasureUnit>({
           >
             <SelectTrigger
               size="sm"
-              aria-label={UNIT_SELECT_LABEL}
+              aria-label={unitLabel}
               className="border-0 shadow-none max-md:data-[size=sm]:h-11 dark:bg-transparent dark:hover:bg-transparent"
             >
               <SelectValue />
@@ -312,6 +313,7 @@ function DecimalModeQuantityInput({
   units,
   unitInvalid,
   stackOnPhone = false,
+  unitLabel = UNIT_SELECT_LABEL,
   className,
   disabled,
   ...rest
@@ -336,7 +338,7 @@ function DecimalModeQuantityInput({
     >
       <SelectTrigger
         size={stacked ? "default" : "sm"}
-        aria-label={UNIT_SELECT_LABEL}
+        aria-label={unitLabel}
         aria-invalid={unitInvalid || undefined}
         className={
           stacked

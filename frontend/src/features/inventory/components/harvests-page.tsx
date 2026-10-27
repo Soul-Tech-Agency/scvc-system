@@ -11,6 +11,7 @@ import {
 import { DateInput } from "@/components/shared/date-input";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { EmptyValue } from "@/components/shared/formatted-values";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { LoadingState } from "@/components/shared/loading-state";
@@ -28,7 +29,7 @@ import type { Harvest, HarvestListParams } from "@/lib/records/harvests";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useHarvests } from "../api/harvests";
-import { harvestCountText } from "../lib/labels";
+import { harvestCountText, harvestSeasonText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { isInProgress } from "../lib/stock-math";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
@@ -182,6 +183,11 @@ function HarvestsList() {
       cell: (info) => cropLabel(info.row.original.crop),
     }),
     helper.display({
+      id: "season",
+      header: "Tipo",
+      cell: (info) => harvestSeasonText(info.row.original.season) ?? <EmptyValue />,
+    }),
+    helper.display({
       id: "status",
       header: "Situação",
       cell: (info) => (isInProgress(info.row.original, today) ? <InProgressBadge /> : null),
@@ -281,7 +287,9 @@ function HarvestsList() {
                   <TextLink href={`/estoque/safras/${harvest.id}`}>{harvest.name}</TextLink>
                   {isInProgress(harvest, today) ? <InProgressBadge /> : null}
                 </span>
-                <span className="text-sm text-muted-foreground">{cropLabel(harvest.crop)}</span>
+                <span className="text-sm text-muted-foreground">
+                  {[cropLabel(harvest.crop), harvestSeasonText(harvest.season)].filter(Boolean).join(" · ")}
+                </span>
                 <span className="text-sm text-muted-foreground tabular-nums">
                   {formatCalendarPeriod(harvest.starts_on, harvest.ends_on)}
                 </span>

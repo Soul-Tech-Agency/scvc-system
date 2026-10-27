@@ -3,14 +3,23 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { errorBody } from "@/test/factories";
+import { aHarvest, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { aTitle, anAccount, anInstallment, aCategory } from "../test/factories";
-import { lastQuery, renderPage, serveAccounts, serveCategories, serveTitles } from "../test/helpers";
+import { PLANTING_ID, aPlanting, aTitle, anAccount, anInstallment, aCategory } from "../test/factories";
+import {
+  farmCompany,
+  lastQuery,
+  renderPage,
+  serveAccounts,
+  serveCategories,
+  serveHarvests,
+  servePlantings,
+  serveTitles,
+} from "../test/helpers";
 import { TitlesPage } from "./titles-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -203,5 +212,59 @@ describe("TitlesPage", () => {
   it("shows the forbidden state without title:read", () => {
     renderPage(<TitlesPage kind="payable" />, { membership: restrictedTo("account:read") });
     expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
+  });
+});
+
+describe("TitlesPage talhão", () => {
+  const sprayed = aTitle({ planting_id: PLANTING_ID, planting_name: "Talhão A · Soja 2025/26" });
+
+  function farmSetup() {
+    serveHarvests([aHarvest()]);
+    servePlantings([aPlanting()]);
+    return setup([sprayed]);
+  }
+
+  it("shows the talhão on the second line and filters by it on a farm", async () => {
+    const titles = farmSetup();
+    renderPage(<TitlesPage kind="payable" />, { company: farmCompany });
+    const table = await screen.findByRole("table", { name: "Lista de contas a pagar" });
+    expect(within(table).getByText(/· Talhão A · Soja 2025\/26$/)).toBeInTheDocument();
+    expect(lastQuery(titles).get("planting_id")).toBeNull();
+
+    expect(await screen.findByRole("combobox", { name: "Safra: Soja 2025/26" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Talhão: Todos" }));
+    expect(await screen.findByRole("option", { name: "Todos" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("option", { name: /^Talhão A/ }));
+    await waitFor(() => expect(lastQuery(titles).get("planting_id")).toBe(PLANTING_ID));
+    expect(screen.queryByRole("button", { name: /Só deste talhão/ })).not.toBeInTheDocument();
+  });
+
+  it("opened from a link, filters by the talhão with a chip that removes it", async () => {
+    const titles = farmSetup();
+    renderPage(<TitlesPage kind="payable" />, { company: farmCompany, searchParams: `?plantio=${PLANTING_ID}` });
+    await waitFor(() => expect(titles.queries.some((query) => query.get("planting_id") === PLANTING_ID)).toBe(true));
+    await userEvent.click(await screen.findByRole("button", { name: "Só deste talhão (remover filtro)" }));
+    await waitFor(() => expect(lastQuery(titles).get("planting_id")).toBeNull());
+    expect(screen.queryByRole("button", { name: /Só deste talhão/ })).not.toBeInTheDocument();
+  });
+
+  it("doesn't count a ?plantio= it ignores as a filter", async () => {
+    setup([]);
+    renderPage(<TitlesPage kind="payable" />, { searchParams: `?plantio=${PLANTING_ID}` });
+    expect(await screen.findByText(/^Nenhuma conta/)).toBeInTheDocument();
+    expect(screen.queryByText(/corresponde aos filtros escolhidos/)).not.toBeInTheDocument();
+  });
+
+  it("has no talhão filter for a grain merchant or on contas a receber", async () => {
+    const titles = farmSetup();
+    const { unmount } = renderPage(<TitlesPage kind="payable" />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("table", { name: "Lista de contas a pagar" });
+    expect(screen.queryByRole("combobox", { name: /^Talhão/ })).not.toBeInTheDocument();
+    expect(lastQuery(titles).get("planting_id")).toBeNull();
+    unmount();
+
+    renderPage(<TitlesPage kind="receivable" />, { company: farmCompany });
+    await screen.findByRole("table", { name: "Lista de contas a receber" });
+    expect(screen.queryByRole("combobox", { name: /^Talhão/ })).not.toBeInTheDocument();
   });
 });

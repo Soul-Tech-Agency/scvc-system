@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
-import { errorBody } from "@/test/factories";
+import { aHarvest, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -15,12 +15,14 @@ import {
   CASH_ID,
   EXPENSE_ID,
   INCOME_ID,
+  PLANTING_ID,
   aCashBox,
   aCategory,
+  aPlanting,
   aTransaction,
   anAccount,
 } from "../test/factories";
-import { renderPage, serveAccounts, serveCategories } from "../test/helpers";
+import { farmCompany, renderPage, serveAccounts, serveCategories, serveHarvests, servePlantings } from "../test/helpers";
 import { TransactionFormPage } from "./transaction-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -317,5 +319,102 @@ describe("TransactionFormPage", () => {
   it("closes the page without transaction:create", () => {
     renderPage(<TransactionFormPage />, { membership: restrictedTo("transaction:read") });
     expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
+  });
+});
+
+describe("the field Talhão of a saída", () => {
+  beforeEach(() => resetNavigation());
+
+  const talhao = "Talhão (opcional)";
+  const more = "Mais detalhes (opcional)";
+
+  function farmSetup() {
+    const bodies = setup();
+    serveHarvests([aHarvest()]);
+    const plantings = servePlantings([aPlanting()]);
+    return { bodies, plantings };
+  }
+
+  async function fillSaida() {
+    const account = await screen.findByRole("combobox", { name: "Conta" });
+    await waitFor(() => expect(account).toHaveTextContent("Sicredi Principal"));
+    await typeAmount("3800");
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Colheita terceirizada");
+    await choose("Categoria", "Energia");
+  }
+
+  it("is only on a saída of a farm with field:read", async () => {
+    farmSetup();
+    const merchant = renderPage(<TransactionFormPage />, { searchParams: `?tipo=saida&conta=${ACCOUNT_ID}` });
+    await screen.findByRole("combobox", { name: "Conta" });
+    expect(screen.queryByRole("button", { name: more })).not.toBeInTheDocument();
+    merchant.unmount();
+
+    const entrada = renderPage(<TransactionFormPage />, {
+      company: farmCompany,
+      searchParams: `?tipo=entrada&conta=${ACCOUNT_ID}`,
+    });
+    await screen.findByRole("combobox", { name: "Conta" });
+    expect(screen.queryByRole("button", { name: more })).not.toBeInTheDocument();
+    entrada.unmount();
+
+    renderPage(<TransactionFormPage />, {
+      company: farmCompany,
+      membership: restrictedTo("transaction:create", "account:read", "category:read", "harvest:read"),
+      searchParams: `?tipo=saida&conta=${ACCOUNT_ID}`,
+    });
+    await screen.findByRole("combobox", { name: "Conta" });
+    expect(screen.queryByRole("button", { name: more })).not.toBeInTheDocument();
+  });
+
+  it("sends the chosen plantio, chosen inside the closed details", async () => {
+    const { bodies } = farmSetup();
+    renderPage(<TransactionFormPage />, { company: farmCompany, searchParams: `?tipo=saida&conta=${ACCOUNT_ID}` });
+    await fillSaida();
+    expect(screen.queryByRole("combobox", { name: talhao })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: more }));
+    await choose("Safra", "Soja 2025/26");
+    await choose(talhao, "Talhão A");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ direction: "out", planting_id: PLANTING_ID });
+  });
+
+  it("sends no plantio when none is chosen", async () => {
+    const { bodies } = farmSetup();
+    renderPage(<TransactionFormPage />, { company: farmCompany, searchParams: `?tipo=saida&conta=${ACCOUNT_ID}` });
+    await fillSaida();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty("planting_id");
+  });
+
+  it("opens the details for a 422 on planting_id and refreshes the talhões on a 404", async () => {
+    const { plantings } = farmSetup();
+    let status = 422;
+    server.use(
+      http.post("/transactions", ({ response }) =>
+        status === 422
+          ? response(422).json(
+              errorBody("invalid", "Só contas a pagar e saídas lançadas à mão podem ser de um talhão.", "planting_id"),
+            )
+          : response(404).json(errorBody("not_found", "Registro não encontrado.")),
+      ),
+    );
+    renderPage(<TransactionFormPage />, { company: farmCompany, searchParams: `?tipo=saida&conta=${ACCOUNT_ID}` });
+    await fillSaida();
+    await userEvent.click(screen.getByRole("button", { name: more }));
+    await choose("Safra", "Soja 2025/26");
+    await choose(talhao, "Talhão A");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
+    expect(
+      await screen.findByText("Só contas a pagar e saídas lançadas à mão podem ser de um talhão."),
+    ).toBeInTheDocument();
+
+    status = 404;
+    const before = plantings.queries.length;
+    await userEvent.click(screen.getByRole("button", { name: "Registrar saída" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Registro não encontrado.");
+    await waitFor(() => expect(plantings.queries.length).toBeGreaterThan(before));
   });
 });

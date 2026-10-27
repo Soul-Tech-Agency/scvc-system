@@ -36,4 +36,13 @@ describe("harvest schema", () => {
       harvestCreateSchema.parse({ crop: "soybean", starts_on: "2025-09-01", ends_on: "2025-09-01", name: " Soja 2025 " }),
     ).toEqual({ crop: "soybean", starts_on: "2025-09-01", ends_on: "2025-09-01", name: "Soja 2025" });
   });
+
+  it("sends the type on register only when chosen, and null when cleared in edit", () => {
+    const base = { crop: "corn", starts_on: "2026-01-01", ends_on: "2026-08-31", name: "Milho" };
+    expect(harvestCreateSchema.parse({ ...base, season: "none" })).not.toHaveProperty("season");
+    expect(harvestCreateSchema.parse({ ...base, season: "second" })).toHaveProperty("season", "second");
+    const edit = { starts_on: base.starts_on, ends_on: base.ends_on, name: base.name };
+    expect(harvestUpdateSchema.parse({ ...edit, season: "none" })).toHaveProperty("season", null);
+    expect(harvestUpdateSchema.parse({ ...edit, season: "third" })).toHaveProperty("season", "third");
+  });
 });
