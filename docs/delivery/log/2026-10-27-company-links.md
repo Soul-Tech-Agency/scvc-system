@@ -6,3 +6,9 @@
 - Migration: party.company_links, new table only.
 - PROVISÓRIA: the list needs a user; open to the assistant; L-1 narrowing of "any member" (the user may widen it back).
 - Next: the link screen (designer, then frontend); slice 2 (the balance block) after #58 slice 2.
+
+## Screen (added 07:10)
+- Revision: build/company-links-fe (e3bbe611 QA tests, 75295418 dev, 3c61929c security fix), merged locally into build/first-round (not pushed). Design 9c3dc995.
+- Gates: frontend QA changes required (1 major focus, 1 minor), fixed and approved; QA [Security] approved with 1 low (requests used the ambient company header shared across tabs), fixed and rechecked by frontend QA.
+- PROVISÓRIA: one page of 100 links; the combobox doesn't auto-open with several matches; Dialog on the phone.
+- Info for the user: the farm's document goes in the /partners query string to the API (anonymized in the audit); check that production proxy logs don't keep query strings.

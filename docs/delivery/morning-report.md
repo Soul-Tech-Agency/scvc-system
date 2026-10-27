@@ -11,7 +11,7 @@
 - #39 fatias 2 e 3, backend (aplicação no talhão tira insumos do estoque; despesas do plantio no financeiro; custo por hectare e por alqueire): ddfb7fef. QA de backend e segurança aprovados; 1 achado baixo de segurança (soma que podia "dar a volta") corrigido.
 - #46 fatias 2 e 3, telas (mensagem de reivindicação do CPF, "Confirmar e-mail" no perfil): 1cd7efea. QA e segurança aprovados.
 - #45 fatia 3, reenvio da balança por event_id, e remoção das colunas antigas em kg (que você aprovou): QA (1 defeito maior corrigido) e segurança aprovados. ATENÇÃO: rode docs/ops/weighing-stale-kg.sql em produção antes de publicar; se não der 0, a publicação para na migração sem apagar nada.
-- #61 fatia 1, backend do vínculo fazenda ↔ cerealista: 526db89d. QA e segurança aprovados (3 achados baixos corrigidos).
+- #61 fatia 1, vínculo fazenda ↔ cerealista, backend (526db89d) e tela em Dados da companhia (07:10). QA e segurança aprovados nos dois (achados baixos corrigidos).
 - #57 MCP fatia 1, telas (consentimento, conexões, ativação pelo dono): 2f067e6d. QA (5 defeitos corrigidos) e segurança aprovados.
 
 Registro de cada entrega em `docs/delivery/log/2026-10-27-*.md`.
@@ -19,7 +19,7 @@ Registro de cada entrega em `docs/delivery/log/2026-10-27-*.md`.
 ## Progresso até o próximo marco
 - MCP fatia 1: completo (backend + telas). Falta só a sua publicação (`docs/deploy/mcp.md`).
 - MCP fatia 2: backend com QA aprovado; a segurança pediu 1 correção média e 3 baixas, em correção agora. Depois: telas (a escolha "Consultar e cadastrar parceiros e contas" no consentimento).
-- #61 fatia 1: backend completo. Falta a tela (designer, depois telas).
+- #61 fatia 1: completo (backend e tela). A fatia 2 (o saldo na posição da safra da fazenda) espera o #58 fatia 2.
 - #60 barter: backend em construção (um teste travava a fila de compilação; encerrei e o dev está corrigindo).
 - #39: faltam as telas (aplicações, custos, plantio nas contas).
 
