@@ -34,6 +34,7 @@ import { COMPANY_PURGE_PATH, PICKER_PATH } from "@/lib/routes";
 
 import { useLeaveCompany, useRemoveCompany, useUpdateCompany } from "../api/companies";
 import { CompanyAssistantSection } from "./company-assistant-section";
+import { CompanyLinksSection } from "./company-links-section";
 import {
   companyRenameSchema,
   type CompanyRenameInput,
@@ -239,6 +240,12 @@ function Settings({ active, company }: { active: ActiveCompany; company: Company
         </h2>
         <CompanyDataSection company={company} canRename={canRename} />
       </section>
+      <Separator />
+      <CompanyLinksSection
+        company={company}
+        isOwner={isOwner}
+        canReadPartners={hasPermission(membership, "partner:read")}
+      />
       <Separator />
       <section aria-labelledby="participacao" className="flex flex-col gap-4">
         <h2 id="participacao" className="text-lg font-semibold">

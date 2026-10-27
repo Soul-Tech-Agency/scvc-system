@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActiveCompanyProvider } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
-import { aCompany, errorBody } from "@/test/factories";
+import { aCompany, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -26,6 +26,7 @@ function renderAsOwner() {
       loads += 1;
       return response(200).json({ data: loads === 1 ? owner : demoted });
     }),
+    http.get("/company-links", ({ response }) => response(200).json(pageOf([]))),
   );
   renderWithProviders(
     <ActiveCompanyProvider

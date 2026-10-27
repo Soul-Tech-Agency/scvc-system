@@ -165,7 +165,10 @@ describe("a failure of the API on the screens of the first half", () => {
 
   describe("company settings", () => {
     function renderSettings() {
-      server.use(http.get("/company", ({ response }) => response(200).json({ data: owner })));
+      server.use(
+        http.get("/company", ({ response }) => response(200).json({ data: owner })),
+        http.get("/company-links", ({ response }) => response(200).json(pageOf([]))),
+      );
       return renderWithProviders(
         <ActiveCompanyProvider value={ownerActive}>
           <CompanySettings />
