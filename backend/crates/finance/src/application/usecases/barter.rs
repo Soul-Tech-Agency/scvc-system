@@ -374,6 +374,12 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::contract::get::{GetContractRequest, GetContractUseCase};
+    use crate::application::usecases::contract::list::{
+        ListContractsRequest, ListContractsUseCase,
+    };
+    use crate::application::usecases::contract::register::{
+        RegisterContractRequest, RegisterContractUseCase,
+    };
     use crate::application::usecases::contract::update::{
         UpdateContractRequest, UpdateContractUseCase,
     };
@@ -390,9 +396,19 @@ mod tests {
     use crate::enterprise::value_objects::title_kind::TitleKind;
 
     fn inputs(kit: &Kit, supplier_id: Uuid, total: i64) -> InputPurchase {
+        inputs_of(kit, kit.company_id, supplier_id, total, "2026-04-30")
+    }
+
+    fn inputs_of(
+        kit: &Kit,
+        company_id: Uuid,
+        supplier_id: Uuid,
+        total: i64,
+        due_on: &str,
+    ) -> InputPurchase {
         let category = kit.expense();
         let purchase = InputPurchase::new(InputPurchaseDraft {
-            company_id: kit.company_id,
+            company_id,
             supplier_id,
             invoice_number: Some("1234"),
             purchased_on: date("2025-09-10"),
@@ -401,14 +417,14 @@ mod tests {
         })
         .unwrap();
         let payable = Title::new(TitleDraft {
-            company_id: kit.company_id,
+            company_id,
             kind: TitleKind::Payable,
             partner_id: supplier_id,
             description: "Compra de insumos",
             category_id: category.id(),
             origin: TitleOrigin::InputPurchase(purchase.id()),
             installments: vec![InstallmentDraft {
-                due_on: date("2026-04-30"),
+                due_on: date(due_on),
                 amount: total,
             }],
         })
@@ -778,5 +794,353 @@ mod tests {
             title_of(&kit, TitleOrigin::InputPurchase(purchase.id())).open_amount(),
             0
         );
+    }
+
+    fn registration(kit: &Kit, kind: &str, ids: Vec<Uuid>) -> RegisterContractRequest {
+        RegisterContractRequest {
+            kind: kind.to_string(),
+            number: None,
+            partner_id: kit.buyer,
+            product_id: kit.soybean.id,
+            harvest_id: Some(kit.harvest.id),
+            quantity: sacks(1_500),
+            pricing: "fixed".to_string(),
+            price_per_sack: Some(12_000),
+            premium: None,
+            payment_modality: "term".to_string(),
+            payment_term_days: Some(30),
+            payment_due_on: None,
+            delivery_from: date("2026-02-01"),
+            delivery_until: date("2026-06-30"),
+            notes: None,
+            quality_items: None,
+            brokerage: None,
+            barter_purchase_ids: Some(ids),
+        }
+    }
+
+    fn offset_sides(kit: &Kit) -> Vec<Settlement> {
+        kit.store
+            .state()
+            .settlements
+            .iter()
+            .filter(|settlement| settlement.offset_id().is_some() && !settlement.is_removed())
+            .cloned()
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn registering_the_contract_with_the_barter_shows_1000_sacks_in_troca_and_500_in_money() {
+        let kit = Kit::new();
+        let purchase = inputs(&kit, kit.buyer, 12_000_000);
+
+        let view = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                registration(&kit, "sale", vec![purchase.id()]),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let barter = view.barter.unwrap();
+        assert_eq!(barter.value, 12_000_000);
+        assert_eq!(barter.quantity, sacks(1_000));
+        assert_eq!(view.contract.quantity() - barter.quantity, sacks(500));
+        assert_eq!(barter.offset_value, 0);
+        assert_eq!(barter.remaining_value, 12_000_000);
+        assert_eq!(barter.purchases[0].payable_open_amount, 12_000_000);
+        assert_eq!(
+            kit.store.state().contracts[0].barter_purchase_ids(),
+            [purchase.id()]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_purchase_contract_takes_no_barter() {
+        let kit = Kit::new();
+        let purchase = inputs(&kit, kit.buyer, 12_000_000);
+
+        let result = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                registration(&kit, "purchase", vec![purchase.id()]),
+            )
+            .await;
+
+        assert!(matches!(
+            result.err(),
+            Some(UseCaseError::Domain(DomainError::Invalid { field: "barter", message }))
+                if message == "A troca só vale para contrato de venda."
+        ));
+        assert!(kit.store.state().contracts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_barter_sacks_are_the_total_over_the_price_rounded_to_two_places() {
+        let kit = Kit::new();
+        let contract = contract(&kit);
+        let down = inputs(&kit, kit.buyer, 1_000_000);
+        let up = inputs(&kit, kit.buyer, 1_000_070);
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        usecase
+            .handle(&kit.owner(), barter(contract.id(), vec![down.id()]))
+            .await
+            .unwrap();
+        assert_eq!(view_of(&kit, &contract).await.quantity, 4_999_800);
+
+        usecase
+            .handle(&kit.owner(), barter(contract.id(), vec![up.id()]))
+            .await
+            .unwrap();
+        assert_eq!(view_of(&kit, &contract).await.quantity, 5_000_400);
+    }
+
+    #[tokio::test]
+    async fn the_offset_pays_the_payable_due_first() {
+        let kit = Kit::new();
+        let contract = contract(&kit);
+        let later = inputs_of(&kit, kit.company_id, kit.buyer, 6_000_000, "2026-05-30");
+        let sooner = inputs_of(&kit, kit.company_id, kit.buyer, 6_000_000, "2026-04-30");
+        UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                barter(contract.id(), vec![later.id(), sooner.id()]),
+            )
+            .await
+            .unwrap();
+
+        let sale = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
+
+        let sooner_payable = title_of(&kit, TitleOrigin::InputPurchase(sooner.id()));
+        let later_payable = title_of(&kit, TitleOrigin::InputPurchase(later.id()));
+        let receivable = title_of(&kit, TitleOrigin::Sale(sale.id()));
+        assert_eq!(sooner_payable.open_amount(), 0);
+        assert_eq!(later_payable.open_amount(), 4_800_000);
+        let sides = offset_sides(&kit);
+        assert_eq!(sides.len(), 3);
+        let on = |id: Uuid| -> i64 {
+            sides
+                .iter()
+                .filter(|side| side.title_id() == id)
+                .map(Settlement::amount)
+                .sum()
+        };
+        assert_eq!(on(receivable.id()), 7_200_000);
+        assert_eq!(on(sooner_payable.id()) + on(later_payable.id()), 7_200_000);
+        assert!(sides.iter().all(|side| side.interest() == 0
+            && side.discount() == 0
+            && side.settled_on() == sale.sold_on()));
+    }
+
+    #[tokio::test]
+    async fn inputs_already_paid_in_money_leave_nothing_to_offset() {
+        let kit = Kit::new();
+        let (contract, purchase) = with_barter(&kit).await;
+        kit.pay(
+            &title_of(&kit, TitleOrigin::InputPurchase(purchase.id())),
+            12_000_000,
+        );
+
+        let sale = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
+
+        assert_eq!(
+            title_of(&kit, TitleOrigin::Sale(sale.id())).open_amount(),
+            7_200_000
+        );
+        assert!(kit.store.state().offsets.is_empty());
+        assert!(
+            !kit.store
+                .action_names()
+                .contains(&"finance.offset.register".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn the_offset_is_audited_with_the_buyer_as_subject() {
+        let kit = Kit::new();
+        let (contract, purchase) = with_barter(&kit).await;
+
+        let sale = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
+
+        let payable = title_of(&kit, TitleOrigin::InputPurchase(purchase.id()));
+        let receivable = title_of(&kit, TitleOrigin::Sale(sale.id()));
+        let state = kit.store.state();
+        let action = state
+            .actions
+            .iter()
+            .find(|action| action.action == "finance.offset.register")
+            .unwrap();
+        assert_eq!(action.entity, "offset");
+        assert_eq!(action.entity_id, state.offsets[0].id());
+        assert_eq!(action.subject_ids, [kit.buyer]);
+        assert!(action.personal_fields.is_empty());
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["offset"]["amount"], 7_200_000);
+        assert_eq!(after["offset"]["sale_id"], json!(sale.id()));
+        assert_eq!(after["settlements"].as_array().unwrap().len(), 2);
+        assert_eq!(after["title_ids"], json!([receivable.id(), payable.id()]));
+    }
+
+    #[tokio::test]
+    async fn the_estorno_of_the_receivable_side_reverses_both_and_is_audited() {
+        let kit = Kit::new();
+        let (contract, purchase) = with_barter(&kit).await;
+        let sale = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
+        let receivable_id = title_of(&kit, TitleOrigin::Sale(sale.id())).id();
+        let side = offset_sides(&kit)
+            .into_iter()
+            .find(|side| side.title_id() == receivable_id)
+            .unwrap();
+        let version = kit.store.state().contracts[0].version();
+
+        let removed = RemoveSettlementUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["settlement:delete"]),
+                RemoveSettlementRequest { id: side.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(removed.is_removed());
+        assert_eq!(removed.id(), side.id());
+        assert_eq!(
+            title_of(&kit, TitleOrigin::Sale(sale.id())).open_amount(),
+            7_200_000
+        );
+        assert_eq!(
+            title_of(&kit, TitleOrigin::InputPurchase(purchase.id())).open_amount(),
+            12_000_000
+        );
+        let state = kit.store.state();
+        assert!(state.contracts[0].version() > version);
+        let action = state.actions.last().unwrap();
+        assert_eq!(action.action, "finance.offset.remove");
+        assert_eq!(action.subject_ids, [kit.buyer]);
+        assert!(action.before.as_ref().unwrap()["deleted_at"].is_null());
+        assert!(!action.after.as_ref().unwrap()["offset"]["deleted_at"].is_null());
+    }
+
+    #[tokio::test]
+    async fn the_estorno_needs_its_permission() {
+        let kit = Kit::new();
+        let (contract, _) = with_barter(&kit).await;
+        deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
+        let side = offset_sides(&kit).remove(0);
+
+        let result = RemoveSettlementUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["settlement:read"]),
+                RemoveSettlementRequest { id: side.id() },
+            )
+            .await;
+
+        assert_eq!(code_of(result), "forbidden");
+        assert_eq!(offset_sides(&kit).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn another_companys_offset_contract_and_inputs_are_not_found() {
+        let kit = Kit::new();
+        let (contract, _) = with_barter(&kit).await;
+        deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
+        let side = offset_sides(&kit).remove(0);
+        let stranger = crate::application::usecases::fixtures::owner(Uuid::now_v7());
+        let foreign = inputs_of(&kit, Uuid::now_v7(), kit.buyer, 1_000, "2026-04-30");
+        let fresh = super::tests::contract(&kit);
+
+        assert_eq!(
+            code_of(
+                RemoveSettlementUseCase::new(kit.repositories.clone())
+                    .handle(&stranger, RemoveSettlementRequest { id: side.id() })
+                    .await
+            ),
+            "settlement"
+        );
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        assert_eq!(
+            code_of(
+                usecase
+                    .handle(&stranger, barter(contract.id(), Vec::new()))
+                    .await
+            ),
+            "contract"
+        );
+        assert_eq!(
+            code_of(
+                usecase
+                    .handle(&kit.owner(), barter(fresh.id(), vec![foreign.id()]))
+                    .await
+            ),
+            "input_purchase"
+        );
+        assert_eq!(offset_sides(&kit).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn clearing_the_barter_before_a_delivery_frees_the_inputs() {
+        let kit = Kit::new();
+        let (contract, purchase) = with_barter(&kit).await;
+        let other = super::tests::contract(&kit);
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        usecase
+            .handle(&kit.owner(), barter(contract.id(), Vec::new()))
+            .await
+            .unwrap();
+        usecase
+            .handle(&kit.owner(), barter(other.id(), vec![purchase.id()]))
+            .await
+            .unwrap();
+
+        let view = GetContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), GetContractRequest { id: contract.id() })
+            .await
+            .unwrap()
+            .data;
+        assert!(view.barter.is_none());
+        assert_eq!(view_of(&kit, &other).await.value, 12_000_000);
+    }
+
+    #[tokio::test]
+    async fn the_contract_list_counts_the_whole_quantity_of_a_barter_contract() {
+        let kit = Kit::new();
+        let (contract, _) = with_barter(&kit).await;
+        let plain = super::tests::contract(&kit);
+        deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
+
+        let views = ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ListContractsRequest {
+                    page: None,
+                    per_page: None,
+                    kind: Some("sale".to_string()),
+                    partner_id: None,
+                    product_id: None,
+                    harvest_id: Some(kit.harvest.id),
+                    payment_modality: None,
+                    status: None,
+                    number: None,
+                    broker_id: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let of = |id: Uuid| views.iter().find(|view| view.contract.id() == id).unwrap();
+        assert_eq!(of(contract.id()).contract.quantity(), sacks(1_500));
+        assert_eq!(
+            of(contract.id())
+                .barter
+                .as_ref()
+                .unwrap()
+                .remaining_quantity,
+            sacks(400)
+        );
+        assert!(of(plain.id()).barter.is_none());
     }
 }
