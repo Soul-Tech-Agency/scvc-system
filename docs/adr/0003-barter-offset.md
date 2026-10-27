@@ -1,6 +1,6 @@
 # ADR 0003: The barter offset as a settlement of two titles
 
-**Status:** proposed (2026-10-27), not built · **Author:** Software Architect · **Backlog:** #60 (slice 1 the barter part and the offset; slice 2 the closing's shortfall) · **Behavior spec:** [barter](../product/features/barter.md) (Product Owner; its AC-1 to AC-12 are referenced below) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-27 (#60 Q1 to Q7, all option (a))
+**Status:** accepted (2026-10-27, user; Q-1 to Q-3 (a)), not built · **Author:** Software Architect · **Backlog:** #60 (slice 1 the barter part and the offset; slice 2 the closing's shortfall) · **Behavior spec:** [barter](../product/features/barter.md) (Product Owner; its AC-1 to AC-12 are referenced below) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-27 (#60 Q1 to Q7, all option (a))
 
 Rules this proposal keeps: [finance, Barter](../../backend/crates/finance/docs/contracts.md#barter), [titles and settlements](../../backend/crates/finance/docs/titles-and-settlements.md), [stock and pricing, Titles](../../backend/crates/finance/docs/stock-and-pricing.md#titles), [finance, integration](../../backend/crates/finance/docs/integration.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md).
 
@@ -48,7 +48,7 @@ Facts that shape the design:
 | contract_id | `Uuid` | the barter contract |
 | sale_id | `Uuid` | the delivery whose receivable it settles |
 | amount | `i64` | cents, > 0; equals the sum of its receivable-side settlements and the sum of its payable-side settlements |
-| settled_on | `NaiveDate` | the sale's `sold_on` (see Q-3) |
+| settled_on | `NaiveDate` | the sale's `sold_on` (Q-3 (a)) |
 | settlements | `Vec<Settlement>` | one on the sale's receivable; one or more on the payables' installments |
 | created_at, deleted_at | | `deleted_at` set when reversed |
 
@@ -92,7 +92,7 @@ Facts that shape the design:
 { "barter": { "input_purchase_ids": ["0192…"] } }
 ```
 
-`null` (or an empty list) on `PATCH` clears it. Only on a sale contract, `Fixed` (`pricing` 422, "A troca precisa de preço fixo no contrato."), with input purchases of the company, not canceled (404 otherwise), from the contract's buyer (`barter_supplier_not_buyer`), not in another contract (`barter_purchase_linked`); changeable only before any allocation (`contract_in_use`, see Q-1); its quantity never above the contract's (see Q-2). Permission: the contract's own (`contract:create` / `contract:update`).
+`null` (or an empty list) on `PATCH` clears it. Only on a sale contract, `Fixed` (`pricing` 422, "A troca precisa de preço fixo no contrato."), with input purchases of the company, not canceled (404 otherwise), from the contract's buyer (`barter_supplier_not_buyer`), not in another contract (`barter_purchase_linked`); changeable only before any allocation (`contract_in_use`, Q-1 (a)); its quantity never above the contract's (`DomainError::Invalid` on field `barter`, "A troca passa da quantidade do contrato.", Q-2 (a)), and a contract `update` of the quantity below it is `contract_quantity_below_used`. Permission: the contract's own (`contract:create` / `contract:update`).
 
 **Contract answer** (`GET`, `POST`, `PATCH /contracts`) adds:
 
@@ -141,8 +141,9 @@ Facts that shape the design:
 - Usecase tests: delivery creates both sides and no transaction (AC-8); estorno from either side reverses both; sale cancel and movement reversal reverse the offset and reopen the payable (AC-6); a conflict writes nothing.
 - A migration test on a copy with existing settlements: every row is `payment` with its account, and nothing else changed (AC-12).
 
-## Questions for the user
+## Decisions accepted (user, 2026-10-27)
 
-- **Q-1 When the barter part can change.** (a) only before the contract's first delivery, like its price and modality *(recommended: no offset ever has to be recomputed)*; (b) at any time, recomputing the offsets already made.
-- **Q-2 A barter worth more sacas than the contract.** (a) refused: "A troca passa da quantidade do contrato." *(recommended)*; (b) allowed, the excess left open in money as the shortfall.
-- **Q-3 The offset's date.** (a) the sale's date *(recommended: the receivable and its offset share a date, and the report shows each on its own date)*; (b) the day it was recorded.
+- **Q-1 When the barter part can change:** (a) only before the contract's first allocation, like its price and modality (`contract_in_use`); no offset is ever recomputed. Rejected: (b) at any time.
+- **Q-2 A barter worth more sacas than the contract:** (a) refused, `DomainError::Invalid` on field `barter`, "A troca passa da quantidade do contrato."; a quantity `update` below the barter's is `contract_quantity_below_used`. Rejected: (b) allowed.
+- **Q-3 The offset's date:** (a) the sale's date (`sold_on`). Rejected: (b) the day it was recorded.
+- The rest of this ADR, as written.

@@ -16,7 +16,7 @@ A farm stores its grain at a cerealista, where the farm is a partner (a producer
 | Who creates (Q1 a) | the cerealista's owner who is also a member of the farm |
 | The partner's document (Q2 a) | must be the farm company's document |
 | Matching harvests (Q3 a) | automatic: the cerealista's harvests of the same crop with overlapping dates, and the same season when both have one; each shown by name |
-| Permission in the cerealista (Q4 a) | owner or `stock_balance:read` there; in the farm, the harvest position's own |
+| Permission in the cerealista (Q4 a) | owner or `stock_balance:read` there; in the farm, owner or `stock_balance:read` too (user, 2026-10-27, ADR 0002 Q-1 (a)) |
 | Several cerealistas (Q5 a) | one link per farm and cerealista, several allowed, each shown and summed |
 | Rejected | widening the same-root rule; typing the balance by hand; the owner of both; any member of the cerealista; one cerealista per farm |
 

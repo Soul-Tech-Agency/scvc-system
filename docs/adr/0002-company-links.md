@@ -1,6 +1,6 @@
 # ADR 0002: Links between companies and the cross-company balance read
 
-**Status:** proposed (2026-10-27), not built · **Author:** Software Architect · **Backlog:** #61 (slice 1 the link, slice 2 the balance); #50 reuses the link later · **Behavior spec:** [farm-balance-at-grain-merchant](../product/features/farm-balance-at-grain-merchant.md) (Product Owner; its AC-1 to AC-15 are referenced below) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-27 (#61 Q1 to Q5, all option (a))
+**Status:** accepted (2026-10-27, user; Q-1 (a)), not built · **Author:** Software Architect · **Backlog:** #61 (slice 1 the link, slice 2 the balance); #50 reuses the link later · **Behavior spec:** [farm-balance-at-grain-merchant](../product/features/farm-balance-at-grain-merchant.md) (Product Owner; its AC-1 to AC-15 are referenced below) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-27 (#61 Q1 to Q5, all option (a))
 
 Rules this proposal keeps: [boundaries and ports](../../backend/docs/events-and-queries.md), [authorization](../../backend/docs/authorization.md), [http](../../backend/docs/http.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [production data](../../backend/docs/production-data.md), [party, company links](../../backend/crates/party/docs/company-links.md), [inventory, transfer between companies](../../backend/crates/inventory/docs/transfers-and-reversals.md#transfer-between-companies).
 
@@ -118,7 +118,7 @@ The screen picks the farm from the user's own companies of kind `Farm` (what `/m
 
 ### Usecase `inventory` `balances at grain merchants` (read only)
 
-Active company: the farm. Who: owner or `stock_balance:read` in the farm (see question Q-1). Request: `harvest_id`, a harvest of the farm (`NotFound("harvest")` otherwise).
+Active company: the farm. Who: owner or `stock_balance:read` in the farm (Q-1 (a), user, 2026-10-27). Request: `harvest_id`, a harvest of the farm (`NotFound("harvest")` otherwise).
 
 1. `CompanyLinkDirectory.links_of_farm(actor.company_id())` (`app`: `party::find_company_links_of_farm`). No link: `lines: []`.
 2. Per link, the line's `status`, the first that applies:
@@ -181,6 +181,7 @@ Quantities in grams, as every balance; the screen shows sacas of 60 kg, rounded 
 - `inventory`: tests with fakes that a line never reads balances before the membership check, that the owner id is always the link's, and that another partner's balance in the same harvest never counts (AC-14).
 - `security-qa`: the cross-company read and the 403 on a non-existent farm id.
 
-## Questions for the user
+## Decisions accepted (user, 2026-10-27)
 
-- **Q-1 Permission in the farm for the block.** (a) owner or `stock_balance:read` in the farm, the same as in the cerealista *(recommended: the block is a stock balance, and the grain merchant's position already gates balances with it)*; (b) any member who sees the position (`contract:read`); (c) no permission in the farm, membership only.
+- **Q-1 Permission in the farm for the block:** (a) owner or `stock_balance:read` in the farm, the same as in the cerealista. Rejected: (b) `contract:read`; (c) membership only.
+- The rest of this ADR, as written.

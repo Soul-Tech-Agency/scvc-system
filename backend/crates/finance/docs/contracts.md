@@ -101,6 +101,7 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 
 - **The barter part** is on the sale contract: the input purchases it pays (see `docs/input-purchases.md`), each linked to one contract only, and their sacas = their total ÷ the contract's `price_per_sack`, to 2 places. The input purchases stay as they are, with their payable.
 - Only a `Fixed` contract has a barter part (`ToBeFixed`: `DomainError::Invalid` with field `pricing`, "A troca precisa de preço fixo no contrato.").
+- The barter part changes only before the contract's first allocation, like its price (`contract_in_use`); its sacas never exceed the contract's quantity (`DomainError::Invalid` with field `barter`, "A troca passa da quantidade do contrato."), and a quantity `update` below them is `contract_quantity_below_used`. Each offset is dated on its sale's date. Decided by the user, 2026-10-27 (`docs/adr/0003-barter-offset.md`).
 - Only input purchases whose `supplier_id` is the contract's buyer (`partner_id`) (else code `barter_supplier_not_buyer`); a triangular troca (inputs from a third party) is not supported.
 - **Part in troca, part in money:** the contract's sacas beyond the barter part follow its `payment_modality`, as any sale.
 - **Paying the troca (offset):** each sale delivered under the contract makes its receivable as today (see Titles in `docs/stock-and-pricing.md`); while the barter part isn't paid, the receivable is offset against the inputs' payables, oldest due first, up to the amount left: both titles get a settlement of kind offset ("Compensado na troca", see Settlement in `docs/titles-and-settlements.md`), with no account and no account movement. The rest of the receivable, beyond the barter part, stays open by the contract's modality.
@@ -108,7 +109,7 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 - **Short at the closing:** when the contract closes with barter sacas not delivered, the inputs' payables keep the rest open, in money, on their own due dates; the contract shows "Troca não quitada: {n} sacas".
 - The offsets move no account: the inputs stay an expense of their category and the grain a sale, each on its own date. `inventory` and `fiscal` don't change.
 
-**Technical design** (proposed in `docs/adr/0003-barter-offset.md` at the repository root, with the bodies; not built):
+**Technical design** (accepted in `docs/adr/0003-barter-offset.md` at the repository root, with the bodies; not built):
 
 - The contract carries `barter_purchase_ids` (empty: no barter), set by `register` and `update` with `barter: { input_purchase_ids }` (`null` clears it), with the contract's own permission; the purchases must be of the company and not canceled (`NotFound` otherwise).
 - **One hook:** wherever a sale's own receivable is generated under a contract with a barter part (a delivery in `ApplyMovementUseCase`, a `sale update` that sets the contract), the offset is planned and saved in the same `Changes`, so the receivable is never saved without it. It runs with that usecase's actor and records `finance.offset.register` (subject: the buyer). No event.

@@ -59,7 +59,7 @@ Each settlement creates one transaction, with origin `Settlement`: `In` for a re
 
 An **offset** (compensação) of a barter settles a receivable and a payable of the same partner together, for the same amount, with no account and no account movement; reversing one reverses the other (see Barter in `docs/contracts.md`).
 
-**Technical design of the offset** (proposed in `docs/adr/0003-barter-offset.md` at the repository root, not built):
+**Technical design of the offset** (accepted in `docs/adr/0003-barter-offset.md` at the repository root, not built):
 
 - A settlement has a `kind` (`SettlementKind`): `Payment { account_id }`, every settlement above, or `Offset { offset_id }`: no account, `interest` and `discount` 0, no transaction, no `account.check_date`. `Title::settle` and `unsettle` are the same for both, so `has_settlements()` and every guard on it see offsets.
 - `Offset` (aggregate): `id`, `company_id`, `contract_id`, `sale_id`, `amount`, `settled_on` (the sale's date), its settlements (one on the sale's receivable, one or more on the payables' installments, each side summing `amount`), `created_at`, `deleted_at`. `Offset::plan` (pure) takes `min(receivable open, barter left, payables open)`, the payables' installments oldest `due_on` first.
