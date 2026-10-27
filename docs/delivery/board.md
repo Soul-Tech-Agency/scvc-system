@@ -72,7 +72,7 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 
 | PO: close Q-12 in mcp-assistant.md (user kept 'always allow', 2026-10-27) | PO | ready | — | — | docs |
 
-| #60 slice 1 screens (barter on the contract, offset badge) | frontend-dev (finish: finance suite, build, axe), then frontend QA | WIP bb5e2917, pushed | `build/barter-fe` | — | finance |
+| #60 slice 1 screens (barter on the contract, offset badge) | frontend-dev (finish: 2 old finance tests skip the Troca step, pnpm build, axe), then frontend QA | WIP bb5e2917, pushed | `build/barter-fe` | — | finance |
 | #39 slice 4 backend: harvest records, yields, cost per saca, harvest comparison | backend QA (after the move) | implemented e8f83480, pushed | `build/harvest-records` | — | farming |
 | Money cap R$ 100 bi on every money input | backend QA (on the server) | implemented 7d963326, pushed; workspace tests not run | `build/money-cap` | — | shared_kernel + modules |
 
