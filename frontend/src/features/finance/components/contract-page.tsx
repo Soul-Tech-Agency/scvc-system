@@ -63,7 +63,7 @@ import { CloseContractDialog, RemoveContractDialog, RemoveFixationDialog, Remove
 import { ContractNumberDialog } from "./contract-number-dialog";
 import { QualityItemsList } from "./quality-items-list";
 import { ContractLinkDialog } from "./contract-link-dialog";
-import { ProgressBar, SackAbbr, partOfText, sacks } from "./contract-parts";
+import { ProgressBar, SackAbbr, invoiceText, partOfText, sacks } from "./contract-parts";
 import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, linkPartner } from "./contract-sections";
 import { BarterProgressBadge, ContractKindBadge, ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
@@ -271,9 +271,6 @@ function AboutSection({ contract, today, onNumber }: { contract: Contract; today
   );
 }
 
-function invoiceText(invoice: string | null): ReactNode {
-  return invoice ? `NF ${invoice}` : <span className="text-muted-foreground">Sem nota</span>;
-}
 
 function OpenAmount({ value }: { value: number }) {
   return value > 0 ? <Money value={value} /> : <StatusBadge variant="success" icon={CircleCheck} label="Quitada" />;

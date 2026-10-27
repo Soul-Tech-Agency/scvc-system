@@ -23,6 +23,7 @@ import { inputPurchaseListQueryOptions } from "../api/input-purchases";
 import { barterQuantity } from "../lib/contracts";
 import { OPERATION_PATHS } from "../lib/paths";
 import type { ContractFormInput, ContractFormValues } from "../schemas/contract-schema";
+import { invoiceText } from "./contract-parts";
 
 export const BARTER_TEXTS = {
   title: "Troca por insumos",
@@ -39,8 +40,6 @@ export const BARTER_TEXTS = {
   allInBarter: "Nenhuma: todas as sacas pagam a troca.",
   over: "A troca passa da quantidade do contrato.",
   locked: "Já há entregas neste contrato: a troca não muda mais.",
-  gone: "Uma das compras de insumos não existe mais ou foi cancelada. A lista foi atualizada.",
-  noInvoice: "Sem nota",
 };
 
 export const BARTER_PAGE_SIZE = 100;
@@ -90,10 +89,6 @@ export function useBarterChoice(form: ContractForm, current: Contract | null, lo
   const sacks = pricePerSack !== null && checked.length > 0 ? barterQuantity(value, pricePerSack) : null;
   const cash = sacks !== null && typeof quantity === "number" ? quantity - sacks : null;
   return { canRead, partner, pricing, query, options, chosen, checked, value, pricePerSack, sacks, cash };
-}
-
-function invoiceText(invoice: string | null): ReactNode {
-  return invoice ? `NF ${invoice}` : <span className="text-muted-foreground">{BARTER_TEXTS.noInvoice}</span>;
 }
 
 function productsText(products: string[]): string {

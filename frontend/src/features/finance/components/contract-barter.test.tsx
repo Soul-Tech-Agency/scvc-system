@@ -164,6 +164,22 @@ describe("ContractCreatePage, troca por insumos", () => {
     expect(screen.getByRole("heading", { level: 2, name: STEP_NAMES.barter })).toBeInTheDocument();
   });
 
+  it("shows the API's own message for a missing record that is not the input purchase", async () => {
+    setupContractForm();
+    serveInputPurchases(() => [fertilizer]);
+    server.use(
+      http.post("/contracts", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
+    );
+    await reachBarter("1500");
+    await userEvent.click(await screen.findByRole("checkbox", { name: /10\/09\/2025/ }));
+    await continueTo(STEP_NAMES.delivery);
+    await continueTo(STEP_NAMES.saleExtras);
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts.some((alert) => alert.textContent?.includes("Registro não encontrado."))).toBe(true);
+    expect(screen.queryByText(/compras de insumos não existe mais/)).not.toBeInTheDocument();
+  });
+
   it("asks for a fixed price, and says when there is nothing to choose", async () => {
     setupContractForm();
     serveInputPurchases(() => []);

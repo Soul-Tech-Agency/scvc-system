@@ -1138,11 +1138,6 @@ function useRefreshPickers() {
   };
 }
 
-function withBarterPath(error: unknown, sentBarter: boolean): unknown {
-  if (!sentBarter || !isNotFound(error)) return error;
-  return new ApiError({ status: 422, code: "invalid", field: "barter", message: BARTER_TEXTS.gone });
-}
-
 function useRefreshBarter() {
   const queryClient = useQueryClient();
   return () => void queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.lists() });
@@ -1214,7 +1209,7 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
           } catch (error) {
             if (needsPickerRefresh(error)) refreshPickers();
             if (body.barter) refreshBarter();
-            throw withBarterPath(withQualityPath(error), body.barter != null);
+            throw withQualityPath(error);
           }
           notify.success(registeredText(created.number));
           router.push(contractPath(created.id));
@@ -1280,7 +1275,7 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
         if (needsPickerRefresh(error)) refreshPickers();
         if (body.barter) refreshBarter();
         if (isApiError(error) && BLOCKING_CODES.includes(error.code)) setBlocking(error.message);
-        throw withBarterPath(withQualityPath(error), body.barter != null);
+        throw withQualityPath(error);
       }
     }
     notify.success(CONTRACT_FORM_TEXTS.saved);

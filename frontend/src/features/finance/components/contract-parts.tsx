@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { EmptyValue, Money, SACA_TITLE } from "@/components/shared/formatted-values";
 import { UncomputedTotal } from "@/components/shared/too-large-value";
 import { formatMoney, isBeyondSafeInteger } from "@/lib/formatters";
@@ -136,4 +138,8 @@ export function DeliveredText({ contract, abbr = false }: { contract: Contract; 
       {abbr ? <SackAbbr text={text} /> : text}
     </span>
   );
+}
+
+export function invoiceText(invoice: string | null): ReactNode {
+  return invoice ? `NF ${invoice}` : <span className="text-muted-foreground">Sem nota</span>;
 }
