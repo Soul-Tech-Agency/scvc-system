@@ -1,77 +1,57 @@
-# Relatório da manhã — 26/10/2026 (atualizado às 07:05)
+# Relatório da manhã — 27/10/2026 (escrito às 05:10)
 
 ## Resumo
-- Avançou: 13 entregas entraram no `build/first-round` durante a noite: 7 de backend (pesagem, staff, tarefas, contas sem e-mail, finanças, secagem, compras, painel de capacidade, armazenamento de arquivos) e 9 conjuntos de telas, todos com QA e, onde pede, revisão de segurança.
-- Travou: o #39 (talhões) espera a sua aprovação de banco; nada foi enviado ao GitHub depois de 6d408a0 (103 commits locais).
-- A máquina chegou a load 32 e swap 6 GB às 23:15; com a fila única de compilação ficou estável (agora load 7, swap 3 GB, 18 GB livres).
+- Avançou: 4 entregas completas entraram no `build/first-round` durante a noite (#39 fatias 2 e 3 backend, #46 fatias 2 e 3 telas, telas do MCP fatia 1, correções da pesagem e do fiscal). A fatia 1 do MCP está pronta para você publicar.
+- Em andamento: MCP fatia 2 (gravação pelo assistente), #61 fatia 1 (vínculo fazenda ↔ cerealista), #45 fatia 3 (reenvio por event_id) + remoção das colunas em kg, #60 barter.
+- Nada foi enviado ao GitHub desde 32fde855: 49 commits locais esperando o seu push.
 
-## Feito (aprovado e commitado no `build/first-round`, sem push)
-Backend:
-- #45 fatia 1, estoque pelo peso final: bdd5817
-- #35 tarefas, fatias 1 e 2: fdb8e41
-- #34/#36 funcionários e ponto, fatia 1: 922d287
-- #45 fatia 2, reenvio da balança atualiza o ticket: 9571908 (OpenAPI 996de2e)
-- Tarefas e staff ligados ao app, 3 dependências com alerta atualizadas, #46 contas sem e-mail: e65a86a
-- #37 pagamento de funcionários e #21 fatia 1 posição da safra: 2ad4eb9
-- #38 secagem (custo por saca e caderno do secador), consultas do financeiro, #40 compras fatia 1 ligadas ao app: 055f301
-- #21 fatia 2 (saldo por dono) e #31 painel de capacidade de recebimento: 5b7b92a
-- #33 armazenamento de fotos e vídeos (infra compartilhada): ed268f1
-- #32 fechar safra, fatias 1 e 2: fdfb7ec (06:20)
-- #32 fechar safra, fatias 1 e 2 (backend, 06:20): fdfb7ec
+## Feito (aprovado e juntado no `build/first-round`, sem push)
+- #46 fatias 2 e 3, backend (reivindicar o CPF pelo WhatsApp; e-mail só entra depois de confirmado): 32fde855 — este já foi enviado ontem à tarde.
+- Pesagem: a marca "É umidade" (segundo clique perdido, lista desatualizada) e 3 testes instáveis corrigidos sem pular nenhum: 1ab82a43.
+- #39 fatias 2 e 3, backend (aplicação no talhão tira insumos do estoque; despesas do plantio no financeiro; custo por hectare e por alqueire): ddfb7fef. QA de backend e segurança aprovados; 1 achado baixo de segurança (soma que podia "dar a volta") corrigido.
+- #46 fatias 2 e 3, telas (mensagem de reivindicação do CPF, "Confirmar e-mail" no perfil): 1cd7efea. QA e segurança aprovados.
+- #57 MCP fatia 1, telas (consentimento, conexões, ativação pelo dono): 2f067e6d. QA (5 defeitos corrigidos) e segurança aprovados.
 
-Telas:
-- #43/#28/#29 número do contrato, corretor, padrões de classificação: c757e7d
-- #45 pesagem (peso final, "Corrigido pela balança") e #46 contas sem e-mail: 3e0524c
-- #35 tarefas (áreas, setores, tarefas, minhas tarefas, resumo do mês, observações): d476a7a
-- #34/#36 funcionários e ponto: 05f04d1
-- #37 pagamento de funcionários e #21 posição da safra: aeb8e83 (+ celular e data de pagamento: c10cb28)
-- #38 secagem: 83bbb43; marca "É umidade" nos descontos da balança: c904423
-- Menu com as telas novas, nomes das permissões, impressão sem o menu: 1bedf75
-- #40 pedidos de compra: 12b6976
-- #31 painel de capacidade, donos na posição da safra, sócios e prazos: 9988af8 (+ ajustes: fd53e43)
-- Configurações de compras pela API tipada: 6241220
+Registro de cada entrega em `docs/delivery/log/2026-10-27-*.md`.
 
-Docs e registro: 4fd5da1, d3fbbcf (backlog acertado com o código), `docs/delivery/` (quadro, decisões, um log por entrega).
-
-## Progresso até o próximo marco (fechar a terceira rodada)
-- 18 itens prontos para construir no começo da noite (#21, #26–#29, #31–#40, #43, #45, #46).
-- 15 completos, com backend e telas (e o #32 com backend pronto): #21, #26, #27, #28, #29, #31, #33 (infra), #34, #36 fatia 1, #35 fatias 1–2, #37, #38 fatias 1–2, #40 fatia 1, #43, #45, #46. Avançaram durante a noite: todos esses, menos #26–#29 e #43, que já estavam prontos (o #26 estava pronto desde 17/10 e o backlog não mostrava).
-- Faltam: #32 fechar safra (backend juntado às 06:20; telas no QA agora); #39 talhões (fatia 1 aprovada, espera você); #35 fatia 3 fotos e vídeos (backend aprovado no QA e na segurança, integração no QA agora; telas depois).
+## Progresso até o próximo marco
+- MCP fatia 1: completo (backend + telas). Falta só a sua publicação (`docs/deploy/mcp.md`).
+- MCP fatia 2: backend com QA aprovado; a segurança pediu 1 correção média e 3 baixas, em correção agora. Depois: telas (a escolha "Consultar e cadastrar parceiros e contas" no consentimento).
+- #61 fatia 1: backend com QA e segurança aprovados; 3 achados baixos corrigidos, em reconferência. Depois: telas.
+- #45 fatia 3 + remoção das colunas em kg: 1 defeito maior corrigido, em reconferência.
+- #60 barter: backend em construção (um teste travava a fila de compilação; encerrei e o dev está corrigindo).
+- #39: faltam as telas (aplicações, custos, plantio nas contas).
 
 ## Decisões PROVISÓRIAS (todas em `docs/delivery/decisions.md`)
-- Fila única de compilação Rust (`.maestri/cargo-q.sh`) e vitest com 2 workers: a máquina estava sobrecarregada.
-- Tarefas: quem saiu da empresa aparece sem nome, porque não há consulta segura por empresa que inclua ex-membros.
-- Tarefas: salvar uma observação de vistoria leva à página dela, e "Ver no relatório do dia" fica escondido até essas telas existirem; a tela inicial de quem não vê nada é "Minhas tarefas" até a tela "Hoje" existir.
-- #46: códigos de um cadastro substituído ficam até 24 h, inválidos, só para o limite; no máximo 3 substituições por CPF por hora; aceitei o risco baixo de alguém tomar um CPF cujo cadastro ainda não foi confirmado.
-- #45 fatia 2: reenvio sem mudança não grava nada; reenvio recusado não renomeia alias; nenhuma regra nova para desconto em saída.
-- Finanças #37/#21: 422 sem tipo ou mês; dias como número; ex-funcionário ainda tipo Funcionário pode receber; sem teto de valor no pagamento (somas protegidas); "pago a {nome}" sem a data, porque a API não manda.
-- Secagem #38: no máximo 50 categorias de custo; categoria removida continua na lista; coluna "Umidade" no fim do CSV; só o dono apaga de vez secador, silo ou turno; "Hora" abre lista simples no celular.
-- #21/#31: prazo conta de segunda a sexta a partir do dia seguinte (feriados contam como úteis, como a spec diz); no máximo 50 sócios; texto "O risco de prazo acabou: a companhia já não paga o produtor antes de receber.".
-- #32 fechar safra: sobra na prévia vale a lousa em vigor; só o dono reabre; o próprio ramo do #32 criou os 3 eventos no núcleo compartilhado.
-- #33: limites em MB binário; MP4 só com marca de vídeo; o proxy precisa de timeout de corpo na rota de mídia (documentado).
-- Staff: ações de ligar conta escondidas sem a permissão de ajustar ponto (segue a sua regra de 25/10).
+- #46: quem erra o e-mail no cadastro espera as 24 h; cadastros pendentes na hora da publicação mantêm a regra antiga por até 24 h.
+- #39: falta de estoque responde 422 com o nome do produto; plantio com qualquer aplicação (até cancelada) não pode ser removido; a origem de estoque aparece como "Aplicação na lavoura".
+- #45: valor em kg vazio não conta como diferença na remoção das colunas; o event_id não vai para a auditoria.
+- #61: a lista de vínculos exige usuário (chave de integração não lê); o parceiro só aparece na cerealista para quem pode ver parceiros; a cópia da auditoria na fazenda não leva o id do parceiro; vínculos com empresa removida somem da lista.
+- #60: barter em contrato de compra recusado com "A troca só vale para contrato de venda.".
+- MCP fatia 2: confirmações guardadas no `auth`; permissão nova "Consultar e cadastrar parceiros e contas"; a API só aceita as 4 gravações (parceiros e contas, criar e editar), só contas manuais, nunca de funcionário; a resposta guardada não leva dados pessoais.
+- Telas do MCP: o nome do produto vem do APP_NAME ("Management"); a lista de conexões é ordenada pelo último uso.
 
 ## Perguntas para você
-- Todas respondidas às ~09:30 (você aprovou todas as recomendações). Aberta: a automação da balança consegue mandar um event_id em cada envio?
+1. **Texto do consentimento do MCP (LGPD).** O dev acrescentou ao aviso: "incluindo dados pessoais de parceiros" e "Funcionários e ponto nunca são compartilhados". Aprova? O aviso ainda não diz o nome do provedor nem que os dados podem sair do Brasil — isso é com o advogado (item A5).
+2. **"Sempre permitir" no Claude.** Toda gravação passa pela prévia (sua decisão A3), mas quem guarda o código entre a prévia e a gravação é o Claude. Se o membro marcar "sempre permitir", a prévia aparece na conversa, mas nenhum clique humano fica entre ela e a gravação. Aceita assim, ou quer exigir um clique na tela do sistema?
+3. **Nome do produto nas telas:** "Management" (como está no código) ou "Marco"?
+4. **Programa da balança:** espero o arquivo do n8n e as informações do computador da balança (software, sistema, quantas balanças).
+
+## Antes de publicar (consultas só de leitura, para você rodar em produção)
+- `psql "$DATABASE_URL" -f docs/ops/farm-grain-merchant-records.sql` (fazendas com lousa, compras ou retiradas — antes de esconder as telas de cerealista).
+- `psql "$DATABASE_URL" -f docs/ops/weighing-stale-kg.sql` (tickets antigos com kg desatualizado — se não der 0, a remoção das colunas para sem apagar nada).
+- A migração do e-mail confirmado (#46) precisa que o usuário das migrações leia `audit.change_records`.
 
 ## Problemas e incidentes
-- 23:15: load 32 e swap 6 GB; compilação Rust passou a ser uma por vez.
-- 23:50: um frontend-dev rodou o formatador em 57 arquivos da pesagem; desfiz os 40 que só tinham formatação (com backup) e os outros foram refeitos.
-- 01:05: um QA caiu com "Connection lost mid-response"; o proxy Headroom estava no ar; retomado no mesmo terminal.
-- 03:42: disco em 6 GB por caches de build esquecidos dentro dos worktrees; apaguei os de worktrees parados (cerca de 13 GB).
-- Reprovações (todas corrigidas e aprovadas na volta): #46 segurança 1 alta (enxurrada de códigos no WhatsApp); staff segurança 1 média (ligar a própria conta a outro funcionário); finanças 1 maior (dias absurdos derrubavam a requisição); telas das tarefas 6 maiores; telas da pesagem e StepForm 2 maiores; staff 1 maior; "É umidade" 2 maiores.
-- Testes instáveis: 2 do fiscal (um falhava antes desta noite, outro só sob carga); 1 da pesagem (`ticket-correction-states.test.tsx:638`) sob carga.
-- O e2e (Playwright) não rodou em nenhuma entrega desta noite, por causa do limite da máquina; o Code Reviewer independente também não rodou.
+- 01:15: memória de troca em 9 GB; segurei a quinta vaga até a pressão de memória baixar (por volta de 02:00).
+- Disco caiu duas vezes para 2–4 GB: o rust-analyzer dos agentes cria ~2 GB de cache em cada worktree. Apago a cada ciclo; agora 24 GB livres.
+- 04:25: um teste do barter travou por 28 min segurando a fila única de compilação (4 agentes parados). Encerrei o teste e mandei os agentes rodarem testes com tempo limite.
+- Errei a ordem uma vez: juntei as telas do #46 antes da revisão de segurança delas (merge só local). A revisão veio depois e aprovou sem achados.
+- Reprovações (todas corrigidas ou em correção): MCP fatia 2 QA (2 maiores, 2 menores) e segurança (1 média, 3 baixas); telas do MCP (3 maiores, 2 menores); pesagem (1 maior); telas do #46 (1 de foco); #61 segurança (3 baixas); #39 segurança (1 baixa).
 
 ## Saúde da máquina
-- 05:47: load 7,0 em 10 núcleos; swap 3,0 de 4,1 GB; disco 18 GB livres; 3 terminais de role vivos (pico de 5).
-
-## Headroom
-- Proxy local na porta 6767, sempre no ar. Uma queda de resposta às 01:05, sem precisar reiniciar. Economia vista nos terminais: de 2 mil a 22 mil tokens por sessão.
-
-## Contas do Claude
-- Nenhuma bateu no limite. Uso visto nos terminais às 05:47: 19% na janela de 5 h e 44% na semana.
+- 05:06: carga 14 em 10 núcleos; 49% da memória livre; disco 24 GB livres; 5 terminais.
 
 ## Rodando agora / próximo
-- Rodando: Sonda, QA da Integração G (fotos e vídeos das tarefas ligados ao app; 6865 testes passaram no dev); Lupa, QA das telas do #32 fechar safra.
-- Próximo: merge da Integração G; commit das telas do #32; telas das fotos e vídeos; o #39 quando você aprovar.
+- Selo (MCP fatia 2, correções de segurança), Peneira (reconferência da pesagem), Malha (reconferência do #61), Troca (barter), Pente (checagem completa das telas com e2e no `build/first-round`).
+- Próximo: merges locais do que for aprovado; telas do #61 e da fatia 2 do MCP; telas do #39; push quando você autorizar.
