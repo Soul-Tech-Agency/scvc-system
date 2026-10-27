@@ -50,3 +50,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #58 slice 2 (frontend): the farm's read-only harvest position | — | blocked | — | #39 slice 4 (harvest records + GET /farming/reports/harvest) | frontend finance |
 | #46 slices 2+3 frontend: claim message on sign-up, remove too_many_sign_ups, schema.ts regen, profile 'Confirmar e-mail' (design 2c8db65c) | Vitral (next) | after the merge and the MCP screens | — | — | frontend party |
 | #46 slice 3: an e-mail logs in only once proven + M-1 fix (spec f12494b4) | DevOps Engate (merge 9e589dc5 into build/first-round); frontend by Vitral after the MCP screens | backend QA verified + security approved; design 2c8db65c | — | — | party, auth |
+| #39 slice 2: field application stock exits + shared_kernel events + app wiring | Backend Developer Lavra | in progress | `build/fields-stock` | — | farming, inventory, shared_kernel, app |
+| #39 slice 3: planting expenses in finance | Backend Developer Ceifa | in progress | `build/fields-finance` | — | finance (app adapter as shared change) |
+| Frontend fixes: W4 moisture switch, 2 fiscal tests, weighing flaky test | Frontend Developer Balança | in progress | `build/weighing-fiscal-fe` | — | weighing, fiscal |
