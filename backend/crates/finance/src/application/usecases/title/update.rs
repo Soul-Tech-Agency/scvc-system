@@ -4,7 +4,9 @@ use uuid::Uuid;
 
 use super::{InstallmentInput, TitleView, check_version, drafts, label_ids, title_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, invalid, load_labels, require_planting,
+};
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -14,6 +16,7 @@ pub struct UpdateTitleRequest {
     pub description: Option<String>,
     pub category_id: Option<Uuid>,
     pub installments: Option<Vec<InstallmentInput>>,
+    pub planting_id: Option<Option<Uuid>>,
 }
 
 fn changes_installments(title: &Title, drafts: &[InstallmentDraft]) -> bool {
@@ -77,6 +80,12 @@ impl UpdateTitleUseCase {
                 .ok_or(UseCaseError::NotFound("category"))?;
             title.kind().check_category(category.kind())?;
             title.categorize(category.id());
+        }
+        if let Some(planting_id) = request.planting_id
+            && planting_id != title.planting_id()
+        {
+            title.plant(planting_id)?;
+            require_planting(&self.ports, actor.company_id(), planting_id).await?;
         }
         if let Some(installments) = &request.installments {
             let drafts = drafts(installments);
@@ -144,6 +153,7 @@ mod tests {
             description: None,
             category_id: None,
             installments: None,
+            planting_id: None,
         }
     }
 
@@ -401,6 +411,141 @@ mod tests {
         assert_eq!(
             kit.store.titles()[0].installments()[0].due_on(),
             date("2026-06-30")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_manual_payable_sets_changes_and_clears_its_planting_even_when_settled() {
+        let kit = Kit::new();
+        let mut title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        title.settle(1, 1_000).unwrap();
+        kit.store_title(&title);
+        let first = kit.planting("Talhão A", false);
+        let second = kit.planting("Talhão B", false);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let plant = |planting_id| UpdateTitleRequest {
+            planting_id: Some(planting_id),
+            ..request(title.id())
+        };
+
+        let set = usecase
+            .handle(&kit.owner(), plant(Some(first)))
+            .await
+            .unwrap();
+        assert_eq!(set.data.title.planting_id(), Some(first));
+        assert_eq!(
+            set.labels.planting(first).as_deref(),
+            Some("Talhão A · Soja 2025/26")
+        );
+        let changed = usecase
+            .handle(&kit.owner(), plant(Some(second)))
+            .await
+            .unwrap();
+        assert_eq!(changed.data.title.planting_id(), Some(second));
+        let cleared = usecase.handle(&kit.owner(), plant(None)).await.unwrap();
+        assert_eq!(cleared.data.title.planting_id(), None);
+
+        let actions = kit.store.actions();
+        assert_eq!(actions.len(), 3);
+        assert_eq!(
+            actions[2].before.as_ref().unwrap()["planting_id"],
+            serde_json::json!(second)
+        );
+        assert_eq!(
+            actions[2].after.as_ref().unwrap()["planting_id"],
+            serde_json::Value::Null
+        );
+    }
+
+    #[tokio::test]
+    async fn a_receivable_or_a_generated_title_takes_no_planting_and_the_planting_must_exist() {
+        let kit = Kit::new();
+        let receivable = kit.manual_title(TitleKind::Receivable, "2026-04-10", 1_000);
+        let generated = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: kit.supplier,
+            description: "Compra",
+            category_id: kit.expense().id(),
+            origin: TitleOrigin::Purchase(Uuid::now_v7()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount: 1_000,
+            }],
+        })
+        .unwrap();
+        kit.store_title(&generated);
+        let payable = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let planting = kit.planting("Talhão A", false);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for id in [receivable.id(), generated.id()] {
+            assert!(matches!(
+                usecase
+                    .handle(
+                        &kit.owner(),
+                        UpdateTitleRequest {
+                            planting_id: Some(Some(planting)),
+                            ..request(id)
+                        }
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "planting_id",
+                    ..
+                }))
+            ));
+        }
+        for missing in [Uuid::now_v7(), kit.planting("Talhão B", true)] {
+            assert!(matches!(
+                usecase
+                    .handle(
+                        &kit.owner(),
+                        UpdateTitleRequest {
+                            planting_id: Some(Some(missing)),
+                            ..request(payable.id())
+                        }
+                    )
+                    .await,
+                Err(UseCaseError::NotFound("planting"))
+            ));
+        }
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removed_planting_already_named_keeps_its_name_and_other_changes_pass() {
+        let kit = Kit::new();
+        let planting = kit.planting("Talhão A", false);
+        let mut title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        title.plant(Some(planting)).unwrap();
+        kit.store_title(&title);
+        kit.plantings.set(
+            kit.company_id,
+            crate::application::ports::planting_directory::PlantingInfo {
+                id: planting,
+                field_name: "Talhão A".to_string(),
+                harvest_id: kit.harvest.id,
+                removed: true,
+            },
+        );
+
+        let response = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateTitleRequest {
+                    description: Some("Pulverização aérea".to_string()),
+                    planting_id: Some(Some(planting)),
+                    ..request(title.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.title.planting_id(), Some(planting));
+        assert_eq!(
+            response.labels.planting(planting).as_deref(),
+            Some("Talhão A · Soja 2025/26")
         );
     }
 }

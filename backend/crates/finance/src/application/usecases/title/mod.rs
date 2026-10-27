@@ -57,6 +57,7 @@ pub fn title_json(title: &Title) -> serde_json::Value {
         "category_id": title.category_id(),
         "origin": title.origin().kind().as_str(),
         "origin_id": title.origin().id(),
+        "planting_id": title.planting_id(),
         "installments": title
             .installments()
             .iter()
@@ -80,6 +81,7 @@ pub fn label_ids<'a>(
     for title in titles {
         ids.partners.push(title.partner_id());
         ids.categories.push(title.category_id());
+        ids.plantings.extend(title.planting_id());
         if title.is_generated() {
             ids.origin_statuses.push(title.origin());
         }

@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{label_ids, transaction_json};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, require_planting};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -18,6 +18,7 @@ pub struct RegisterTransactionRequest {
     pub occurred_on: NaiveDate,
     pub description: String,
     pub category_id: Uuid,
+    pub planting_id: Option<Uuid>,
 }
 
 pub struct RegisterTransactionResponse {
@@ -60,7 +61,7 @@ impl RegisterTransactionUseCase {
             .ok_or(UseCaseError::NotFound("category"))?;
         direction.check_category(category.kind())?;
         account.check_date(request.occurred_on, "occurred_on")?;
-        let transaction = Transaction::new(TransactionDraft {
+        let mut transaction = Transaction::new(TransactionDraft {
             company_id: actor.company_id(),
             account_id: account.id(),
             direction,
@@ -69,6 +70,8 @@ impl RegisterTransactionUseCase {
             description: &request.description,
             origin: TransactionOrigin::Manual(category.id()),
         })?;
+        transaction.plant(request.planting_id)?;
+        require_planting(&self.ports, actor.company_id(), request.planting_id).await?;
 
         let action = ActionPerformed::new(
             actor,
@@ -117,6 +120,7 @@ mod tests {
             occurred_on: date("2026-03-10"),
             description: "Conta de luz".to_string(),
             category_id,
+            planting_id: None,
         }
     }
 
@@ -238,5 +242,75 @@ mod tests {
         assert_eq!(action.personal_fields, ["/description"]);
         assert_eq!(personal_values(action), ["Conta de luz"]);
         assert!(action.subject_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_manual_out_names_a_planting() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 100_000);
+        let planting = kit.planting("Talhão A", false);
+
+        let response = RegisterTransactionUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterTransactionRequest {
+                    planting_id: Some(planting),
+                    ..request(account.id(), "out", kit.expense().id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.transaction.planting_id(), Some(planting));
+        assert_eq!(
+            response.labels.planting(planting).as_deref(),
+            Some("Talhão A · Soja 2025/26")
+        );
+        assert_eq!(
+            kit.store.actions()[0].after.as_ref().unwrap()["planting_id"],
+            serde_json::json!(planting)
+        );
+    }
+
+    #[tokio::test]
+    async fn an_in_takes_no_planting_and_the_planting_must_exist() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let usecase = RegisterTransactionUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterTransactionRequest {
+                        planting_id: Some(kit.planting("Talhão A", false)),
+                        ..request(account.id(), "in", kit.income().id())
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "planting_id",
+                ..
+            }))
+        ));
+        for missing in [
+            Uuid::now_v7(),
+            kit.planting("Talhão B", true),
+            Kit::new().planting("Talhão C", false),
+        ] {
+            assert!(matches!(
+                usecase
+                    .handle(
+                        &kit.owner(),
+                        RegisterTransactionRequest {
+                            planting_id: Some(missing),
+                            ..request(account.id(), "out", kit.expense().id())
+                        },
+                    )
+                    .await,
+                Err(UseCaseError::NotFound("planting"))
+            ));
+        }
+        assert!(kit.store.actions().is_empty());
     }
 }

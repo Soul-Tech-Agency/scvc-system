@@ -21,6 +21,7 @@ pub struct TransactionFilter {
     pub period: DatePeriod,
     pub direction: Option<CashDirection>,
     pub category_id: Option<Uuid>,
+    pub planting_id: Option<Uuid>,
 }
 
 #[async_trait]

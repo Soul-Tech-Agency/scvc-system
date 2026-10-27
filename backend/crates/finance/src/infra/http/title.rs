@@ -8,7 +8,7 @@ use shared_kernel::{Actor, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::FinanceState;
+use super::common::{FinanceState, present};
 use super::settlement::SettlementData;
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::usecases::Labels;
@@ -55,6 +55,7 @@ pub struct RegisterTitleBody {
     description: String,
     category_id: Uuid,
     installments: Vec<InstallmentBody>,
+    planting_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -65,6 +66,9 @@ pub struct UpdateTitleBody {
     description: Option<String>,
     category_id: Option<Uuid>,
     installments: Option<Vec<InstallmentBody>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    planting_id: Option<Option<Uuid>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -99,6 +103,10 @@ pub struct TitleData {
     origin_id: Option<Uuid>,
     #[schema(required = true, example = "priced")]
     origin_status: Option<String>,
+    #[schema(required = true)]
+    planting_id: Option<Uuid>,
+    #[schema(required = true, example = "Talhão A · Soja 2025/26")]
+    planting_name: Option<String>,
     amount: i64,
     settled_amount: i64,
     open_amount: i64,
@@ -137,6 +145,8 @@ impl TitleData {
                 .id()
                 .and_then(|id| labels.origin_status(id))
                 .map(str::to_string),
+            planting_id: title.planting_id(),
+            planting_name: title.planting_id().and_then(|id| labels.planting(id)),
             amount: title.amount(),
             settled_amount: title.settled(),
             open_amount: title.open_amount(),
@@ -316,6 +326,7 @@ pub struct TitleListQuery {
     #[param(example = "purchase")]
     origin: Option<String>,
     origin_id: Option<Uuid>,
+    planting_id: Option<Uuid>,
 }
 
 #[utoipa::path(
@@ -330,9 +341,9 @@ pub struct TitleListQuery {
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The partner or the category doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "The partner, the category, or the plantio (`planting_id`, removed or of another company) doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The category was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -350,6 +361,7 @@ pub async fn register(
                 description: body.description,
                 category_id: body.category_id,
                 installments: inputs(body.installments),
+                planting_id: body.planting_id,
             },
         )
         .await?;
@@ -396,6 +408,7 @@ pub async fn list(
                 to: query.to,
                 origin: query.origin,
                 origin_id: query.origin_id,
+                planting_id: query.planting_id,
             },
         )
         .await?;
@@ -460,16 +473,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The title's id")),
     request_body(
         content = UpdateTitleBody,
-        description = "Only the fields that change: the description, the category, and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one"
+        description = "Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one"
     ),
     responses(
         (status = 200, description = "The title with the changes", body = TitleBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such title or category in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such title, category, or plantio (removed or of another company) in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`)", body = ErrorBody),
+        (status = 422, description = "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -488,6 +501,7 @@ pub async fn update(
                 description: body.description,
                 category_id: body.category_id,
                 installments: body.installments.map(inputs),
+                planting_id: body.planting_id,
             },
         )
         .await?;

@@ -2,6 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::entities::title::planting_not_allowed;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::text::DESCRIPTION;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -16,6 +17,7 @@ pub struct Transaction {
     occurred_on: NaiveDate,
     description: String,
     origin: TransactionOrigin,
+    planting_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -39,6 +41,7 @@ pub struct TransactionRecord {
     pub occurred_on: NaiveDate,
     pub description: String,
     pub origin: TransactionOrigin,
+    pub planting_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
 }
@@ -65,6 +68,7 @@ impl Transaction {
             occurred_on: draft.occurred_on,
             description: DESCRIPTION.required(draft.description)?,
             origin: draft.origin,
+            planting_id: None,
             created_at: Utc::now(),
             deleted_at: None,
         })
@@ -81,6 +85,7 @@ impl Transaction {
             occurred_on: record.occurred_on,
             description: DESCRIPTION.required(&record.description)?,
             origin: record.origin,
+            planting_id: record.planting_id,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
         })
@@ -121,6 +126,19 @@ impl Transaction {
 
     pub fn origin(&self) -> TransactionOrigin {
         self.origin
+    }
+
+    pub fn planting_id(&self) -> Option<Uuid> {
+        self.planting_id
+    }
+
+    pub fn plant(&mut self, planting_id: Option<Uuid>) -> Result<(), DomainError> {
+        let manual = matches!(self.origin, TransactionOrigin::Manual(_));
+        if planting_id.is_some() && (self.direction != CashDirection::Out || !manual) {
+            return Err(planting_not_allowed());
+        }
+        self.planting_id = planting_id;
+        Ok(())
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -190,5 +208,39 @@ mod tests {
 
         assert!(transaction.is_removed());
         assert_eq!(transaction.deleted_at(), first);
+    }
+
+    #[test]
+    fn only_a_manual_out_takes_a_planting() {
+        let planting = Some(Uuid::now_v7());
+        let mut out = Transaction::new(draft(1, "Pulverização")).unwrap();
+        out.plant(planting).unwrap();
+        assert_eq!(out.planting_id(), planting);
+
+        let not_allowed = [
+            TransactionDraft {
+                direction: CashDirection::In,
+                ..draft(1, "Venda")
+            },
+            TransactionDraft {
+                origin: TransactionOrigin::Settlement(Uuid::now_v7()),
+                ..draft(1, "Baixa")
+            },
+            TransactionDraft {
+                origin: TransactionOrigin::Transfer(Uuid::now_v7()),
+                ..draft(1, "Transferência")
+            },
+        ];
+        for draft in not_allowed {
+            let mut transaction = Transaction::new(draft).unwrap();
+            assert!(matches!(
+                transaction.plant(planting),
+                Err(DomainError::Invalid {
+                    field: "planting_id",
+                    ..
+                })
+            ));
+            transaction.plant(None).unwrap();
+        }
     }
 }

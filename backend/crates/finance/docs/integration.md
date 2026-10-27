@@ -25,7 +25,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `StockDirectory` | `quantity(company_id, product_id, owner_id, harvest_id)`: the balance's quantity, 0 if there is none; `grain_balances(company_id, harvest_id)`: every balance above 0 of the company's `Grain` products (`product_id`, `owner_id`, `harvest_id`, `quantity`), of that harvest when given, of every harvest and sem safra otherwise, for the harvest position and the receiving capacity | `inventory::find_balances`; `inventory::find_grain_balances` |
 | `MemberDirectory` | `names(company_id, user_ids)`: the names of those users, for a harvest closing's `closed_by_name` and `reopened_by_name` (see `docs/harvest-position.md`) | `party::find_user_contacts` (users not removed, names only, so a former member's name stays in the history) |
 | `PurchaseRequestDirectory` | `find(company_id, ids)`: the `id`, `number` (the text `012/2026`), `status` (as stored, e.g., `bought`), and `item` of the purchase requests that exist | `procurement::find_purchase_requests` |
-| `PlantingDirectory` | `find(company_id, ids)`: the `id`, `field_name`, and `harvest_id` of the plantios that exist and aren't removed, to check an expense's plantio and to name it (see `docs/planting-expenses.md`) | `farming::find_plantings` |
+| `PlantingDirectory` | `find(company_id, ids)`: the `id`, `field_name`, `harvest_id`, and `removed` of the company's plantios, removed ones included; a removed one is refused on a new link and keeps naming the expenses that already have it (see `docs/planting-expenses.md`) | `farming::find_plantings` |
 
 ## Public queries
 

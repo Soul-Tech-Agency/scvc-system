@@ -10,11 +10,13 @@ pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::partner_directory::{
     PartnerAccountHolder, PartnerBankAccount, PartnerDirectory, PartnerPaymentAccount, PartnerPix,
 };
+pub use application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::stock_directory::{GrainBalance, StockDirectory};
 pub use application::ports::ticket_directory::{RefusedExit, TicketDirectory, TicketInfo};
 pub use application::queries::category::{CategoryExpense, CategorySummary};
 pub use application::queries::operation::OperationKind;
+pub use application::queries::planting::PlantingExpense;
 pub use application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
 };
@@ -23,7 +25,7 @@ pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_categories, find_category_expenses, find_employee_payment_partner_ids, find_operation_ids,
-    find_sales, find_settings,
+    find_planting_expenses, find_sales, find_settings,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};

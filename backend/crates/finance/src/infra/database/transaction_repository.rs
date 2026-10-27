@@ -15,7 +15,7 @@ use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 macro_rules! select_transactions {
     () => {
         "SELECT id, company_id, account_id, direction, amount, occurred_on, description, origin,
-                origin_id, category_id, created_at, deleted_at
+                origin_id, category_id, planting_id, created_at, deleted_at
          FROM finance.transactions"
     };
 }
@@ -24,7 +24,8 @@ macro_rules! entries {
     () => {
         "WITH ledger AS (
            SELECT t.id, t.company_id, t.account_id, t.direction, t.amount, t.occurred_on,
-                  t.description, t.origin, t.origin_id, t.category_id, t.created_at, t.deleted_at,
+                  t.description, t.origin, t.origin_id, t.category_id, t.planting_id, t.created_at,
+                  t.deleted_at,
                   (a.opening_balance + SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
                      OVER (PARTITION BY t.account_id ORDER BY t.occurred_on, t.created_at, t.id))::bigint
                     AS balance_after
@@ -52,7 +53,8 @@ macro_rules! filter_entries {
             AND ($4::date IS NULL OR occurred_on <= $4)
             AND ($5::text IS NULL OR direction = $5)
             AND ($6::uuid IS NULL OR effective_category_id = $6)
-            AND ($7::uuid IS NULL OR id = $7)"
+            AND ($7::uuid IS NULL OR id = $7)
+            AND ($8::uuid IS NULL OR planting_id = $8)"
     };
 }
 
@@ -68,6 +70,7 @@ pub(super) struct TransactionRow {
     origin: String,
     origin_id: Option<Uuid>,
     category_id: Option<Uuid>,
+    planting_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -84,6 +87,7 @@ impl TransactionRow {
             description: self.description,
             origin: TransactionOrigin::new(&self.origin, self.origin_id, self.category_id)
                 .map_err(corrupt)?,
+            planting_id: self.planting_id,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
         })
@@ -134,7 +138,7 @@ impl PgTransactionRepository {
             entries!(),
             " SELECT * FROM entries",
             filter_entries!(),
-            " ORDER BY occurred_on DESC, created_at DESC, id DESC LIMIT $8 OFFSET $9"
+            " ORDER BY occurred_on DESC, created_at DESC, id DESC LIMIT $9 OFFSET $10"
         ))
         .bind(company_id)
         .bind(filter.account_id)
@@ -143,6 +147,7 @@ impl PgTransactionRepository {
         .bind(direction)
         .bind(filter.category_id)
         .bind(id)
+        .bind(filter.planting_id)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -162,6 +167,7 @@ impl PgTransactionRepository {
         .bind(direction)
         .bind(filter.category_id)
         .bind(id)
+        .bind(filter.planting_id)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })

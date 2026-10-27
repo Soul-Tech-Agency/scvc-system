@@ -15,6 +15,7 @@ use super::*;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
@@ -51,6 +52,7 @@ struct Api {
     stock: Arc<FakeStockDirectory>,
     tickets: Arc<FakeTicketDirectory>,
     members: Arc<FakeMemberDirectory>,
+    plantings: Arc<FakePlantingDirectory>,
     events: Vec<Arc<dyn shared_kernel::events::EventSubscriber>>,
 }
 
@@ -140,6 +142,7 @@ async fn api(pool: &PgPool) -> Api {
     ));
     let stock = Arc::new(FakeStockDirectory::default());
     let members = Arc::new(FakeMemberDirectory::default());
+    let plantings = Arc::new(FakePlantingDirectory::default());
     Api {
         pool: pool.clone(),
         router: router(
@@ -150,6 +153,7 @@ async fn api(pool: &PgPool) -> Api {
             tickets.clone(),
             stock.clone(),
             members.clone(),
+            plantings.clone(),
         ),
         events: subscribers(
             pool.clone(),
@@ -159,6 +163,7 @@ async fn api(pool: &PgPool) -> Api {
             tickets.clone(),
             stock.clone(),
             members.clone(),
+            plantings.clone(),
         ),
         company_id,
         user_id: Uuid::now_v7(),
@@ -176,6 +181,7 @@ async fn api(pool: &PgPool) -> Api {
         stock,
         tickets,
         members,
+        plantings,
     }
 }
 
@@ -1721,6 +1727,7 @@ impl Api {
             stock: self.stock.clone(),
             tickets: self.tickets.clone(),
             members: self.members.clone(),
+            plantings: self.plantings.clone(),
             events: self.events.clone(),
         }
     }
@@ -5151,4 +5158,104 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         )
         .await;
     assert_eq!(position["data"]["closing"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payable_and_an_out_name_a_planting_filter_by_it_and_a_patch_clears_it(pool: PgPool) {
+    use crate::application::ports::planting_directory::PlantingInfo;
+
+    let api = api(&pool).await;
+    let planting = Uuid::now_v7();
+    api.plantings.set(
+        api.company_id,
+        PlantingInfo {
+            id: planting,
+            field_name: "Talhão A".to_string(),
+            harvest_id: api.harvest,
+            removed: false,
+        },
+    );
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let energy = api.category("Energia").await;
+    let title = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Pulverização aérea",
+                "category_id": energy, "planting_id": planting,
+                "installments": [{ "due_on": "2026-04-10", "amount": 1_200_000 }]
+            }),
+        )
+        .await;
+    let out = api
+        .created(
+            "/transactions",
+            json!({
+                "account_id": cash["id"], "direction": "out", "amount": 80_000,
+                "occurred_on": "2026-03-15", "description": "Frete do adubo",
+                "category_id": energy, "planting_id": planting
+            }),
+        )
+        .await;
+    let (status, code) = api
+        .error(
+            Method::POST,
+            "/titles",
+            Some(json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Outra",
+                "category_id": energy, "planting_id": Uuid::now_v7(),
+                "installments": [{ "due_on": "2026-04-10", "amount": 100 }]
+            })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(code, "not_found");
+    assert_eq!(title["planting_id"], json!(planting));
+    assert_eq!(title["planting_name"], "Talhão A · Soja 2025/26");
+    assert_eq!(out["planting_name"], "Talhão A · Soja 2025/26");
+    let titles = api
+        .ok(
+            Method::GET,
+            &format!("/titles?planting_id={planting}"),
+            None,
+        )
+        .await;
+    assert_eq!(titles["meta"]["total"], 1);
+    assert_eq!(
+        titles["data"][0]["planting_name"],
+        "Talhão A · Soja 2025/26"
+    );
+    let transactions = api
+        .ok(
+            Method::GET,
+            &format!("/transactions?planting_id={planting}"),
+            None,
+        )
+        .await;
+    assert_eq!(transactions["meta"]["total"], 1);
+    assert_eq!(transactions["data"][0]["id"], out["id"]);
+
+    let kept = api
+        .ok(
+            Method::PATCH,
+            &format!("/titles/{}", id(&title)),
+            Some(json!({ "description": "Pulverização aérea (2ª)" })),
+        )
+        .await;
+    assert_eq!(kept["data"]["planting_id"], json!(planting));
+    let cleared = api
+        .ok(
+            Method::PATCH,
+            &format!("/titles/{}", id(&title)),
+            Some(json!({ "planting_id": null })),
+        )
+        .await;
+    assert_eq!(cleared["data"]["planting_id"], Value::Null);
+    assert_eq!(cleared["data"]["planting_name"], Value::Null);
 }

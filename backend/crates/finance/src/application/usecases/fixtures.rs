@@ -10,6 +10,7 @@ use super::{Ports, Repositories};
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
@@ -192,6 +193,7 @@ pub struct Kit {
     pub tickets: Arc<FakeTicketDirectory>,
     pub stock: Arc<FakeStockDirectory>,
     pub members: Arc<FakeMemberDirectory>,
+    pub plantings: Arc<FakePlantingDirectory>,
     pub soybean: ProductInfo,
     pub corn: ProductInfo,
     pub diesel: ProductInfo,
@@ -295,6 +297,7 @@ impl Kit {
         let tickets = Arc::new(FakeTicketDirectory::default());
         let stock = Arc::new(FakeStockDirectory::default());
         let members = Arc::new(FakeMemberDirectory::default());
+        let plantings = Arc::new(FakePlantingDirectory::default());
         Self {
             company_id,
             repositories: repositories(&store),
@@ -305,9 +308,11 @@ impl Kit {
                 tickets: tickets.clone(),
                 stock: stock.clone(),
                 members: members.clone(),
+                plantings: plantings.clone(),
             },
             store,
             members,
+            plantings,
             partners,
             tickets,
             stock,
@@ -654,6 +659,20 @@ impl Kit {
             .into_iter()
             .find(|title| title.origin() == TitleOrigin::Purchase(purchase_id))
             .unwrap()
+    }
+
+    pub fn planting(&self, field_name: &str, removed: bool) -> Uuid {
+        let id = Uuid::now_v7();
+        self.plantings.set(
+            self.company_id,
+            crate::application::ports::planting_directory::PlantingInfo {
+                id,
+                field_name: field_name.to_string(),
+                harvest_id: self.harvest.id,
+                removed,
+            },
+        );
+        id
     }
 
     pub fn store_title(&self, title: &crate::enterprise::entities::title::Title) {

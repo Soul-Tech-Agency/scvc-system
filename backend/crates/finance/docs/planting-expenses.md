@@ -5,7 +5,7 @@ A farm ties a service or an expense to a talhão in a safra, a plantio of `farmi
 ## Linking
 
 - `Title.planting_id` and `Transaction.planting_id`: `Option<Uuid>`. Only a manual payable (a `Payable` with origin `Manual`) and a manual outgoing lançamento (`Out`, origin `Manual`) take it; any other title or transaction answers `invalid` on `planting_id` ("Só contas a pagar e saídas lançadas à mão podem ser de um talhão.").
-- The plantio is checked with `PlantingDirectory`: it exists in the company and isn't removed (404 `not_found`). A grain merchant has no plantios, so any id answers 404.
+- The plantio is checked with `PlantingDirectory` when it is set or changed: it exists in the company and isn't removed (404 `not_found`). A grain merchant has no plantios, so any id answers 404. An `update` that sends the plantio the title already has doesn't check it again, so a title whose plantio was removed meanwhile keeps it and its other fields still change.
 - A title's `register` and `update` set it, change it, or clear it (`null`) at any time, settled or not, like its category; a lançamento's is set by its `register` only (lançamentos have no update).
 - One plantio per expense: an expense of several talhões isn't split.
 - Nothing else changes: the title's and the lançamento's rules are the same as without a plantio.
@@ -13,16 +13,20 @@ A farm ties a service or an expense to a talhão in a safra, a plantio of `farmi
 ## Routes
 
 - `POST /titles`, `PATCH /titles/{id}`, and `POST /transactions` take the optional `planting_id`.
-- A title and a transaction carry `planting_id` and `planting_name` (`{talhão} · {safra}`, from `PlantingDirectory` and `HarvestCatalog`), `null` when they name none or `farming` no longer finds it.
+- A title and a transaction carry `planting_id` and `planting_name` (`{talhão} · {safra}`, from `PlantingDirectory` and `HarvestCatalog`), `null` when they name none or `farming` no longer finds it; a removed plantio keeps its name.
 - `GET /titles` and `GET /transactions` take the filter `planting_id`.
 
 ## Public query
 
-`find_planting_expenses(company_id, planting_ids)` (see Public queries in `docs/integration.md`): for each plantio, its titles not removed (`kind` `title`, `id`, `description`, `category_name`, `date` = the first installment's due date, `amount` = the title's total) and its manual lançamentos not removed (`kind` `transaction`, `id`, `description`, `category_name`, `date` = `occurred_on`, `amount`).
+`find_planting_expenses(company_id, planting_ids)` (see Public queries in `docs/integration.md`): for each plantio, its titles not removed (`kind` `title`, `id`, `description`, `category_name`, `date` = the first installment's due date, `amount` = the title's total, `category_name` = its category's name, removed or not) and its manual lançamentos not removed (`kind` `transaction`, `id`, `description`, `category_name`, `date` = `occurred_on`, `amount`).
 
 ## Audit
 
 `planting_id` is an id, not personal data; a title's or lançamento's records carry it in `before` and `after` as any field.
+
+## Data export
+
+`titulos.csv` and `lancamentos.csv` carry `Id do plantio`, after `Id da origem` and `Id da categoria` respectively, empty when there is none.
 
 ## Tables
 

@@ -42,6 +42,7 @@ pub struct TitleFilter {
     pub due: DatePeriod,
     pub origin: Option<TitleOriginKind>,
     pub origin_id: Option<Uuid>,
+    pub planting_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

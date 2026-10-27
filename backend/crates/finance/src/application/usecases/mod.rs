@@ -41,6 +41,7 @@ use uuid::Uuid;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
 use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
@@ -115,6 +116,7 @@ pub struct Ports {
     pub tickets: Arc<dyn TicketDirectory>,
     pub stock: Arc<dyn StockDirectory>,
     pub members: Arc<dyn MemberDirectory>,
+    pub plantings: Arc<dyn PlantingDirectory>,
 }
 
 pub fn rule(code: &'static str, message: &str) -> UseCaseError {
@@ -167,6 +169,27 @@ pub async fn require_partner(
         Ok(())
     } else {
         Err(UseCaseError::NotFound("partner"))
+    }
+}
+
+pub async fn require_planting(
+    ports: &Ports,
+    company_id: Uuid,
+    planting_id: Option<Uuid>,
+) -> Result<(), UseCaseError> {
+    let Some(planting_id) = planting_id else {
+        return Ok(());
+    };
+    let found = ports
+        .plantings
+        .find(company_id, &[planting_id])
+        .await?
+        .into_iter()
+        .any(|planting| planting.id == planting_id && !planting.removed);
+    if found {
+        Ok(())
+    } else {
+        Err(UseCaseError::NotFound("planting"))
     }
 }
 
@@ -317,6 +340,7 @@ pub struct Labels {
     titles: HashMap<Uuid, Title>,
     origin_statuses: HashMap<Uuid, String>,
     commissions: HashMap<Uuid, Commission>,
+    plantings: HashMap<Uuid, PlantingInfo>,
 }
 
 impl Labels {
@@ -364,6 +388,12 @@ impl Labels {
         self.origin_statuses.get(&origin_id).map(String::as_str)
     }
 
+    pub fn planting(&self, id: Uuid) -> Option<String> {
+        let planting = self.plantings.get(&id)?;
+        let harvest = self.harvest(planting.harvest_id)?;
+        Some(format!("{} · {harvest}", planting.field_name))
+    }
+
     pub fn commission_of(&self, delivery_id: Uuid) -> Option<&Commission> {
         self.commissions.get(&delivery_id)
     }
@@ -383,6 +413,7 @@ pub struct LabelIds {
     pub titles: Vec<TitleOrigin>,
     pub origin_statuses: Vec<TitleOrigin>,
     pub commissions: Vec<Uuid>,
+    pub plantings: Vec<Uuid>,
 }
 
 fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
@@ -426,6 +457,13 @@ pub async fn load_labels(
         {
             titles.push(TitleOrigin::Fixation(fixation.id()));
             labels.fixations.insert(fixation.id(), fixation);
+        }
+    }
+    let planting_ids = unique(ids.plantings);
+    if !planting_ids.is_empty() {
+        for planting in ports.plantings.find(company_id, &planting_ids).await? {
+            harvests.push(planting.harvest_id);
+            labels.plantings.insert(planting.id, planting);
         }
     }
     let partner_ids = unique(partners);

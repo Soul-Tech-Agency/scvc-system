@@ -370,6 +370,7 @@ async fn removing_a_category_while_a_title_is_registered_never_leaves_a_live_tit
                         due_on: date("2026-04-10"),
                         amount: 1_000,
                     }],
+                    planting_id: None,
                 }
             ),
             remove.handle(&owner, RemoveCategoryRequest { id: category.id() }),
@@ -821,6 +822,7 @@ async fn recategorizing_a_title_while_its_new_category_is_removed_never_leaves_a
                     description: None,
                     category_id: Some(target.id()),
                     installments: None,
+                    planting_id: None,
                 }
             ),
             remove.handle(&owner, RemoveCategoryRequest { id: target.id() }),
@@ -6005,4 +6007,211 @@ mod harvest_closings {
             .collect();
         assert_eq!(of_harvest, [current.id(), old.id()]);
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expenses(pool: PgPool) {
+    use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
+    use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
+    use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
+    use crate::application::usecases::transaction::list::{
+        ListTransactionsRequest, ListTransactionsUseCase,
+    };
+    use crate::application::usecases::transaction::register::{
+        RegisterTransactionRequest, RegisterTransactionUseCase,
+    };
+    use crate::infra::database::queries::find_planting_expenses;
+
+    let pg = Pg::new(&pool).await;
+    let owner = pg.owner();
+    let expense = pg
+        .categories()
+        .await
+        .into_iter()
+        .find(|category| {
+            category.kind()
+                == crate::enterprise::value_objects::category_kind::CategoryKind::Expense
+        })
+        .unwrap();
+    let account = pg.account("Caixa", 0).await;
+    let talhao_a = pg.kit.planting("Talhão A", false);
+    let talhao_b = pg.kit.planting("Talhão B", false);
+    let register = RegisterTitleUseCase::new(pg.repositories.clone(), pg.ports());
+    let payable = |description: &str, planting_id| RegisterTitleRequest {
+        kind: "payable".to_string(),
+        partner_id: pg.kit.supplier,
+        description: description.to_string(),
+        category_id: expense.id(),
+        installments: vec![
+            InstallmentInput {
+                due_on: date("2026-05-10"),
+                amount: 700_000,
+            },
+            InstallmentInput {
+                due_on: date("2026-04-10"),
+                amount: 500_000,
+            },
+        ],
+        planting_id,
+    };
+    let spraying = register
+        .handle(&owner, payable("Pulverização aérea", Some(talhao_a)))
+        .await
+        .unwrap()
+        .data
+        .title;
+    let moved = register
+        .handle(&owner, payable("Análise de solo", Some(talhao_a)))
+        .await
+        .unwrap()
+        .data
+        .title;
+    let removed = register
+        .handle(&owner, payable("Colheita contratada", Some(talhao_a)))
+        .await
+        .unwrap()
+        .data
+        .title;
+    register
+        .handle(&owner, payable("Energia", None))
+        .await
+        .unwrap();
+    UpdateTitleUseCase::new(pg.repositories.clone(), pg.ports())
+        .handle(
+            &owner,
+            UpdateTitleRequest {
+                id: moved.id(),
+                version: None,
+                description: None,
+                category_id: None,
+                installments: None,
+                planting_id: Some(Some(talhao_b)),
+            },
+        )
+        .await
+        .unwrap();
+    RemoveTitleUseCase::new(pg.repositories.clone())
+        .handle(&owner, RemoveTitleRequest { id: removed.id() })
+        .await
+        .unwrap();
+    let out = RegisterTransactionUseCase::new(pg.repositories.clone(), pg.ports())
+        .handle(
+            &owner,
+            RegisterTransactionRequest {
+                account_id: account.id(),
+                direction: "out".to_string(),
+                amount: 80_000,
+                occurred_on: date("2026-03-15"),
+                description: "Frete do adubo".to_string(),
+                category_id: expense.id(),
+                planting_id: Some(talhao_a),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .transaction;
+
+    let titles = ListTitlesUseCase::new(pg.repositories.clone(), pg.ports())
+        .handle(
+            &owner,
+            ListTitlesRequest {
+                page: None,
+                per_page: None,
+                kind: None,
+                partner_id: None,
+                category_id: None,
+                status: None,
+                from: None,
+                to: None,
+                origin: None,
+                origin_id: None,
+                planting_id: Some(talhao_a),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        titles.data.iter().map(Title::id).collect::<Vec<_>>(),
+        [spraying.id()]
+    );
+    assert_eq!(titles.data[0].planting_id(), Some(talhao_a));
+    let transactions = ListTransactionsUseCase::new(pg.repositories.clone(), pg.ports())
+        .handle(
+            &owner,
+            ListTransactionsRequest {
+                page: None,
+                per_page: None,
+                account_id: None,
+                from: None,
+                to: None,
+                direction: None,
+                category_id: None,
+                planting_id: Some(talhao_a),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(transactions.meta.total, 1);
+    assert_eq!(
+        transactions.data[0].transaction.planting_id(),
+        Some(talhao_a)
+    );
+
+    let expenses = find_planting_expenses(&pool, pg.company_id(), &[talhao_a, talhao_b])
+        .await
+        .unwrap();
+    let rows: Vec<_> = expenses
+        .iter()
+        .map(|expense| {
+            (
+                expense.planting_id,
+                expense.kind.as_str(),
+                expense.id,
+                expense.description.as_str(),
+                expense.date,
+                expense.amount,
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (
+                talhao_a,
+                "transaction",
+                out.id(),
+                "Frete do adubo",
+                date("2026-03-15"),
+                80_000
+            ),
+            (
+                talhao_a,
+                "title",
+                spraying.id(),
+                "Pulverização aérea",
+                date("2026-04-10"),
+                1_200_000
+            ),
+            (
+                talhao_b,
+                "title",
+                moved.id(),
+                "Análise de solo",
+                date("2026-04-10"),
+                1_200_000
+            ),
+        ]
+    );
+    assert!(
+        expenses
+            .iter()
+            .all(|row| row.category_name.as_deref() == Some(expense.name()))
+    );
+    assert!(
+        find_planting_expenses(&pool, Uuid::now_v7(), &[talhao_a])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

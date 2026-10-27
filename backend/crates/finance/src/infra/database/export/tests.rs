@@ -87,6 +87,7 @@ struct Ids {
     paid: Uuid,
     reversed: Uuid,
     light: Uuid,
+    planting: Uuid,
     transfer_out: Uuid,
     transfer_in: Uuid,
     deposit: Uuid,
@@ -169,6 +170,7 @@ impl Ids {
             paid: id(),
             reversed: id(),
             light: id(),
+            planting: id(),
             transfer_out: id(),
             transfer_in: id(),
             deposit: id(),
@@ -232,6 +234,7 @@ impl Ids {
             self.paid,
             self.reversed,
             self.light,
+            self.planting,
             self.transfer_out,
             self.transfer_in,
             self.deposit,
@@ -614,6 +617,18 @@ async fn transactions(pool: &PgPool, s: &Ids) {
             .bind(deleted_at.map(at)),
         )
         .await;
+    }
+    for (query, id) in [
+        (
+            "UPDATE finance.titles SET planting_id = $1 WHERE id = $2",
+            s.manual,
+        ),
+        (
+            "UPDATE finance.transactions SET planting_id = $1 WHERE id = $2",
+            s.light,
+        ),
+    ] {
+        exec(pool, sqlx::query(query).bind(s.planting).bind(id)).await;
     }
 }
 
@@ -1599,10 +1614,11 @@ async fn scenario(pool: &PgPool) -> (Ids, Ids) {
 const ACCOUNTS_HEADER: &str = "Id;Nome;Tipo;Código do banco;Agência;Número da conta;Saldo inicial;\
                                Data do saldo inicial;Criada em;Removida em";
 const TRANSACTIONS_HEADER: &str = "Id;Id da conta;Sentido;Valor;Data;Descrição;Origem;\
-                                   Id da origem;Id da categoria;Criado em;Removido em";
+                                   Id da origem;Id da categoria;Id do plantio;Criado em;\
+                                   Removido em";
 const CATEGORIES_HEADER: &str = "Id;Nome;Tipo;Categoria do sistema;Criada em;Removida em";
 const TITLES_HEADER: &str = "Id;Tipo;Id do parceiro;Descrição;Id da categoria;Origem;\
-                             Id da origem;Criado em;Removido em";
+                             Id da origem;Id do plantio;Criado em;Removido em";
 const INSTALLMENTS_HEADER: &str = "Id do título;Número;Vencimento;Valor;Valor baixado";
 const SETTLEMENTS_HEADER: &str = "Id;Id do título;Número da parcela;Id da conta;Valor;\
                                   Juros e multa;Desconto;Data da baixa;Criada em;Estornada em";
@@ -1764,32 +1780,32 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};Saída;250,00;02/03/2026;\"Conta de luz; \"\"março\"\"\";Manual;;{};\
+                "{};{};Saída;250,00;02/03/2026;\"Conta de luz; \"\"março\"\"\";Manual;;{};{};\
                  02/03/2026 09:00;",
-                s.light, s.bank, s.energy
+                s.light, s.bank, s.energy, s.planting
             ),
             format!(
-                "{};{};Saída;100,00;03/03/2026;Transferência entre contas;Transferência;{};;\
+                "{};{};Saída;100,00;03/03/2026;Transferência entre contas;Transferência;{};;;\
                  03/03/2026 09:00;",
                 s.transfer_out, s.bank, s.transfer
             ),
             format!(
-                "{};{};Entrada;100,00;03/03/2026;Transferência entre contas;Transferência;{};;\
+                "{};{};Entrada;100,00;03/03/2026;Transferência entre contas;Transferência;{};;;\
                  03/03/2026 09:00;",
                 s.transfer_in, s.cash, s.transfer
             ),
             format!(
-                "{};{};Entrada;50,00;04/03/2026;Depósito;Manual;;{};04/03/2026 09:00;\
+                "{};{};Entrada;50,00;04/03/2026;Depósito;Manual;;{};;04/03/2026 09:00;\
                  04/03/2026 09:30",
                 s.deposit, s.bank, s.old_income
             ),
             format!(
-                "{};{};Saída;40005,00;05/04/2026;Compra de grão em 05/03/2026;Baixa;{};;\
+                "{};{};Saída;40005,00;05/04/2026;Compra de grão em 05/03/2026;Baixa;{};;;\
                  05/04/2026 10:00;",
                 s.settled, s.bank, s.paid
             ),
             format!(
-                "{};{};Saída;1000,00;06/04/2026;Compra de grão em 05/03/2026;Baixa;{};;\
+                "{};{};Saída;1000,00;06/04/2026;Compra de grão em 05/03/2026;Baixa;{};;;\
                  06/04/2026 10:00;07/04/2026 09:00",
                 s.undone, s.bank, s.reversed
             ),
@@ -1817,15 +1833,16 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};A pagar;{};Compra de grão em 05/03/2026;{};Compra de grão;{};05/03/2026 09:00;",
+                "{};A pagar;{};Compra de grão em 05/03/2026;{};Compra de grão;{};;05/03/2026 09:00;",
                 s.payable, s.producer, s.grain_purchase, s.spot_purchase
             ),
             format!(
-                "{};A pagar;{};Energia de março;{};Manual;;06/03/2026 09:00;06/03/2026 10:00",
-                s.manual, s.supplier, s.energy
+                "{};A pagar;{};Energia de março;{};Manual;;{};06/03/2026 09:00;\
+                 06/03/2026 10:00",
+                s.manual, s.supplier, s.energy, s.planting
             ),
             format!(
-                "{};A receber;{};Taxa de secagem e limpeza;{};Retirada;{};14/03/2026 09:00;",
+                "{};A receber;{};Taxa de secagem e limpeza;{};Retirada;{};;14/03/2026 09:00;",
                 s.receivable, s.producer, s.fee, s.charged
             ),
         ],
