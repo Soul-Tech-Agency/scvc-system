@@ -42,9 +42,17 @@ A person who accesses the system. Can be an individual (CPF) or a legal entity (
 - `email_proven_at` is set when the user confirms a `SignUp` code that went by e-mail (`UserConfirmed` from an e-mail code), when a contact change to an e-mail is applied (the new e-mail is proven), and when the user confirms their current unproven e-mail (see Contact change). A sign-up confirmed by WhatsApp with an e-mail, every claim included, keeps it unproven.
 - Changing the e-mail sets the proof of the new one; changing the phone never touches it.
 - An unproven e-mail is not a way in: `auth` treats it as a contact nobody has (see How login works in `crates/auth/docs/login-and-sessions.md`). It still belongs to the user: unique among users, as any e-mail (`email_in_use`, `contact_in_use`; decided 2026-10-26), and shown in `GET /me`.
-- Decided 2026-10-26, a later slice (5 in `docs/product/features/accounts-without-email.md`), not built yet: the company purge code, the notices, and adding a member will treat an unproven e-mail as no e-mail (WhatsApp only). Until then they use it as today.
+- **Other uses** (decided 2026-10-26; slice 5 of `docs/product/features/accounts-without-email.md`, AC-25 to AC-29, not built yet; until then they use it as today): an unproven e-mail counts as no e-mail. The company purge code can't go to it (see Purging a company in `docs/company-purge.md`); the notices meant "by e-mail and by WhatsApp" go to that user by WhatsApp only (see How a message is sent in `crates/notification/CLAUDE.md`); adding a member by it answers `user_not_found`, as for an e-mail nobody has (see Member in `docs/companies-and-members.md`). Codes that prove it (Contact change) still go to it. Once proven, every use applies, with nothing else to do.
 - Accounts that exist at the release (decided 2026-10-26): a user whose sign-up code went by e-mail, or whose e-mail came from a confirmed contact change, has it proven; every other e-mail (a WhatsApp sign-up's) is unproven. The migration only fills `email_proven_at`, changes no stored e-mail, phone, or `confirmed_at`, and runs only after the user approves it. `party` keeps no record of how an e-mail was proven, so the fill (`20261027120100_fill_user_email_proven_at`, apart from the column's migration) reads `audit.change_records`, the only place it survives: the user's last `auth.login_code.attempt` of purpose `sign_up` up to `confirmed_at` went by `email` to the current e-mail, or a `party.user.change_contact` set the current e-mail; `email_proven_at` takes the latest such time. It does nothing when the audit table doesn't exist. Reading another module's table breaks the boundary rule once, for this fill only.
-- An e-mail sign-up's phone isn't proven either; decided 2026-10-26 that it will follow the same rule (slice 4), not built yet.
+- An e-mail sign-up's phone isn't proven either: see Proven phone.
+
+**Proven phone** (decided by the user, 2026-10-26; slice 4 of `docs/product/features/accounts-without-email.md`, AC-18 to AC-24, not built yet; until then every phone logs in). The same rule as Proven e-mail, the other way round: a phone is a login channel only after a WhatsApp code sent to it has been confirmed. Otherwise an e-mail sign-up could carry someone else's phone: Pedro signs up with José's CPF and e-mail and his own phone, José confirms by e-mail, and Pedro logs in by phone.
+
+- The phone is proven when the user confirms a `SignUp` code that went by WhatsApp (every sign-up without e-mail and every claim), when a contact change to a phone is applied (the new phone is proven), and when the user confirms their current unproven phone (see Contact change). A sign-up confirmed by e-mail keeps its phone unproven.
+- Changing the phone sets the proof of the new one; changing the e-mail never touches it. So every confirmed user has at least one proven contact: the one their sign-up code went to.
+- An unproven phone is not a way in: `auth` treats it as a contact nobody has (see How login works in `crates/auth/docs/login-and-sessions.md`). It still belongs to the user: unique among users (`phone_in_use`, `contact_in_use`), and shown in `GET /me` with `phone_proven: false`.
+- Its other uses (the purge code, the notices, adding a member) stay as today: not decided (open question 7 of the feature).
+- Accounts that exist at the release: nothing stored changes (e-mail, phone, `confirmed_at`, whether the e-mail is proven). A phone is proven when the user's sign-up code went by WhatsApp, when the phone came from a confirmed contact change, or when the user's e-mail isn't proven (so nobody loses access; PO recommendation, open question 6 of the feature); every other phone is unproven. The migration only fills the new information, and runs only after the user approves it.
 
 ### ContactChange
 
@@ -85,7 +93,7 @@ Actions on one's own user don't depend on company permissions.
 | user get, update, remove, purge (the user themselves) | `GET /me`, `PATCH /me`, `DELETE /me`, `POST /me/purge` |
 | user request_contact_change (the user themselves) | `POST /me/contact-changes` (202) |
 
-- `POST /users` takes `email` optional (absent or `null` for none); `GET /me` answers `email: null` for a user without one, and `email_proven` (`true` only when `email_proven_at` is set).
+- `POST /users` takes `email` optional (absent or `null` for none); `GET /me` answers `email: null` for a user without one, and `email_proven` (`true` only when `email_proven_at` is set); from slice 4, also `phone_proven` (see Proven phone).
 
 - `POST /me/contact-changes` takes `{ "email": ... }` or `{ "phone": ... }`; neither, both, or any other field answers 400 `bad_request`. It answers the pending change: `id`, `channel` (`email` or `whatsapp`), `destination` (normalized), and `created_at`. There is no route to read a pending change.
 
@@ -98,7 +106,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 | `email_in_use` | 409 | Este e-mail já está em uso por outra conta. | sign-up with the e-mail of a user not removed |
 | `phone_in_use` | 409 | Este telefone já está em uso por outra conta. | sign-up with the phone of a user not removed |
 | `document_in_use` | 409 | Este CPF ou CNPJ já está em uso por outra conta. | sign-up with the document of a confirmed user not removed (one held only by unconfirmed users makes a claim) |
-| `contact_unchanged` | 422 | Este já é o seu contato atual. | `request_contact_change` with the user's current phone, or current proven e-mail |
+| `contact_unchanged` | 422 | Este já é o seu contato atual. | `request_contact_change` with the user's current phone (from slice 4, only a proven one), or current proven e-mail |
 | `contact_in_use` | 422 | Este e-mail ou telefone já está em uso por outra conta. | `request_contact_change` with the e-mail or phone of another user not removed (unconfirmed ones included) |
 
 The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
@@ -117,6 +125,7 @@ A user's e-mail or phone changes only after the user confirms a code sent to the
 
 - A user without e-mail adds one the same way (`{ "email": ... }`): there is no current e-mail, so never `contact_unchanged`. There is no way to remove an e-mail.
 - A user proves their current unproven e-mail the same way, with that e-mail (`{ "email": <current> }`): it never answers `contact_unchanged`, the code goes to it, and applying the change sets `email_proven_at` (step 4), ending the user's other sessions as any contact change. Built on this route (AC-14 of `docs/product/features/accounts-without-email.md`).
+- From slice 4, a user proves their current unproven phone the same way, with that phone (`{ "phone": <current> }`): never `contact_unchanged`, the code goes to it by WhatsApp, and applying the change proves it (AC-21 of the feature).
 - A pending change has no expiry of its own: it is applied only with a valid code, which `auth` expires after 10 minutes. For a new code, the user asks for the change again, within `auth`'s limits per destination.
 - A pending change doesn't reserve the contact: sign-up and other users' changes check only the users' contacts.
 - Pending changes are deleted with the user's purge.
