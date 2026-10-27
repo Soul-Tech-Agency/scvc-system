@@ -117,3 +117,169 @@ impl PlantingCostsUseCase {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::events::ActionPerformed;
+
+    use super::*;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
+    use crate::application::repositories::traits::application_repository::ApplicationRepository;
+    use crate::application::usecases::fixtures::{World, inbox};
+    use crate::enterprise::entities::application::{
+        Application, NewApplication, NewItem, PostedItem,
+    };
+    use crate::enterprise::entities::field::Field;
+    use crate::enterprise::entities::planting::Planting;
+
+    const ALQUEIRE: i64 = 24_200;
+
+    fn usecase(world: &World) -> PlantingCostsUseCase {
+        PlantingCostsUseCase::new(
+            ApplicationDeps {
+                properties: world.store.clone(),
+                fields: world.store.clone(),
+                plantings: world.store.clone(),
+                applications: world.store.clone(),
+                harvests: world.harvests.clone(),
+                products: Arc::new(FakeProductCatalog::default()),
+                stock: Arc::new(FakeStockDirectory::default()),
+            },
+            world.finance.clone(),
+        )
+    }
+
+    async fn stored(world: &World, application: &Application) -> Application {
+        let action = ActionPerformed::new(
+            &world.owner(),
+            "farming.application.test",
+            "application",
+            application.id(),
+        );
+        world
+            .store
+            .apply(application, &action, &inbox("farming.test"))
+            .await
+            .unwrap();
+        world.store.application(application.id()).unwrap()
+    }
+
+    async fn application(
+        world: &World,
+        field: &Field,
+        planting: &Planting,
+        started_on: &str,
+        cost: i64,
+    ) -> Application {
+        let product_id = Uuid::now_v7();
+        let application = Application::new(NewApplication {
+            planting,
+            field,
+            today: "2025-12-31".parse().unwrap(),
+            started_on: started_on.parse().unwrap(),
+            ended_on: None,
+            applied_area_m2: None,
+            area_per_pump_m2: None,
+            operation: None,
+            notes: None,
+            items: &[NewItem {
+                product_id,
+                dose_per_area: 100,
+                dose_area_unit: AreaUnit::AlqueirePaulista,
+                quantity: 10_000,
+            }],
+        })
+        .unwrap();
+        let action = ActionPerformed::new(
+            &world.owner(),
+            "farming.application.register",
+            "application",
+            application.id(),
+        );
+        world
+            .store
+            .register(&application, &action, &[])
+            .await
+            .unwrap();
+        let mut posted = application;
+        assert!(posted.posted(&[PostedItem {
+            product_id,
+            movement_id: Uuid::now_v7(),
+            cost,
+        }]));
+        stored(world, &posted).await
+    }
+
+    #[tokio::test]
+    async fn sums_the_posted_applications_newest_first_and_the_expenses_per_area() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 100 * ALQUEIRE);
+        let soybean = world.soybean();
+        let planting = world.planting(&field, &soybean);
+        let older = application(&world, &field, &planting, "2025-11-10", 3_340_000).await;
+        let newer = application(&world, &field, &planting, "2025-11-20", 50_000_000).await;
+        let mut canceled = application(&world, &field, &planting, "2025-11-15", 999_999).await;
+        canceled.cancel().unwrap();
+        let mut canceled = stored(&world, &canceled).await;
+        assert!(canceled.reversed());
+        stored(&world, &canceled).await;
+        let elsewhere = world.planting(&world.field(None, "Talhão B", ALQUEIRE), &soybean);
+        application(&world, &field, &elsewhere, "2025-11-12", 777_777).await;
+        world
+            .finance
+            .add(world.company_id, planting.id(), 12_000_000);
+        world.finance.add(Uuid::now_v7(), planting.id(), 555_555);
+
+        let costs = usecase(&world)
+            .handle(
+                &world.member(&["field_cost:read"]),
+                PlantingCostsRequest { id: planting.id() },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let ids: Vec<Uuid> = costs
+            .applications
+            .iter()
+            .map(|details| details.application.id())
+            .collect();
+        assert_eq!(ids, [newer.id(), older.id()]);
+        assert_eq!(costs.applications_total, 53_340_000);
+        assert_eq!(costs.expenses.len(), 1);
+        assert_eq!(costs.expenses_total, 12_000_000);
+        assert_eq!(costs.total, 65_340_000);
+        assert_eq!(
+            costs.cost_per_area,
+            CostPerArea {
+                hectare: Some(270_000),
+                alqueire_paulista: Some(653_400),
+                alqueire_mineiro: Some(1_306_800),
+            }
+        );
+        assert_eq!(costs.planting.planting.id(), planting.id());
+    }
+
+    #[tokio::test]
+    async fn needs_field_cost_read_and_another_companys_planting_is_not_found() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", ALQUEIRE);
+        let planting = world.planting(&field, &world.soybean());
+        let request = || PlantingCostsRequest { id: planting.id() };
+
+        let forbidden = usecase(&world)
+            .handle(&world.member(&["field_application:read"]), request())
+            .await;
+        let stranger = usecase(&world).handle(&world.stranger(), request()).await;
+
+        assert!(matches!(forbidden, Err(UseCaseError::Forbidden(_))));
+        assert!(matches!(stranger, Err(UseCaseError::NotFound(_))));
+        assert!(
+            usecase(&world)
+                .handle(&world.owner(), request())
+                .await
+                .is_ok()
+        );
+    }
+}

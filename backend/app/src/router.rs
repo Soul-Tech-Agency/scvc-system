@@ -4195,6 +4195,38 @@ mod tests {
         assert_eq!(merchant_body["error"]["code"], "not_found");
         assert_eq!(properties_of_farm, StatusCode::OK);
         assert_eq!(properties_of_anonymous, StatusCode::UNAUTHORIZED);
+
+        let planting = Uuid::now_v7();
+        for uri in [
+            "/field-applications".to_string(),
+            format!("/field-applications/{planting}"),
+            format!("/plantings/{planting}/costs"),
+        ] {
+            let (of_merchant, _, _) = api
+                .call("GET", &uri, Some(&token), Some(&grain_merchant), None)
+                .await;
+            assert_eq!(of_merchant, StatusCode::NOT_FOUND, "{uri}");
+        }
+        let (applications_of_farm, _, _) = api
+            .call(
+                "GET",
+                "/field-applications",
+                Some(&token),
+                Some(&farm),
+                None,
+            )
+            .await;
+        assert_eq!(applications_of_farm, StatusCode::OK);
+        let (cancel_of_merchant, _, _) = api
+            .call(
+                "POST",
+                &format!("/field-applications/{planting}/cancel"),
+                Some(&token),
+                Some(&grain_merchant),
+                None,
+            )
+            .await;
+        assert_eq!(cancel_of_merchant, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test]

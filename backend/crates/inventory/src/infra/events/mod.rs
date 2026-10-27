@@ -1040,5 +1040,95 @@ mod tests {
                     .is_empty()
             );
         }
+
+        #[sqlx::test(migrations = false)]
+        async fn two_field_applications_at_once_for_the_same_stock_post_one_and_reject_the_other_whole(
+            pool: PgPool,
+        ) {
+            use shared_kernel::events::{
+                FieldApplicationItem, FieldApplicationStockPosted, FieldApplicationStockRejected,
+                FieldApplicationStockRequested,
+            };
+
+            use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+            use crate::application::usecases::fixtures::{soybean_harvest, urea};
+            use crate::infra::database::harvest_repository::PgHarvestRepository;
+
+            let world = world(pool).await;
+            let urea = urea(world.company_id);
+            PgProductRepository::new(world.pool.clone())
+                .register(&urea, &action(urea.id()))
+                .await
+                .unwrap();
+            let harvest = soybean_harvest(world.company_id);
+            PgHarvestRepository::new(world.pool.clone())
+                .register(&harvest, &action(harvest.id()))
+                .await
+                .unwrap();
+            world
+                .deliver(&InputPurchaseRegistered {
+                    input_purchase_id: Uuid::now_v7(),
+                    company_id: world.company_id,
+                    occurred_at: Utc::now(),
+                    items: vec![
+                        InputPurchaseItem {
+                            product_id: world.diesel.id(),
+                            quantity: 30_000,
+                            cost: 150_000,
+                        },
+                        InputPurchaseItem {
+                            product_id: urea.id(),
+                            quantity: 5_000,
+                            cost: 40_000,
+                        },
+                    ],
+                })
+                .await;
+            let request = |items: Vec<FieldApplicationItem>| {
+                EventEnvelope::new(
+                    &Caller::system(None),
+                    &FieldApplicationStockRequested {
+                        application_id: Uuid::now_v7(),
+                        company_id: world.company_id,
+                        harvest_id: harvest.id(),
+                        occurred_at: Utc::now(),
+                        items,
+                    },
+                )
+            };
+            let diesel_only = request(vec![FieldApplicationItem {
+                product_id: world.diesel.id(),
+                quantity: 20_000,
+            }]);
+            let urea_and_diesel = request(vec![
+                FieldApplicationItem {
+                    product_id: urea.id(),
+                    quantity: 1_000,
+                },
+                FieldApplicationItem {
+                    product_id: world.diesel.id(),
+                    quantity: 20_000,
+                },
+            ]);
+
+            tokio::join!(
+                world.deliver_envelope(&diesel_only),
+                world.deliver_envelope(&urea_and_diesel),
+            );
+
+            let posted = world.published::<FieldApplicationStockPosted>().await;
+            let rejected = world.published::<FieldApplicationStockRejected>().await;
+            assert_eq!((posted.len(), rejected.len()), (1, 1));
+            assert_eq!(rejected[0].code, "insufficient_stock");
+            assert_eq!(rejected[0].product_id, Some(world.diesel.id()));
+            assert_eq!(world.balance(&world.diesel, None).await, (10_000, 50_000));
+            let urea_left = world.balance(&urea, None).await;
+            if posted[0].items.len() == 2 {
+                assert_eq!(urea_left, (4_000, 32_000));
+            } else {
+                assert_eq!(urea_left, (5_000, 40_000));
+            }
+            assert!(posted[0].items.iter().any(|item| item.cost == 100_000));
+        }
     }
 }

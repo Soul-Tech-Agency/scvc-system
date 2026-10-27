@@ -674,14 +674,19 @@ impl ApplicationRepository for FakeStore {
             stock_status: Some(crate::enterprise::value_objects::stock_status::StockStatus::Posted),
             ..ApplicationFilter::default()
         };
-        Ok(ApplicationRepository::list(
-            self,
-            company_id,
-            &filter,
-            &PageRequest::new(None, Some(100)).unwrap(),
-        )
-        .await?
-        .items)
+        let mut found: Vec<Application> = self
+            .applications
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|application| application.company_id() == company_id)
+            .cloned()
+            .collect();
+        found.retain(|application| self.matches(application, &filter));
+        found.sort_by(|a, b| {
+            (b.started_on(), b.created_at(), b.id()).cmp(&(a.started_on(), a.created_at(), a.id()))
+        });
+        Ok(found)
     }
 
     async fn in_use(&self, company_id: Uuid, planting_id: Uuid) -> Result<bool, RepositoryError> {

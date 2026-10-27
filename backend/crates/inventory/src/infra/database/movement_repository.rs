@@ -3013,4 +3013,95 @@ mod tests {
             .is_err()
         );
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_field_application_origin_migration_keeps_every_movement_and_accepts_only_exits(
+        pool: PgPool,
+    ) {
+        type Row = (Uuid, String, String, Option<Uuid>, Option<String>);
+        const SNAPSHOT: &str = "SELECT id, kind, origin, origin_id, transfer_purpose
+             FROM inventory.movements ORDER BY id";
+        let mut before = sqlx::migrate!();
+        before.migrations = std::borrow::Cow::Owned(
+            before
+                .migrations
+                .iter()
+                .filter(|migration| migration.version < 20261027140000)
+                .cloned()
+                .collect(),
+        );
+        before.run(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let insert = |kind: &'static str,
+                      origin: &'static str,
+                      origin_id: Option<Uuid>,
+                      purpose: Option<&'static str>| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query(
+                    "INSERT INTO inventory.movements
+                       (id, company_id, kind, origin, origin_id, transfer_purpose, reason,
+                        occurred_at, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6,
+                             CASE WHEN $3 = 'adjustment' THEN 'Contagem' END, now(), now())",
+                )
+                .bind(Uuid::now_v7())
+                .bind(company_id)
+                .bind(kind)
+                .bind(origin)
+                .bind(origin_id)
+                .bind(purpose)
+                .execute(&pool)
+                .await
+            }
+        };
+        insert("entry", "manual", None, None).await.unwrap();
+        insert("exit", "ticket", Some(Uuid::now_v7()), None)
+            .await
+            .unwrap();
+        insert(
+            "transfer",
+            "purchase",
+            Some(Uuid::now_v7()),
+            Some("purchase"),
+        )
+        .await
+        .unwrap();
+        insert("entry", "input_purchase", Some(Uuid::now_v7()), None)
+            .await
+            .unwrap();
+        insert("adjustment", "harvest_closing", Some(Uuid::now_v7()), None)
+            .await
+            .unwrap();
+        insert("reversal", "reversal", Some(Uuid::now_v7()), None)
+            .await
+            .unwrap();
+        assert!(
+            insert("exit", "field_application", Some(Uuid::now_v7()), None)
+                .await
+                .is_err()
+        );
+        let rows: Vec<Row> = sqlx::query_as(SNAPSHOT).fetch_all(&pool).await.unwrap();
+
+        crate::migrate(&pool).await.unwrap();
+
+        let migrated: Vec<Row> = sqlx::query_as(SNAPSHOT).fetch_all(&pool).await.unwrap();
+        assert_eq!(migrated, rows);
+        insert("exit", "field_application", Some(Uuid::now_v7()), None)
+            .await
+            .unwrap();
+        for kind in ["entry", "adjustment", "reversal"] {
+            assert!(
+                insert(kind, "field_application", Some(Uuid::now_v7()), None)
+                    .await
+                    .is_err(),
+                "{kind}"
+            );
+        }
+        assert!(
+            insert("exit", "field_application", None, None)
+                .await
+                .is_err()
+        );
+    }
 }
