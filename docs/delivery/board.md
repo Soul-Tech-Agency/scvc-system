@@ -22,7 +22,7 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 | Flaky: one unidentified vitest failure under full-suite load (besides the 2 fiscal) | — | idea | — | — | frontend QA with a full run at low load |
 | PO: #46 reopen (24 h expiry + owner retakes CPF by WhatsApp), #39 planting soft delete (holidays, sócios L-2 and money cap done) | — | to verify | — | — | devs |
 | Review #32 Q1/Q2 for PO: a refused ticket corrected after the closing changes the repost; the sobra enters the stock at cost 0 while finance values it at the price | — | waiting | — | — | Product Owner |
-| Frontend text alignment with the updated specs (settings 'Sócio (nome não disponível)', 50 cap, farm description, holidays text, MoneyInput cap, sign-up claim error under the channel, harvest-closing partial names the product with >1) | Frontend Developer Tear | in progress | `build/fe-text-align` (on build/brand-name) | — | QA, review |
+| Frontend text alignment with the updated specs (settings 'Sócio (nome não disponível)', 50 cap, farm description, holidays text, MoneyInput cap, sign-up claim error under the channel, harvest-closing partial names the product with >1) | Tear (typing past the cap shows the message), QA Retícula running | review changes required (1 medium) | `build/fe-text-align` @ ff488e7 | — | verdicts |
 | Fiscal: a 422 on a field not rendered on a note with XML (e.g. 'number') shows no message at all | — | idea (QA observation, unverified) | — | — | frontend fiscal |
 | procurement PersonFilter offers only the first 20 names (fetchPersonNames("")); switch to server search once OptionCombobox accepts onSearch | — | idea | — | — | frontend procurement + shared |
 | Docs: audit/CLAUDE.md is ~16 KB, over the 8 KB index limit (split into topic files) | — | idea | — | — | PO |
@@ -55,7 +55,7 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 | Follow-up: move PlantingDialog to components/shared so finance's planting picker offers 'Adicionar plantio' | frontend Integration | idea | — | — | farming, finance |
 
 
-| #39 slice 4 backend: harvest records, yields, cost per saca, harvest comparison | DevOps Trilho (integration) | reviewed: QA, Code Reviewer, security approved d919be0 | `build/harvest-records` @ d919be0 | — | delta, recheck, then merge after the Linux baseline |
+| #39 slice 4 backend: harvest records, yields, cost per saca, harvest comparison | DevOps Trilho (after #46 and farm screens) | reviewed d919be0; integration fix 34ae20a approved (unique OpenAPI name + duplicate-schema test) | `build/harvest-records` @ 34ae20a | — | delta, recheck, then merge after the Linux baseline |
 
 | Follow-up: planting-dialog.tsx:360 Skeleton <div> inside DialogDescription <p> (invalid nesting warning) | frontend farming | idea | — | — | farming |
 
@@ -70,3 +70,4 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 | EasyPanel deploy template (Dockerfiles, deploy/docker-compose.yml, docs/deploy/easypanel.md) | QA [Security] Vigia | implemented (ICP-Brasil roots v5-v13 verified through ITI SHA-512; RustFS storage; MinIO removed); images never built here | `build/deploy` @ 0158202 | — | security review, then the user builds on EasyPanel |
 | Deploy follow-ups: restricted RustFS key for the API (L-1, right after the first deploy); app DB role without SUPERUSER (L-2); pin base images by digest (L-4); ICP-Brasil root renewal (v5 2029-03-02) | — | idea | — | — | DevOps / SRE |
 | #46 slices 4-6 screens (Confirmar celular, phone_proven on the profile, MemberAdded texts) vs the spec and design 72ac937 | — | ready after the backend merge | — | — | frontend party |
+| #39 slice 4 screens: colheitas on the plantio, productivity, cost per saca on the planting page, harvest comparison report (GET /farming/reports/harvest) | — | ready after the backend merge | — | — | frontend farming |
