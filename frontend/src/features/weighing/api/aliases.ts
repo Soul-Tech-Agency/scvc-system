@@ -166,6 +166,7 @@ export function useUpdateProductAlias() {
 export function useUpdateDiscountAlias() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: discountAliasKeys.all,
     mutationFn: ({ id, body }: { id: string; body: UpdateDiscountAliasBody }) => updateDiscountAlias(id, body),
     onMutate: async ({ id, body }) => {
       await queryClient.cancelQueries({ queryKey: discountAliasKeys.lists() });
@@ -183,13 +184,11 @@ export function useUpdateDiscountAlias() {
       queryClient.setQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() }, (page) =>
         page && { ...page, data: page.data.map((row) => (row.id === alias.id ? alias : row)) },
       );
-      return queryClient.invalidateQueries({
-        queryKey: discountAliasKeys.lists(),
-        predicate: (query) => {
-          const params = query.queryKey[query.queryKey.length - 1] as DiscountAliasListParams;
-          return params.per_page === 1 || params.moisture !== undefined;
-        },
-      });
+    },
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: discountAliasKeys.all }) === 1) {
+        void queryClient.invalidateQueries({ queryKey: discountAliasKeys.lists() });
+      }
     },
   });
 }

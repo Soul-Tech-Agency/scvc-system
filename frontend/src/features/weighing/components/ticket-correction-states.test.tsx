@@ -623,9 +623,13 @@ describe("TicketCorrectionPage codes and discounts", () => {
 describe("TicketCorrectionPage saving", () => {
   it("shows 'Salvando…' and disables the form while the correction is saved", async () => {
     open(free());
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     server.use(
       http.patch("/tickets/{id}", async ({ response }) => {
-        await delay(300);
+        await held;
         return response(200).json({ data: aTicket({ corrected: true }) });
       }),
     );
@@ -637,6 +641,7 @@ describe("TicketCorrectionPage saving", () => {
 
     expect(await screen.findByRole("button", { name: "Salvando…" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Código do ticket" })).toBeDisabled();
+    release();
     await waitFor(() => expect(router.push).toHaveBeenCalled());
   });
 

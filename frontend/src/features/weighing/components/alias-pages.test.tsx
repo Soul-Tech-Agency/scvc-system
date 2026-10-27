@@ -309,6 +309,17 @@ describe("DiscountAliasesPage moisture mark", () => {
     );
   }
 
+  function holdPatches() {
+    const releases = new Map<string, () => void>();
+    return {
+      wait: (id: string) => new Promise<void>((resolve) => releases.set(id, resolve)),
+      release: async (id: string) => {
+        await waitFor(() => expect([...releases.keys()]).toContain(id));
+        releases.get(id)?.();
+      },
+    };
+  }
+
   it("marks a code as moisture, keeps it in the list and drops the notice", async () => {
     serveScales([aScale()]);
     const row = aDiscountAlias({ moisture: false });
@@ -466,13 +477,13 @@ describe("DiscountAliasesPage moisture mark", () => {
     serveScales([aScale()]);
     const rows = [aDiscountAlias({ moisture: false }), aDiscountAlias({ id: "d2", external_id: "2", name: "Impureza", moisture: false })];
     serveCodes(rows);
+    const patches = holdPatches();
     server.use(
       http.patch("/discount-aliases/{id}", async ({ params, response }) => {
+        await patches.wait(String(params.id));
         if (params.id === "d2") {
-          await delay(100);
           return response(403).json(errorBody("forbidden", "Você não pode marcar descontos."));
         }
-        await delay(300);
         rows[0].moisture = true;
         return response(200).json({ data: rows[0] });
       }),
@@ -487,15 +498,17 @@ describe("DiscountAliasesPage moisture mark", () => {
     await userEvent.click(second);
     expect(first).toBeChecked();
     expect(second).toBeChecked();
+    await patches.release("d2");
     await waitFor(() => expect(error).toHaveBeenCalledWith("Você não pode marcar descontos."));
     expect(second).not.toBeChecked();
     expect(second).not.toHaveAttribute("aria-disabled");
     expect(first).toBeChecked();
     expect(first).toHaveAttribute("aria-disabled", "true");
+    await patches.release(rows[0].id);
     await waitFor(() => expect(success).toHaveBeenCalledWith("Desconto marcado como umidade."));
     expect(first).toBeChecked();
     expect(second).not.toBeChecked();
-    expect(first).not.toHaveAttribute("aria-disabled");
+    await waitFor(() => expect(first).not.toHaveAttribute("aria-disabled"));
   });
 
   it("refetches the moisture-filtered list after a toggle", async () => {
@@ -512,6 +525,94 @@ describe("DiscountAliasesPage moisture mark", () => {
 
     await userEvent.click(await screen.findByRole("switch", { name: "É umidade: Umidade (código 1)" }));
     await waitFor(() => expect(screen.queryByRole("switch", { name: "É umidade: Umidade (código 1)" })).not.toBeInTheDocument());
+  });
+
+  it("keeps a second row's toggle and refreshes the filtered list when both settle", async () => {
+    serveScales([aScale()]);
+    const rows = [aDiscountAlias({ moisture: false }), aDiscountAlias({ id: "d2", external_id: "2", name: "Impureza", moisture: false })];
+    serveCodes(rows);
+    const patches = holdPatches();
+    server.use(
+      http.patch("/discount-aliases/{id}", async ({ params, response }) => {
+        const row = rows.find((item) => item.id === params.id) ?? rows[0];
+        await patches.wait(row.id);
+        row.moisture = true;
+        return response(200).json({ data: row });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    renderPage(<DiscountAliasesPage />, { searchParams: "?umidade=false" });
+
+    const first = await screen.findByRole("switch", { name: "É umidade: Umidade (código 1)" });
+    const second = screen.getByRole("switch", { name: "É umidade: Impureza (código 2)" });
+    await userEvent.click(first);
+    await userEvent.click(second);
+    await patches.release(rows[0].id);
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(first).not.toHaveAttribute("aria-disabled"));
+    expect(second).toBeChecked();
+    expect(second).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("switch", { name: "É umidade: Umidade (código 1)" })).toBeChecked();
+    await patches.release("d2");
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Nada encontrado")).toBeInTheDocument();
+  });
+
+  it("rolls back a failed row in the middle of a series and refreshes the filtered list only after the last one", async () => {
+    serveScales([aScale()]);
+    const rows = [
+      aDiscountAlias({ moisture: false }),
+      aDiscountAlias({ id: "d2", external_id: "2", name: "Impureza", moisture: false }),
+      aDiscountAlias({ id: "d3", external_id: "3", name: "Quebra técnica", moisture: false }),
+    ];
+    let reads = 0;
+    const patches = holdPatches();
+    server.use(
+      http.get("/discount-aliases", ({ request, response }) => {
+        const moisture = new URL(request.url).searchParams.get("moisture");
+        if (moisture === "false") reads += 1;
+        const shown = rows.filter((row) => moisture === null || String(row.moisture) === moisture);
+        return response(200).json({ data: shown, meta: { page: 1, per_page: 20, total: shown.length } });
+      }),
+      http.patch("/discount-aliases/{id}", async ({ params, response }) => {
+        const row = rows.find((item) => item.id === params.id) ?? rows[0];
+        await patches.wait(row.id);
+        if (row.id === "d2") return response(409).json(errorBody("conflict", "Não foi possível marcar."));
+        row.moisture = true;
+        return response(200).json({ data: row });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    const error = vi.spyOn(notify, "error");
+    renderPage(<DiscountAliasesPage />, { searchParams: "?umidade=false" });
+
+    const first = await screen.findByRole("switch", { name: "É umidade: Umidade (código 1)" });
+    const second = screen.getByRole("switch", { name: "É umidade: Impureza (código 2)" });
+    const third = screen.getByRole("switch", { name: "É umidade: Quebra técnica (código 3)" });
+    const readsBefore = reads;
+    await userEvent.click(first);
+    await userEvent.click(second);
+    await userEvent.click(third);
+    expect(first).toBeChecked();
+    expect(second).toBeChecked();
+    expect(third).toBeChecked();
+    await patches.release("d2");
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Não foi possível marcar."));
+    expect(second).not.toBeChecked();
+    expect(second).not.toHaveAttribute("aria-disabled");
+    await patches.release("d3");
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+    expect(third).toBeChecked();
+    expect(third).not.toHaveAttribute("aria-disabled");
+    expect(first).toBeChecked();
+    expect(first).toHaveAttribute("aria-disabled", "true");
+    expect(reads).toBe(readsBefore);
+    await patches.release(rows[0].id);
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("switch", { name: "É umidade: Umidade (código 1)" })).not.toBeInTheDocument());
+    expect(screen.getByRole("switch", { name: "É umidade: Impureza (código 2)" })).not.toBeChecked();
+    expect(screen.queryByRole("switch", { name: "É umidade: Quebra técnica (código 3)" })).not.toBeInTheDocument();
+    expect(reads).toBe(readsBefore + 1);
   });
 
   it("rolls the switch back after the optimistic flip when the API refuses", async () => {
