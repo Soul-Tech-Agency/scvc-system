@@ -163,6 +163,16 @@ async fn an_area_of_zero_or_a_bad_name_answers_422_and_a_repeated_name_409(pool:
             Some(json!({ "name": "Talhão B", "area_m2": 0 })),
         )
         .await;
+    let (missing, missing_body) = api
+        .owner(Method::POST, "/fields", Some(json!({ "name": "Talhão B" })))
+        .await;
+    let (long, long_body) = api
+        .owner(
+            Method::POST,
+            "/fields",
+            Some(json!({ "name": "T".repeat(201), "area_m2": 10 })),
+        )
+        .await;
     let (bad, bad_body) = api
         .owner(
             Method::POST,
@@ -194,13 +204,77 @@ async fn an_area_of_zero_or_a_bad_name_answers_422_and_a_repeated_name_409(pool:
 
     assert_eq!(zero, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(zero_body["error"]["field"], "area_m2");
-    assert_eq!(zero_body["error"]["message"], "Informe a área do talhão.");
+    assert_eq!(
+        zero_body["error"]["message"],
+        "A área deve ser maior que zero."
+    );
+    assert_eq!(missing, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(missing_body["error"]["field"], "area_m2");
+    assert_eq!(
+        missing_body["error"]["message"],
+        "Informe a área do talhão."
+    );
+    assert_eq!(long, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(long_body["error"]["field"], "name");
+    assert_eq!(
+        long_body["error"]["message"],
+        "O nome deve ter no máximo 200 caracteres."
+    );
     assert_eq!(bad, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(bad_body["error"]["field"], "name");
     assert_eq!(taken, StatusCode::CONFLICT);
     assert_eq!(taken_body["error"]["code"], "field_name_in_use");
     assert_eq!(elsewhere, StatusCode::CREATED);
     assert_eq!(without, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_field_area_on_the_wire_answers_by_its_shape(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let post = |body: Value| api.owner(Method::POST, "/fields", Some(body));
+
+    let (null, null_body) = post(json!({ "name": "Talhão N", "area_m2": null })).await;
+    let (negative, negative_body) = post(json!({ "name": "Talhão N", "area_m2": -1 })).await;
+    let (text, text_body) = post(json!({ "name": "Talhão N", "area_m2": "10" })).await;
+    let (overflow, _) = post(json!({ "name": "Talhão N", "area_m2": 1e20 })).await;
+    let (largest, largest_body) = post(json!({ "name": "Talhão M", "area_m2": i64::MAX })).await;
+    let field = api
+        .created("/fields", json!({ "name": "Talhão A", "area_m2": 10_000 }))
+        .await;
+    let uri = format!("/fields/{}", field["id"].as_str().unwrap());
+    let (zero_patch, zero_patch_body) = api
+        .owner(Method::PATCH, &uri, Some(json!({ "area_m2": 0 })))
+        .await;
+    let (null_patch, null_patch_body) = api
+        .owner(Method::PATCH, &uri, Some(json!({ "area_m2": null })))
+        .await;
+    let (text_patch, _) = api
+        .owner(Method::PATCH, &uri, Some(json!({ "area_m2": "10" })))
+        .await;
+
+    assert_eq!(null, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(null_body["error"]["field"], "area_m2");
+    assert_eq!(null_body["error"]["message"], "Informe a área do talhão.");
+    assert_eq!(negative, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(negative_body["error"]["field"], "area_m2");
+    assert_eq!(
+        negative_body["error"]["message"],
+        "A área deve ser maior que zero."
+    );
+    assert_eq!(text, StatusCode::BAD_REQUEST, "{text_body}");
+    assert_eq!(text_body["error"]["code"], "bad_request");
+    assert_eq!(overflow, StatusCode::BAD_REQUEST);
+    assert_eq!(largest, StatusCode::CREATED, "{largest_body}");
+    assert_eq!(largest_body["data"]["area_m2"], i64::MAX);
+    assert_eq!(zero_patch, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(zero_patch_body["error"]["field"], "area_m2");
+    assert_eq!(
+        zero_patch_body["error"]["message"],
+        "A área deve ser maior que zero."
+    );
+    assert_eq!(null_patch, StatusCode::OK, "{null_patch_body}");
+    assert_eq!(null_patch_body["data"]["area_m2"], 10_000);
+    assert_eq!(text_patch, StatusCode::BAD_REQUEST);
 }
 
 #[sqlx::test(migrations = false)]

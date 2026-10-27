@@ -20,7 +20,7 @@ pub const FIELD_NAME: TextRules = TextRules {
     field: "name",
     missing: "Informe o nome do talhão.",
     invalid: "O nome do talhão tem caracteres inválidos.",
-    too_long: "O nome do talhão deve ter no máximo 200 caracteres.",
+    too_long: "O nome deve ter no máximo 200 caracteres.",
 };
 
 pub const CULTIVAR: TextRules = TextRules {
@@ -99,7 +99,7 @@ mod tests {
         assert!(FIELD_NAME.required(&"á".repeat(200)).is_ok());
         assert_eq!(
             message_of(FIELD_NAME.required(&"á".repeat(201))),
-            "O nome do talhão deve ter no máximo 200 caracteres."
+            "O nome deve ter no máximo 200 caracteres."
         );
     }
 

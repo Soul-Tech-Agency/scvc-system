@@ -101,7 +101,7 @@ A planting `register` on a removed talhão answers 422 `field_removed`. `GET /pl
 
 In slice 1 `planting_in_use` looks only at `finance`'s expenses (`FinanceDirectory.planting_expenses`); applications and colheitas join it in slices 2 and 4. A plantio whose only expense was removed can be purged; the purge is soft (see Usecases), so that removed title or transaction keeps pointing at it.
 
-An area of 0 or below is `invalid` on `area_m2` ("Informe a área do talhão."); a planted area above the talhão's is `invalid` on `planted_area_m2` ("A área plantada não pode passar da área do talhão.").
+An area of 0 or below is `invalid` on `area_m2` ("A área deve ser maior que zero."), and a missing one reads "Informe a área do talhão."; a planted area above the talhão's is `invalid` on `planted_area_m2` ("A área plantada não pode passar da área do talhão."). A talhão name past 200 characters is `invalid` on `name` ("O nome deve ter no máximo 200 caracteres.").
 
 ## Tables
 

@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -23,9 +23,8 @@ pub struct RegisterFieldBody {
     #[serde(default)]
     #[schema(example = "Talhão A")]
     name: String,
-    #[serde(default)]
-    #[schema(example = 2_420_000)]
-    area_m2: i64,
+    #[schema(value_type = i64, required = false, example = 2_420_000)]
+    area_m2: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -133,7 +132,10 @@ pub async fn register(
             RegisterFieldRequest {
                 property_id: body.property_id,
                 name: body.name,
-                area_m2: body.area_m2,
+                area_m2: body.area_m2.ok_or_else(|| DomainError::Invalid {
+                    field: "area_m2",
+                    message: "Informe a área do talhão.".to_string(),
+                })?,
             },
         )
         .await?;
