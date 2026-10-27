@@ -38,7 +38,7 @@ What counts:
 
 ## The farm's harvest position
 
-A farm sees a read-only harvest position (decided by the user, 2026-10-26; see `docs/company-kinds.md`): how much of a safra it produced and how much it already sold by contract. The position above (purchases, sales, balances per owner, sobra) and the closing stay a grain merchant's. It has no route of its own: the screen composes two existing reads of the farm's company, so nothing in the backend changes.
+A farm sees a read-only harvest position (decided by the user, 2026-10-26; see `docs/company-kinds.md`): how much of a safra it produced and how much it already sold by contract. The position above (purchases, sales, balances per owner, sobra) and the closing stay a grain merchant's. It has no route of its own: the screen composes two existing reads of the farm's company, so nothing in the backend changes; the balance at the cerealista is a third read, `inventory`'s `GET /stock-balances/at-grain-merchants?harvest_id=` (see Balance at a linked cerealista in `crates/inventory/docs/stock-balances.md`, and `docs/adr/0002-company-links.md` at the repository root).
 
 | Figure | pt-BR | From |
 |---|---|---|

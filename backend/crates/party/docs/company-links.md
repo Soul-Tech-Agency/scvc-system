@@ -12,3 +12,16 @@ A link joins a farm (`Farm`) to its own partner record in a cerealista (`GrainMe
 - Same document root is not required: that rule stays the transfer's own.
 
 What the farm reads through it, and the permission in the cerealista: The balance at the cerealista in `crates/finance/docs/harvest-position.md`.
+
+## Technical design
+
+Proposed in `docs/adr/0002-company-links.md` (at the repository root), with the request and answer bodies.
+
+- **`CompanyLink`:** `id`, `farm_company_id`, `grain_merchant_company_id` (the active company at creation), `partner_id`, `created_by`, `created_at`. It never changes: no `version`, no `deleted_at`; `remove` deletes the row and the audit keeps its history.
+- **Usecases:** `register` (`caller.require_user()` and `actor.require_owner()` in the cerealista; a farm the user isn't a member of, or that doesn't exist, is `Forbidden`; then kinds, `NotFound("partner")` for a partner not in the cerealista or removed, documents, and the pair); `list` (any member: the links where the active company is either side, `created_at DESC, id DESC`, paginated); `remove` (a user who owns the active company, one of the link's sides, `NotFound` otherwise). Each write records its `ActionPerformed` twice, one per company (a copy with the other side's `company_id`); `subject_ids` `[partner_id]` only on the cerealista's record.
+- **Routes:** `POST /company-links` (`farm_company_id`, `partner_id`), `GET /company-links`, `DELETE /company-links/{id}`. A link answers `farm` and `grain_merchant` (`id`, `name`), `partner` (`id`, `name`; `null` when the active company is the farm), `partner_removed`, and `created_at`.
+- **Purges:** the partner `purge` and the purge of either company delete their links in the same transaction.
+
+| Table | Description |
+|---|---|
+| `party.company_links` | links; foreign keys to `party.companies` (both sides) and `party.partners`, `ON DELETE CASCADE`; unique `(farm_company_id, grain_merchant_company_id)`; index on `grain_merchant_company_id`; `CHECK (farm_company_id <> grain_merchant_company_id)` |

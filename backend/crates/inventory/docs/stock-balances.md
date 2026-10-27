@@ -39,6 +39,15 @@ Example: the company buys 2,000 L of diesel for R$ 12.000,00, then 1,000 L for R
 
 The filters `GET /stock-balances` shares with `GET /movements` (`company_stock`, `without_harvest`) are in Routes in `docs/movements.md`.
 
+## Balance at a linked cerealista
+
+Backlog #61 slice 2, proposed in `docs/adr/0002-company-links.md` (at the repository root), not built: a farm reads its partner record's grain balance in each cerealista linked to it (see `crates/party/docs/company-links.md`).
+
+- `GET /stock-balances/at-grain-merchants?harvest_id=` (a harvest of the active company, the farm; `NotFound` otherwise), owner or `stock_balance:read` in the farm (to be confirmed, ADR Q-1). Read only: nothing is written and no `ActionPerformed` is recorded.
+- The links come from the `CompanyLinkDirectory` port. Per link, the line's `status` is the first that applies: `forbidden` (the caller isn't a user, or `MembershipDirectory.allows(cerealista, user, "stock_balance:read")` is false; nothing else read), `partner_removed`, `no_matching_harvest` (no harvest of the cerealista, not removed, of the farm harvest's crop, with overlapping dates, and the same season when both have one), or `ok`.
+- For `ok`, after the membership check, from this module's own tables with the cerealista's `company_id` and the link's `partner_id` as `owner_id` (never one from the request): per matching harvest, the sum of the partner's balances of the cerealista's `Grain` products of that crop.
+- A line carries only `link_id`, the cerealista's `id` and `name` (from the link), its matching harvests' `id`, `name`, and `quantity`, and its `quantity` (grams; `null` unless `ok`); the answer's `quantity` sums the `ok` lines. No product, movement, ticket, value, or other partner of the cerealista.
+
 ## Tables
 
 | Table | Description |
