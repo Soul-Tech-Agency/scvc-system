@@ -700,6 +700,41 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn ac18_me_tells_whether_the_phone_is_proven(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgUserRepository::new(pool.clone());
+        let mut unproven = crate::application::usecases::fixtures::unconfirmed_user(
+            "Maria",
+            "maria@exemplo.com",
+            "+5514988887777",
+            "39053344705",
+        );
+        unproven.confirm(
+            chrono::Utc::now(),
+            Some(shared_kernel::value_objects::Channel::Email),
+        );
+        let proven = crate::application::usecases::fixtures::ana();
+        for user in [&unproven, &proven] {
+            repository
+                .register(
+                    user,
+                    &ActionPerformed::new(&anonymous(), "test", "user", user.id()),
+                    &[],
+                )
+                .await
+                .unwrap();
+        }
+
+        let (_, unproven_body) =
+            send(&pool, As::User(unproven.id()), Method::GET, "/me", None).await;
+        let (_, proven_body) = send(&pool, As::User(proven.id()), Method::GET, "/me", None).await;
+
+        assert_eq!(unproven_body["data"]["phone"], "+5514988887777");
+        assert_eq!(unproven_body["data"]["phone_proven"], false);
+        assert_eq!(proven_body["data"]["phone_proven"], true);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn ac6_a_member_without_email_is_added_by_phone_and_listed_with_a_null_email(
         pool: PgPool,
     ) {

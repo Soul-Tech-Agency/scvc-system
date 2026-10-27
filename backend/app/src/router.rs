@@ -1085,6 +1085,12 @@ mod tests {
             let _: Uuid = self
                 .after_delivery("SELECT id FROM party.users WHERE confirmed_at IS NOT NULL")
                 .await;
+            sqlx::query(
+                "UPDATE party.users SET phone_proven_at = now() WHERE email = 'dora@example.com'",
+            )
+            .execute(&self.pool)
+            .await
+            .unwrap();
             headers["set-cookie"]
                 .to_str()
                 .unwrap()
@@ -1278,7 +1284,7 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         sqlx::query_scalar(
-            "UPDATE party.users SET confirmed_at = now(), email_proven_at = now()
+            "UPDATE party.users SET confirmed_at = now(), email_proven_at = now(), phone_proven_at = now()
              WHERE email = 'ana@example.com' RETURNING id",
         )
         .fetch_one(&api.pool)

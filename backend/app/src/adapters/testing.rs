@@ -41,7 +41,7 @@ pub async fn sign_up(pool: &PgPool, email: &str, phone: &str, document: &str) ->
             .unwrap(),
     )
     .await;
-    sqlx::query_scalar("UPDATE party.users SET confirmed_at = now() WHERE email = $1 RETURNING id")
+    sqlx::query_scalar("UPDATE party.users SET confirmed_at = now(), email_proven_at = now(), phone_proven_at = now() WHERE email = $1 RETURNING id")
         .bind(email)
         .fetch_one(pool)
         .await

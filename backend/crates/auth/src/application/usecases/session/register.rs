@@ -281,6 +281,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac19_an_unproven_phone_with_any_code_gets_invalid_code() {
+        let user = DirectoryUser {
+            phone_proven: false,
+            ..directory_user("maria@exemplo.com", "+5514988887777", true)
+        };
+        let code = code_for(&user, LoginCodePurpose::Login, "123456");
+        let setup = setup(vec![user], vec![code.clone()]);
+
+        assert_invalid_code(
+            setup
+                .usecase
+                .handle(&anonymous(), request("(14) 98888-7777", "123456"))
+                .await,
+        );
+        assert_eq!(setup.codes.stored(code.id()).unwrap().attempts(), 0);
+        assert!(
+            setup
+                .usecase
+                .handle(&anonymous(), request("maria@exemplo.com", "123456"))
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
     async fn ac12_an_unproven_email_with_any_code_gets_invalid_code() {
         let user = DirectoryUser {
             email_proven: false,

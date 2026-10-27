@@ -591,12 +591,20 @@ mod tests {
             ..directory_user("pedro@example.com", "+5514988888888", false)
         };
         let email_sign_up = directory_user("bia@example.com", "+5514977777777", false);
-        let app = app(&pool, vec![unproven, whatsapp_sign_up, email_sign_up]);
+        let unproven_phone = DirectoryUser {
+            phone_proven: false,
+            ..directory_user("maria@example.com", "+5514966665555", true)
+        };
+        let app = app(
+            &pool,
+            vec![unproven, whatsapp_sign_up, email_sign_up, unproven_phone],
+        );
         let hidden = [
             "ninguem@example.com",
             "jose@example.com",
             "pedro@example.com",
             "+55 14 97777-7777",
+            "+55 14 96666-5555",
         ];
 
         let mut asked = Vec::new();

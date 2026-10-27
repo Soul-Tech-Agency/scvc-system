@@ -58,6 +58,7 @@ mod tests {
             email: user.email().cloned(),
             email_proven_at: user.email_proven_at(),
             phone: user.phone().clone(),
+            phone_proven_at: user.phone_proven_at(),
             document: user.document().clone(),
             confirmation_channel: user.confirmation_channel(),
             confirmed_at: confirmed.then_some(created_at),

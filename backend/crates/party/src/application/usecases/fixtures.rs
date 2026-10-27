@@ -13,6 +13,7 @@ use crate::enterprise::entities::company::Company;
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::entities::partner_payment_account::PartnerPaymentAccount;
 use crate::enterprise::entities::user::User;
+use crate::enterprise::value_objects::contact::Contact;
 use crate::enterprise::value_objects::payment_account::bank_account::{
     BankAccount, BankAccountKind,
 };
@@ -75,6 +76,7 @@ pub fn jose() -> User {
 pub fn confirmed_user(name: &str, email: &str, phone: &str, document: &str) -> User {
     let mut user = unconfirmed_user(name, email, phone, document);
     user.confirm(Utc::now(), Some(Channel::Email));
+    user.change_contact(&Contact::Phone(user.phone().clone()));
     user
 }
 

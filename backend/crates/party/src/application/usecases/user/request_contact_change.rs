@@ -56,8 +56,7 @@ impl RequestContactChangeUseCase {
             .find_by_id(user_id)
             .await?
             .ok_or(UseCaseError::NotFound("user"))?;
-        let proves_email = matches!(contact, Contact::Email(_)) && user.email_proven_at().is_none();
-        if user.has_contact(&contact) && !proves_email {
+        if user.has_contact(&contact) && user.proves(&contact) {
             return Err(rule("contact_unchanged", "Este já é o seu contato atual.").into());
         }
         if self
@@ -294,6 +293,50 @@ mod tests {
         assert_eq!(setup.users.stored(user.id()), Some(user));
         let event: ContactChangeRequested = decode(&setup.changes.events()[0]);
         assert_eq!(event.destination, "jose@exemplo.com");
+    }
+
+    fn unproven_phone() -> User {
+        let mut user = crate::application::usecases::fixtures::unconfirmed_user(
+            "Maria",
+            "maria@exemplo.com",
+            "+5514988887777",
+            "52998224725",
+        );
+        user.confirm(chrono::Utc::now(), Some(Channel::Email));
+        user
+    }
+
+    #[tokio::test]
+    async fn ac21_the_current_unproven_phone_gets_a_code_to_prove_it() {
+        let user = unproven_phone();
+        let setup = setup(vec![user.clone()]);
+
+        let change = setup
+            .usecase
+            .handle(&user_caller(user.id()), phone("(14) 98888-7777"))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(change.channel(), Channel::WhatsApp);
+        assert_eq!(change.destination(), "+5514988887777");
+        assert_eq!(setup.users.stored(user.id()), Some(user));
+        let event: ContactChangeRequested = decode(&setup.changes.events()[0]);
+        assert_eq!(event.destination, "+5514988887777");
+    }
+
+    #[tokio::test]
+    async fn ac21_the_current_unproven_phone_does_not_block_a_proven_email() {
+        let user = unproven_phone();
+        let setup = setup(vec![user.clone()]);
+
+        assert_rule(
+            setup
+                .usecase
+                .handle(&user_caller(user.id()), email("maria@exemplo.com"))
+                .await,
+            "contact_unchanged",
+        );
     }
 
     #[tokio::test]

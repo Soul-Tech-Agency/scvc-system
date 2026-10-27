@@ -11,6 +11,7 @@ pub struct DirectoryUser {
     pub email: Option<Email>,
     pub email_proven: bool,
     pub phone: Phone,
+    pub phone_proven: bool,
     pub confirmed: bool,
     pub confirmation_channel: Option<Channel>,
 }
@@ -19,7 +20,7 @@ impl DirectoryUser {
     pub fn logs_in_with(&self, contact: &Contact) -> bool {
         match (self.confirmed, contact) {
             (true, Contact::Email(_)) => self.email_proven,
-            (true, Contact::Phone(_)) => true,
+            (true, Contact::Phone(_)) => self.phone_proven,
             (false, contact) => self
                 .confirmation_channel
                 .is_none_or(|channel| channel == contact.channel()),

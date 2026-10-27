@@ -7,6 +7,7 @@ pub struct UserSummary {
     pub email: Option<Email>,
     pub email_proven: bool,
     pub phone: Phone,
+    pub phone_proven: bool,
     pub confirmed: bool,
     pub confirmation_channel: Option<Channel>,
 }
@@ -16,5 +17,7 @@ pub struct UserContact {
     pub user_id: Uuid,
     pub name: String,
     pub email: Option<Email>,
+    pub email_proven: bool,
     pub phone: Phone,
+    pub phone_proven: bool,
 }

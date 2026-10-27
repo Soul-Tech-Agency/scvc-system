@@ -443,4 +443,43 @@ mod tests {
             None
         );
     }
+
+    #[tokio::test]
+    async fn ac22_a_sign_up_confirmed_by_a_whatsapp_code_has_its_phone_proven() {
+        let user = pending();
+        let repository = Arc::new(FakeUserRepository::with(vec![user.clone()]));
+        let request = request(user.id());
+        let at = request.confirmed_at;
+
+        ConfirmUserUseCase::new(repository.clone())
+            .handle(&Caller::system(None), request)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            repository.stored(user.id()).unwrap().phone_proven_at(),
+            Some(at)
+        );
+        assert!(!repository.actions()[0].after.as_ref().unwrap()["phone_proven_at"].is_null());
+    }
+
+    #[tokio::test]
+    async fn ac18_a_sign_up_confirmed_by_an_email_code_keeps_its_phone_unproven() {
+        let user = pending();
+        let repository = Arc::new(FakeUserRepository::with(vec![user.clone()]));
+        let request = ConfirmUserRequest {
+            channel: Some(Channel::Email),
+            ..request(user.id())
+        };
+
+        ConfirmUserUseCase::new(repository.clone())
+            .handle(&Caller::system(None), request)
+            .await
+            .unwrap();
+
+        let stored = repository.stored(user.id()).unwrap();
+        assert!(stored.is_confirmed());
+        assert_eq!(stored.phone().as_str(), user.phone().as_str());
+        assert_eq!(stored.phone_proven_at(), None);
+    }
 }
