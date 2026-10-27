@@ -528,18 +528,17 @@ test.describe("text and zoom", () => {
         for (const element of document.querySelectorAll<HTMLElement>("body *")) {
           const style = getComputedStyle(element);
           const box = element.getBoundingClientRect();
-          const hides = style.overflowX !== "visible" || style.overflowY !== "visible";
+          const clipsX = style.overflowX === "hidden" || style.overflowX === "clip";
+          const clipsY = style.overflowY === "hidden" || style.overflowY === "clip";
           const text = element.textContent?.trim();
-          if (!hides || !text || box.width <= 2 || box.height <= 2) continue;
+          if ((!clipsX && !clipsY) || !text || box.width <= 2 || box.height <= 2) continue;
           if (style.textOverflow === "ellipsis") continue;
           const range = document.createRange();
           range.selectNodeContents(element);
           const content = range.getBoundingClientRect();
           const outside =
-            content.top < box.top - 1 ||
-            content.bottom > box.bottom + 1 ||
-            content.left < box.left - 1 ||
-            content.right > box.right + 1;
+            (clipsY && (content.top < box.top - 1 || content.bottom > box.bottom + 1)) ||
+            (clipsX && (content.left < box.left - 1 || content.right > box.right + 1));
           if (outside) found.push(`${element.tagName.toLowerCase()} ${text.slice(0, 30)}`);
         }
         return found;

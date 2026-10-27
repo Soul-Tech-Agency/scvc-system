@@ -27,6 +27,16 @@ describe("CompanyAssistantSection (QA)", { timeout: 20_000 }, () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
+  it("returns focus to Ativar when the enable dialog is cancelled", async () => {
+    server.use(http.get("/assistant-connections", ({ response }) => response(200).json(pageOf([]))));
+    renderWithProviders(<CompanyAssistantSection company={aCompany({ assistant_enabled: false })} isOwner />);
+    await userEvent.click(screen.getByRole("button", { name: "Ativar o assistente" }));
+    const dialog = screen.getByRole("dialog", { name: "Ativar o assistente de IA?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Ativar o assistente" })).toHaveFocus();
+  });
+
   it("shows a 429 on enabling in a toast and keeps the dialog open", async () => {
     const error = vi.spyOn(notify, "error").mockReturnValue("t");
     server.use(
