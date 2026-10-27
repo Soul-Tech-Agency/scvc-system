@@ -132,6 +132,7 @@ From `docs/product/features/add-member.md`, as far as the screen is concerned:
 - **AC-2** adding by a masked phone: the `ContactInput` mask (applied while the text has no "@") and the `+55` normalization.
 - accounts-without-email **AC-6** (an owner adds a person without e-mail by his phone; he becomes a member and gets the notice by WhatsApp only): the same field and call; the helper now says that a person without e-mail uses only the celular.
 - **AC-3** a contact with no confirmed account: the `user_not_found` message under the field.
+- **accounts-without-email AC-27 and AC-34** a contact that is an account's e-mail or celular not confirmed answers the same `user_not_found`, with the same message under the field; the screen does not tell the two apart (it cannot, and it must not reveal that the contact exists). AC-28 and AC-35: once proven, the contact adds the person with nothing else to do.
 - **AC-4** a restricted member cannot grant more than they hold: disabled cells in the matrix; the API's refusal is shown if it happens anyway.
 - **AC-5** a restricted member cannot add an owner: the "Dono" card is disabled for them.
 - **AC-6** adding an existing member: the 409 `member_already_exists` under the contact field.

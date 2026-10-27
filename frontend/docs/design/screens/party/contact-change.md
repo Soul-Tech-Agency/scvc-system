@@ -46,7 +46,22 @@ The dialog's prop `current` is `null` in this mode (the profile passes the e-mai
 | Wrong, expired, or replaced code | `invalid_code` as in 6.11; the e-mail stays unproven |
 | Calls | `POST /me/contact-changes` `{ email: <current> }` → 202 and `POST /auth/contact-changes` `{ email: <current>, code }` → 200, the same calls as a change (the route proposed in `backend/crates/party/docs/users.md`, Contact change; if `backend-dev` chooses another, only the calls change) |
 
-The dialog's prop `mode` is `change`, `add`, or `confirm`; the profile picks it from `email` and `email_proven`.
+**Confirming the current celular.** A celular that was never proven (`phone_proven: false`; an e-mail sign-up's celular, `accounts-without-email.md` slice 4) does not log in. The profile's "Confirmar celular" opens this dialog in its "confirm" mode for the celular: the code goes by WhatsApp to the current celular, and once it is typed the celular is proven and logs in from then on (AC-21). It is the e-mail confirm mode above with the celular in place of the e-mail, and these texts:
+
+| Part | Confirm mode (current celular, not proven) |
+|---|---|
+| Step 1 title and description | "Confirmar celular" · "Enviaremos um código de 6 dígitos pelo WhatsApp para {celular}. Até você confirmar, entre pelo e-mail." ({celular} as the profile shows it, "(14) 98888-7777") |
+| `contact_unchanged` | cannot happen: the API never answers it for the current unproven celular (AC-21) |
+| `contact_in_use` | cannot happen in practice (the celular stays unique among users); if it comes, the `Alert` destructive with the API's message |
+| Step 2 title and description | "Confirme o celular" · "Enviamos um código de 6 dígitos pelo WhatsApp para {celular}. O código vale por 10 minutos." |
+| Step 2 links | "Pedir novo código" only; no "Corrigir o celular" |
+| Step 2 button | "Confirmar celular" |
+| After the confirmation (profile) | polls `GET /me` until `phone_proven` is `true`; the alert "Código confirmado. Estamos confirmando seu celular."; then the toast "Celular confirmado. Agora você também pode entrar com ele." |
+| Not applied after 15 seconds | the title "Seu celular ainda não foi confirmado"; the text "Confirmamos o código, mas o celular continua sem confirmação. Pode ser só uma demora. Se não mudar, você pode ter pedido outra troca de celular depois desta: peça a confirmação de novo."; buttons "Atualizar" and "Confirmar celular" |
+| Wrong, expired, or replaced code | `invalid_code` as in 6.11; the celular stays unproven |
+| Calls | `POST /me/contact-changes` `{ phone: <current> }` → 202 and `POST /auth/contact-changes` `{ phone: <current>, code }` → 200 |
+
+The dialog's prop `mode` is `change`, `add`, or `confirm`; the profile picks it from `email` and `email_proven` for the e-mail, and from `phone_proven` for the celular (`confirm` when it is `false`, `change` otherwise).
 
 Why a dialog and not a page: it is one short task with one field per step (6.4: at most 4 fields), and it belongs to the profile it changes. Closing it loses nothing that cannot be typed again (see "Closing and coming back").
 
@@ -236,6 +251,8 @@ From `docs/product/features/contact-change.md`:
 | AC-12 (1 per minute, 5 per hour) | the 60-second wait and the hourly helper; the screen never claims delivery |
 | accounts-without-email AC-14 ("Confirmar e-mail" sends the code to the current e-mail; once typed, the e-mail is proven, the other sessions end, and the profile reads "E-mail confirmado. Agora você também pode entrar com ele."; a wrong, expired, or replaced code keeps it unproven) | "Confirming the current e-mail" above |
 | accounts-without-email AC-15 (a contact change to an e-mail proves the new one) | no change to the dialog: after a change or an add, `GET /me` answers `email_proven: true` and the profile shows no badge |
+| accounts-without-email AC-21 ("Confirmar celular" sends a WhatsApp code to the current celular; once typed, the celular is proven, the other sessions end, and the profile reads "Celular confirmado. Agora você também pode entrar com ele."; never `contact_unchanged`) | "Confirming the current celular" above |
+| accounts-without-email AC-22 (a contact change to a celular proves the new one) | no change to the dialog: after a change, `GET /me` answers `phone_proven: true` and the profile shows no badge |
 | accounts-without-email AC-5 (the profile of an account without e-mail shows "Sem e-mail" with "Adicionar e-mail"; adding one sends the code to it and, once confirmed, sets it, as a contact change does) | "Adding an e-mail" above, and `profile.md` |
 | AC-7, AC-10, AC-11 | no interface: the code cannot open a session, a login code reaches the new contact afterwards, and the audit of the contact change has no company, so no audit screen shows it (see `screens/audit/change-records.md`) |
 
