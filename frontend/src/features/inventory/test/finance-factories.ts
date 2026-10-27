@@ -140,6 +140,8 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     deleted_at: null,
     description: "Compra de Soja",
     has_settlements: true,
+    planting_id: null,
+    planting_name: null,
     installments: [],
     kind: "payable",
     next_due_on: "2026-11-14",
