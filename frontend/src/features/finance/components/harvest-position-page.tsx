@@ -278,7 +278,8 @@ export function HarvestProductFigures({
   mode?: FiguresMode;
 }) {
   const links = mode !== "kept";
-  const canReadPurchases = useCan("purchase:read") && links;
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  const canReadPurchases = useCan("purchase:read") && links && !isFarm;
   const canReadSales = useCan("sale:read") && links;
   const canReadContracts = useCan("contract:read") && links;
   const canReadBalances = useCan("stock_balance:read") && links;

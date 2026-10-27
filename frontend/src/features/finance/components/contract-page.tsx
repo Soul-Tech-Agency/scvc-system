@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCan, useIsFarm } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
@@ -396,7 +396,7 @@ function ProgressLine({ label, value, of }: { label: string; value: number; of: 
 }
 
 function ProgressSection({ contract }: { contract: Contract }) {
-  const isFarm = useIsFarm();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const kind = kindOfContract(contract.kind);
   const texts = CONTRACT_KIND_TEXTS[kind];
   const toBeFixed = contract.pricing === "to_be_fixed";
@@ -443,7 +443,7 @@ type Opened =
 
 function ContractView({ contract }: { contract: Contract }) {
   const router = useRouter();
-  const isFarm = useIsFarm();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const [today] = useState(() => todayInBrasilia());
   const kind = kindOfContract(contract.kind);
   const otherWord = CONTRACT_KIND_TEXTS[otherKind(kind)].word;
@@ -651,23 +651,23 @@ function ContractView({ contract }: { contract: Contract }) {
       {fixationsSection}
       {deliveriesSection}
       {isFarm ? null : (
-      <LinksSection
-        contract={contract}
-        state={{
-          rows: links.data?.data,
-          isPending: links.isPending,
-          error: links.error,
-          onRetry: () => void links.refetch(),
-        }}
-        canRead={can.readLinks}
-        canCreate={open && can.link}
-        canUpdate={open && can.updateLink}
-        canRemove={open && can.removeLink}
-        headingRef={linksHeading}
-        onCreate={() => show({ kind: "link", link: null })}
-        onEdit={(link) => show({ kind: "link", link })}
-        onRemove={(link) => show({ kind: "remove-link", link })}
-      />
+        <LinksSection
+          contract={contract}
+          state={{
+            rows: links.data?.data,
+            isPending: links.isPending,
+            error: links.error,
+            onRetry: () => void links.refetch(),
+          }}
+          canRead={can.readLinks}
+          canCreate={open && can.link}
+          canUpdate={open && can.updateLink}
+          canRemove={open && can.removeLink}
+          headingRef={linksHeading}
+          onCreate={() => show({ kind: "link", link: null })}
+          onEdit={(link) => show({ kind: "link", link })}
+          onRemove={(link) => show({ kind: "remove-link", link })}
+        />
       )}
       {can.history ? (
         <TextLink href={historyPath("contract", contract.id)} className="self-start">
@@ -760,7 +760,7 @@ function LoadingContract() {
 }
 
 function ContractLoader({ id }: { id: string }) {
-  const isFarm = useIsFarm();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const contract = useContract(id);
   if (contract.isPending) return <LoadingContract />;
   if (isForbidden(contract.error)) return <ForbiddenState />;

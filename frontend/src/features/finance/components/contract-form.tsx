@@ -31,7 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan, useIsFarm } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
@@ -581,7 +581,7 @@ function useContractSteps({
   const editing = current !== null;
   const canReadProducts = useCan("product:read");
   const canReadHarvests = useCan("harvest:read");
-  const isFarm = useIsFarm();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const values = useWatch({ control: form.control });
   const kind = values.kind ?? null;
   const pricing = values.pricing ?? null;
@@ -1408,7 +1408,7 @@ const LIST_STEP: BreadcrumbStep = { label: "Contratos", href: COMMERCIAL_PATHS.c
 function ContractEdit({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const contract = useContract(id);
-  const isFarm = useIsFarm();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const canUpdate = useCan("contract:update");
 
   if (contract.isPending) {
@@ -1471,7 +1471,7 @@ const prefillParsers = {
 
 function ContractCreate() {
   const [url] = useQueryStates(prefillParsers);
-  const isFarm = useIsFarm();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const [prefill] = useState<Prefill>(() => ({
     kind: isFarm ? "sale" : url.tipo,
     partner: url.parceiro,

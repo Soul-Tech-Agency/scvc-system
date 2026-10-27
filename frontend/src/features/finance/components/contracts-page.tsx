@@ -18,7 +18,7 @@ import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
-import { useCan, useIsFarm } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
@@ -232,7 +232,7 @@ function statusParam(situacao: FilterValues["situacao"]): Pick<ContractListParam
 
 export function useContractActions() {
   const canFix = useCan("fixation:create");
-  const isFarm = useIsFarm();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const canBuy = useCan("purchase:create") && !isFarm;
   const canLink = useCan("contract_link:create") && !isFarm;
   const canUpdate = useCan("contract:update");
@@ -309,7 +309,7 @@ function ContractsList() {
   const canCreate = useCan("contract:create");
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const pagination = usePaginationParams();
-  const isFarm = useIsFarm();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const listFilters = useListFilters(contractFilters);
   const { setFilters, clearFilters } = listFilters;
   const filters = isFarm ? { ...listFilters.filters, tipo: null } : listFilters.filters;
