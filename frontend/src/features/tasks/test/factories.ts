@@ -83,6 +83,7 @@ export function anObservation(overrides: Partial<ObservationData> = {}): Observa
     author: ANA,
     record_of: { kind: "inspection", id: null },
     opened_task: null,
+    attachments: [],
     created_at: "2026-10-17T11:32:00Z",
     ...overrides,
   };

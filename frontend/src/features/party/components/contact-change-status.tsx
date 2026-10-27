@@ -10,12 +10,19 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatContact } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 
-import { hasContact, type ContactChannel } from "../api/contact-changes";
+import { hasContact, hasProvenEmail, type ContactChannel } from "../api/contact-changes";
+import type { ContactChangeMode } from "./contact-change-dialog";
 
 export const POLL_INTERVAL_MS = 1_500;
 export const POLL_TRIES = 10;
 
 const NOUN: Readonly<Record<ContactChannel, string>> = { email: "e-mail", phone: "celular" };
+
+const PROGRESS_VERB: Readonly<Record<ContactChangeMode, string>> = {
+  change: "atualizando",
+  add: "adicionando",
+  confirm: "confirmando",
+};
 
 export const CONTACT_CHANGED_TOAST: Readonly<Record<ContactChannel, string>> = {
   email: "E-mail alterado.",
@@ -28,8 +35,9 @@ const UPDATED_TO: Readonly<Record<ContactChannel, string>> = {
 };
 
 export const EMAIL_ADDED_TOAST = "E-mail adicionado.";
+export const EMAIL_CONFIRMED_TOAST = "E-mail confirmado. Agora você também pode entrar com ele.";
 
-export type ApplyingChange = { destination: string; stalled: boolean; adding: boolean };
+export type ApplyingChange = { destination: string; stalled: boolean; mode: ContactChangeMode };
 
 type ApplyingChanges = Readonly<Record<ContactChannel, ApplyingChange | null>>;
 
@@ -55,38 +63,44 @@ export function useContactChangeProgress() {
   const settle = (channel: ContactChannel, destination: string, stalled: boolean | null) => {
     setApplying((previous) =>
       previous[channel]?.destination === destination
-        ? { ...previous, [channel]: stalled === null ? null : { destination, stalled, adding: previous[channel]?.adding ?? false } }
+        ? { ...previous, [channel]: stalled === null ? null : { destination, stalled, mode: previous[channel]?.mode ?? "change" } }
         : previous,
     );
   };
 
-  const check = async (channel: ContactChannel, destination: string, adding: boolean): Promise<boolean> => {
-    const changed = await hasContact(queryClient, channel, destination);
+  const check = async (channel: ContactChannel, destination: string, mode: ContactChangeMode): Promise<boolean> => {
+    const changed =
+      mode === "confirm" ? await hasProvenEmail(queryClient) : await hasContact(queryClient, channel, destination);
     if (!changed || !alive.current) return changed;
     settle(channel, destination, null);
-    setAnnouncement(adding ? `E-mail adicionado: ${destination}` : `${UPDATED_TO[channel]} ${formatContact(destination)}`);
-    notify.success(adding ? EMAIL_ADDED_TOAST : CONTACT_CHANGED_TOAST[channel]);
+    if (mode === "confirm") {
+      setAnnouncement(EMAIL_CONFIRMED_TOAST);
+      notify.success(EMAIL_CONFIRMED_TOAST);
+    } else {
+      setAnnouncement(mode === "add" ? `E-mail adicionado: ${destination}` : `${UPDATED_TO[channel]} ${formatContact(destination)}`);
+      notify.success(mode === "add" ? EMAIL_ADDED_TOAST : CONTACT_CHANGED_TOAST[channel]);
+    }
     return true;
   };
 
-  const watch = async (channel: ContactChannel, destination: string, adding: boolean) => {
+  const watch = async (channel: ContactChannel, destination: string, mode: ContactChangeMode) => {
     for (let attempt = 0; attempt < POLL_TRIES; attempt += 1) {
       await wait(POLL_INTERVAL_MS);
       if (!alive.current) return;
-      if (await check(channel, destination, adding)) return;
+      if (await check(channel, destination, mode)) return;
     }
     if (alive.current) settle(channel, destination, true);
   };
 
-  const start = (channel: ContactChannel, destination: string, adding = false) => {
+  const start = (channel: ContactChannel, destination: string, mode: ContactChangeMode = "change") => {
     setAnnouncement("");
-    setApplying((previous) => ({ ...previous, [channel]: { destination, stalled: false, adding } }));
-    void watch(channel, destination, adding);
+    setApplying((previous) => ({ ...previous, [channel]: { destination, stalled: false, mode } }));
+    void watch(channel, destination, mode);
   };
 
   const retry = (channel: ContactChannel) => {
     const change = applying[channel];
-    if (change) void check(channel, change.destination, change.adding);
+    if (change) void check(channel, change.destination, change.mode);
   };
 
   return { applying, announcement, start, retry };
@@ -112,12 +126,34 @@ export function ContactChangeStatus({
     return (
       <Alert variant="info" role="status">
         <Spinner aria-hidden="true" role={undefined} aria-label={undefined} />
-        <AlertDescription>{`Código confirmado. Estamos ${change.adding ? "adicionando" : "atualizando"} seu ${noun}.`}</AlertDescription>
+        <AlertDescription>{`Código confirmado. Estamos ${PROGRESS_VERB[change.mode]} seu ${noun}.`}</AlertDescription>
       </Alert>
     );
   }
 
-  if (change.adding || current === null) {
+  if (change.mode === "confirm") {
+    return (
+      <Alert variant="warning" role="status">
+        <TriangleAlert aria-hidden="true" />
+        <AlertTitle>Seu e-mail ainda não foi confirmado</AlertTitle>
+        <AlertDescription className="flex flex-col items-start gap-3">
+          <p>
+            Confirmamos o código, mas o e-mail continua sem confirmação. Pode ser só uma demora. Se não mudar, você pode ter pedido outra troca de e-mail depois desta: peça a confirmação de novo.
+          </p>
+          <span className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRetry}>
+              Atualizar
+            </Button>
+            <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRestart}>
+              Confirmar e-mail
+            </Button>
+          </span>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  if (change.mode === "add" || current === null) {
     return (
       <Alert variant="warning" role="status">
         <TriangleAlert aria-hidden="true" />

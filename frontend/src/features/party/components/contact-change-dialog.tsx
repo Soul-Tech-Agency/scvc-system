@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Info } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useForm, useFormState } from "react-hook-form";
 
 import {
@@ -100,6 +100,17 @@ export const ADD_EMAIL_TEXTS: ChannelTexts = {
   sentToNewContact: "Enviamos um código de 6 dígitos para o e-mail. O código vale por 10 minutos.",
 };
 
+export const CONFIRM_EMAIL_TEXTS: ChannelTexts = {
+  ...ADD_EMAIL_TEXTS,
+  title: "Confirmar e-mail",
+};
+
+export function confirmEmailDescription(email: string): string {
+  return `Enviaremos um código de 6 dígitos para ${email}. Até você confirmar, entre pelo WhatsApp.`;
+}
+
+export type ContactChangeMode = "change" | "add" | "confirm";
+
 export const SESSIONS_NOTICE =
   "Ao confirmar, você sai dos outros aparelhos em que está conectado. Neste você continua.";
 export const HAVE_CODE_LABEL = "Já tenho um código";
@@ -116,6 +127,15 @@ const REQUEST_ERRORS: ApiErrorOptions<ContactRequestInput> = {
     contact_in_use: "contact",
     ...CODE_STEP_ALERTS,
   },
+};
+
+const CONFIRM_CURRENT_ERRORS: ApiErrorOptions<ContactRequestInput> = {
+  codes: {
+    contact_unchanged: "alert",
+    contact_in_use: "alert",
+    ...CODE_STEP_ALERTS,
+  },
+  fallback: "alert",
 };
 
 const CONFIRM_ERRORS: ApiErrorOptions<ContactConfirmInput> = {
@@ -164,6 +184,7 @@ function contactInputRender(channel: ContactChannel) {
 export type ContactChangeDialogProps = {
   channel: ContactChannel;
   current: string | null;
+  mode?: ContactChangeMode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirmed: (destination: string) => void;
@@ -172,11 +193,17 @@ export type ContactChangeDialogProps = {
 function ContactChangeFlow({
   channel,
   current,
+  mode: changeMode = current === null ? "add" : "change",
   open,
   onOpenChange,
   onConfirmed,
 }: ContactChangeDialogProps) {
-  const texts = current === null ? ADD_EMAIL_TEXTS : CONTACT_CHANGE_TEXTS[channel];
+  const confirmingCurrent = changeMode === "confirm" && current !== null;
+  const texts = confirmingCurrent
+    ? CONFIRM_EMAIL_TEXTS
+    : current === null
+      ? ADD_EMAIL_TEXTS
+      : CONTACT_CHANGE_TEXTS[channel];
   const requestFormId = useId();
   const confirmFormId = useId();
   const request = useRequestContactChange();
@@ -190,11 +217,16 @@ function ContactChangeFlow({
   const [corrected, setCorrected] = useState(false);
   const [requestedFor, setRequestedFor] = useState("");
   const withContact = mode === "has-code";
+  const [requestButton, setRequestButton] = useState<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    requestButton?.focus();
+  }, [requestButton]);
 
   const requestForm = useForm<ContactRequestInput, unknown, ContactRequestValues>({
-    resolver: zodResolver(contactRequestSchema(channel, current)),
+    resolver: zodResolver(contactRequestSchema(channel, confirmingCurrent ? null : current)),
     mode: "onTouched",
-    defaultValues: { contact: "" },
+    defaultValues: { contact: confirmingCurrent ? current : "" },
   });
   const confirmForm = useForm<ContactConfirmInput, unknown, ContactConfirmValues>({
     resolver: zodResolver(contactConfirmSchema(channel, current, withContact)),
@@ -224,7 +256,8 @@ function ContactChangeFlow({
 
   const enterExistingCode = () => {
     confirmForm.reset({ contact: requestForm.getValues("contact"), code: "" });
-    setMode("has-code");
+    if (confirmingCurrent) setDestination(current);
+    setMode(confirmingCurrent ? "requested" : "has-code");
     setRequestedAt(null);
     setResent(false);
     setWrongAttempts(0);
@@ -288,11 +321,11 @@ function ContactChangeFlow({
       id={requestFormId}
       form={requestForm}
       onSubmit={onRequest}
-      apiErrors={REQUEST_ERRORS}
+      apiErrors={confirmingCurrent ? CONFIRM_CURRENT_ERRORS : REQUEST_ERRORS}
       warnOnLeave={false}
       className="gap-4"
     >
-      {current === null ? null : (
+      {current === null || confirmingCurrent ? null : (
         <LabeledValueList>
           <LabeledValue
             label={texts.currentLabel}
@@ -300,14 +333,16 @@ function ContactChangeFlow({
           />
         </LabeledValueList>
       )}
-      <FormField
-        control={requestForm.control}
-        name="contact"
-        label={texts.fieldLabel}
-        description={texts.helper}
-        note={corrected ? PREVIOUS_CODE_VOID : undefined}
-        render={contactInputRender(channel)}
-      />
+      {confirmingCurrent ? null : (
+        <FormField
+          control={requestForm.control}
+          name="contact"
+          label={texts.fieldLabel}
+          description={texts.helper}
+          note={corrected ? PREVIOUS_CODE_VOID : undefined}
+          render={contactInputRender(channel)}
+        />
+      )}
       <Alert variant="info" role="note">
         <Info aria-hidden="true" />
         <AlertDescription>{SESSIONS_NOTICE}</AlertDescription>
@@ -351,7 +386,7 @@ function ContactChangeFlow({
           onResend={() => void resend()}
           pending={request.isPending}
         />
-        {withContact ? null : (
+        {withContact || confirmingCurrent ? null : (
           <Button type="button" variant="link" className={LINK_CLASSES} onClick={correct}>
             {texts.correct}
           </Button>
@@ -371,7 +406,9 @@ function ContactChangeFlow({
       title={step === 1 ? texts.title : texts.confirmTitle}
       description={
         step === 1
-          ? texts.description
+          ? confirmingCurrent
+            ? confirmEmailDescription(current)
+            : texts.description
           : withContact
             ? texts.sentToNewContact
             : texts.sentTo(formatContact(destination))
@@ -393,6 +430,7 @@ function ContactChangeFlow({
               form={requestFormId}
               pending={requesting}
               pendingLabel="Pedindo código…"
+              ref={confirmingCurrent ? setRequestButton : undefined}
               className="max-sm:h-11"
             >
               Receber código
@@ -426,5 +464,5 @@ export function ContactChangeDialog(props: ContactChangeDialogProps) {
     if (props.open) setRound((count) => count + 1);
   }
 
-  return <ContactChangeFlow key={`${props.channel}-${round}`} {...props} />;
+  return <ContactChangeFlow key={`${props.channel}-${props.mode ?? ""}-${round}`} {...props} />;
 }

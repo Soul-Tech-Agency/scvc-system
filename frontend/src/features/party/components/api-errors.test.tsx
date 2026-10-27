@@ -73,7 +73,6 @@ describe("a failure of the API on the screens of the first half", () => {
     const login: PublicFlow = {
       contact: "+5514999991111",
       purpose: "login",
-      alternate: null,
       codeRequestedAt: 0,
     };
 

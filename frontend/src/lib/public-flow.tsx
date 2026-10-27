@@ -7,7 +7,6 @@ export type FlowPurpose = "sign_up" | "login";
 export type PublicFlow = {
   contact: string;
   purpose: FlowPurpose;
-  alternate: string | null;
   codeRequestedAt: number;
 };
 

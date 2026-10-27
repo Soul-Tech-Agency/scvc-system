@@ -23,7 +23,7 @@ function Harness({ productId = SOY_ID }: { productId?: string | null }) {
   return <BoardPriceDialog open={open} onOpenChange={setOpen} productId={productId} />;
 }
 
-function setup(post?: Parameters<typeof http.post>[1]) {
+function setup(post?: Parameters<typeof http.post<"/board-prices">>[1]) {
   serveProducts([aProduct({ id: SOY_ID })]);
   serveBoardPrices(() => [aBoardPrice({ effective_at: new Date(Date.now() - 3_600_000).toISOString() })]);
   const bodies: unknown[] = [];

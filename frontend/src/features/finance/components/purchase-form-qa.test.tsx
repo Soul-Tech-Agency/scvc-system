@@ -66,7 +66,7 @@ type Options = {
   balances?: ReturnType<typeof aStockBalance>[];
   boardPrices?: (query: URLSearchParams) => ReturnType<typeof aBoardPrice>[];
   contracts?: ReturnType<typeof aContract>[];
-  post?: Parameters<typeof http.post>[1];
+  post?: Parameters<typeof http.post<"/purchases">>[1];
 };
 
 function setup({ balances, boardPrices, contracts = [], post }: Options = {}) {

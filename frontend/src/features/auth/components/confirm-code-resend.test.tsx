@@ -20,7 +20,6 @@ const MANY_WRONG = "Depois de 5 erros o código deixa de valer. Peça um novo c�
 const login: PublicFlow = {
   contact: "+5514999991111",
   purpose: "login",
-  alternate: null,
   codeRequestedAt: 0,
 };
 

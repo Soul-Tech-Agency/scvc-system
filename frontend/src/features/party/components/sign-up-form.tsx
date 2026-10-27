@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { AuthCard } from "@/components/shared/auth-card";
@@ -12,9 +12,11 @@ import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { FieldErrorMessage } from "@/components/shared/form-field";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup } from "@/components/ui/radio-group";
+import { isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatContact } from "@/lib/formatters";
 import { emailSchema, phoneSchema } from "@/lib/form-schemas";
@@ -27,7 +29,7 @@ import { useRegisterUser } from "../api/users";
 import { signUpSchema, type SignUpInput, type SignUpValues } from "../schemas/sign-up-schema";
 import { RadioChoice } from "./radio-choice";
 
-const DUPLICATE_CODES = ["email_in_use", "phone_in_use", "document_in_use"];
+const DUPLICATE_CODES = ["email_in_use", "phone_in_use"];
 
 const API_ERRORS: ApiErrorOptions<SignUpInput> = {
   codes: {
@@ -35,7 +37,6 @@ const API_ERRORS: ApiErrorOptions<SignUpInput> = {
     phone_in_use: "phone",
     document_in_use: "document",
     too_many_requests: "alert",
-    too_many_sign_ups: "alert",
     network: "alert",
   },
 };
@@ -68,6 +69,7 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
   });
   const [email, phone] = useWatch({ control: form.control, name: ["email", "phone"] });
   const [announcement, setAnnouncement] = useState("");
+  const channelErrorId = useId();
   const hasEmail = email.trim() !== "";
   const signInHref = withReturnPath(SIGN_IN_PATH, returnPath);
 
@@ -78,20 +80,26 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
         <Link href={signInHref} className="font-medium text-primary underline underline-offset-4">
           Entrar
         </Link>{" "}
-        para receber um novo código.
+        com o contato pelo qual escolheu receber o código.
       </>
     ) : null;
 
   const onSubmit = async (values: SignUpValues) => {
     const { email: typedEmail, ...rest } = values;
     const byWhatsApp = typedEmail === null || values.confirmation_channel === "whatsapp";
-    await register.mutateAsync(
-      typedEmail === null ? { ...rest, confirmation_channel: "whatsapp" } : { ...rest, email: typedEmail },
-    );
+    try {
+      await register.mutateAsync(
+        typedEmail === null ? { ...rest, confirmation_channel: "whatsapp" } : { ...rest, email: typedEmail },
+      );
+    } catch (error) {
+      if (isApiError(error) && error.code === "invalid" && error.field === "confirmation_channel") {
+        form.setValue("confirmation_channel", "whatsapp");
+      }
+      throw error;
+    }
     setFlow({
       contact: byWhatsApp || typedEmail === null ? values.phone : typedEmail,
       purpose: "sign_up",
-      alternate: typedEmail === null ? null : byWhatsApp ? typedEmail : values.phone,
       codeRequestedAt: Date.now(),
     });
     router.push(withReturnPath(CONFIRM_PATH, returnPath));
@@ -124,7 +132,6 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
           name="document"
           label="CPF ou CNPJ"
           description="Pessoa física usa CPF; pessoa jurídica usa CNPJ."
-          errorHint={duplicateHint}
           render={({ field, controlProps }) => (
             <DocumentInput {...controlProps} {...field} className="h-11" />
           )}
@@ -172,18 +179,35 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
         <Controller
           control={form.control}
           name="confirmation_channel"
-          render={({ field }) => hasEmail ? (
-            <FieldSet className="gap-0">
+          render={({ field, fieldState }) => hasEmail ? (
+            <FieldSet className="gap-0" data-invalid={fieldState.invalid || undefined}>
               <FieldLegend variant="label">Receber o código por</FieldLegend>
               <RadioGroup
+                ref={field.ref}
                 name={field.name}
                 value={field.value}
                 onValueChange={field.onChange}
+                aria-describedby={fieldState.error ? channelErrorId : undefined}
                 className="grid gap-2 sm:grid-cols-2"
               >
-                <RadioChoice value="whatsapp" label="WhatsApp" description={sendTo(validPhone, phone)} />
-                <RadioChoice value="email" label="E-mail" description={sendTo(validEmail, email)} />
+                <RadioChoice
+                  value="whatsapp"
+                  label="WhatsApp"
+                  description={sendTo(validPhone, phone)}
+                  invalid={fieldState.invalid}
+                />
+                <RadioChoice
+                  value="email"
+                  label="E-mail"
+                  description={sendTo(validEmail, email)}
+                  invalid={fieldState.invalid}
+                />
               </RadioGroup>
+              {fieldState.error?.message ? (
+                <div className="mt-2">
+                  <FieldErrorMessage id={channelErrorId} message={fieldState.error.message} />
+                </div>
+              ) : null}
             </FieldSet>
           ) : <></>}
         />

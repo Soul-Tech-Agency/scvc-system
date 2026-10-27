@@ -104,7 +104,6 @@ describe("SignInForm", () => {
     expect(flowOf(screen.getByTestId("flow"))).toEqual({
       contact: "+5514999991111",
       purpose: "login",
-      alternate: null,
       codeRequestedAt: 0,
     });
   });

@@ -19,6 +19,7 @@ export function aUser(overrides: Partial<UserData> = {}): UserData {
     id: "01960000-0000-7000-8000-000000000001",
     name: "Luan Vinicius Dias",
     email: "luan@fazenda.com.br",
+    email_proven: true,
     phone: "+5514999991111",
     document: "52998224725",
     confirmed_at: "2026-10-10T11:00:00Z",
@@ -42,6 +43,7 @@ export function aCompany(overrides: Partial<CompanyData> = {}): CompanyData {
     created_at: "2026-10-10T11:00:00Z",
     deleted_at: null,
     purge: null,
+    assistant_enabled: false,
     ...overrides,
   };
 }
@@ -95,6 +97,7 @@ export function aHarvest(overrides: Partial<HarvestData> = {}): HarvestData {
     crop: "soybean",
     starts_on: "2025-09-01",
     ends_on: "2026-04-30",
+    season: null,
     created_at: "2026-10-10T12:00:00Z",
     deleted_at: null,
     ...overrides,
