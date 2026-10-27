@@ -1485,6 +1485,7 @@ mod tests {
                 due_on: date(due_on),
                 amount,
             }]),
+            planting_id: None,
         };
 
         usecase

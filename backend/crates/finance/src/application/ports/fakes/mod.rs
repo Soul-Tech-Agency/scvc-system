@@ -1,6 +1,7 @@
 pub mod harvest_catalog;
 pub mod member_directory;
 pub mod partner_directory;
+pub mod planting_directory;
 pub mod product_catalog;
 pub mod stock_directory;
 pub mod ticket_directory;

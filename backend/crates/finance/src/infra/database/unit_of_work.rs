@@ -291,8 +291,8 @@ async fn write_transaction(
             sqlx::query(
                 "INSERT INTO finance.transactions
                    (id, company_id, account_id, direction, amount, occurred_on, description,
-                    origin, origin_id, category_id, created_at, deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    origin, origin_id, category_id, created_at, deleted_at, planting_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             )
             .bind(transaction.id())
             .bind(transaction.company_id())
@@ -306,6 +306,7 @@ async fn write_transaction(
             .bind(transaction.origin().category_id())
             .bind(transaction.created_at())
             .bind(transaction.deleted_at())
+            .bind(transaction.planting_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -373,8 +374,8 @@ async fn write_title(
             sqlx::query(
                 "INSERT INTO finance.titles
                    (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
-                    version, created_at, deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                    version, created_at, deleted_at, planting_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
             )
             .bind(title.id())
             .bind(title.company_id())
@@ -387,6 +388,7 @@ async fn write_title(
             .bind(title.version())
             .bind(title.created_at())
             .bind(title.deleted_at())
+            .bind(title.planting_id())
             .execute(&mut *conn)
             .await?;
             insert_installments(conn, title).await
@@ -407,7 +409,7 @@ async fn write_title(
             let updated = sqlx::query(
                 "UPDATE finance.titles
                  SET description = $4, category_id = $5, partner_id = $6, deleted_at = $7,
-                     version = version + 1
+                     planting_id = $8, version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(title.id())
@@ -417,6 +419,7 @@ async fn write_title(
             .bind(title.category_id())
             .bind(title.partner_id())
             .bind(title.deleted_at())
+            .bind(title.planting_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1019,7 +1022,7 @@ async fn apply_months(
         let delta: i64 = of_month.iter().map(|change| change.delta).sum();
         let rows = sqlx::query_as::<_, TitleRow>(
             "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                    t.origin, t.origin_id, t.version, t.created_at, t.deleted_at
+                    t.origin, t.origin_id, t.planting_id, t.version, t.created_at, t.deleted_at
              FROM finance.titles t
              WHERE t.company_id = $1 AND t.origin = 'monthly_withholding' AND t.origin_id = $2
                AND t.deleted_at IS NULL

@@ -17,7 +17,7 @@ use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKin
 macro_rules! select_titles {
     () => {
         "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id, t.origin,
-                t.origin_id, t.version, t.created_at, t.deleted_at
+                t.origin_id, t.planting_id, t.version, t.created_at, t.deleted_at
          FROM finance.titles t"
     };
 }
@@ -40,6 +40,7 @@ macro_rules! filtered_titles {
              AND ($4::uuid IS NULL OR t.category_id = $4)
              AND ($5::text IS NULL OR t.origin = $5)
              AND ($6::uuid IS NULL OR t.origin_id = $6)
+             AND ($11::uuid IS NULL OR t.planting_id = $11)
            GROUP BY t.id
          ), filtered AS (
            SELECT * FROM summary
@@ -62,6 +63,7 @@ pub(super) struct TitleRow {
     category_id: Uuid,
     origin: String,
     origin_id: Option<Uuid>,
+    planting_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -112,6 +114,7 @@ pub(super) async fn assemble(
                     row.origin_id,
                 )
                 .map_err(corrupt)?,
+                planting_id: row.planting_id,
                 installments: installments.remove(&row.id).unwrap_or_default(),
                 version: row.version,
                 created_at: row.created_at,
@@ -217,10 +220,10 @@ impl TitleRepository for PgTitleRepository {
         let rows = sqlx::query_as::<_, TitleRow>(concat!(
             filtered_titles!(),
             " SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                     t.origin, t.origin_id, t.version, t.created_at, t.deleted_at
+                     t.origin, t.origin_id, t.planting_id, t.version, t.created_at, t.deleted_at
               FROM filtered f JOIN finance.titles t ON t.id = f.id
               ORDER BY f.next_due_on ASC NULLS LAST, t.created_at DESC, t.id DESC
-              LIMIT $11 OFFSET $12"
+              LIMIT $12 OFFSET $13"
         ))
         .bind(company_id)
         .bind(kind)
@@ -232,6 +235,7 @@ impl TitleRepository for PgTitleRepository {
         .bind(filter.due.to())
         .bind(today)
         .bind(status)
+        .bind(filter.planting_id)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&mut *conn)
@@ -252,6 +256,7 @@ impl TitleRepository for PgTitleRepository {
         .bind(filter.due.to())
         .bind(today)
         .bind(status)
+        .bind(filter.planting_id)
         .fetch_one(&mut *conn)
         .await?;
         let items = assemble(&mut conn, rows).await?;

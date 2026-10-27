@@ -12,6 +12,7 @@ use sqlx::PgPool;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
@@ -28,6 +29,7 @@ use harvest_surplus_rejected::HarvestSurplusRejectedSubscriber;
 use movement_registered::MovementRegisteredSubscriber;
 use purchase_rejected::PurchaseRejectedSubscriber;
 
+#[allow(clippy::too_many_arguments)]
 pub fn subscribers(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
@@ -36,6 +38,7 @@ pub fn subscribers(
     tickets: Arc<dyn TicketDirectory>,
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let repositories = repositories(&pool);
     let ports = Ports {
@@ -45,6 +48,7 @@ pub fn subscribers(
         tickets,
         stock,
         members,
+        plantings,
     };
 
     vec![
@@ -75,6 +79,7 @@ mod tests {
     use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
     use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
     use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
@@ -89,6 +94,7 @@ mod tests {
             Arc::new(FakeTicketDirectory::default()),
             Arc::new(FakeStockDirectory::default()),
             Arc::new(FakeMemberDirectory::default()),
+            Arc::new(FakePlantingDirectory::default()),
         )
     }
 

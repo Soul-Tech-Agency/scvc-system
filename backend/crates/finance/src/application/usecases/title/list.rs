@@ -20,6 +20,7 @@ pub struct ListTitlesRequest {
     pub to: Option<NaiveDate>,
     pub origin: Option<String>,
     pub origin_id: Option<Uuid>,
+    pub planting_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +64,7 @@ impl ListTitlesUseCase {
             due: DatePeriod::new(request.from, request.to)?,
             origin: parse(request.origin.as_deref())?,
             origin_id: request.origin_id,
+            planting_id: request.planting_id,
         };
 
         let titles = self
@@ -112,6 +114,7 @@ mod tests {
             to: None,
             origin: None,
             origin_id: None,
+            planting_id: None,
         }
     }
 
@@ -224,5 +227,32 @@ mod tests {
             usecase.handle(&kit.member(&[]), request()).await,
             Err(UseCaseError::Forbidden("title:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn filters_by_planting() {
+        let kit = Kit::new();
+        let planting = kit.planting("Talhão A", false);
+        let mut named = seed(&kit, TitleKind::Payable, "2999-01-10", 1_000, 0);
+        named.plant(Some(planting)).unwrap();
+        kit.store_title(&named);
+        seed(&kit, TitleKind::Payable, "2999-01-10", 2_000, 0);
+
+        let response = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ListTitlesRequest {
+                    planting_id: Some(planting),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data, std::slice::from_ref(&named));
+        assert_eq!(
+            response.labels.planting(planting).as_deref(),
+            Some("Talhão A · Soja 2025/26")
+        );
     }
 }

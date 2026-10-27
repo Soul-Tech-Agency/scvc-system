@@ -17,6 +17,7 @@ pub struct ListTransactionsRequest {
     pub to: Option<NaiveDate>,
     pub direction: Option<String>,
     pub category_id: Option<Uuid>,
+    pub planting_id: Option<Uuid>,
 }
 
 pub struct ListTransactionsResponse {
@@ -50,6 +51,7 @@ impl ListTransactionsUseCase {
             period: DatePeriod::new(request.from, request.to)?,
             direction: parse(request.direction.as_deref())?,
             category_id: request.category_id,
+            planting_id: request.planting_id,
         };
 
         let entries = self
@@ -90,6 +92,7 @@ mod tests {
             to: None,
             direction: None,
             category_id: None,
+            planting_id: None,
         }
     }
 
@@ -164,5 +167,43 @@ mod tests {
             usecase.handle(&kit.member(&[]), request()).await,
             Err(UseCaseError::Forbidden("transaction:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn filters_by_planting() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 1_000);
+        let planting = kit.planting("Talhão A", false);
+        let mut named = kit.manual_transaction(&account, CashDirection::Out, 300, "2026-03-10");
+        named.plant(Some(planting)).unwrap();
+        kit.store.seed(|state| {
+            state
+                .transactions
+                .retain(|stored| stored.id() != named.id());
+            state.transactions.push(named.clone());
+        });
+        kit.manual_transaction(&account, CashDirection::Out, 200, "2026-03-11");
+
+        let response = ListTransactionsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ListTransactionsRequest {
+                    planting_id: Some(planting),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        let ids: Vec<Uuid> = response
+            .data
+            .iter()
+            .map(|entry| entry.transaction.id())
+            .collect();
+        assert_eq!(ids, [named.id()]);
+        assert_eq!(
+            response.labels.planting(planting).as_deref(),
+            Some("Talhão A · Soja 2025/26")
+        );
     }
 }

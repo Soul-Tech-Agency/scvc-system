@@ -91,6 +91,7 @@ pub struct Title {
     description: String,
     category_id: Uuid,
     origin: TitleOrigin,
+    planting_id: Option<Uuid>,
     installments: Vec<Installment>,
     version: i64,
     created_at: DateTime<Utc>,
@@ -115,6 +116,7 @@ pub struct TitleRecord {
     pub description: String,
     pub category_id: Uuid,
     pub origin: TitleOrigin,
+    pub planting_id: Option<Uuid>,
     pub installments: Vec<Installment>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
@@ -161,6 +163,13 @@ pub fn title_has_settlements() -> DomainError {
     }
 }
 
+pub fn planting_not_allowed() -> DomainError {
+    DomainError::Invalid {
+        field: "planting_id",
+        message: "Só contas a pagar e saídas lançadas à mão podem ser de um talhão.".to_string(),
+    }
+}
+
 impl Title {
     pub fn new(draft: TitleDraft<'_>) -> Result<Self, DomainError> {
         Ok(Self {
@@ -171,6 +180,7 @@ impl Title {
             description: DESCRIPTION.required(draft.description)?,
             category_id: draft.category_id,
             origin: draft.origin,
+            planting_id: None,
             installments: number(draft.installments)?,
             version: 0,
             created_at: Utc::now(),
@@ -190,6 +200,7 @@ impl Title {
             description: DESCRIPTION.required(&record.description)?,
             category_id: record.category_id,
             origin: record.origin,
+            planting_id: record.planting_id,
             installments: record.installments,
             version: record.version,
             created_at: record.created_at,
@@ -223,6 +234,18 @@ impl Title {
 
     pub fn origin(&self) -> TitleOrigin {
         self.origin
+    }
+
+    pub fn planting_id(&self) -> Option<Uuid> {
+        self.planting_id
+    }
+
+    pub fn plant(&mut self, planting_id: Option<Uuid>) -> Result<(), DomainError> {
+        if planting_id.is_some() && (self.kind != TitleKind::Payable || self.is_generated()) {
+            return Err(planting_not_allowed());
+        }
+        self.planting_id = planting_id;
+        Ok(())
     }
 
     pub fn installments(&self) -> &[Installment] {
@@ -773,5 +796,41 @@ mod tests {
         receivable.shrink(300).unwrap();
         assert_eq!(receivable.amount(), 1_200);
         assert!(!receivable.can_shrink(1_200));
+    }
+
+    #[test]
+    fn only_a_manual_payable_takes_a_planting_and_any_title_clears_it() {
+        let planting = Some(Uuid::now_v7());
+        let mut manual = title(TitleOrigin::Manual, vec![installment("2026-04-10", 100)]);
+        manual.plant(planting).unwrap();
+        assert_eq!(manual.planting_id(), planting);
+        manual.plant(None).unwrap();
+        assert_eq!(manual.planting_id(), None);
+
+        let mut generated = title(
+            TitleOrigin::Purchase(Uuid::now_v7()),
+            vec![installment("2026-04-10", 100)],
+        );
+        let mut receivable = Title::new(TitleDraft {
+            company_id: Uuid::now_v7(),
+            kind: TitleKind::Receivable,
+            partner_id: Uuid::now_v7(),
+            description: "Venda",
+            category_id: Uuid::now_v7(),
+            origin: TitleOrigin::Manual,
+            installments: vec![installment("2026-04-10", 100)],
+        })
+        .unwrap();
+        for title in [&mut generated, &mut receivable] {
+            assert!(matches!(
+                title.plant(planting),
+                Err(DomainError::Invalid {
+                    field: "planting_id",
+                    ..
+                })
+            ));
+            assert_eq!(title.planting_id(), None);
+            title.plant(None).unwrap();
+        }
     }
 }

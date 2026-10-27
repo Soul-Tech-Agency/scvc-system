@@ -37,6 +37,7 @@ pub struct RegisterTransactionBody {
     #[schema(example = "Conta de luz de março")]
     description: String,
     category_id: Uuid,
+    planting_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -66,6 +67,10 @@ pub struct TransactionData {
     counterpart_account_name: Option<String>,
     #[schema(required = true, example = 68_000)]
     balance_after: Option<i64>,
+    #[schema(required = true)]
+    planting_id: Option<Uuid>,
+    #[schema(required = true, example = "Talhão A · Soja 2025/26")]
+    planting_name: Option<String>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -89,6 +94,8 @@ impl TransactionData {
             counterpart_account_id: None,
             counterpart_account_name: None,
             balance_after: None,
+            planting_id: transaction.planting_id(),
+            planting_name: None,
             created_at: transaction.created_at(),
             deleted_at: transaction.deleted_at(),
         }
@@ -111,6 +118,10 @@ impl TransactionData {
                 .and_then(|id| labels.account(id))
                 .map(str::to_string),
             balance_after: Some(entry.balance_after),
+            planting_name: entry
+                .transaction
+                .planting_id()
+                .and_then(|id| labels.planting(id)),
             ..Self::base(&entry.transaction)
         }
     }
@@ -156,6 +167,7 @@ pub struct TransactionListQuery {
     #[param(example = "out")]
     direction: Option<String>,
     category_id: Option<Uuid>,
+    planting_id: Option<Uuid>,
 }
 
 #[utoipa::path(
@@ -170,9 +182,9 @@ pub struct TransactionListQuery {
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `transaction:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The account or the category doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "The account, the category, or the plantio (`planting_id`) doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The account or the category was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "An income category on an `out`, or an expense one on an `in` (`category_kind_mismatch`), a date before the account's opening, or invalid data (`invalid`, with `field`), such as a plantio on an `in` (`planting_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -192,6 +204,7 @@ pub async fn register(
                     occurred_on: body.occurred_on,
                     description: body.description,
                     category_id: body.category_id,
+                    planting_id: body.planting_id,
                 },
             )
             .await?;
@@ -236,6 +249,7 @@ pub async fn list(
                     to: query.to,
                     direction: query.direction,
                     category_id: query.category_id,
+                    planting_id: query.planting_id,
                 },
             )
             .await?;

@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
 use crate::application::queries::operation::OperationKind;
+use crate::application::queries::planting::PlantingExpense;
 use crate::application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
 };
@@ -239,6 +240,52 @@ pub async fn find_category_expenses(
             category_id,
             amount,
         })
+        .collect())
+}
+
+type PlantingExpenseRow = (Uuid, String, Uuid, String, Option<String>, NaiveDate, i64);
+
+pub async fn find_planting_expenses(
+    pool: &PgPool,
+    company_id: Uuid,
+    planting_ids: &[Uuid],
+) -> Result<Vec<PlantingExpense>, RepositoryError> {
+    if planting_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<PlantingExpenseRow> = sqlx::query_as(
+        "SELECT t.planting_id, 'title', t.id, t.description, c.name,
+                MIN(i.due_on), SUM(i.amount)::bigint
+         FROM finance.titles t
+         JOIN finance.installments i ON i.title_id = t.id
+         LEFT JOIN finance.categories c ON c.id = t.category_id
+         WHERE t.company_id = $1 AND t.planting_id = ANY($2) AND t.deleted_at IS NULL
+         GROUP BY t.planting_id, t.id, c.name
+         UNION ALL
+         SELECT x.planting_id, 'transaction', x.id, x.description, c.name, x.occurred_on, x.amount
+         FROM finance.transactions x
+         LEFT JOIN finance.categories c ON c.id = x.category_id
+         WHERE x.company_id = $1 AND x.planting_id = ANY($2) AND x.deleted_at IS NULL
+           AND x.origin = 'manual'
+         ORDER BY 6, 3",
+    )
+    .bind(company_id)
+    .bind(planting_ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(planting_id, kind, id, description, category_name, date, amount)| PlantingExpense {
+                planting_id,
+                kind,
+                id,
+                description,
+                category_name,
+                date,
+                amount,
+            },
+        )
         .collect())
 }
 
