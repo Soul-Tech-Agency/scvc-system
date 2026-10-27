@@ -7,7 +7,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Follow-up: per-key rate limit on POST /tickets (security SEC-1, low) | — | idea | — | — | backlog row via PO |
 | Follow-up: integration key permission text 'criar e atualizar tickets pelo reenvio' (SEC-2) | — | idea | — | — | PO/designer |
 | Follow-up: party query for names of members who left (tasks label) | — | idea | — | — | backend-dev party after #46 |
-| Fiscal frontend: 2 failing tests (invoice-page-states pre-existing; issue-flow flaky under load) | — | not started | — | — | frontend-dev fiscal |
 | Follow-up: no CatchPanic layer in app (a panic drops the connection with no answer) | — | idea | — | — | backend Integration + security |
 | #39 fields/talhões (backend, slice 1) | — | reviewed (QA + security approved; L2 fixed b600923, QA approved) | `build/farming` @ f19332b | merge waits for the user's approval of a constraint drop | backend QA, security; slice 2 needs shared_kernel events |
 | Shared kernel: farming application events (FieldApplicationStock*) for #39 slice 2 | — | not started | — | — | backend Integration |
@@ -21,7 +20,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Follow-up: title page origin notice for employee payments (title.md) | — | idea | — | — | frontend finance |
 | Design docs: receiving-capacity.md 'risk ended' text; purchase-requests.md direct link vs the redirect to /pedidos; settings description on a farm; procurement purchase-requests.md status is comma-separated; settings.md 50 sócios and the farm description; drying shifts.md reading_count; reading-form.md 200 and popper 'Hora' on the phone; staff employee-access-dialog.md time_punch:update | — | not started | — | — | Product Designer |
 | Permission label for receiving_capacity (after Integration E merges) | — | idea | — | Integration E | frontend Integration |
-| Flaky test: weighing ticket-correction-states.test.tsx:638 ('Salvando…') under load | — | idea | — | — | frontend weighing |
 | #35 tasks slice 3 (attachments) carry-over from #33 security: cap the stream at the limit, 61 MB body limit, auth before reading, SHA-256 while streaming | — | idea | — | — | backend tasks slice 3 + security |
 | Shared frontend minor: SectionNav icon color on the non-current tab; OptionCombobox server search | — | idea | — | — | frontend Integration |
 | Permission label harvest_closing 'Fechamento de safra' (finance) | — | idea | — | #32 merge | frontend Integration |
@@ -30,7 +28,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | e2e of every night delivery | — | done: every area passes (real-backend specs not run; procurement approval/quote/choice flows vitest only) | build/first-round | — | — |
 | PO: #46 reopen (24 h expiry + owner retakes CPF by WhatsApp), national holidays in payment terms, sócios names L-2, #39 planting soft delete, money cap R$ 100 bi | Product Owner Safra | in progress | — | — | devs |
 | #45 scale resend by event id | — | waiting for the user | — | can the scale automation send an event_id? | PO spec |
-| Review W4 moisture switch (second click lost; filtered list stale) | — | ready | — | — | frontend weighing |
 | Review #35 attachments M1 (MEDIUM): 16 KB/s floor vs 10 min timeout lets slow 60 MB videos be cut; a dropped upload leaves an open S3 multipart / .partial / object without row (abort-on-drop guard in both puts, consistent floor or timeout, S3 lifecycle rule doc); M2: removal deletes objects before marking removed, a half-done removal fails every company export (mark first, or export skips missing files); L1 purge note; L2 preview message mentions WebP | — | ready | — | terminal slot | backend tasks + Integration (S3/local put) |
 | Review #32 Q1/Q2 for PO: a refused ticket corrected after the closing changes the repost; the sobra enters the stock at cost 0 while finance values it at the price | — | waiting | — | — | Product Owner |
 | Money cap R$ 100 bi on every typed money input | — | ready after review fixes | — | — | backend every module + Integration |
@@ -52,5 +49,9 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #46 slice 3: an e-mail logs in only once proven + M-1 fix (spec f12494b4) | DevOps Engate (merge 9e589dc5 into build/first-round); frontend by Vitral after the MCP screens | backend QA verified + security approved; design 2c8db65c | — | — | party, auth |
 | #39 slice 2: field application stock exits + shared_kernel events + app wiring | Backend Developer Lavra | in progress | `build/fields-stock` | — | farming, inventory, shared_kernel, app |
 | #39 slice 3: planting expenses in finance | integration by Lavra after slice 2 | QA verified (b2cb4b07) | `build/fields-finance` @ b2cb4b07 | — | finance (app adapter as shared change) |
-| Frontend fixes: W4 moisture switch, 2 fiscal tests, weighing flaky test | Frontend Developer Balança | in progress | `build/weighing-fiscal-fe` | — | weighing, fiscal |
 | #57 MCP slice 2 backend: preview + confirmation token, partners and manual titles | Backend Developer Selo | in progress | `build/mcp-slice2` | — | mcp, auth (app/party/finance as shared changes) |
+
+| #39 slices 2+3 backend + integration | QA [Backend] Trilha | implemented | `build/fields-stock` @ 7dc9b1e7 | — | farming, inventory, finance, app |
+| #45 slice 3 resend by event_id + drop old kg columns (approved) | Backend Developer Tara | in progress | `build/scale-event-id` | — | weighing |
+| #46 slices 2+3 frontend | Frontend Developer Vitral | in progress | `build/accounts-email-fe` | — | party, auth |
+| #57 MCP S5 frontend QA + e2e | — | implemented, uncommitted in main checkout; waits for a slot (swap high) | main checkout | — | auth, party, lib |
