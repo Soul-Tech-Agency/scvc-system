@@ -27,16 +27,13 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 | Code review of every night delivery | — | done: every Changes Required item fixed and QA-approved | build/first-round | — | — |
 | e2e of every night delivery | — | done: every area passes (real-backend specs not run; procurement approval/quote/choice flows vitest only) | build/first-round | — | — |
 | PO: #46 reopen (24 h expiry + owner retakes CPF by WhatsApp), national holidays in payment terms, sócios names L-2, #39 planting soft delete, money cap R$ 100 bi | Product Owner Safra | in progress | — | — | devs |
-| Review #35 attachments M1 (MEDIUM): 16 KB/s floor vs 10 min timeout lets slow 60 MB videos be cut; a dropped upload leaves an open S3 multipart / .partial / object without row (abort-on-drop guard in both puts, consistent floor or timeout, S3 lifecycle rule doc); M2: removal deletes objects before marking removed, a half-done removal fails every company export (mark first, or export skips missing files); L1 purge note; L2 preview message mentions WebP | — | ready | — | terminal slot | backend tasks + Integration (S3/local put) |
+| Review #35 attachments M1 (MEDIUM): 16 KB/s floor vs 10 min timeout lets slow 60 MB videos be cut; a dropped upload leaves an open S3 multipart / .partial / object without row (abort-on-drop guard in both puts, consistent floor or timeout, S3 lifecycle rule doc); M2: removal deletes objects before marking removed, a half-done removal fails every company export (mark first, or export skips missing files); L1 purge note; L2 preview message mentions WebP | Backend Developer Forja (after the mcp line) | in progress, with the upload floor per kind | `build/attachments-fix` | — | QA, review, security |
 | Review #32 Q1/Q2 for PO: a refused ticket corrected after the closing changes the repost; the sobra enters the stock at cost 0 while finance values it at the price | — | waiting | — | — | Product Owner |
 | Money cap R$ 100 bi on every typed money input | — | ready after review fixes | — | — | backend every module + Integration |
 | Drop legacy weighing.tickets.final_weight_kg (user approved) | Backend Developer Tara | in progress | `build/drop-final-weight-kg` | — | QA |
 | Frontend text alignment with the updated specs (settings 'Sócio (nome não disponível)', 50 cap, farm description, holidays text, MoneyInput cap, sign-up claim error under the channel, harvest-closing partial names the product with >1) | — | ready after review fixes | — | — | frontend finance/party/procurement |
 | Fiscal: a 422 on a field not rendered on a note with XML (e.g. 'number') shows no message at all | — | idea (QA observation, unverified) | — | — | frontend fiscal |
-| Frontend: tasks media message 'Envie em JPG, PNG ou WEBP.' (src/lib/media.ts:18, media.test.ts:133, screens/tasks/attachments.md:80,112) | — | ready | — | — | frontend Integration |
-| #35 attachments: upload floor per kind (photo 16 KB/s, video 128 KB/s) | — | ready (after the current merge) | — | — | backend tasks |
 | Real-backend e2e specs: no documented way to start the backend for them | — | idea | — | — | SRE/DevOps doc |
-| #57 MCP S5 frontend: consent, connections, owner enablement (+ schema.ts regen) | Frontend Developer Vitral | in progress | main checkout | — | frontend QA, e2e; then tell the user to publish |
 | #57 MCP S10: deploy guide for the user (the user publishes manually) | — | after slice 1 | — | — | DevOps doc |
 | procurement PersonFilter offers only the first 20 names (fetchPersonNames("")); switch to server search once OptionCombobox accepts onSearch | — | idea | — | — | frontend procurement + shared |
 | Docs: audit/CLAUDE.md is ~16 KB, over the 8 KB index limit (split into topic files) | — | idea | — | — | PO |
@@ -61,7 +58,7 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 
 
 
-| Product name 'SCVC Sistemas': frontend APP_NAME + tests/e2e (frontend Integration); MCP resource_name (backend mcp) | frontend Integration + backend mcp | ready (after the current frontend branches merge, to avoid conflicts) | — | — | frontend lib, mcp |
+| Product name 'SCVC Sistemas' (frontend APP_NAME + tests/e2e; MCP resource_name) + tasks media message 'Envie em JPG, PNG ou WEBP.' | Frontend Developer Tear, Backend Developer Forja (mcp line) | in progress | `build/brand-name` | — | QA, review |
 
 | Follow-up: DELETE /settlements on a payment answers account_name null (Labels::default in remove usecase, pre-existing) | backend finance | idea | — | — | finance |
 
@@ -70,9 +67,7 @@ Current state only. Branch `build/first-round` (pushed at 59f0e01 on 2026-10-27)
 
 | Follow-up: move PlantingDialog to components/shared so finance's planting picker offers 'Adicionar plantio' | frontend Integration | idea | — | — | farming, finance |
 
-| PO: close Q-12 in mcp-assistant.md (user kept 'always allow', 2026-10-27) | PO | ready | — | — | docs |
 
-| #60 slice 1 screens (barter on the contract, offset badge) | DevOps Trilho (integrating, wave 2a) | reviewed: QA (vitest level, axe in tests), Code Reviewer and security approved 54c8d79; cbf8d72 adds only whitespace + the QA tests (checked by Maestro, git diff -w) | `build/barter-fe` @ 3ee594f (cbf8d72 + barter.md decisions, docs only) | — | merge after harvest records and money cap |
 | #39 slice 4 backend: harvest records, yields, cost per saca, harvest comparison | Backend Developer Cinzel (100 t cap, cost per saca only harvested plantios), PO Sulco (docs), then QA Joeira, Lupa, Vigia recheck | in progress (ccc8232 approved before the user decisions) | `build/harvest-records` @ ccc8232 | — | delta, recheck, then merge after the Linux baseline |
 
 | Follow-up: planting-dialog.tsx:360 Skeleton <div> inside DialogDescription <p> (invalid nesting warning) | frontend farming | idea | — | — | farming |
