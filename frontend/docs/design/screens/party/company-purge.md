@@ -38,8 +38,8 @@ What the system does after the code (not screens, but the page says it): the req
 | Cerealista Boa Safra · CNPJ 12.345.678/0001-95                   |
 |                                                                  |
 | (!) Apagar é definitivo.                                         |
-|     Depois do prazo, os dados saem do Management. A única cópia  |
-|     fica no arquivo .zip que você vai baixar.                    |
+|     Depois do prazo, os dados saem do SCVC Sistemas. A única     |
+|     cópia fica no arquivo .zip que você vai baixar.              |
 |                                                                  |
 | Como funciona                                                    |
 |  1. Você confirma o pedido com um código que enviamos para você. |

@@ -49,6 +49,6 @@ Content widths: lists fill the width; settings and simple forms `max-w-2xl`; for
 
 ### 2.5 Brand
 
-Working name `Management`, kept in one constant (`lib/brand.ts`, `APP_NAME`). The mark is a 32 px rounded square in `primary` with the app's initial in `primary-foreground` and a 3 px `grain` bar on its left edge. The final logo replaces it without changing sizes (see Q8 in section 14).
+Product name `SCVC Sistemas` (decided by the user, 2026-10-27), kept in one constant (`lib/brand.ts`, `APP_NAME`). The mark is a 32 px rounded square in `primary` with the app's initial in `primary-foreground` and a 3 px `grain` bar on its left edge. The final logo replaces it without changing sizes (see Q8 in section 14).
 
 ---

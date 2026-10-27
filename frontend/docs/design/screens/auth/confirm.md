@@ -34,7 +34,7 @@ flowchart TD
 
 ```
 +--------------------------------+
-|        [M] Management          |
+|        [S] SCVC Sistemas       |
 |  +--------------------------+  |
 |  | Confirme seu cadastro    |  |   or "Digite o código"
 |  | Enviamos um código de 6  |  |

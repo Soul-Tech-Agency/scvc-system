@@ -32,7 +32,7 @@ Read one observation in full: where it was, how serious, what was seen, who reco
 +------------------------------------------------------------------------------+
 ```
 
-`max-w-3xl`. The `h1` is "Observação de {data}" and so is the `<title>` ("Observação de 17/10/2026 · Management"); the text is in the body, so no free text goes into the title of the browser tab. On a phone the data is a stacked `dl`, the gallery a 3-column grid, and the actions are in the menu.
+`max-w-3xl`. The `h1` is "Observação de {data}" and so is the `<title>` ("Observação de 17/10/2026 · SCVC Sistemas"); the text is in the body, so no free text goes into the title of the browser tab. On a phone the data is a stacked `dl`, the gallery a 3-column grid, and the actions are in the menu.
 
 The menu `⋯` ("Mais ações"): Editar (also as the visible `outline` button on desktop), Ver no relatório do dia (owner or `observation:read`; `/tarefas/relatorio?dia={date}`), Ver histórico (owner or `change_record:read`; `/auditoria/alteracoes?entidade=observation&registro={id}`). There is no removal: observations are never deleted.
 

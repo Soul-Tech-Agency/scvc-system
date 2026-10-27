@@ -77,7 +77,7 @@ Phone, 360 px, step 2 of 4:
 
 ```
 +------------------------------+
-| (=)  Management              |  shell header
+| (=)  SCVC Sistemas           |  shell header
 |------------------------------|
 | Registrar compra de insumos  |  h1
 | Etapa 2 de 4    [ X Cancelar]|

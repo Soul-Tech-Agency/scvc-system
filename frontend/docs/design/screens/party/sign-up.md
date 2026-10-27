@@ -16,7 +16,7 @@ One primary action: "Criar conta".
 
 ```
 +--------------------------------+
-|        [M] Management          |
+|        [S] SCVC Sistemas       |
 |  +--------------------------+  |
 |  | Criar conta              |  |
 |  | Preencha seus dados.     |  |

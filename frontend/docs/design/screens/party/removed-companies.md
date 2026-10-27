@@ -14,7 +14,7 @@ One job: list the removed companies the user owns, say where each stands, and ta
 
 ```
 +------------------------------------------------------------------------------+
-| [M] Management                                              (LD) Luan v      |
+| [S] SCVC Sistemas                                           (LD) Luan v      |
 +------------------------------------------------------------------------------+
 | Companhias / Removidas                                                       |
 | Companhias removidas                                                         |

@@ -18,7 +18,7 @@ The shell decides which one to render from `GET /me` and the active company: no 
 +-----------------------------------------------------------------------------+
 | [=] [ Cerealista Boa Safra  Cerealista v ]                     (LD) Luan v   |  header, h-14
 +------------------+----------------------------------------------------------+
-| [M] Management   | (banner slot: company-wide notices; empty when none)     |
+|[S] SCVC Sistemas | (banner slot: company-wide notices; empty when none)     |
 |                  |                                                          |
 | Balança          | Parceiros                         [ + Novo parceiro ]    |
 |   (grain only)   | 134 parceiros                                            |
@@ -148,7 +148,7 @@ The `<title>` of each page is "{Page} · {APP_NAME}". Each page has exactly one 
 ```
 +--------------------------------+
 |                                |
-|          [M] Management        |  brand mark, centered
+|          [S] SCVC Sistemas     |  brand mark, centered
 |                                |
 |  +--------------------------+  |
 |  | Entrar                   |  |  Card, max-w-sm

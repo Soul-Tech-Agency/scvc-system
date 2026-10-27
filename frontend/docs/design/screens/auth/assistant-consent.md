@@ -31,7 +31,7 @@ The login is the normal one (`screens/auth/sign-in.md`), reached with `retorno` 
 ```
 +------------------------------------------+
 |                 [marca]                  |
-|  Conectar o Claude ao Management         |
+|  Conectar o Claude ao SCVC Sistemas      |
 |  Entrou como Ana Souza · Não é você?     |
 |                                          |
 |  Em qual companhia o assistente vai      |
@@ -100,7 +100,7 @@ Claude requests both `read` and `partners_titles`, so today the person sees the 
 
 "Fica de fora" lists what the chosen scope never does: always "Funcionários e ponto", "Chaves de integração, arquivos, contas de pagamento e sessões", "Auditoria", "Ações só do dono"; while "Consultar e cadastrar parceiros e contas" is chosen, the last item "Nunca remove nem faz baixa" is added (it leaves when the person goes back to "Somente consultar").
 
-Heading: "Conectar o {cliente} ao {APP_NAME}". The product name always comes from `APP_NAME` (today "Management"), never a hard-coded brand; the user decides the brand.
+Heading: "Conectar o {cliente} ao {APP_NAME}". The product name always comes from `APP_NAME` ("SCVC Sistemas", decided by the user 2026-10-27), never a hard-coded brand; the user decides the brand.
 
 Data notice (`Alert` `info`, approved by the user on 2026-10-27, exact text): "O que o assistente lê é enviado ao provedor de IA que você usa com o Claude, incluindo dados pessoais de parceiros. Funcionários e ponto nunca são compartilhados. Peça só o que precisa." Naming the AI provider and the international transfer wait for the lawyer (A5); until then the text does not change.
 
@@ -142,7 +142,7 @@ Described under Layout. Radio rows are 44 px high minimum with the whole row cli
 
 ## Accessibility
 
-- `h1` "Conectar o {cliente} ao {APP_NAME}" ("Conectar o Claude ao Management" today; `<title>` "Conectar o assistente · {APP_NAME}"); focus on load goes to the `h1` (`tabIndex=-1`), so a screen reader starts from the question.
+- `h1` "Conectar o {cliente} ao {APP_NAME}" ("Conectar o Claude ao SCVC Sistemas"; `<title>` "Conectar o assistente · {APP_NAME}"); focus on load goes to the `h1` (`tabIndex=-1`), so a screen reader starts from the question.
 - `RadioGroup` has `aria-labelledby` pointing to "Em qual companhia o assistente vai trabalhar?"; a disabled item's hint is tied by `aria-describedby`, so the reason is read, and "Não ativado" is text, not only color.
 - The scope section is labelled by its `h2` "O que o assistente pode fazer": the radio group has `aria-labelledby` on it and each radio its helper text by `aria-describedby`; with one scope the fixed block is read as one unit ("Somente consultar. Ver os dados…"). "Fica de fora" is a real list; the added item is plain text in it, not announced.
 - Invalid choice: `aria-invalid` and `aria-describedby` on the group, error in `role="alert"`; focus moves to the first enabled radio.

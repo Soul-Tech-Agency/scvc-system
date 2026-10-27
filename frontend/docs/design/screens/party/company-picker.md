@@ -30,7 +30,7 @@ The stored `active_company_id` that is no longer in `GET /companies` (the person
 
 ```
 +------------------------------------------------------------------+
-| [M] Management                                       (LD) Luan v |  Bare header
+| [S] SCVC Sistemas                                    (LD) Luan v |  Bare header
 +------------------------------------------------------------------+
 |                                                                  |
 |   Escolha a companhia                                            |

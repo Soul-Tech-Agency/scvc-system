@@ -16,11 +16,11 @@ The page also repeats what the law asks: the XML of every note must be kept for 
 
 ```
 +------------------------------------------------------------------------------+
-| [M] Management                                              (LD) Luan v      |
+| [S] SCVC Sistemas                                           (LD) Luan v      |
 +------------------------------------------------------------------------------+
 | Companhias / Dados exportados                                                |
 | Dados exportados                                                             |
-| Depois que uma companhia é apagada, o Management não guarda mais os dados    |
+| Depois que uma companhia é apagada, o SCVC Sistemas não guarda mais os dados |
 | dela. O arquivo .zip é a sua cópia: baixe e guarde.                          |
 |                                                                              |
 | (i) Guarde os XMLs das notas fiscais por 5 anos. É uma obrigação legal da    |
