@@ -64,7 +64,7 @@ async fn protected_resource_metadata(State(config): State<Arc<Config>>) -> Respo
         "authorization_servers": [config.authorization_server.as_str().trim_end_matches('/')],
         "bearer_methods_supported": ["header"],
         "scopes_supported": SCOPES.split(' ').collect::<Vec<_>>(),
-        "resource_name": "Marco SCVC",
+        "resource_name": "SCVC Sistemas",
     }))
     .into_response()
 }
