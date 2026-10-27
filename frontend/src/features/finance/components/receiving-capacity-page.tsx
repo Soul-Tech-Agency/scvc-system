@@ -44,7 +44,7 @@ export const RECEIVING_CAPACITY_TEXTS = {
   terms: "Prazos de pagamento",
   termsNotSet: "Informe os prazos de pagamento nas configurações do financeiro.",
   termsButton: "Informar os prazos",
-  termsCount: "Contando a partir de amanhã, de segunda a sexta, sem feriados.",
+  termsCount: "Contando a partir de amanhã, de segunda a sexta, sem os feriados nacionais.",
   termsOnly: "Os prazos só servem para esta folga. Eles não mudam o vencimento das contas.",
   house: "Quem é da casa",
   houseLine: "O grão deles e o da companhia não contam como de terceiros.",
@@ -65,7 +65,7 @@ export const RECEIVING_CAPACITY_TEXTS = {
 const IGNORED = [
   "O espaço livre nos silos e se o grão vendido está mesmo no silo.",
   "Outras entradas e saídas de dinheiro: fretes, compras de insumos, impostos retidos (que a companhia deve ao governo), comissões, taxas de secagem e contas lançadas à mão.",
-  "Feriados: os prazos contam só segunda a sexta.",
+  "Feriados estaduais e municipais: os prazos pulam só os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi).",
   "As entregas lançadas antes da regra do peso final contam pelo peso líquido até serem desfeitas e lançadas de novo.",
   "O painel avisa, mas não impede nada: a balança continua recebendo.",
 ];
