@@ -6793,6 +6793,36 @@ mod barter {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_barter_down_file_refuses_while_only_a_removed_offset_exists(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let delivered = sale(&pg, 600).await;
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+        let side = settlement_rows(&pool).await[0].0;
+        RemoveSettlementUseCase::new(pg.repositories.clone())
+            .handle(&pg.owner(), RemoveSettlementRequest { id: side })
+            .await
+            .unwrap();
+        assert_eq!(live_offsets(&pool, barter.contract.id()).await, 0);
+        let before = settlement_rows(&pool).await;
+        assert!(before.iter().all(|row| row.1 == "offset" && !row.3));
+
+        let refused = sqlx::migrate!().undo(&pool, BARTER_VERSION - 1).await;
+
+        assert!(refused.is_err());
+        assert_eq!(settlement_rows(&pool).await, before);
+        let offsets: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.offsets")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(offsets, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_barter_down_file_reverts_when_there_is_no_offset(pool: PgPool) {
         let pg = Pg::new(&pool).await;
         let expense = expense(&pg).await;

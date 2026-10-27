@@ -5259,3 +5259,81 @@ async fn a_payable_and_an_out_name_a_planting_filter_by_it_and_a_patch_clears_it
     assert_eq!(cleared["data"]["planting_id"], Value::Null);
     assert_eq!(cleared["data"]["planting_name"], Value::Null);
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_estorno_of_an_offset_answers_its_offset_and_of_a_payment_answers_none(pool: PgPool) {
+    let api = api(&pool).await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let fuel = api.category("Combustível").await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.buyer, "invoice_number": "4521", "purchased_on": "2025-09-10",
+                "category_id": fuel,
+                "items": [{ "product_id": api.diesel, "quantity": 2_000_000, "cost": 12_000_000 }],
+                "installments": [{ "due_on": "2026-04-30", "amount": 12_000_000 }]
+            }),
+        )
+        .await;
+    let contract = api
+        .contract(
+            "sale",
+            1_500,
+            json!({
+                "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "term",
+                "payment_term_days": 30, "barter": { "input_purchase_ids": [purchase["id"]] }
+            }),
+        )
+        .await;
+    let sale_id = api.sale_of(&api.exit_to(Some(api.buyer), 600)).await;
+    api.ok(
+        Method::PATCH,
+        &format!("/sales/{sale_id}"),
+        Some(json!({ "contract_id": contract["id"] })),
+    )
+    .await;
+    let listed = api.ok(Method::GET, "/settlements", None).await;
+    let side = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|settlement| settlement["kind"] == "offset")
+        .unwrap()
+        .clone();
+
+    let removed = api
+        .ok(Method::DELETE, &format!("/settlements/{}", id(&side)), None)
+        .await;
+
+    assert_eq!(removed["data"]["kind"], "offset");
+    assert!(removed["data"]["deleted_at"].is_string());
+    assert_eq!(removed["data"]["offset"]["id"], side["offset"]["id"]);
+    assert_eq!(removed["data"]["offset"]["contract_id"], contract["id"]);
+    assert_eq!(removed["data"]["offset"]["sale_id"], sale_id.as_str());
+
+    let payment = api
+        .created(
+            "/settlements",
+            json!({
+                "title_id": side["title_id"], "installment_number": 1,
+                "account_id": cash["id"], "amount": 1_000, "settled_on": "2026-04-12"
+            }),
+        )
+        .await;
+    let removed = api
+        .ok(
+            Method::DELETE,
+            &format!("/settlements/{}", id(&payment)),
+            None,
+        )
+        .await;
+    assert_eq!(removed["data"]["kind"], "payment");
+    assert_eq!(removed["data"]["offset"], Value::Null);
+    assert_eq!(removed["data"]["account_id"], cash["id"]);
+}
