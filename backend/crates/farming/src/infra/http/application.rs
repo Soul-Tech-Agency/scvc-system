@@ -250,7 +250,7 @@ impl From<&ApplicationDetails> for ApplicationData {
                     }
                 })
                 .collect(),
-            cost: application.cost(),
+            cost: application.cost().unwrap_or(i64::MAX),
             stock_status: application.stock_status().into(),
             stock_rejection: application.stock_rejection().map(str::to_string),
             rejected_product_id: application.rejected_product_id(),

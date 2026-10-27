@@ -385,8 +385,17 @@ impl Application {
         })
     }
 
-    pub fn cost(&self) -> i64 {
-        self.items.iter().filter_map(|item| item.cost).sum()
+    pub fn cost(&self) -> Result<i64, DomainError> {
+        self.items
+            .iter()
+            .filter_map(|item| item.cost)
+            .try_fold(0_i64, i64::checked_add)
+            .ok_or_else(|| {
+                rule(
+                    "application_cost_overflow",
+                    "O custo da aplicação passa do limite suportado.",
+                )
+            })
     }
 
     pub fn resend(&mut self) -> Result<(), DomainError> {
@@ -431,7 +440,23 @@ impl Application {
     }
 
     pub fn posted(&mut self, posted: &[PostedItem]) -> bool {
-        if self.stock_status != StockStatus::Requested {
+        if self.stock_status != StockStatus::Requested
+            || posted.len() != self.items.len()
+            || !self.items.iter().all(|item| {
+                posted
+                    .iter()
+                    .any(|found| found.product_id == item.product_id)
+            })
+            || !posted.iter().all(|found| {
+                self.items
+                    .iter()
+                    .any(|item| item.product_id == found.product_id)
+            })
+            || posted
+                .iter()
+                .try_fold(0_i64, |total, found| total.checked_add(found.cost))
+                .is_none()
+        {
             return false;
         }
         for item in &mut self.items {
@@ -732,7 +757,7 @@ mod tests {
             application.items()[0].movement_id(),
             Some(posted[0].movement_id)
         );
-        assert_eq!(application.cost(), 50_000);
+        assert_eq!(application.cost().unwrap(), 50_000);
         assert!(!application.posted(&posted));
         assert!(!application.rejected("insufficient_stock", None));
 
@@ -747,6 +772,50 @@ mod tests {
         assert!(application.reversed());
         assert_eq!(application.stock_status(), StockStatus::Canceled);
         assert_eq!(application.items()[0].cost(), Some(50_000));
+    }
+
+    #[test]
+    fn a_posted_answer_that_does_not_match_the_items_is_ignored() {
+        let field = field();
+        let planting = planting(&field);
+        let items = [disperse(10_000), disperse(5_000)];
+        let mut application = Application::new(new(&field, &planting, &items)).unwrap();
+        let first = application.items()[0].product_id();
+        let second = application.items()[1].product_id();
+        let item = |product_id| PostedItem {
+            product_id,
+            movement_id: Uuid::now_v7(),
+            cost: 50_000,
+        };
+
+        assert!(!application.posted(&[item(first)]));
+        assert!(!application.posted(&[item(first), item(Uuid::now_v7())]));
+        assert!(!application.posted(&[item(first), item(second), item(Uuid::now_v7())]));
+        assert_eq!(application.stock_status(), StockStatus::Requested);
+        assert_eq!(application.items()[0].movement_id(), None);
+
+        assert!(application.posted(&[item(second), item(first)]));
+        assert_eq!(application.cost().unwrap(), 100_000);
+    }
+
+    #[test]
+    fn a_posted_answer_whose_total_cost_overflows_is_ignored() {
+        let field = field();
+        let planting = planting(&field);
+        let items = [disperse(10_000), disperse(5_000)];
+        let mut application = Application::new(new(&field, &planting, &items)).unwrap();
+        let posted: Vec<PostedItem> = application
+            .items()
+            .iter()
+            .map(|item| PostedItem {
+                product_id: item.product_id(),
+                movement_id: Uuid::now_v7(),
+                cost: i64::MAX,
+            })
+            .collect();
+
+        assert!(!application.posted(&posted));
+        assert_eq!(application.stock_status(), StockStatus::Requested);
     }
 
     #[test]

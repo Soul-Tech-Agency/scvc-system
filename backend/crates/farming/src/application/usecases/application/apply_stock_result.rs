@@ -258,10 +258,19 @@ mod tests {
     async fn canceling_a_posted_application_asks_the_stock_to_reverse_it() {
         let world = World::new();
         let application = requested(&world).await;
+        let posted = application
+            .items()
+            .iter()
+            .map(|item| PostedItem {
+                product_id: item.product_id(),
+                movement_id: Uuid::now_v7(),
+                cost: 50_000,
+            })
+            .collect();
         usecase(&world)
             .handle(
                 &system(world.company_id),
-                request(&application, StockResult::Posted(Vec::new())),
+                request(&application, StockResult::Posted(posted)),
             )
             .await
             .unwrap();

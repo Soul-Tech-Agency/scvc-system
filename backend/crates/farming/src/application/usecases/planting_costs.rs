@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::finance_directory::{FinanceDirectory, PlantingExpense};
@@ -49,6 +49,13 @@ fn per_area(total: i64, unit: AreaUnit, planted_area_m2: i64) -> Option<i64> {
     i64::try_from(value).ok()
 }
 
+fn checked(total: Option<i64>) -> Result<i64, DomainError> {
+    total.ok_or_else(|| DomainError::Rule {
+        code: "planting_cost_overflow",
+        message: "O custo do plantio passa do limite suportado.".to_string(),
+    })
+}
+
 impl PlantingCostsUseCase {
     pub fn new(deps: ApplicationDeps, finance: Arc<dyn FinanceDirectory>) -> Self {
         Self { deps, finance }
@@ -93,12 +100,15 @@ impl PlantingCostsUseCase {
         .await?
         .remove(0);
 
-        let applications_total: i64 = applications
-            .iter()
-            .map(|details| details.application.cost())
-            .sum();
-        let expenses_total: i64 = expenses.iter().map(|expense| expense.amount).sum();
-        let total = applications_total + expenses_total;
+        let applications_total = applications.iter().try_fold(0_i64, |total, details| {
+            checked(total.checked_add(details.application.cost()?))
+        })?;
+        let expenses_total = checked(
+            expenses
+                .iter()
+                .try_fold(0_i64, |total, expense| total.checked_add(expense.amount)),
+        )?;
+        let total = checked(applications_total.checked_add(expenses_total))?;
 
         Ok(PlantingCostsResponse {
             data: PlantingCosts {
@@ -259,6 +269,39 @@ mod tests {
             }
         );
         assert_eq!(costs.planting.planting.id(), planting.id());
+    }
+
+    #[tokio::test]
+    async fn a_total_that_does_not_fit_is_refused() {
+        async fn overflow(world: &World, planting: &Planting) {
+            let result = usecase(world)
+                .handle(
+                    &world.member(&["field_cost:read"]),
+                    PlantingCostsRequest { id: planting.id() },
+                )
+                .await;
+            assert!(matches!(
+                result,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "planting_cost_overflow",
+                    ..
+                }))
+            ));
+        }
+
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 100 * ALQUEIRE);
+        let planting = world.planting(&field, &world.soybean());
+        application(&world, &field, &planting, "2025-11-10", i64::MAX).await;
+        application(&world, &field, &planting, "2025-11-20", i64::MAX).await;
+        overflow(&world, &planting).await;
+
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 100 * ALQUEIRE);
+        let planting = world.planting(&field, &world.soybean());
+        world.finance.add(world.company_id, planting.id(), i64::MAX);
+        world.finance.add(world.company_id, planting.id(), i64::MAX);
+        overflow(&world, &planting).await;
     }
 
     #[tokio::test]
