@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActiveCompanyProvider, type ActiveCompany } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
-import { aCompany, errorBody } from "@/test/factories";
+import { aCompany, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -23,7 +23,10 @@ const editor = aCompany({
 });
 
 function renderSettings(company = owner) {
-  server.use(http.get("/company", ({ response }) => response(200).json({ data: company })));
+  server.use(
+    http.get("/company", ({ response }) => response(200).json({ data: company })),
+    http.get("/company-links", ({ response }) => response(200).json(pageOf([]))),
+  );
   const value: ActiveCompany = {
     company,
     membership: company.membership ?? { member_id: null, role: "restricted", permissions: [] },

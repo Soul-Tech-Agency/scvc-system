@@ -91,7 +91,10 @@ describe("the document fields with an alphanumeric CNPJ", () => {
 
   it("shows the document of a company masked, with the CNPJ label, on its settings page", async () => {
     const company = aCompany({ document: ALPHANUMERIC });
-    server.use(http.get("/company", ({ response }) => response(200).json({ data: company })));
+    server.use(
+      http.get("/company", ({ response }) => response(200).json({ data: company })),
+      http.get("/company-links", ({ response }) => response(200).json(pageOf([]))),
+    );
     renderWithProviders(
       <ActiveCompanyProvider
         value={{ company, membership: { member_id: "m1", role: "owner", permissions: [] } }}
