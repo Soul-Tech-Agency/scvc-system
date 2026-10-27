@@ -421,7 +421,7 @@ test.describe("brand mark", () => {
     await openStaticPage(page, fixtures["bare shell"]());
 
     const mark = page.getByRole("banner").locator("span[aria-hidden='true']").first();
-    await expect(mark).toHaveText("M");
+    await expect(mark).toHaveText("S");
     expect(await mark.boundingBox()).toMatchObject({ width: 32, height: 32 });
     const bar = await mark.evaluate((element) => {
       const style = getComputedStyle(element, "::before");
