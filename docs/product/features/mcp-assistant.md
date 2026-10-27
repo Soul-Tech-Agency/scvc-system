@@ -31,6 +31,7 @@ The ten recommendations below (Q-1 to Q-10) were approved, with these changes (A
 | Past punches (Q-3), closed months (Q-4) | decided for when the time clock enters the scope: a manager's `Add` with the reason "Lançado do caderno de ponto"; a punch at the same minute for the same employee is a duplicate, on the screens too; the assistant never reopens a month |
 | Documents (Q-9) | the assistant reads photos on the member's side and fills the fields; the system stores no photo. Storing documents would be a backlog item of its own |
 | Later modules (Q-10) | decided after the first write slice is in use; fiscal issuing stays out |
+| Click before a write (Q-12, 2026-10-27) | kept as it is: the preview shown in Claude is the safeguard, and no click on the system's screen is required before a write; the member turns off "always allow" for writes to approve each one. Accepted risk I-1 (the model holds the token from the preview) confirmed by the user |
 
 ## Principles
 
@@ -97,7 +98,7 @@ The ten recommendations below (Q-1 to Q-10) were approved, with these changes (A
 ### Preview and confirmation (slice 2 on; decision A3)
 
 - **AC-24.** Given a write, when the assistant asks for its preview, then nothing is written in the modules, and the answer shows each item as it will be saved (and, for an edit, its value before and after) and a confirmation token. The rules are checked when each item is written (AC-11, AC-14), not in the preview. Rule: [ADR 0001, Decision 4](../../adr/0001-mcp-server.md).
-- **AC-25.** Given a confirmation token, then the system issues and checks it, and it is valid for 10 minutes, only for the exact batch it previewed (by its hash, item by item), and only for the member, the company, and the connection it was issued to. Each of its items runs at most once (AC-14); once every item has run or failed, the token is used. The model holds the token from the preview: with "always allow" the preview is visible, but no human click stands between preview and write (accepted risk I-1, 2026-10-27; see Q-12).
+- **AC-25.** Given a confirmation token, then the system issues and checks it, and it is valid for 10 minutes, only for the exact batch it previewed (by its hash, item by item), and only for the member, the company, and the connection it was issued to. Each of its items runs at most once (AC-14); once every item has run or failed, the token is used. The model holds the token from the preview: with "always allow" the preview is visible, but no human click stands between preview and write (accepted risk I-1, confirmed by the user 2026-10-27, Q-12).
 - **AC-26.** Given any write by the assistant (every request but a read), when it carries no token, then the system refuses it. When the batch differs in anything from the previewed one (an item added, removed, or changed), then nothing is written: "O lote mudou depois da prévia. Gere uma nova prévia." Expired: "A confirmação expirou. Gere uma nova prévia." Used: "Esta confirmação já foi usada." Issued to another member, company, or connection: answered as not found.
 - **AC-27.** Given a member who set Claude to "always allow", then the two calls still happen: the write is always preceded by its preview, and the member sees the preview in the conversation.
 
@@ -137,10 +138,6 @@ Kept from the first version, decided, waiting for the legal item:
    - (c) `procurement` purchase requests and `tasks` (tasks, observations). Low risk, but less typing saved.
    - (d) `inventory` movements. Changes the stock and the average cost; a mistake needs an estorno.
    - **Recommendation: (a)**, then (b) or (c) in slice 3 as the user prefers; (d) last.
-2. **Q-12. A click on the system's screen before a write (I-1).** Today the model holds the confirmation token from the preview, so with "always allow" nothing human stands between preview and write (decision A3 required the preview, not a click):
-   - (a) keep it as is: the preview shown in Claude is the safeguard; the user turns off "always allow" for writes if they want to approve each one.
-   - (b) require the member to confirm each batch on the system's screen (a link in the preview) before the token works. Safer, but every write needs a trip to the browser.
-   - **Recommendation: (a)** for slice 2's low-risk writes (partners, manual titles, fixable on the screens); revisit (b) before contracts or stock writes.
 
 ## Notes for the docs (when each slice starts)
 
