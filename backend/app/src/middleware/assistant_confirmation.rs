@@ -30,24 +30,28 @@ fn assistant_of(request: &Request) -> Option<Actor> {
 async fn touches_employee(
     pool: &PgPool,
     actor: &Actor,
-    method: &Method,
     path: &str,
     body: &Value,
 ) -> Result<bool, RepositoryError> {
+    if body["types"]
+        .as_array()
+        .is_some_and(|types| types.iter().any(|kind| kind == "employee"))
+    {
+        return Ok(true);
+    }
     let segments: Vec<&str> = path.split('/').skip(1).collect();
-    let target = match (method, segments.as_slice()) {
-        (_, ["partners", ..])
-            if body["types"]
-                .as_array()
-                .is_some_and(|types| types.iter().any(|kind| kind == "employee")) =>
-        {
-            return Ok(true);
-        }
-        (&Method::POST, ["titles"]) => body["partner_id"].as_str(),
-        (_, ["partners", id, ..]) => Some(*id),
+    let target = match segments.as_slice() {
+        ["titles"] => body["partner_id"]
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok()),
+        ["titles", id] => match Uuid::parse_str(id) {
+            Ok(id) => finance::find_title_partner_id(pool, actor.company_id(), id).await?,
+            Err(_) => None,
+        },
+        ["partners", id] => Uuid::parse_str(id).ok(),
         _ => None,
     };
-    let Some(target) = target.and_then(|id| Uuid::parse_str(id).ok()) else {
+    let Some(target) = target else {
         return Ok(false);
     };
     Ok(employee_partner_ids(pool, actor.company_id())
@@ -65,6 +69,9 @@ pub async fn gate(State(pool): State<PgPool>, request: Request, next: Next) -> R
     {
         return next.run(request).await;
     }
+    if !auth::is_assistant_write(request.method().as_str(), request.uri().path()) {
+        return UseCaseError::Forbidden("assistant").into_response();
+    }
     let (parts, body) = request.into_parts();
     let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
         return error_response(
@@ -74,7 +81,7 @@ pub async fn gate(State(pool): State<PgPool>, request: Request, next: Next) -> R
         );
     };
     let json: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    match touches_employee(&pool, &actor, &parts.method, parts.uri.path(), &json).await {
+    match touches_employee(&pool, &actor, parts.uri.path(), &json).await {
         Ok(false) => {}
         Ok(true) => return UseCaseError::Forbidden("assistant").into_response(),
         Err(error) => return UseCaseError::Repository(error).into_response(),

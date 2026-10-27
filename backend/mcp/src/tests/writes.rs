@@ -15,6 +15,7 @@ use crate::writes::{TITLES, WRITE_TOOLS, batch_sha256};
 const PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000010";
 const GENERATED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000011";
 const MANUAL: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
+const EMPLOYEE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000013";
 
 #[derive(Default)]
 struct Ledger {
@@ -126,9 +127,10 @@ fn write_api(resource: String, ledger: Shared) -> Router {
             "/titles/{id}",
             get(|Path(id): Path<String>| async move {
                 let origin = if id == GENERATED { "purchase" } else { "manual" };
+                let partner = if id == EMPLOYEE_TITLE { EMPLOYEE } else { PARTNER };
                 Json(json!({ "data": {
                     "id": id, "origin": origin, "version": 3, "description": "Energia",
-                    "partner_id": PARTNER, "partner_name": "Produtor",
+                    "partner_id": partner, "partner_name": "Produtor",
                     "installments": [{ "number": 1, "due_on": "2026-11-10", "amount": 1000, "open": 1000 }],
                 } }))
             })
@@ -377,6 +379,19 @@ async fn a_title_generated_by_an_operation_is_not_edited() {
     .await;
     assert!(is_error);
     assert!(text.as_str().unwrap().contains("lançadas à mão"), "{text}");
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_title_of_an_employee_is_not_edited() {
+    let (server, ledger) = writer().await;
+    let (is_error, text) = preview(
+        &server,
+        "finance_preview_titles",
+        json!([{ "action": "update", "id": EMPLOYEE_TITLE, "body": { "description": "x" } }]),
+    )
+    .await;
+    assert!(is_error, "{text}");
     assert!(ledger.lock().unwrap().previews.is_empty());
 }
 

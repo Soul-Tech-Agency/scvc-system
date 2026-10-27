@@ -49,6 +49,15 @@ pub fn batch_sha256<'a>(item_hashes: impl IntoIterator<Item = &'a str>) -> Strin
     ))
 }
 
+pub fn is_assistant_write(method: &str, path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').skip(1).collect();
+    match (method.to_ascii_uppercase().as_str(), segments.as_slice()) {
+        ("POST", ["partners" | "titles"]) => true,
+        ("PATCH", ["partners" | "titles", id]) => Uuid::parse_str(id).is_ok(),
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemInput {
     pub method: String,
@@ -59,8 +68,11 @@ pub struct ItemInput {
 impl ItemInput {
     fn sha256(&self) -> Result<String, DomainError> {
         let method = self.method.to_ascii_uppercase();
-        if !matches!(method.as_str(), "POST" | "PUT" | "PATCH" | "DELETE") {
-            return Err(invalid("items", "Cada item precisa ser uma gravação."));
+        if !is_assistant_write(&method, &self.path) {
+            return Err(invalid(
+                "items",
+                "O assistente só cadastra e edita parceiros e contas.",
+            ));
         }
         if !self.path.starts_with('/')
             || self.path.len() > MAX_PATH
@@ -381,6 +393,34 @@ mod tests {
         let mut relative = item("Ana");
         relative.path = "partners".to_string();
         assert!(issue(&[relative]).is_err());
+    }
+
+    #[test]
+    fn only_the_partners_and_titles_writes_are_issued() {
+        let id = "0190a8a8-7b1c-7c3e-8f00-000000000012";
+        for (method, path) in [
+            ("POST", "/partners".to_string()),
+            ("patch", format!("/partners/{id}")),
+            ("POST", "/titles".to_string()),
+            ("PATCH", format!("/titles/{id}")),
+        ] {
+            assert!(is_assistant_write(method, &path), "{method} {path}");
+        }
+        for (method, path) in [
+            ("PATCH", "/me".to_string()),
+            ("DELETE", "/me".to_string()),
+            ("PUT", format!("/titles/{id}")),
+            ("DELETE", format!("/partners/{id}")),
+            ("POST", format!("/titles/{id}/status")),
+            (
+                "PATCH",
+                "/partners/0190a8a8%2D7b1c-7c3e-8f00-000000000012".to_string(),
+            ),
+            ("POST", "/partners?x=1".to_string()),
+            ("POST", "/partners/".to_string()),
+        ] {
+            assert!(!is_assistant_write(method, &path), "{method} {path}");
+        }
     }
 
     #[test]

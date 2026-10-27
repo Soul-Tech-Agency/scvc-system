@@ -15,7 +15,8 @@ Every write by the AI assistant is two calls: a preview, which writes nothing in
 
 - An item is one API write: `method` (POST, PUT, PATCH, or DELETE), `path` (with its query, as sent), and the JSON `body` (`null` when empty). `item_sha256` is the SHA-256 of the canonical JSON of `{ "method", "path", "body" }`, the method in upper case. Canonical JSON: object keys sorted at every level, no spaces, arrays in order, scalars as `serde_json` writes them (RFC 8785 for the integers and strings these bodies use).
 - Item states: `pending` → `running` (one conditional `UPDATE ... WHERE state = 'pending'`) → `done` (2xx, with its status and answer) or `failed` (4xx, with its status and answer). A 5xx leaves the item `running`.
-- Only an assistant caller registers a confirmation (any other caller: 404 `not_found`). More than 100 items: 429 `too_many_requests`, "Muitas solicitações do assistente. Tente novamente em instantes.", nothing registered. No item, an item that isn't a write, or no tool: 422 `invalid`.
+- An item is only one of the scope's writes: `POST /partners`, `PATCH /partners/{id}`, `POST /titles`, or `PATCH /titles/{id}`, with `{id}` a UUID as written (no percent-encoding) and no query; `auth::is_assistant_write` holds this list, and `app`'s confirmation gate uses it too.
+- Only an assistant caller registers a confirmation (any other caller: 404 `not_found`). More than 100 items: 429 `too_many_requests`, "Muitas solicitações do assistente. Tente novamente em instantes.", nothing registered. No item, an item outside that list, or no tool: 422 `invalid`.
 
 ## The check on a write
 
@@ -43,3 +44,5 @@ After the route answers, `auth::finish_confirmed_item(pool, actor, run, status, 
 | `auth.assistant_confirmation_items` | primary key `(confirmation_id, index)`: `item_sha256`, `state`, `started_at`, `status`, `response` (JSONB), `finished_at` |
 
 Rows expired over 24 hours ago are deleted by the assistant's clean-up job, with the tokens.
+
+The down migration of `20261027130000_create_assistant_confirmations` drops these two tables but keeps the scope `CHECK`s of `auth.assistant_codes` and `auth.assistant_connections` widened to `read` and `partners_titles` (provisional decision): narrowing them back would fail once a `partners_titles` row exists.

@@ -272,6 +272,20 @@ pub async fn find_employee_payment_partner_ids(
     .await?)
 }
 
+pub async fn find_title_partner_id(
+    pool: &PgPool,
+    company_id: Uuid,
+    title_id: Uuid,
+) -> Result<Option<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT partner_id FROM finance.titles WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company_id)
+    .bind(title_id)
+    .fetch_optional(pool)
+    .await?)
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::Utc;

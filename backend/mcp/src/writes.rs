@@ -343,6 +343,12 @@ impl Assistant {
             .get(identity, &format!("{}/{id}", tool.resource), &[])
             .await?
             .json()?;
+        if employees.mentioned_in(&Map::from_iter([(
+            "partner_id".into(),
+            current["data"]["partner_id"].clone(),
+        )])) {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
+        }
         let get = if tool.resource == "/partners" {
             "party_partner_get"
         } else {

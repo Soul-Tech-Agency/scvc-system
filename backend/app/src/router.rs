@@ -5501,6 +5501,167 @@ mod tests {
         mcp_send(&api.router, method, path, access, Some(&header), &body).await
     }
 
+    async fn send_with_another_item_s_confirmation(
+        api: &Running,
+        access: &str,
+        method: &str,
+        path: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let (token, batch) = preview(
+            &api.router,
+            access,
+            &[("POST", "/partners", json!({ "name": "Ana" }))],
+        )
+        .await;
+        let header = format!("{token}; item=0; batch={batch}");
+        mcp_send(&api.router, method, path, access, Some(&header), &body).await
+    }
+
+    #[sqlx::test]
+    async fn the_assistant_never_edits_an_employee_s_title(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "partners_titles").await;
+        let (status, _, employee) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                    "document": "111.444.777-35", "types": ["employee"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{employee}");
+        let (_, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        let category = categories["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|category| category["name"] == "Energia")
+            .unwrap()["id"]
+            .clone();
+        let (status, _, title) = api
+            .call(
+                "POST",
+                "/titles",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "kind": "payable", "partner_id": employee["data"]["id"], "description": "Adiantamento",
+                    "category_id": category,
+                    "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{title}");
+        let id = title["data"]["id"].as_str().unwrap();
+
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "PATCH",
+            &format!("/titles/{id}"),
+            json!({ "description": "Mudado pelo assistente", "version": title["data"]["version"] }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        let description: String =
+            sqlx::query_scalar("SELECT description FROM finance.titles WHERE id = $1::uuid")
+                .bind(id)
+                .fetch_one(&api.pool)
+                .await
+                .unwrap();
+        assert_eq!(description, "Adiantamento");
+    }
+
+    #[sqlx::test]
+    async fn a_percent_encoded_employee_id_is_still_refused(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "partners_titles").await;
+        let (status, _, employee) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                    "document": "111.444.777-35", "types": ["employee"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{employee}");
+        let encoded = employee["data"]["id"].as_str().unwrap().replace('-', "%2D");
+
+        let (status, answer) = send_with_another_item_s_confirmation(
+            &api,
+            &access,
+            "PATCH",
+            &format!("/partners/{encoded}"),
+            json!({ "phone": "(14) 97777-6666" }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    }
+
+    #[sqlx::test]
+    async fn a_confirmation_never_opens_a_write_outside_partners_and_titles(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
+
+        let (status, issued) = mcp_send(
+            &api.router,
+            "POST",
+            "/assistant/confirmations",
+            &access,
+            None,
+            &json!({ "tool": "party_preview_partners", "items": [
+                { "method": "PATCH", "path": "/me", "body": { "name": "Outro" } }
+            ] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{issued}");
+
+        for (method, path) in [("PATCH", "/me"), ("DELETE", "/me")] {
+            let (status, answer) = send_with_another_item_s_confirmation(
+                &api,
+                &access,
+                method,
+                path,
+                json!({ "name": "Outro" }),
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
+        }
+        let started: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.assistant_confirmation_items WHERE state <> 'pending'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(started, 0);
+    }
+
     #[sqlx::test]
     async fn closed_routes_refuse_an_assistant_write_even_with_a_confirmation(pool: PgPool) {
         let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
@@ -5522,7 +5683,8 @@ mod tests {
         ];
 
         for (method, path, body) in cases {
-            let (status, answer) = confirmed_send(&api, &access, method, path, body).await;
+            let (status, answer) =
+                send_with_another_item_s_confirmation(&api, &access, method, path, body).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
         }
         let started: i64 = sqlx::query_scalar(

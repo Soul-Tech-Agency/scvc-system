@@ -23,7 +23,7 @@ pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_categories, find_category_expenses, find_employee_payment_partner_ids, find_operation_ids,
-    find_sales, find_settings,
+    find_sales, find_settings, find_title_partner_id,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
