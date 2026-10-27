@@ -406,7 +406,9 @@ function daysText(days: number | null): string {
 }
 
 export function ShareholdersReadOnly({ settings }: { settings: FinanceSettings }) {
-  const namesHidden = !useCan("partner:read") && !useCan("receiving_capacity:read");
+  const canReadPartners = useCan("partner:read");
+  const canReadCapacity = useCan("receiving_capacity:read");
+  const namesHidden = !canReadPartners && !canReadCapacity;
   return (
     <section className="flex flex-col gap-2">
       <SectionHeading
