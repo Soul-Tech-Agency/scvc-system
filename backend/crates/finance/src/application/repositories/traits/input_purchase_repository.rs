@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -12,6 +14,7 @@ pub struct InputPurchaseFilter {
     pub product_id: Option<Uuid>,
     pub status: Option<InputPurchaseStatus>,
     pub period: DatePeriod,
+    pub in_barter: Option<bool>,
 }
 
 #[async_trait]
@@ -22,10 +25,22 @@ pub trait InputPurchaseRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<InputPurchase>, RepositoryError>;
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<InputPurchase>, RepositoryError>;
+
     async fn list(
         &self,
         company_id: Uuid,
         filter: &InputPurchaseFilter,
         page: &PageRequest,
     ) -> Result<Page<InputPurchase>, RepositoryError>;
+
+    async fn barter_contracts(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Uuid>, RepositoryError>;
 }

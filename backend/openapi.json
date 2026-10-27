@@ -16898,11 +16898,19 @@
               "format": "date"
             },
             "example": "2026-03-31"
+          },
+          {
+            "name": "in_barter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`",
+            "description": "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract",
             "content": {
               "application/json": {
                 "schema": {
@@ -32509,7 +32517,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's settlements not removed, latest first (`settled_on`, `created_at`, then `id`); `from` and `to` are dates on `settled_on`, both included",
+            "description": "The company's settlements not removed, latest first (`settled_on`, `created_at`, then `id`); `from` and `to` are dates on `settled_on`, both included; `kind` is `payment` (with `account_id`) or `offset` (\"Compensado na troca\": no account, `offset` names the barter contract and the sale), and `account_id` never finds an offset",
             "content": {
               "application/json": {
                 "schema": {
@@ -32813,7 +32821,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed",
+            "description": "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it",
             "content": {
               "application/json": {
                 "schema": {
@@ -40943,6 +40951,104 @@
           }
         }
       },
+      "BarterBody": {
+        "type": "object",
+        "required": [
+          "input_purchase_ids"
+        ],
+        "properties": {
+          "input_purchase_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BarterData": {
+        "type": "object",
+        "required": [
+          "input_purchases",
+          "value",
+          "quantity",
+          "offset_value",
+          "remaining_value",
+          "remaining_quantity"
+        ],
+        "properties": {
+          "input_purchases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BarterPurchaseData"
+            }
+          },
+          "offset_value": {
+            "type": "integer",
+            "format": "int64",
+            "example": 7200000
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 60000000
+          },
+          "remaining_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 24000000
+          },
+          "remaining_value": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4800000
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "example": 12000000
+          }
+        }
+      },
+      "BarterPurchaseData": {
+        "type": "object",
+        "required": [
+          "id",
+          "purchased_on",
+          "invoice_number",
+          "total",
+          "payable_open_amount"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1234"
+          },
+          "payable_open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4800000
+          },
+          "purchased_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2025-09-10"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 12000000
+          }
+        }
+      },
       "BoardPriceBody": {
         "type": "object",
         "required": [
@@ -43132,7 +43238,8 @@
           "margin_after_commission_total",
           "created_at",
           "deleted_at",
-          "quality_items"
+          "quality_items",
+          "barter"
         ],
         "properties": {
           "average_linked_price": {
@@ -43141,6 +43248,16 @@
               "null"
             ],
             "format": "int64"
+          },
+          "barter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BarterData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "brokerage": {
             "oneOf": [
@@ -45642,9 +45759,17 @@
               "status",
               "total",
               "items",
+              "barter_contract_id",
               "created_at"
             ],
             "properties": {
+              "barter_contract_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
               "category_id": {
                 "type": "string",
                 "format": "uuid"
@@ -50526,6 +50651,16 @@
           "delivery_until"
         ],
         "properties": {
+          "barter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BarterBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "brokerage": {
             "oneOf": [
               {
@@ -53392,8 +53527,10 @@
           "id",
           "title_id",
           "installment_number",
+          "kind",
           "account_id",
           "account_name",
+          "offset",
           "amount",
           "interest",
           "discount",
@@ -53404,7 +53541,10 @@
         ],
         "properties": {
           "account_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "account_name": {
@@ -53445,9 +53585,23 @@
             "type": "integer",
             "format": "int64"
           },
+          "kind": {
+            "type": "string",
+            "example": "payment"
+          },
           "net": {
             "type": "integer",
             "format": "int64"
+          },
+          "offset": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettlementOffsetData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "settled_on": {
             "type": "string",
@@ -53474,6 +53628,28 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "SettlementOffsetData": {
+        "type": "object",
+        "required": [
+          "id",
+          "contract_id",
+          "sale_id"
+        ],
+        "properties": {
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sale_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -56007,6 +56183,16 @@
       "UpdateContractBody": {
         "type": "object",
         "properties": {
+          "barter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BarterBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "brokerage": {
             "oneOf": [
               {

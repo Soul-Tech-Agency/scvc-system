@@ -2897,6 +2897,7 @@ mod lists {
                         product_id: product,
                         supplier_id: supplier,
                         period: period(Some("2026-03-10"), Some("2026-03-10")),
+                        in_barter: None,
                     };
                     let (a, b) = (
                         real.input_purchases
@@ -3006,7 +3007,7 @@ mod lists {
         let first = stored.items[0].title_id();
         let account = stored.items[0].account_id();
         for title in [None, Some(first)] {
-            for account_id in [None, Some(account)] {
+            for account_id in [None, account] {
                 for window in [
                     DatePeriod::default(),
                     period(Some("2026-04-05"), None),
@@ -3949,6 +3950,7 @@ mod contract_numbers {
             notes: None,
             brokerage: None,
             quality_items: None,
+            barter_purchase_ids: None,
         }
     }
 
@@ -4133,6 +4135,7 @@ mod contract_numbers {
                     harvest_id: None,
                     brokerage: None,
                     quality_items: None,
+                    barter_purchase_ids: None,
                 },
             )
             .await
@@ -4221,6 +4224,7 @@ mod contract_numbers {
             delivery_until: date("2027-06-30"),
             notes: None,
             closed_at: None,
+            barter_purchase_ids: Vec::new(),
             version: 0,
             created_at: at(moment),
             deleted_at: None,
@@ -4344,6 +4348,7 @@ mod contract_numbers {
             harvest_id: None,
             brokerage: None,
             quality_items: None,
+            barter_purchase_ids: None,
         };
 
         let taken = usecase
@@ -4530,6 +4535,7 @@ mod quality_standards {
             notes: None,
             quality_items: items,
             brokerage: None,
+            barter_purchase_ids: None,
         }
     }
 
@@ -4550,6 +4556,7 @@ mod quality_standards {
             harvest_id: None,
             quality_items: Some(items),
             brokerage: None,
+            barter_purchase_ids: None,
         }
     }
 
@@ -4969,6 +4976,7 @@ mod brokerages {
                     harvest_id: None,
                     brokerage: Some(patch),
                     quality_items: None,
+                    barter_purchase_ids: None,
                 },
             )
             .await
@@ -5015,6 +5023,7 @@ mod brokerages {
                         due_on: Some(Some(date("2026-06-30"))),
                     }),
                     quality_items: None,
+                    barter_purchase_ids: None,
                 },
             )
             .await
@@ -5368,6 +5377,7 @@ mod brokerages {
                         due_on: Some(Some(date("2026-06-30"))),
                     }),
                     quality_items: None,
+                    barter_purchase_ids: None,
                 },
             )
             .await
@@ -5419,6 +5429,7 @@ mod brokerages {
                         ..BrokerageInput::default()
                     })),
                     quality_items: None,
+                    barter_purchase_ids: None,
                 },
             )
             .await;
@@ -6391,4 +6402,964 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
             .len(),
         1
     );
+}
+
+mod barter {
+    use std::borrow::Cow;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+    use crate::application::usecases::settlement::remove::{
+        RemoveSettlementRequest, RemoveSettlementUseCase,
+    };
+    use crate::enterprise::entities::input_purchase::{
+        InputPurchase, InputPurchaseDraft, InputPurchaseItem,
+    };
+    use crate::enterprise::entities::sale::{Sale, SaleDraft};
+    use crate::enterprise::value_objects::category_kind::CategoryKind;
+    use shared_kernel::value_objects::MovementKind;
+
+    use crate::application::repositories::traits::category_repository::CategoryTotals;
+    use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
+    use crate::application::usecases::company::purge::{
+        PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
+    };
+    use crate::application::usecases::fixtures::inbox;
+    use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+    use shared_kernel::DomainError;
+
+    const BARTER_MIGRATION: i64 = 20261027180000;
+
+    type SettlementSnapshot = (
+        Uuid,
+        Uuid,
+        Uuid,
+        i16,
+        Option<Uuid>,
+        i64,
+        i64,
+        i64,
+        chrono::NaiveDate,
+        chrono::DateTime<chrono::Utc>,
+        Option<chrono::DateTime<chrono::Utc>>,
+    );
+
+    async fn snapshot(pool: &PgPool) -> Vec<SettlementSnapshot> {
+        sqlx::query_as(
+            "SELECT id, company_id, title_id, installment_number, account_id, amount, interest,
+                    discount, settled_on, created_at, deleted_at
+             FROM finance.settlements ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_existing_settlement_stays_a_payment_with_the_same_values(pool: PgPool) {
+        let mut outbox = sqlx::migrate!("../../app/migrations");
+        outbox.dangerous_set_table_name("outbox._sqlx_migrations");
+        outbox.create_schema("outbox");
+        outbox.run(&pool).await.unwrap();
+        let mut before = sqlx::migrate!();
+        before.migrations = Cow::Owned(
+            before
+                .migrations
+                .iter()
+                .filter(|migration| migration.version < BARTER_MIGRATION)
+                .cloned()
+                .collect(),
+        );
+        before.run(&pool).await.unwrap();
+        let (company, account, category, title) = (
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+        );
+        sqlx::query(
+            "INSERT INTO finance.accounts
+               (id, company_id, name, kind, opening_balance, opening_on, created_at)
+             VALUES ($1, $2, 'Caixa', 'cash', 0, '2026-01-01', now())",
+        )
+        .bind(account)
+        .bind(company)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ($1, $2, 'Insumos', 'expense', now())",
+        )
+        .bind(category)
+        .bind(company)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, created_at)
+             VALUES ($1, $2, 'payable', $3, 'Conta', $4, 'manual', now())",
+        )
+        .bind(title)
+        .bind(company)
+        .bind(Uuid::now_v7())
+        .bind(category)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
+             VALUES ($1, 1, '2026-04-30', 10000000000000, 10000000000000)",
+        )
+        .bind(title)
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (amount, interest, discount, deleted) in [
+            (9_999_999_999_999_i64, 0_i64, 0_i64, false),
+            (1, 1_000, 500, false),
+            (100_000, 0, 0, true),
+        ] {
+            sqlx::query(
+                "INSERT INTO finance.settlements
+                   (id, company_id, title_id, installment_number, account_id, amount, interest,
+                    discount, settled_on, created_at, deleted_at)
+                 VALUES ($1, $2, $3, 1, $4, $5, $6, $7, '2026-04-05', now(),
+                         CASE WHEN $8 THEN now() END)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company)
+            .bind(title)
+            .bind(account)
+            .bind(amount)
+            .bind(interest)
+            .bind(discount)
+            .bind(deleted)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let stored = snapshot(&pool).await;
+
+        crate::migrate(&pool).await.unwrap();
+
+        assert_eq!(snapshot(&pool).await, stored);
+        let kinds: Vec<(String, Option<Uuid>)> =
+            sqlx::query_as("SELECT kind, offset_id FROM finance.settlements")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(kinds.len(), 3);
+        assert!(
+            kinds
+                .iter()
+                .all(|(kind, offset_id)| kind == "payment" && offset_id.is_none())
+        );
+        assert!(
+            sqlx::query("UPDATE finance.settlements SET account_id = NULL WHERE kind = 'payment'")
+                .execute(&pool)
+                .await
+                .is_err()
+        );
+    }
+
+    struct Barter {
+        contract: Contract,
+        payable: Title,
+    }
+
+    async fn expense(pg: &Pg) -> Category {
+        pg.categories()
+            .await
+            .into_iter()
+            .find(|category| category.kind() == CategoryKind::Expense)
+            .unwrap()
+    }
+
+    async fn barter(pg: &Pg, expense: &Category, total: i64) -> Barter {
+        let purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: pg.company_id(),
+            supplier_id: pg.kit.buyer,
+            invoice_number: Some("1234"),
+            purchased_on: date("2025-09-10"),
+            category_id: expense.id(),
+            items: vec![InputPurchaseItem::new(pg.kit.diesel.id, 1, total).unwrap()],
+        })
+        .unwrap();
+        let payable = Title::new(TitleDraft {
+            company_id: pg.company_id(),
+            kind: TitleKind::Payable,
+            partner_id: pg.kit.buyer,
+            description: "Compra de insumos",
+            category_id: expense.id(),
+            origin: TitleOrigin::InputPurchase(purchase.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-30"),
+                amount: total,
+            }],
+        })
+        .unwrap();
+        let mut changes = pg.audited(purchase.id());
+        changes.input_purchases.push(Stored::New(purchase.clone()));
+        changes.titles.push(Stored::New(payable.clone()));
+        pg.save(changes).await;
+        let mut contract = Contract::new(
+            pg.company_id(),
+            ContractTerms {
+                kind: ContractKind::Sale,
+                partner_id: pg.kit.buyer,
+                product_id: pg.kit.soybean.id,
+                harvest_id: pg.kit.harvest.id,
+                quantity: sacks(1_500),
+                pricing: Pricing::Fixed(12_000),
+                premium: None,
+                payment_modality: PaymentModality::Term,
+                payment_term_days: Some(30),
+                payment_due_on: None,
+                delivery_from: date("2026-01-01"),
+                delivery_until: date("2026-06-30"),
+                notes: None,
+            },
+        )
+        .unwrap();
+        contract.set_barter(vec![purchase.id()]).unwrap();
+        pg.save_contract(&contract).await;
+        Barter { contract, payable }
+    }
+
+    async fn sale(pg: &Pg, count: i64) -> Sale {
+        let sale = Sale::new(SaleDraft {
+            company_id: pg.company_id(),
+            movement_id: Uuid::now_v7(),
+            movement_kind: MovementKind::Exit,
+            ticket_id: None,
+            buyer_id: Some(pg.kit.buyer),
+            product_id: pg.kit.soybean.id,
+            quantity: sacks(count),
+            occurred_at: crate::application::usecases::fixtures::moment("2026-03-20T15:00:00Z"),
+            harvest_id: Some(pg.kit.harvest.id),
+        })
+        .unwrap();
+        let mut changes = pg.audited(sale.id());
+        changes.sales.push(Stored::New(sale.clone()));
+        pg.save(changes).await;
+        sale
+    }
+
+    fn priced(sale: &Sale, contract: &Contract) -> UpdateSaleRequest {
+        UpdateSaleRequest {
+            id: sale.id(),
+            buyer_id: None,
+            price_per_sack: None,
+            contract_id: Some(contract.id()),
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_offset_and_its_estorno_are_saved_and_read_back(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let stored = pg
+            .repositories
+            .contracts
+            .find(pg.company_id(), barter.contract.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            stored.barter_purchase_ids(),
+            barter.contract.barter_purchase_ids()
+        );
+        let delivered = sale(&pg, 600).await;
+
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+
+        let offsets = pg
+            .repositories
+            .settlements
+            .offsets_of_contract(pg.company_id(), barter.contract.id())
+            .await
+            .unwrap();
+        assert_eq!(offsets.len(), 1);
+        assert_eq!(offsets[0].amount(), 7_200_000);
+        assert_eq!(offsets[0].settled_on(), delivered.sold_on());
+        let sides = pg
+            .repositories
+            .settlements
+            .of_offset(pg.company_id(), offsets[0].id())
+            .await
+            .unwrap();
+        assert_eq!(sides.len(), 2);
+        assert!(sides.iter().all(|side| side.account_id().is_none()));
+        let payable = pg
+            .repositories
+            .titles
+            .find(pg.company_id(), barter.payable.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(payable.open_amount(), 4_800_000);
+        assert_eq!(
+            pg.count(
+                "SELECT count(*) FROM finance.transactions WHERE company_id = $1",
+                pg.company_id()
+            )
+            .await,
+            0
+        );
+        let by_account = pg
+            .repositories
+            .settlements
+            .list(
+                pg.company_id(),
+                &crate::application::repositories::traits::settlement_repository::SettlementFilter {
+                    account_id: Some(Uuid::now_v7()),
+                    ..Default::default()
+                },
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(by_account.total, 0);
+
+        RemoveSettlementUseCase::new(pg.repositories.clone())
+            .handle(&pg.owner(), RemoveSettlementRequest { id: sides[1].id() })
+            .await
+            .unwrap();
+
+        assert!(
+            pg.repositories
+                .settlements
+                .offsets_of_contract(pg.company_id(), barter.contract.id())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let payable = pg
+            .repositories
+            .titles
+            .find(pg.company_id(), barter.payable.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(payable.open_amount(), 12_000_000);
+        assert_eq!(
+            pg.count(
+                "SELECT count(*) FROM finance.settlements
+                 WHERE company_id = $1 AND deleted_at IS NULL",
+                pg.company_id()
+            )
+            .await,
+            0
+        );
+    }
+
+    const BARTER_VERSION: i64 = 20261027180000;
+
+    async fn settlement_rows(pool: &PgPool) -> Vec<(Uuid, String, i64, bool)> {
+        sqlx::query_as(
+            "SELECT id, kind, amount, deleted_at IS NULL FROM finance.settlements ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_barter_down_file_refuses_while_an_offset_exists_and_changes_nothing(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let delivered = sale(&pg, 600).await;
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+        let before = settlement_rows(&pool).await;
+        assert_eq!(before.len(), 2);
+
+        let refused = sqlx::migrate!().undo(&pool, BARTER_VERSION - 1).await;
+
+        assert!(refused.is_err());
+        assert_eq!(settlement_rows(&pool).await, before);
+        assert_eq!(live_offsets(&pool, barter.contract.id()).await, 7_200_000);
+        let applied: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance._sqlx_migrations WHERE version = $1 AND success",
+        )
+        .bind(BARTER_VERSION)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(applied, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_barter_down_file_refuses_while_only_a_removed_offset_exists(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let delivered = sale(&pg, 600).await;
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+        let side = settlement_rows(&pool).await[0].0;
+        RemoveSettlementUseCase::new(pg.repositories.clone())
+            .handle(&pg.owner(), RemoveSettlementRequest { id: side })
+            .await
+            .unwrap();
+        assert_eq!(live_offsets(&pool, barter.contract.id()).await, 0);
+        let before = settlement_rows(&pool).await;
+        assert!(before.iter().all(|row| row.1 == "offset" && !row.3));
+
+        let refused = sqlx::migrate!().undo(&pool, BARTER_VERSION - 1).await;
+
+        assert!(refused.is_err());
+        assert_eq!(settlement_rows(&pool).await, before);
+        let offsets: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.offsets")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(offsets, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_barter_down_file_refuses_while_a_barter_purchase_exists(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+
+        let refused = sqlx::migrate!().undo(&pool, BARTER_VERSION - 1).await;
+
+        assert!(refused.is_err());
+        let linked: Vec<Uuid> =
+            sqlx::query_scalar("SELECT input_purchase_id FROM finance.barter_purchases")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(linked, barter.contract.barter_purchase_ids());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_barter_down_file_reverts_when_there_is_no_barter(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        pg.save_contract(&pg.sale_contract(100)).await;
+
+        sqlx::migrate!()
+            .undo(&pool, BARTER_VERSION - 1)
+            .await
+            .unwrap();
+
+        let offsets: Option<String> =
+            sqlx::query_scalar("SELECT to_regclass('finance.offsets')::text")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(offsets, None);
+        crate::migrate(&pool).await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_company_removes_its_barter_and_offsets(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let delivered = sale(&pg, 600).await;
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+        let data = PgCompanyDataRepository::new(pool.clone());
+        let counts = data.count(pg.company_id()).await.unwrap();
+        assert_eq!((counts.offsets, counts.barter_purchases), (1, 1));
+
+        PurgeCompanyFinanceUseCase::new(Arc::new(data), pg.repositories.unit_of_work.clone())
+            .handle(
+                &pg.kit.system(),
+                PurgeCompanyFinanceRequest {
+                    inbox: inbox("finance.CompanyPurged"),
+                },
+            )
+            .await
+            .unwrap();
+
+        let left: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM finance.offsets),
+                    (SELECT count(*) FROM finance.barter_purchases),
+                    (SELECT count(*) FROM finance.contracts)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(left, (0, 0, 0));
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT table_name::text FROM information_schema.columns
+             WHERE table_schema = 'finance' AND column_name = 'company_id'
+               AND table_name NOT IN ('inbox', 'outbox', 'audit_log')",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert!(
+            tables.contains(&"offsets".to_string())
+                && tables.contains(&"barter_purchases".to_string())
+        );
+        for table in tables {
+            let rows: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT count(*) FROM finance.{table} WHERE company_id = $1"
+            )))
+            .bind(pg.company_id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(rows, 0, "finance.{table} kept rows of the purged company");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn deliveries_at_the_same_time_never_offset_more_than_the_barter(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        for _ in 0..ROUNDS {
+            let barter = barter(&pg, &expense, 6_000_000).await;
+            let (first, second) = (sale(&pg, 600).await, sale(&pg, 600).await);
+            let usecase = UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports());
+
+            let owner = pg.owner();
+            let (a, b) = tokio::join!(
+                usecase.handle(&owner, priced(&first, &barter.contract)),
+                usecase.handle(&owner, priced(&second, &barter.contract)),
+            );
+
+            assert!(a.is_ok() || b.is_ok());
+            assert!(a.is_ok() || is_conflict(&a));
+            assert!(b.is_ok() || is_conflict(&b));
+            let offset: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(sum(amount), 0)::bigint FROM finance.offsets
+                 WHERE contract_id = $1 AND deleted_at IS NULL",
+            )
+            .bind(barter.contract.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(offset, 6_000_000);
+            let payable = pg
+                .repositories
+                .titles
+                .find(pg.company_id(), barter.payable.id())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(payable.open_amount(), 0);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_input_purchase_is_in_one_barter_only(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 1_000).await;
+        let mut other = pg.sale_contract(100);
+        other
+            .set_terms(
+                Pricing::Fixed(12_000),
+                None,
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+            .unwrap();
+        other
+            .set_barter(barter.contract.barter_purchase_ids().to_vec())
+            .unwrap();
+        let mut changes = pg.audited(other.id());
+        changes.contracts.push(Stored::New(other));
+
+        assert!(matches!(
+            pg.repositories.unit_of_work.commit(changes).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+    }
+
+    async fn payable_of(pg: &Pg, barter: &Barter) -> Title {
+        pg.repositories
+            .titles
+            .find(pg.company_id(), barter.payable.id())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    async fn live_offsets(pool: &PgPool, contract_id: Uuid) -> i64 {
+        sqlx::query_scalar(
+            "SELECT COALESCE(sum(amount), 0)::bigint FROM finance.offsets
+             WHERE contract_id = $1 AND deleted_at IS NULL",
+        )
+        .bind(contract_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn sides_match_the_installments(pool: &PgPool, company_id: Uuid) {
+        let broken: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.installments i
+             JOIN finance.titles t ON t.id = i.title_id
+             WHERE t.company_id = $1 AND i.settled <> COALESCE((
+               SELECT sum(s.amount) FROM finance.settlements s
+               WHERE s.title_id = i.title_id AND s.installment_number = i.number
+                 AND s.deleted_at IS NULL), 0)",
+        )
+        .bind(company_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(broken, 0);
+        let unbalanced: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.offsets o
+             WHERE o.company_id = $1 AND o.deleted_at IS NULL AND (
+               o.amount <> (SELECT COALESCE(sum(s.amount), 0) FROM finance.settlements s
+                            JOIN finance.titles t ON t.id = s.title_id
+                            WHERE s.offset_id = o.id AND s.deleted_at IS NULL
+                              AND t.kind = 'receivable')
+               OR o.amount <> (SELECT COALESCE(sum(s.amount), 0) FROM finance.settlements s
+                               JOIN finance.titles t ON t.id = s.title_id
+                               WHERE s.offset_id = o.id AND s.deleted_at IS NULL
+                                 AND t.kind = 'payable'))",
+        )
+        .bind(company_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(unbalanced, 0);
+        let orphans: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.settlements s
+             JOIN finance.offsets o ON o.id = s.offset_id
+             WHERE s.company_id = $1 AND (s.deleted_at IS NULL) <> (o.deleted_at IS NULL)",
+        )
+        .bind(company_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(orphans, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_delivery_racing_an_estorno_keeps_both_sides_of_every_offset_together(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        for _ in 0..ROUNDS {
+            let barter = barter(&pg, &expense, 12_000_000).await;
+            let first = sale(&pg, 600).await;
+            let sales = UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports());
+            let owner = pg.owner();
+            sales
+                .handle(&owner, priced(&first, &barter.contract))
+                .await
+                .unwrap();
+            let side = pg
+                .repositories
+                .settlements
+                .of_offset(
+                    pg.company_id(),
+                    pg.repositories
+                        .settlements
+                        .offsets_of_contract(pg.company_id(), barter.contract.id())
+                        .await
+                        .unwrap()[0]
+                        .id(),
+                )
+                .await
+                .unwrap()[0]
+                .clone();
+            let second = sale(&pg, 700).await;
+            let estornos = RemoveSettlementUseCase::new(pg.repositories.clone());
+
+            let (estorno, delivery) = tokio::join!(
+                estornos.handle(&owner, RemoveSettlementRequest { id: side.id() }),
+                sales.handle(&owner, priced(&second, &barter.contract)),
+            );
+
+            assert!(estorno.is_ok() || is_conflict(&estorno));
+            assert!(delivery.is_ok() || is_conflict(&delivery));
+            let offset = live_offsets(&pool, barter.contract.id()).await;
+            let expected: &[i64] = match (estorno.is_ok(), delivery.is_ok()) {
+                (true, true) => &[8_400_000, 4_800_000],
+                (true, false) => &[0],
+                (false, true) => &[12_000_000],
+                (false, false) => &[7_200_000],
+            };
+            assert!(expected.contains(&offset));
+            assert_eq!(
+                payable_of(&pg, &barter).await.open_amount(),
+                12_000_000 - offset
+            );
+            sides_match_the_installments(&pool, pg.company_id()).await;
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_barter_change_racing_a_delivery_never_leaves_an_offset_without_its_barter(
+        pool: PgPool,
+    ) {
+        use crate::application::usecases::contract::update::{
+            UpdateContractRequest, UpdateContractUseCase,
+        };
+
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        for _ in 0..ROUNDS {
+            let barter = barter(&pg, &expense, 12_000_000).await;
+            let delivered = sale(&pg, 600).await;
+            let sales = UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports());
+            let contracts = UpdateContractUseCase::new(pg.repositories.clone(), pg.ports());
+            let owner = pg.owner();
+
+            let (change, delivery) = tokio::join!(
+                contracts.handle(
+                    &owner,
+                    UpdateContractRequest {
+                        id: barter.contract.id(),
+                        number: None,
+                        notes: None,
+                        delivery_from: None,
+                        delivery_until: None,
+                        payment_term_days: None,
+                        payment_due_on: None,
+                        quantity: None,
+                        pricing: None,
+                        price_per_sack: None,
+                        premium: None,
+                        payment_modality: None,
+                        harvest_id: None,
+                        quality_items: None,
+                        brokerage: None,
+                        barter_purchase_ids: Some(Vec::new()),
+                    },
+                ),
+                sales.handle(&owner, priced(&delivered, &barter.contract)),
+            );
+
+            assert!(change.is_ok() || delivery.is_ok());
+            assert!(delivery.is_ok() || is_conflict(&delivery));
+            assert!(
+                change.is_ok()
+                    || is_conflict(&change)
+                    || matches!(
+                        &change,
+                        Err(UseCaseError::Domain(DomainError::Rule {
+                            code: "contract_in_use",
+                            ..
+                        }))
+                    )
+            );
+            let stored = pg
+                .repositories
+                .contracts
+                .find(pg.company_id(), barter.contract.id())
+                .await
+                .unwrap()
+                .unwrap();
+            let offset = live_offsets(&pool, barter.contract.id()).await;
+            if stored.barter_purchase_ids().is_empty() {
+                assert_eq!(offset, 0);
+                assert_eq!(payable_of(&pg, &barter).await.open_amount(), 12_000_000);
+            } else {
+                assert_eq!(offset, if delivery.is_ok() { 7_200_000 } else { 0 });
+            }
+            sides_match_the_installments(&pool, pg.company_id()).await;
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_offset_moves_no_account_and_keeps_each_category_on_its_own_dates(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let account = pg.account("Caixa", 50_000).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let manual = pg.title(TitleKind::Payable, &expense, &[("2026-04-10", 30_000)]);
+        pg.save_title(&manual).await;
+        RegisterSettlementUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), settlement(manual.id(), account.id(), 30_000))
+            .await
+            .unwrap();
+        let delivered = sale(&pg, 600).await;
+
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+
+        let balance = pg
+            .repositories
+            .accounts
+            .view(pg.company_id(), account.id())
+            .await
+            .unwrap()
+            .unwrap()
+            .balance;
+        assert_eq!(balance, 20_000);
+        assert_eq!(
+            pg.count(
+                "SELECT count(*) FROM finance.transactions WHERE company_id = $1",
+                pg.company_id()
+            )
+            .await,
+            1
+        );
+        let report = |from: &str, to: &str| {
+            let (from, to) = (date(from), date(to));
+            let repositories = pg.repositories.clone();
+            let company_id = pg.company_id();
+            async move {
+                repositories
+                    .categories
+                    .report(company_id, from, to)
+                    .await
+                    .unwrap()
+            }
+        };
+        let march = report("2026-03-01", "2026-03-31").await;
+        let april = report("2026-04-01", "2026-04-30").await;
+        let line = |lines: &[CategoryTotals], id: Uuid| {
+            lines
+                .iter()
+                .find(|line| line.category_id == id)
+                .map(|line| (line.due, line.done))
+                .unwrap()
+        };
+        assert_eq!(line(&march, expense.id()), (0, 7_200_000));
+        assert_eq!(line(&april, expense.id()), (12_030_000, 30_000));
+        let receivable = pg
+            .repositories
+            .titles
+            .by_origins(pg.company_id(), &[TitleOrigin::Sale(delivered.id())])
+            .await
+            .unwrap()
+            .remove(0);
+        assert_eq!(line(&march, receivable.category_id()), (0, 7_200_000));
+        assert_eq!(line(&april, receivable.category_id()), (7_200_000, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_account_filter_finds_payments_and_never_offsets(pool: PgPool) {
+        use crate::application::repositories::traits::settlement_repository::SettlementFilter;
+
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let account = pg.account("Caixa", 0).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let manual = pg.title(TitleKind::Payable, &expense, &[("2026-04-10", 30_000)]);
+        pg.save_title(&manual).await;
+        RegisterSettlementUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), settlement(manual.id(), account.id(), 30_000))
+            .await
+            .unwrap();
+        let delivered = sale(&pg, 600).await;
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+        let page = PageRequest::new(None, None).unwrap();
+
+        let by_account = pg
+            .repositories
+            .settlements
+            .list(
+                pg.company_id(),
+                &SettlementFilter {
+                    account_id: Some(account.id()),
+                    ..Default::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+        let all = pg
+            .repositories
+            .settlements
+            .list(pg.company_id(), &SettlementFilter::default(), &page)
+            .await
+            .unwrap();
+
+        assert_eq!(by_account.total, 1);
+        assert_eq!(by_account.items[0].title_id(), manual.id());
+        assert_eq!(all.total, 3);
+        assert_eq!(
+            all.items
+                .iter()
+                .filter(|settlement| settlement.offset_id().is_some())
+                .count(),
+            2
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_export_carries_the_barter_its_offsets_and_their_estorno(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let delivered = sale(&pg, 600).await;
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+        let offset = pg
+            .repositories
+            .settlements
+            .offsets_of_contract(pg.company_id(), barter.contract.id())
+            .await
+            .unwrap()
+            .remove(0);
+        let side = pg
+            .repositories
+            .settlements
+            .of_offset(pg.company_id(), offset.id())
+            .await
+            .unwrap()
+            .remove(0);
+        RemoveSettlementUseCase::new(pg.repositories.clone())
+            .handle(&pg.owner(), RemoveSettlementRequest { id: side.id() })
+            .await
+            .unwrap();
+
+        let entries = crate::infra::database::export::export_company(&pool, pg.company_id())
+            .await
+            .unwrap();
+
+        let file = |path: &str| {
+            let entry = entries.iter().find(|entry| entry.path() == path).unwrap();
+            String::from_utf8(entry.bytes().to_vec()).unwrap()
+        };
+        let purchase_id = barter.contract.barter_purchase_ids()[0];
+        assert!(
+            file("financeiro/trocas.csv")
+                .contains(&format!("{};{purchase_id};", barter.contract.id()))
+        );
+        let offsets = file("financeiro/compensacoes.csv");
+        let row = offsets
+            .lines()
+            .find(|line| line.starts_with(&offset.id().to_string()))
+            .unwrap();
+        assert!(row.starts_with(&format!(
+            "{};{};{};72000,00;20/03/2026;",
+            offset.id(),
+            barter.contract.id(),
+            delivered.id()
+        )));
+        assert!(!row.ends_with(';'));
+        let settlements = file("financeiro/baixas.csv");
+        let rows: Vec<&str> = settlements
+            .lines()
+            .filter(|line| line.ends_with(&format!(";Compensação na troca;{}", offset.id())))
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row.split(';').nth(3) == Some("")));
+    }
 }

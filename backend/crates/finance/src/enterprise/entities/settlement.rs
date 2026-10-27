@@ -4,13 +4,28 @@ use uuid::Uuid;
 
 use crate::enterprise::value_objects::money::cents;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettlementKind {
+    Payment { account_id: Uuid },
+    Offset { offset_id: Uuid },
+}
+
+impl SettlementKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SettlementKind::Payment { .. } => "payment",
+            SettlementKind::Offset { .. } => "offset",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settlement {
     id: Uuid,
     company_id: Uuid,
     title_id: Uuid,
     installment_number: i16,
-    account_id: Uuid,
+    kind: SettlementKind,
     amount: i64,
     interest: i64,
     discount: i64,
@@ -35,7 +50,8 @@ pub struct SettlementRecord {
     pub company_id: Uuid,
     pub title_id: Uuid,
     pub installment_number: i16,
-    pub account_id: Uuid,
+    pub account_id: Option<Uuid>,
+    pub offset_id: Option<Uuid>,
     pub amount: i64,
     pub interest: i64,
     pub discount: i64,
@@ -82,7 +98,9 @@ impl Settlement {
             company_id: draft.company_id,
             title_id: draft.title_id,
             installment_number: draft.installment_number,
-            account_id: draft.account_id,
+            kind: SettlementKind::Payment {
+                account_id: draft.account_id,
+            },
             amount: draft.amount,
             interest: draft.interest,
             discount: draft.discount,
@@ -92,14 +110,45 @@ impl Settlement {
         })
     }
 
+    pub fn offset(
+        company_id: Uuid,
+        offset_id: Uuid,
+        title_id: Uuid,
+        installment_number: i16,
+        amount: i64,
+        settled_on: NaiveDate,
+    ) -> Result<Self, DomainError> {
+        check(amount, 0, 0)?;
+        Ok(Self {
+            id: Uuid::now_v7(),
+            company_id,
+            title_id,
+            installment_number,
+            kind: SettlementKind::Offset { offset_id },
+            amount,
+            interest: 0,
+            discount: 0,
+            settled_on,
+            created_at: Utc::now(),
+            deleted_at: None,
+        })
+    }
+
     pub fn restore(record: SettlementRecord) -> Result<Self, DomainError> {
         check(record.amount, record.interest, record.discount)?;
+        let kind = match (record.account_id, record.offset_id) {
+            (Some(account_id), None) => SettlementKind::Payment { account_id },
+            (None, Some(offset_id)) if record.interest == 0 && record.discount == 0 => {
+                SettlementKind::Offset { offset_id }
+            }
+            _ => return Err(invalid("kind", "Tipo de baixa inválido.")),
+        };
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
             title_id: record.title_id,
             installment_number: record.installment_number,
-            account_id: record.account_id,
+            kind,
             amount: record.amount,
             interest: record.interest,
             discount: record.discount,
@@ -125,8 +174,22 @@ impl Settlement {
         self.installment_number
     }
 
-    pub fn account_id(&self) -> Uuid {
-        self.account_id
+    pub fn kind(&self) -> SettlementKind {
+        self.kind
+    }
+
+    pub fn account_id(&self) -> Option<Uuid> {
+        match self.kind {
+            SettlementKind::Payment { account_id } => Some(account_id),
+            SettlementKind::Offset { .. } => None,
+        }
+    }
+
+    pub fn offset_id(&self) -> Option<Uuid> {
+        match self.kind {
+            SettlementKind::Offset { offset_id } => Some(offset_id),
+            SettlementKind::Payment { .. } => None,
+        }
     }
 
     pub fn amount(&self) -> i64 {
@@ -206,5 +269,49 @@ mod tests {
                 other => panic!("expected invalid {field}, got {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn an_offset_has_no_account_and_no_extras() {
+        let offset_id = Uuid::now_v7();
+        let settlement = Settlement::offset(
+            Uuid::now_v7(),
+            offset_id,
+            Uuid::now_v7(),
+            1,
+            7_200_000,
+            "2026-03-10".parse().unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(settlement.account_id(), None);
+        assert_eq!(settlement.offset_id(), Some(offset_id));
+        assert_eq!(settlement.kind().as_str(), "offset");
+        assert_eq!(settlement.net(), 7_200_000);
+    }
+
+    #[test]
+    fn restores_only_one_of_an_account_or_an_offset() {
+        let record = |account_id, offset_id, interest| SettlementRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            title_id: Uuid::now_v7(),
+            installment_number: 1,
+            account_id,
+            offset_id,
+            amount: 100,
+            interest,
+            discount: 0,
+            settled_on: "2026-03-10".parse().unwrap(),
+            created_at: Utc::now(),
+            deleted_at: None,
+        };
+        let id = Some(Uuid::now_v7());
+
+        assert!(Settlement::restore(record(id, None, 5)).is_ok());
+        assert!(Settlement::restore(record(None, id, 0)).is_ok());
+        assert!(Settlement::restore(record(None, id, 5)).is_err());
+        assert!(Settlement::restore(record(id, id, 0)).is_err());
+        assert!(Settlement::restore(record(None, None, 0)).is_err());
     }
 }

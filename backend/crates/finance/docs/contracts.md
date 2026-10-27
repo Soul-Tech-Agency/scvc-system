@@ -109,17 +109,19 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 - **Short at the closing:** when the contract closes with barter sacas not delivered, the inputs' payables keep the rest open, in money, on their own due dates; the contract shows "Troca não quitada: {n} sacas".
 - The offsets move no account: the inputs stay an expense of their category and the grain a sale, each on its own date. `inventory` and `fiscal` don't change.
 
-**Technical design** (accepted in `docs/adr/0003-barter-offset.md` at the repository root, with the bodies; not built):
+**Technical design** (accepted in `docs/adr/0003-barter-offset.md` at the repository root, with the bodies; slice 1 built, the short closing not):
 
-- The contract carries `barter_purchase_ids` (empty: no barter), set by `register` and `update` with `barter: { input_purchase_ids }` (`null` clears it), with the contract's own permission; the purchases must be of the company and not canceled (`NotFound` otherwise).
-- **One hook:** wherever a sale's own receivable is generated under a contract with a barter part (a delivery in `ApplyMovementUseCase`, a `sale update` that sets the contract), the offset is planned and saved in the same `Changes`, so the receivable is never saved without it. It runs with that usecase's actor and records `finance.offset.register` (subject: the buyer). No event.
-- **Reversal:** sale `cancel` and the `Reversal` of its movement reverse the sale's offsets first, in the same transaction; then the existing rule decides `Canceled` or `Reverted` from the settlements left. Any other change to a title with an offset meets `title_has_settlements`, as with a payment.
+- The contract carries `barter_purchase_ids` (empty: no barter), set by `register` and `update` with `barter: { input_purchase_ids }` (`null` clears it), with the contract's own permission; the purchases must be of the company and not canceled (`NotFound` otherwise). At most 50 input purchases per contract (`DomainError::Invalid` with field `barter`, "A troca aceita no máximo 50 compras de insumo."; provisional, 2026-10-27); their total is summed without overflow ("Quantidade ou preço grande demais." past the cents range).
+- **One hook:** wherever a sale's own receivable is generated under a contract with a barter part (today only a `sale update` that sets the contract: a delivery in `ApplyMovementUseCase` is priced at the lousa, never by a contract), the offset is planned and saved in the same `Changes`, so the receivable is never saved without it. It runs with that usecase's actor and records `finance.offset.register` (subject: the buyer). No event.
+- **Reversal:** the `Reversal` of the sale's movement reverses its offsets first (sale `cancel` takes only a pending sale, which has no receivable), in the same transaction; then the existing rule decides `Canceled` or `Reverted` from the settlements left. Any other change to a title with an offset meets `title_has_settlements`, as with a payment.
 - **Answer:** `barter` (`null` without one): `input_purchases` (`id`, `purchased_on`, `invoice_number`, `total`, `payable_open_amount`), `value`, `quantity` (grams: sacas to 2 places × 60 000), `offset_value`, `remaining_value`, `remaining_quantity`. `GET /input-purchases` takes `in_barter` and answers `barter_contract_id`.
 
 | Code | Status | Message | When |
 |---|---|---|---|
 | `barter_supplier_not_buyer` | 422 | A troca só paga insumos comprados do próprio comprador do contrato. | a barter part with an input purchase of another supplier |
 | `barter_purchase_linked` | 422 | Esta compra de insumos já está em outro contrato de troca. | an input purchase already in another contract's barter part |
+| `invalid` (field `barter`) | 422 | A troca só vale para contrato de venda. (provisional, 2026-10-27) | a barter part on a purchase contract |
+| `invalid` (field `barter`) | 422 | A troca aceita no máximo 50 compras de insumo. (provisional, 2026-10-27) | a barter part with more than 50 input purchases |
 
 ## Usecases
 
@@ -172,4 +174,4 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 | `finance.contracts` | contracts; with `version`; `number` nullable (no backfill), unique `(company_id, kind, lower(number))` among those not removed where it is set; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
 | `finance.fixations` | fixations |
 | `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |
-| `finance.barter_purchases` | a contract's barter part (ADR 0003, not built); primary key `input_purchase_id` (one contract per input purchase); index on `contract_id` |
+| `finance.barter_purchases` | a contract's barter part (ADR 0003); primary key `input_purchase_id` (one contract per input purchase); index on `contract_id`; a company purge deletes it and `finance.offsets` right after the settlements; the down migration refuses while either has rows |

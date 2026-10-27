@@ -1,0 +1,324 @@
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::DomainError;
+use uuid::Uuid;
+
+use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offset {
+    id: Uuid,
+    company_id: Uuid,
+    contract_id: Uuid,
+    sale_id: Uuid,
+    amount: i64,
+    settled_on: NaiveDate,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+pub struct OffsetRecord {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub contract_id: Uuid,
+    pub sale_id: Uuid,
+    pub amount: i64,
+    pub settled_on: NaiveDate,
+    pub created_at: DateTime<Utc>,
+    pub deleted_at: Option<DateTime<Utc>>,
+}
+
+pub struct OffsetDraft {
+    pub company_id: Uuid,
+    pub contract_id: Uuid,
+    pub sale_id: Uuid,
+    pub settled_on: NaiveDate,
+}
+
+pub struct PlannedOffset {
+    pub offset: Offset,
+    pub settlements: Vec<Settlement>,
+}
+
+pub fn barter_quantity(value: i64, price_per_sack: i64) -> Result<i64, DomainError> {
+    if price_per_sack <= 0 {
+        return Ok(0);
+    }
+    let hundredths = round_div(i128::from(value) * 100, i128::from(price_per_sack));
+    cents(hundredths * GRAMS_PER_SACK / 100)
+}
+
+fn settle_in_order(
+    titles: &mut [&mut Title],
+    mut rest: i64,
+    mut settle: impl FnMut(&Title, i16, i64) -> Result<Settlement, DomainError>,
+) -> Result<Vec<Settlement>, DomainError> {
+    let mut slots: Vec<(NaiveDate, Uuid, i16, i64, usize)> = titles
+        .iter()
+        .enumerate()
+        .flat_map(|(index, title)| {
+            title
+                .installments()
+                .iter()
+                .filter(|installment| installment.open() > 0)
+                .map(move |installment| {
+                    (
+                        installment.due_on(),
+                        title.id(),
+                        installment.number(),
+                        installment.open(),
+                        index,
+                    )
+                })
+        })
+        .collect();
+    slots.sort();
+    let mut settlements = Vec::new();
+    for (_, _, number, open, index) in slots {
+        if rest == 0 {
+            break;
+        }
+        let part = open.min(rest);
+        titles[index].settle(number, part)?;
+        settlements.push(settle(&*titles[index], number, part)?);
+        rest -= part;
+    }
+    Ok(settlements)
+}
+
+impl Offset {
+    pub fn plan(
+        draft: OffsetDraft,
+        left: i64,
+        receivable: &mut Title,
+        payables: &mut [Title],
+    ) -> Result<Option<PlannedOffset>, DomainError> {
+        let payables_open: i128 = payables
+            .iter()
+            .map(|title| i128::from(title.open_amount()))
+            .sum();
+        let amount = i128::from(receivable.open_amount().min(left)).min(payables_open);
+        if amount <= 0 {
+            return Ok(None);
+        }
+        let amount = cents(amount)?;
+        let offset = Offset {
+            id: Uuid::now_v7(),
+            company_id: draft.company_id,
+            contract_id: draft.contract_id,
+            sale_id: draft.sale_id,
+            amount,
+            settled_on: draft.settled_on,
+            created_at: Utc::now(),
+            deleted_at: None,
+        };
+        let side = |title: &Title, number: i16, part: i64| {
+            Settlement::offset(
+                offset.company_id,
+                offset.id,
+                title.id(),
+                number,
+                part,
+                offset.settled_on,
+            )
+        };
+        let mut settlements = settle_in_order(&mut [receivable], amount, side)?;
+        let mut payables: Vec<&mut Title> = payables.iter_mut().collect();
+        settlements.extend(settle_in_order(&mut payables, amount, side)?);
+        Ok(Some(PlannedOffset {
+            offset,
+            settlements,
+        }))
+    }
+
+    pub fn restore(record: OffsetRecord) -> Result<Self, DomainError> {
+        if record.amount <= 0 {
+            return Err(DomainError::Invalid {
+                field: "amount",
+                message: "O valor deve ser maior que zero.".to_string(),
+            });
+        }
+        Ok(Self {
+            id: record.id,
+            company_id: record.company_id,
+            contract_id: record.contract_id,
+            sale_id: record.sale_id,
+            amount: record.amount,
+            settled_on: record.settled_on,
+            created_at: record.created_at,
+            deleted_at: record.deleted_at,
+        })
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn company_id(&self) -> Uuid {
+        self.company_id
+    }
+
+    pub fn contract_id(&self) -> Uuid {
+        self.contract_id
+    }
+
+    pub fn sale_id(&self) -> Uuid {
+        self.sale_id
+    }
+
+    pub fn amount(&self) -> i64 {
+        self.amount
+    }
+
+    pub fn settled_on(&self) -> NaiveDate {
+        self.settled_on
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    pub fn deleted_at(&self) -> Option<DateTime<Utc>> {
+        self.deleted_at
+    }
+
+    #[cfg(test)]
+    pub fn is_removed(&self) -> bool {
+        self.deleted_at.is_some()
+    }
+
+    pub fn remove(&mut self) {
+        if self.deleted_at.is_none() {
+            self.deleted_at = Some(Utc::now());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    fn title(kind: TitleKind, installments: &[(&str, i64)]) -> Title {
+        Title::new(TitleDraft {
+            company_id: Uuid::nil(),
+            kind,
+            partner_id: Uuid::nil(),
+            description: "Conta",
+            category_id: Uuid::nil(),
+            origin: TitleOrigin::Manual,
+            installments: installments
+                .iter()
+                .map(|(due_on, amount)| InstallmentDraft {
+                    due_on: due_on.parse().unwrap(),
+                    amount: *amount,
+                })
+                .collect(),
+        })
+        .unwrap()
+    }
+
+    fn draft() -> OffsetDraft {
+        OffsetDraft {
+            company_id: Uuid::nil(),
+            contract_id: Uuid::now_v7(),
+            sale_id: Uuid::now_v7(),
+            settled_on: "2026-03-20".parse().unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_barter_of_120_thousand_at_120_a_sack_is_1000_sacks() {
+        assert_eq!(barter_quantity(12_000_000, 12_000).unwrap(), 60_000_000);
+        assert_eq!(barter_quantity(4_800_000, 12_000).unwrap(), 24_000_000);
+        assert_eq!(barter_quantity(100_000, 30_000).unwrap(), 199_800);
+    }
+
+    #[test]
+    fn the_first_delivery_settles_its_whole_receivable_against_the_inputs() {
+        let mut receivable = title(TitleKind::Receivable, &[("2026-03-20", 7_200_000)]);
+        let mut payables = [title(TitleKind::Payable, &[("2026-04-30", 12_000_000)])];
+
+        let planned = Offset::plan(draft(), 12_000_000, &mut receivable, &mut payables)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(planned.offset.amount(), 7_200_000);
+        assert_eq!(receivable.open_amount(), 0);
+        assert_eq!(payables[0].open_amount(), 4_800_000);
+        assert_eq!(planned.settlements.len(), 2);
+        assert!(
+            planned
+                .settlements
+                .iter()
+                .all(
+                    |settlement| settlement.offset_id() == Some(planned.offset.id())
+                        && settlement.account_id().is_none()
+                        && settlement.settled_on() == planned.offset.settled_on()
+                )
+        );
+    }
+
+    #[test]
+    fn the_next_delivery_offsets_only_what_is_left_and_keeps_the_rest_open() {
+        let mut receivable = title(TitleKind::Receivable, &[("2026-04-19", 8_400_000)]);
+        let mut payables = [title(TitleKind::Payable, &[("2026-04-30", 12_000_000)])];
+        payables[0].settle(1, 7_200_000).unwrap();
+
+        let planned = Offset::plan(draft(), 4_800_000, &mut receivable, &mut payables)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(planned.offset.amount(), 4_800_000);
+        assert_eq!(receivable.open_amount(), 3_600_000);
+        assert_eq!(payables[0].open_amount(), 0);
+    }
+
+    #[test]
+    fn the_payables_are_taken_oldest_due_date_first() {
+        let mut receivable = title(TitleKind::Receivable, &[("2026-03-20", 500)]);
+        let mut payables = [
+            title(TitleKind::Payable, &[("2026-06-01", 300)]),
+            title(
+                TitleKind::Payable,
+                &[("2026-05-01", 100), ("2026-07-01", 400)],
+            ),
+        ];
+
+        let planned = Offset::plan(draft(), 10_000, &mut receivable, &mut payables)
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(planned.offset.amount(), 500);
+        assert_eq!(payables[1].installments()[0].open(), 0);
+        assert_eq!(payables[0].open_amount(), 0);
+        assert_eq!(payables[1].installments()[1].open(), 300);
+        let paid: Vec<i64> = planned.settlements[1..]
+            .iter()
+            .map(Settlement::amount)
+            .collect();
+        assert_eq!(paid, [100, 300, 100]);
+    }
+
+    #[test]
+    fn nothing_is_offset_when_the_barter_or_the_inputs_are_paid() {
+        let mut receivable = title(TitleKind::Receivable, &[("2026-03-20", 500)]);
+        let mut payables = [title(TitleKind::Payable, &[("2026-06-01", 300)])];
+
+        assert!(
+            Offset::plan(draft(), 0, &mut receivable, &mut payables)
+                .unwrap()
+                .is_none()
+        );
+        payables[0].settle(1, 300).unwrap();
+        assert!(
+            Offset::plan(draft(), 500, &mut receivable, &mut payables)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(receivable.open_amount(), 500);
+    }
+}

@@ -401,13 +401,7 @@ impl ApplyMovementUseCase {
             if stored.is_undone() {
                 return Ok(MovementOutcome::Ignored);
             }
-            let sale = undo_sale(
-                &self.repositories,
-                actor.company_id(),
-                stored.clone(),
-                changes,
-            )
-            .await?;
+            let sale = undo_sale(&self.repositories, actor, stored.clone(), changes).await?;
             let books = self
                 .undo_commission(actor, sale.status(), CommissionOrigin::Sale(sale.id()))
                 .await?;
@@ -1836,5 +1830,203 @@ mod tests {
             assert_eq!(payable.amount(), 10_000);
             assert_eq!(payable.settled(), 5_001);
         }
+    }
+
+    #[tokio::test]
+    async fn reversing_a_sale_paid_in_barter_reopens_the_inputs_and_cancels_the_sale() {
+        let kit = Kit::new();
+        let category = kit.expense();
+        let purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: kit.company_id,
+            supplier_id: kit.buyer,
+            invoice_number: None,
+            purchased_on: date("2025-09-10"),
+            category_id: category.id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 1, 12_000_000).unwrap()],
+        })
+        .unwrap();
+        let payable = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: kit.buyer,
+            description: "Compra de insumos",
+            category_id: category.id(),
+            origin: TitleOrigin::InputPurchase(purchase.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-30"),
+                amount: 12_000_000,
+            }],
+        })
+        .unwrap();
+        let mut contract = kit.contract(
+            ContractKind::Sale,
+            1_500,
+            Pricing::Fixed(12_000),
+            PaymentModality::Term,
+            Some(30),
+            None,
+        );
+        contract.set_barter(vec![purchase.id()]).unwrap();
+        kit.store.seed(|state| {
+            state.input_purchases.push(purchase.clone());
+            state.titles.push(payable.clone());
+            state.contracts[0] = contract.clone();
+        });
+        let exit = MovementRegistered {
+            counterparty_id: Some(kit.buyer),
+            ..movement(
+                &kit,
+                MovementKind::Exit,
+                None,
+                vec![change(&kit, None, -sacks(600))],
+            )
+        };
+        apply(&kit, exit.clone()).await.unwrap();
+        let sale_id = kit.store.state().sales[0].id();
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: sale_id,
+                    buyer_id: None,
+                    price_per_sack: None,
+                    contract_id: Some(contract.id()),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(kit.store.state().offsets.len(), 1);
+
+        let outcome = apply(&kit, reversal_of(&exit)).await.unwrap();
+
+        assert_eq!(outcome, MovementOutcome::SaleUndone(sale_id));
+        let state = kit.store.state();
+        assert_eq!(state.sales[0].status(), CommercialStatus::Canceled);
+        assert!(state.offsets.iter().all(|offset| offset.is_removed()));
+        assert!(
+            state
+                .settlements
+                .iter()
+                .all(|settlement| settlement.is_removed())
+        );
+        let titles: Vec<&Title> = state
+            .titles
+            .iter()
+            .filter(|title| !title.is_removed())
+            .collect();
+        assert_eq!(titles.len(), 1);
+        assert_eq!(titles[0].id(), payable.id());
+        assert_eq!(titles[0].open_amount(), 12_000_000);
+        assert!(state.transactions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reversing_a_barter_sale_with_a_money_payment_keeps_it_reverted() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let category = kit.expense();
+        let purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: kit.company_id,
+            supplier_id: kit.buyer,
+            invoice_number: None,
+            purchased_on: date("2025-09-10"),
+            category_id: category.id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 1, 6_000_000).unwrap()],
+        })
+        .unwrap();
+        let payable = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: kit.buyer,
+            description: "Compra de insumos",
+            category_id: category.id(),
+            origin: TitleOrigin::InputPurchase(purchase.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-30"),
+                amount: 6_000_000,
+            }],
+        })
+        .unwrap();
+        let mut contract = kit.contract(
+            ContractKind::Sale,
+            1_500,
+            Pricing::Fixed(12_000),
+            PaymentModality::Term,
+            Some(30),
+            None,
+        );
+        contract.set_barter(vec![purchase.id()]).unwrap();
+        kit.store.seed(|state| {
+            state.input_purchases.push(purchase.clone());
+            state.titles.push(payable.clone());
+            state.contracts[0] = contract.clone();
+        });
+        let exit = MovementRegistered {
+            counterparty_id: Some(kit.buyer),
+            ..movement(
+                &kit,
+                MovementKind::Exit,
+                None,
+                vec![change(&kit, None, -sacks(600))],
+            )
+        };
+        apply(&kit, exit.clone()).await.unwrap();
+        let sale_id = kit.store.state().sales[0].id();
+        UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id: sale_id,
+                    buyer_id: None,
+                    price_per_sack: None,
+                    contract_id: Some(contract.id()),
+                },
+            )
+            .await
+            .unwrap();
+        let receivable = kit
+            .store
+            .live_titles()
+            .into_iter()
+            .find(|title| title.origin() == TitleOrigin::Sale(sale_id))
+            .unwrap();
+        crate::application::usecases::settlement::register::RegisterSettlementUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            crate::application::usecases::settlement::register::RegisterSettlementRequest {
+                title_id: receivable.id(),
+                version: None,
+                installment_number: 1,
+                account_id: account.id(),
+                amount: 1_000_000,
+                interest: 0,
+                discount: 0,
+                settled_on: date("2026-04-25"),
+            },
+        )
+        .await
+        .unwrap();
+
+        apply(&kit, reversal_of(&exit)).await.unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(state.sales[0].status(), CommercialStatus::Reverted);
+        let receivable = state
+            .titles
+            .iter()
+            .find(|title| title.id() == receivable.id())
+            .unwrap();
+        assert!(!receivable.is_removed());
+        assert_eq!(receivable.settled(), 1_000_000);
+        let payable = state
+            .titles
+            .iter()
+            .find(|title| title.id() == payable.id())
+            .unwrap();
+        assert_eq!(payable.open_amount(), 6_000_000);
+        assert!(state.offsets.iter().all(|offset| offset.is_removed()));
     }
 }

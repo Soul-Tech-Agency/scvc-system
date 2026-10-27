@@ -7,6 +7,7 @@ use super::figures::{ContractView, owe, view};
 use super::register::check_harvest;
 use super::{IN_USE, contract_json, ensure_number_free, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::barter::{barter_value, check_barter};
 use crate::application::usecases::brokerage::{
     Book, BrokeragePatch, books_json, brokers, change_brokerage, with_brokerage, write_books,
 };
@@ -36,6 +37,7 @@ pub struct UpdateContractRequest {
     pub harvest_id: Option<Uuid>,
     pub quality_items: Option<Vec<QualityItemInput>>,
     pub brokerage: Option<BrokeragePatch>,
+    pub barter_purchase_ids: Option<Vec<Uuid>>,
 }
 
 pub struct UpdateContractResponse {
@@ -112,6 +114,9 @@ impl UpdateContractUseCase {
             Some(modality) => modality.parse::<PaymentModality>()?,
             None => contract.payment().modality(),
         };
+        if request.barter_purchase_ids.is_some() {
+            contract.set_barter(Vec::new())?;
+        }
         contract.set_terms(
             pricing,
             request.premium.unwrap_or(contract.premium()),
@@ -143,7 +148,29 @@ impl UpdateContractUseCase {
             .await?;
             contract.set_harvest(harvest_id);
         }
-        let commercial_change = contract.pricing() != stored.pricing()
+        if let Some(ids) = request.barter_purchase_ids {
+            contract.set_barter(ids)?;
+        }
+        let barter_change = contract.barter_purchase_ids() != stored.barter_purchase_ids();
+        if barter_change {
+            check_barter(&self.repositories, &contract).await?;
+        } else if !contract.barter_purchase_ids().is_empty()
+            && contract.quantity() != stored.quantity()
+            && contract
+                .check_barter_quantity(barter_value(&self.repositories, &contract).await?)
+                .is_err()
+        {
+            return Err(rule(
+                "contract_quantity_below_used",
+                "A quantidade não pode ficar abaixo do que já foi entregue, fixado ou ligado.",
+            ));
+        } else if !contract.barter_purchase_ids().is_empty()
+            && contract.pricing() != stored.pricing()
+        {
+            contract.check_barter_quantity(barter_value(&self.repositories, &contract).await?)?;
+        }
+        let commercial_change = barter_change
+            || contract.pricing() != stored.pricing()
             || contract.premium() != stored.premium()
             || contract.payment().modality() != stored.payment().modality()
             || contract.harvest_id() != stored.harvest_id();
@@ -284,6 +311,7 @@ mod tests {
             harvest_id: None,
             quality_items: None,
             brokerage: None,
+            barter_purchase_ids: None,
         }
     }
 
@@ -1848,6 +1876,7 @@ mod tests {
                             due_on: Some(Some(date("2026-06-30"))),
                         }),
                         quality_items: None,
+                        barter_purchase_ids: None,
                     },
                 )
                 .await

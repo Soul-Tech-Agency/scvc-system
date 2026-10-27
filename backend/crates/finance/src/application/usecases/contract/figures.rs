@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::application::repositories::traits::contract_repository::ContractTotals;
 use crate::application::usecases::Repositories;
+use crate::application::usecases::barter::{BarterView, barter_views};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
@@ -46,6 +47,7 @@ pub struct ContractView {
     pub brokerage: Option<Brokerage>,
     pub owed: Option<BrokerageOwed>,
     pub quality_items: QualityItems,
+    pub barter: Option<BarterView>,
 }
 
 impl ContractView {
@@ -60,6 +62,7 @@ impl ContractView {
             brokerage: None,
             owed: None,
             quality_items,
+            barter: None,
         }
     }
 }
@@ -281,6 +284,7 @@ pub async fn views(
             })
             .collect()
     };
+    let mut barters = barter_views(repositories, &contracts).await?;
     let mut brokerage_ids = ids.clone();
     brokerage_ids.extend(other_ids.iter().copied());
     let brokerages: HashMap<Uuid, Brokerage> = repositories
@@ -305,6 +309,7 @@ pub async fn views(
             let quality_items = qualities.remove(&contract.id()).unwrap_or_default();
             ContractView {
                 brokerage: brokerages.get(&contract.id()).cloned(),
+                barter: barters.remove(&contract.id()),
                 owed: None,
                 contract,
                 figures,

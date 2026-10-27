@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::figures::{BrokerageOwed, ContractFigures, ContractView};
 use super::{contract_json, ensure_number_free, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::barter::{barter_views, check_barter};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
 use crate::application::usecases::brokerage::{
     Book, BrokerageInput, books_json, register_brokerage, with_brokerage,
@@ -45,6 +46,7 @@ pub struct RegisterContractRequest {
     pub notes: Option<String>,
     pub quality_items: Option<Vec<QualityItemInput>>,
     pub brokerage: Option<BrokerageInput>,
+    pub barter_purchase_ids: Option<Vec<Uuid>>,
 }
 
 pub struct RegisterContractResponse {
@@ -204,7 +206,11 @@ impl RegisterContractUseCase {
             }
             None => None,
         };
+        if let Some(ids) = request.barter_purchase_ids {
+            contract.set_barter(ids)?;
+        }
         require_partner(&self.ports, actor.company_id(), contract.partner_id()).await?;
+        check_barter(&self.repositories, &contract).await?;
         let product = find_product(&self.ports, actor.company_id(), contract.product_id()).await?;
         if !product.is_grain() {
             return Err(rule("product_not_grain", PRODUCT_NOT_GRAIN));
@@ -285,6 +291,9 @@ impl RegisterContractUseCase {
             quality_items: quality
                 .map(|quality| quality.items().clone())
                 .unwrap_or_default(),
+            barter: barter_views(&self.repositories, std::slice::from_ref(&contract))
+                .await?
+                .remove(&contract.id()),
             contract,
         };
         let labels = load_labels(
@@ -331,6 +340,7 @@ mod tests {
             notes: Some("Contrato do Produtor A".to_string()),
             quality_items: None,
             brokerage: None,
+            barter_purchase_ids: None,
         }
     }
 

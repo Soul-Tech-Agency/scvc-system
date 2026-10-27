@@ -67,6 +67,7 @@ impl RemoveContractUseCase {
         let books = remove_brokerages(&self.repositories, &stored).await?;
         let mut contract = stored.clone();
         contract.remove();
+        contract.set_barter(Vec::new())?;
 
         let action =
             ActionPerformed::new(actor, "finance.contract.remove", "contract", contract.id())
@@ -282,6 +283,7 @@ mod tests {
                             due_on: Some(Some(date("2026-06-30"))),
                         }),
                         quality_items: None,
+                        barter_purchase_ids: None,
                     },
                 )
                 .await

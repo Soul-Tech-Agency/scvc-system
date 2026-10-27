@@ -87,6 +87,8 @@ pub fn label_ids<'a>(
         }
     }
     ids.accounts
-        .extend(settlements.iter().map(Settlement::account_id));
+        .extend(settlements.iter().filter_map(Settlement::account_id));
+    ids.offsets
+        .extend(settlements.iter().filter_map(Settlement::offset_id));
     ids
 }

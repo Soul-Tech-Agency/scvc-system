@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::{label_ids, sale_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::barter::offset_sale;
 use crate::application::usecases::brokerage::{
     books_json, brokers, earn, release, sale_delivery, settle_books, write_books,
 };
@@ -158,7 +159,18 @@ impl UpdateSaleUseCase {
             books.extend(earn(&self.repositories, contract, &sale_delivery(&sale)).await?);
         }
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
-        let title = sale_title(&sale, contract.as_ref(), name.as_deref(), category.id())?;
+        let mut title = sale_title(&sale, contract.as_ref(), name.as_deref(), category.id())?;
+        if let (Some(contract), Some(title)) = (&contract, title.as_mut()) {
+            offset_sale(
+                &self.repositories,
+                actor,
+                contract,
+                &sale,
+                title,
+                &mut changes,
+            )
+            .await?;
+        }
         if let Some(pool) = pool {
             pool.write(&mut changes);
         }

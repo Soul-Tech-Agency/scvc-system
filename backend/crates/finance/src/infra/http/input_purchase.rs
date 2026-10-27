@@ -84,11 +84,13 @@ pub struct InputPurchaseData {
     items: Vec<InputPurchaseItemData>,
     #[serde(flatten)]
     title: TitleSummaryData,
+    #[schema(required = true)]
+    barter_contract_id: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
 impl InputPurchaseData {
-    fn new(purchase: &InputPurchase, labels: &Labels) -> Self {
+    fn new(purchase: &InputPurchase, labels: &Labels, barter_contract_id: Option<Uuid>) -> Self {
         Self {
             id: purchase.id(),
             supplier_id: purchase.supplier_id(),
@@ -119,6 +121,7 @@ impl InputPurchaseData {
                 })
                 .collect(),
             title: TitleSummaryData::from_labels(labels, purchase.id()),
+            barter_contract_id,
             created_at: purchase.created_at(),
         }
     }
@@ -150,6 +153,7 @@ pub struct InputPurchaseListQuery {
     from: Option<NaiveDate>,
     #[param(example = "2026-03-31")]
     to: Option<NaiveDate>,
+    in_barter: Option<bool>,
 }
 
 #[utoipa::path(
@@ -207,7 +211,7 @@ pub async fn register(
     Ok((
         StatusCode::CREATED,
         Json(InputPurchaseBody {
-            data: InputPurchaseData::new(&response.data, &response.labels),
+            data: InputPurchaseData::new(&response.data, &response.labels, None),
         }),
     ))
 }
@@ -220,7 +224,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(InputPurchaseListQuery),
     responses(
-        (status = 200, description = "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`", body = InputPurchaseListBody),
+        (status = 200, description = "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract", body = InputPurchaseListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `input_purchase:read` (`forbidden`)", body = ErrorBody),
@@ -245,6 +249,7 @@ pub async fn list(
                     status: query.status,
                     from: query.from,
                     to: query.to,
+                    in_barter: query.in_barter,
                 },
             )
             .await?;
@@ -252,7 +257,13 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|purchase| InputPurchaseData::new(purchase, &response.labels))
+            .map(|purchase| {
+                InputPurchaseData::new(
+                    purchase,
+                    &response.labels,
+                    response.barter_contracts.get(&purchase.id()).copied(),
+                )
+            })
             .collect(),
         meta: response.meta,
     }))
@@ -284,6 +295,10 @@ pub async fn get(
             .handle(&actor, GetInputPurchaseRequest { id })
             .await?;
     Ok(Json(InputPurchaseBody {
-        data: InputPurchaseData::new(&response.data, &response.labels),
+        data: InputPurchaseData::new(
+            &response.data,
+            &response.labels,
+            response.barter_contract_id,
+        ),
     }))
 }
