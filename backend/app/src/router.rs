@@ -13,10 +13,11 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    FinanceCostDirectory, FinancePlantingExpenses, InventoryHarvestCatalog,
-    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
-    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
-    PartyPartnerDirectory, PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
+    FarmingPlantingDirectory, FinanceCostDirectory, FinancePlantingExpenses,
+    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
+    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
+    PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory, PartyUserDirectory,
+    WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
 use crate::gateways::Gateways;
@@ -212,6 +213,7 @@ fn api_routes(
                 Arc::new(WeighingTicketDirectory::new(pool.clone())),
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
         ))
@@ -256,7 +258,7 @@ fn api_routes(
                 pool.clone(),
                 farming::Ports {
                     harvests,
-                    finance: Arc::new(FinancePlantingExpenses),
+                    finance: Arc::new(FinancePlantingExpenses::new(pool.clone())),
                     products: Arc::new(InventoryProductCatalog::new(pool.clone())),
                     stock: Arc::new(InventoryStockDirectory::new(pool.clone())),
                 },

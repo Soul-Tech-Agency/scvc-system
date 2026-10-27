@@ -138,8 +138,8 @@ mod tests {
         assert_eq!(purges[0].after.as_ref().unwrap()["applications"], 1);
     }
 
-    #[test]
-    fn subscribes_to_the_company_purge_and_the_four_stock_answers() {
+    #[tokio::test]
+    async fn subscribes_to_the_company_purge_and_the_four_stock_answers() {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
         let names: Vec<(&str, &str)> = subscribers(pool)
             .iter()
