@@ -5,7 +5,7 @@ Layout under `/srv/www/scvc-sistemas/`:
 | Path | What |
 |---|---|
 | `repo/` | main checkout, branch `build/first-round` (integration) |
-| `wt/<name>/` | one worktree per task (`barter-fe`, `harvest-records`, `brand-name`, `attachments-fix`) |
+| `wt/<name>/` | one worktree per task (`barter-fe`, `harvest-records`, `brand-name`, `unproven-phone`) |
 | `env.sh` | shell env for cargo/sccache/Postgres; `. /srv/www/scvc-sistemas/env.sh <name>` |
 | `pg.sh` | `start`, `stop`, `status` for the local Postgres 16 |
 | `write-backend-env.sh` | creates a worktree's `backend/.env` |
@@ -40,7 +40,7 @@ Docker is not available. Postgres 16 (extracted from the Ubuntu package, no root
 | `barter-fe` | 57433 | `scvc_barter_fe` |
 | `harvest-records` | 57434 | `scvc_harvest_records` |
 | `brand-name` | 57435 | `scvc_brand_name` |
-| `attachments-fix` | 57436 | `scvc_attachments_fix` |
+| `unproven-phone` | 57436 | `scvc_unproven_phone` |
 
 `. /srv/www/scvc-sistemas/env.sh <name>` exports the right `DATABASE_URL`; never point a worktree at another one's port. A new worktree needs a new port: add it to `pgw.sh` and `env.sh`, then `pgw.sh <name> init`. Ports 55432 and 55433 belong to other projects: do not use them.
 
