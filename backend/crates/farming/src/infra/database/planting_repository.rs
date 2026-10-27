@@ -43,6 +43,27 @@ impl PlantingRow {
     }
 }
 
+async fn lock_unused(
+    tx: &mut sqlx::PgConnection,
+    planting: &Planting,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT id FROM farming.plantings WHERE id = $1 AND company_id = $2 FOR UPDATE")
+        .bind(planting.id())
+        .bind(planting.company_id())
+        .execute(&mut *tx)
+        .await?;
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM farming.applications WHERE planting_id = $1)",
+    )
+    .bind(planting.id())
+    .fetch_one(&mut *tx)
+    .await?;
+    if used {
+        return Err(conflict("applications_planting_id"));
+    }
+    Ok(())
+}
+
 pub struct PgPlantingRepository {
     pool: PgPool,
 }
@@ -66,6 +87,23 @@ impl PlantingRepository for PgPlantingRepository {
         .fetch_optional(&self.pool)
         .await?;
         row.map(PlantingRow::into_planting).transpose()
+    }
+
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Planting>, RepositoryError> {
+        let rows: Vec<PlantingRow> = sqlx::query_as(
+            "SELECT id, company_id, field_id, harvest_id, planted_area_m2, planted_on, cultivar,
+                    version, created_at, deleted_at
+             FROM farming.plantings WHERE company_id = $1 AND id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(PlantingRow::into_planting).collect()
     }
 
     async fn list(
@@ -159,6 +197,9 @@ impl PlantingRepository for PgPlantingRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        if planting.is_removed() {
+            lock_unused(&mut tx, planting).await?;
+        }
         let updated = sqlx::query(
             "UPDATE farming.plantings
              SET planted_area_m2 = $4, planted_on = $5, cultivar = $6, deleted_at = $7,
@@ -186,6 +227,7 @@ impl PlantingRepository for PgPlantingRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        lock_unused(&mut tx, planting).await?;
         let purged = sqlx::query(
             "UPDATE farming.plantings SET deleted_at = $4, version = version + 1
              WHERE id = $1 AND company_id = $2 AND version = $3",

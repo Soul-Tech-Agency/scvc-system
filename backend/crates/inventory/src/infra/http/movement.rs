@@ -29,6 +29,7 @@ pub enum MovementOriginData {
     Purchase,
     InputPurchase,
     HarvestClosing,
+    FieldApplication,
     Reversal,
 }
 
@@ -40,6 +41,7 @@ impl From<OriginKind> for MovementOriginData {
             OriginKind::Purchase => MovementOriginData::Purchase,
             OriginKind::InputPurchase => MovementOriginData::InputPurchase,
             OriginKind::HarvestClosing => MovementOriginData::HarvestClosing,
+            OriginKind::FieldApplication => MovementOriginData::FieldApplication,
             OriginKind::Reversal => MovementOriginData::Reversal,
         }
     }
@@ -53,6 +55,7 @@ impl From<MovementOriginData> for OriginKind {
             MovementOriginData::Purchase => OriginKind::Purchase,
             MovementOriginData::InputPurchase => OriginKind::InputPurchase,
             MovementOriginData::HarvestClosing => OriginKind::HarvestClosing,
+            MovementOriginData::FieldApplication => OriginKind::FieldApplication,
             MovementOriginData::Reversal => OriginKind::Reversal,
         }
     }

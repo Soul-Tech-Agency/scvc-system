@@ -33,6 +33,7 @@ use utoipa::{Modify, OpenApi};
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
@@ -40,6 +41,7 @@ use crate::application::usecases::Ports;
 use crate::infra::database::repositories;
 use common::Finance;
 
+#[allow(clippy::too_many_arguments)]
 pub fn router(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
@@ -48,6 +50,7 @@ pub fn router(
     tickets: Arc<dyn TicketDirectory>,
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
 ) -> Router {
     let finance = Finance {
         repositories: repositories(&pool),
@@ -58,6 +61,7 @@ pub fn router(
             tickets,
             stock,
             members,
+            plantings,
         },
     };
 

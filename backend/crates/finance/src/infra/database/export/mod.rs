@@ -267,6 +267,7 @@ struct TransactionRow {
     origin: String,
     origin_id: Option<Uuid>,
     category_id: Option<Uuid>,
+    planting_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -285,13 +286,14 @@ async fn transactions(
         "Origem",
         "Id da origem",
         "Id da categoria",
+        "Id do plantio",
         "Criado em",
         "Removido em",
     ]);
     each_row(
         conn,
         "SELECT id, account_id, direction, amount, occurred_on, description, origin, origin_id,
-                category_id, created_at, deleted_at
+                category_id, planting_id, created_at, deleted_at
          FROM finance.transactions
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -313,6 +315,7 @@ async fn transactions(
                 CsvField::text(labels::transaction_origin(origin)),
                 origin.origin_id().map(CsvField::uuid).unwrap_or_default(),
                 origin.category_id().map(CsvField::uuid).unwrap_or_default(),
+                row.planting_id.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
             ]);
@@ -389,6 +392,7 @@ struct TitleRow {
     category_id: Uuid,
     origin: String,
     origin_id: Option<Uuid>,
+    planting_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -402,13 +406,14 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
         "Id da categoria",
         "Origem",
         "Id da origem",
+        "Id do plantio",
         "Criado em",
         "Removido em",
     ]);
     each_row(
         conn,
-        "SELECT id, kind, partner_id, description, category_id, origin, origin_id, created_at,
-                deleted_at
+        "SELECT id, kind, partner_id, description, category_id, origin, origin_id, planting_id,
+                created_at, deleted_at
          FROM finance.titles
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -427,6 +432,7 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
                 CsvField::uuid(row.category_id),
                 CsvField::text(labels::title_origin(origin)),
                 row.origin_id.map(CsvField::uuid).unwrap_or_default(),
+                row.planting_id.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
             ]);

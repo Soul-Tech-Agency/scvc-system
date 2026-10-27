@@ -1,4 +1,6 @@
 mod company_purged;
+mod field_application_reversal_requested;
+mod field_application_stock_requested;
 mod harvest_closed;
 mod input_purchase_registered;
 mod purchase_registered;
@@ -13,10 +15,12 @@ use sqlx::PgPool;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::company_stock::purge::PurgeCompanyStockUseCase;
 use crate::application::usecases::movement::Outcome;
+use crate::application::usecases::movement::post_field_application_stock::PostFieldApplicationStockUseCase;
 use crate::application::usecases::movement::post_ticket_stock::PostTicketStockUseCase;
 use crate::application::usecases::movement::register_harvest_surplus::RegisterHarvestSurplusUseCase;
 use crate::application::usecases::movement::register_input_purchase_entries::RegisterInputPurchaseEntriesUseCase;
 use crate::application::usecases::movement::register_purchase_transfer::RegisterPurchaseTransferUseCase;
+use crate::application::usecases::movement::reverse_field_application_stock::ReverseFieldApplicationStockUseCase;
 use crate::application::usecases::movement::reverse_ticket_stock::ReverseTicketStockUseCase;
 use crate::infra::database::company_stock_repository::PgCompanyStockRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
@@ -24,6 +28,8 @@ use crate::infra::database::movement_repository::PgMovementRepository;
 use crate::infra::database::product_repository::PgProductRepository;
 use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
 use company_purged::CompanyPurgedSubscriber;
+use field_application_reversal_requested::FieldApplicationReversalRequestedSubscriber;
+use field_application_stock_requested::FieldApplicationStockRequestedSubscriber;
 use harvest_closed::HarvestClosedSubscriber;
 use input_purchase_registered::InputPurchaseRegisteredSubscriber;
 use purchase_registered::PurchaseRegisteredSubscriber;
@@ -55,7 +61,7 @@ pub fn subscribers(
                 movements.clone(),
                 products.clone(),
                 harvests.clone(),
-                balances,
+                balances.clone(),
                 partners.clone(),
             ),
         )),
@@ -72,6 +78,17 @@ pub fn subscribers(
                 harvests.clone(),
                 partners,
             ),
+        )),
+        Arc::new(FieldApplicationStockRequestedSubscriber::new(
+            PostFieldApplicationStockUseCase::new(
+                movements.clone(),
+                products.clone(),
+                harvests.clone(),
+                balances,
+            ),
+        )),
+        Arc::new(FieldApplicationReversalRequestedSubscriber::new(
+            ReverseFieldApplicationStockUseCase::new(movements.clone(), products.clone()),
         )),
         Arc::new(HarvestClosedSubscriber::new(
             RegisterHarvestSurplusUseCase::new(movements, products, harvests),
@@ -112,6 +129,14 @@ mod tests {
                     "InputPurchaseRegistered"
                 ),
                 ("inventory.PurchaseRegistered", "PurchaseRegistered"),
+                (
+                    "inventory.FieldApplicationStockRequested",
+                    "FieldApplicationStockRequested"
+                ),
+                (
+                    "inventory.FieldApplicationReversalRequested",
+                    "FieldApplicationReversalRequested"
+                ),
                 ("inventory.HarvestClosed", "HarvestClosed"),
                 ("inventory.CompanyPurged", "CompanyPurged"),
             ]
@@ -922,6 +947,188 @@ mod tests {
             assert_eq!(world.balance(&world.soybean, None).await, (0, 0));
             assert!(world.published::<MovementRegistered>().await.is_empty());
             assert_eq!(inbox_entries(&world).await, 0);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_field_application_leaves_the_own_stock_counts_in_its_harvest_and_comes_back_on_its_reversal(
+            pool: PgPool,
+        ) {
+            use shared_kernel::events::{
+                FieldApplicationItem, FieldApplicationReversalRequested,
+                FieldApplicationStockPosted, FieldApplicationStockRequested,
+                FieldApplicationStockReversed,
+            };
+
+            use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+            use crate::application::usecases::fixtures::soybean_harvest;
+            use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+            use crate::infra::database::harvest_repository::PgHarvestRepository;
+
+            let world = world(pool).await;
+            let harvest = soybean_harvest(world.company_id);
+            PgHarvestRepository::new(world.pool.clone())
+                .register(&harvest, &action(harvest.id()))
+                .await
+                .unwrap();
+            world
+                .deliver(&InputPurchaseRegistered {
+                    input_purchase_id: Uuid::now_v7(),
+                    company_id: world.company_id,
+                    occurred_at: Utc::now(),
+                    items: vec![InputPurchaseItem {
+                        product_id: world.diesel.id(),
+                        quantity: 30_000,
+                        cost: 150_000,
+                    }],
+                })
+                .await;
+            let application_id = Uuid::now_v7();
+
+            world
+                .deliver(&FieldApplicationStockRequested {
+                    application_id,
+                    company_id: world.company_id,
+                    harvest_id: harvest.id(),
+                    occurred_at: Utc::now(),
+                    items: vec![FieldApplicationItem {
+                        product_id: world.diesel.id(),
+                        quantity: 10_000,
+                    }],
+                })
+                .await;
+
+            let posted = world.published::<FieldApplicationStockPosted>().await;
+            assert_eq!(posted.len(), 1);
+            assert_eq!(posted[0].items[0].cost, 50_000);
+            assert_eq!(world.balance(&world.diesel, None).await, (20_000, 100_000));
+            let repository = PgMovementRepository::new(world.pool.clone());
+            let exits = repository
+                .find_by_origin(
+                    world.company_id,
+                    MovementOrigin::FieldApplication(application_id),
+                )
+                .await
+                .unwrap();
+            assert_eq!(exits.len(), 1);
+            assert_eq!(exits[0].used_in_harvest_id(), Some(harvest.id()));
+            let used = repository
+                .used_in(world.company_id, harvest.id())
+                .await
+                .unwrap();
+            assert_eq!((used[0].quantity, used[0].cost), (10_000, 50_000));
+
+            world
+                .deliver(&FieldApplicationReversalRequested {
+                    application_id,
+                    company_id: world.company_id,
+                })
+                .await;
+
+            assert_eq!(
+                world
+                    .published::<FieldApplicationStockReversed>()
+                    .await
+                    .len(),
+                1
+            );
+            assert_eq!(world.balance(&world.diesel, None).await, (30_000, 150_000));
+            assert!(
+                repository
+                    .used_in(world.company_id, harvest.id())
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn two_field_applications_at_once_for_the_same_stock_post_one_and_reject_the_other_whole(
+            pool: PgPool,
+        ) {
+            use shared_kernel::events::{
+                FieldApplicationItem, FieldApplicationStockPosted, FieldApplicationStockRejected,
+                FieldApplicationStockRequested,
+            };
+
+            use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+            use crate::application::usecases::fixtures::{soybean_harvest, urea};
+            use crate::infra::database::harvest_repository::PgHarvestRepository;
+
+            let world = world(pool).await;
+            let urea = urea(world.company_id);
+            PgProductRepository::new(world.pool.clone())
+                .register(&urea, &action(urea.id()))
+                .await
+                .unwrap();
+            let harvest = soybean_harvest(world.company_id);
+            PgHarvestRepository::new(world.pool.clone())
+                .register(&harvest, &action(harvest.id()))
+                .await
+                .unwrap();
+            world
+                .deliver(&InputPurchaseRegistered {
+                    input_purchase_id: Uuid::now_v7(),
+                    company_id: world.company_id,
+                    occurred_at: Utc::now(),
+                    items: vec![
+                        InputPurchaseItem {
+                            product_id: world.diesel.id(),
+                            quantity: 30_000,
+                            cost: 150_000,
+                        },
+                        InputPurchaseItem {
+                            product_id: urea.id(),
+                            quantity: 5_000,
+                            cost: 40_000,
+                        },
+                    ],
+                })
+                .await;
+            let request = |items: Vec<FieldApplicationItem>| {
+                EventEnvelope::new(
+                    &Caller::system(None),
+                    &FieldApplicationStockRequested {
+                        application_id: Uuid::now_v7(),
+                        company_id: world.company_id,
+                        harvest_id: harvest.id(),
+                        occurred_at: Utc::now(),
+                        items,
+                    },
+                )
+            };
+            let diesel_only = request(vec![FieldApplicationItem {
+                product_id: world.diesel.id(),
+                quantity: 20_000,
+            }]);
+            let urea_and_diesel = request(vec![
+                FieldApplicationItem {
+                    product_id: urea.id(),
+                    quantity: 1_000,
+                },
+                FieldApplicationItem {
+                    product_id: world.diesel.id(),
+                    quantity: 20_000,
+                },
+            ]);
+
+            tokio::join!(
+                world.deliver_envelope(&diesel_only),
+                world.deliver_envelope(&urea_and_diesel),
+            );
+
+            let posted = world.published::<FieldApplicationStockPosted>().await;
+            let rejected = world.published::<FieldApplicationStockRejected>().await;
+            assert_eq!((posted.len(), rejected.len()), (1, 1));
+            assert_eq!(rejected[0].code, "insufficient_stock");
+            assert_eq!(rejected[0].product_id, Some(world.diesel.id()));
+            assert_eq!(world.balance(&world.diesel, None).await, (10_000, 50_000));
+            let urea_left = world.balance(&urea, None).await;
+            if posted[0].items.len() == 2 {
+                assert_eq!(urea_left, (4_000, 32_000));
+            } else {
+                assert_eq!(urea_left, (5_000, 40_000));
+            }
+            assert!(posted[0].items.iter().any(|item| item.cost == 100_000));
         }
     }
 }

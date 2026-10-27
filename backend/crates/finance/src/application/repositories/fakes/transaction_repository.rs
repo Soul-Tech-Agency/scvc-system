@@ -122,6 +122,9 @@ impl TransactionRepository for FakeFinance {
                     && filter
                         .direction
                         .is_none_or(|direction| transaction.direction() == direction)
+                    && filter
+                        .planting_id
+                        .is_none_or(|id| transaction.planting_id() == Some(id))
             })
             .map(|transaction| entry(&state, transaction))
             .filter(|entry| {

@@ -24,6 +24,9 @@ fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate) -> bool {
         && filter
             .origin_id
             .is_none_or(|id| title.origin().id() == Some(id))
+        && filter
+            .planting_id
+            .is_none_or(|id| title.planting_id() == Some(id))
         && filter.status.is_none_or(|status| match status {
             TitleStatusFilter::Open => title.open_amount() > 0,
             TitleStatusFilter::Overdue => title.is_overdue(today),

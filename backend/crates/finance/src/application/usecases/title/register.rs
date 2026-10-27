@@ -4,7 +4,9 @@ use uuid::Uuid;
 
 use super::{InstallmentInput, TitleView, drafts, label_ids, title_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels, require_partner};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, load_labels, require_partner, require_planting,
+};
 use crate::enterprise::entities::title::{Title, TitleDraft};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -15,6 +17,7 @@ pub struct RegisterTitleRequest {
     pub description: String,
     pub category_id: Uuid,
     pub installments: Vec<InstallmentInput>,
+    pub planting_id: Option<Uuid>,
 }
 
 pub struct RegisterTitleResponse {
@@ -43,7 +46,7 @@ impl RegisterTitleUseCase {
         actor.require("title:create")?;
 
         let kind = request.kind.parse::<TitleKind>()?;
-        let title = Title::new(TitleDraft {
+        let mut title = Title::new(TitleDraft {
             company_id: actor.company_id(),
             kind,
             partner_id: request.partner_id,
@@ -52,6 +55,7 @@ impl RegisterTitleUseCase {
             origin: TitleOrigin::Manual,
             installments: drafts(&request.installments),
         })?;
+        title.plant(request.planting_id)?;
         require_partner(&self.ports, actor.company_id(), request.partner_id).await?;
         let category = self
             .repositories
@@ -60,6 +64,7 @@ impl RegisterTitleUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("category"))?;
         kind.check_category(category.kind())?;
+        require_planting(&self.ports, actor.company_id(), request.planting_id).await?;
 
         let action = ActionPerformed::new(actor, "finance.title.register", "title", title.id())
             .after(title_json(&title))
@@ -109,6 +114,7 @@ mod tests {
                     amount: 20_000,
                 },
             ],
+            planting_id: None,
         }
     }
 
@@ -205,5 +211,84 @@ mod tests {
         assert_eq!(action.personal_fields, ["/description"]);
         assert_eq!(personal_values(action), ["Energia de março"]);
         assert_eq!(action.subject_ids, [kit.supplier]);
+    }
+
+    #[tokio::test]
+    async fn a_manual_payable_names_a_planting_shown_with_its_harvest() {
+        let kit = Kit::new();
+        let planting = kit.planting("Talhão A", false);
+
+        let response = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterTitleRequest {
+                    planting_id: Some(planting),
+                    ..request("payable", kit.supplier, kit.expense().id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.title.planting_id(), Some(planting));
+        assert_eq!(
+            response.labels.planting(planting).as_deref(),
+            Some("Talhão A · Soja 2025/26")
+        );
+        assert_eq!(
+            kit.store.actions()[0].after.as_ref().unwrap()["planting_id"],
+            serde_json::json!(planting)
+        );
+    }
+
+    #[tokio::test]
+    async fn only_a_manual_payable_takes_a_planting() {
+        let kit = Kit::new();
+        let planting = kit.planting("Talhão A", false);
+
+        let error = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterTitleRequest {
+                    planting_id: Some(planting),
+                    ..request("receivable", kit.buyer, kit.income().id())
+                },
+            )
+            .await
+            .err()
+            .unwrap();
+
+        assert!(matches!(
+            error,
+            UseCaseError::Domain(DomainError::Invalid { field: "planting_id", ref message })
+                if message == "Só contas a pagar e saídas lançadas à mão podem ser de um talhão."
+        ));
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unknown_removed_or_foreign_planting_is_not_found() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for planting in [
+            Uuid::now_v7(),
+            kit.planting("Talhão B", true),
+            other.planting("Talhão C", false),
+        ] {
+            assert!(matches!(
+                usecase
+                    .handle(
+                        &kit.owner(),
+                        RegisterTitleRequest {
+                            planting_id: Some(planting),
+                            ..request("payable", kit.supplier, kit.expense().id())
+                        },
+                    )
+                    .await,
+                Err(UseCaseError::NotFound("planting"))
+            ));
+        }
+        assert!(kit.store.live_titles().is_empty());
     }
 }

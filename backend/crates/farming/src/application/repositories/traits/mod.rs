@@ -1,3 +1,4 @@
+pub mod application_repository;
 pub mod company_data_repository;
 pub mod field_repository;
 pub mod planting_repository;

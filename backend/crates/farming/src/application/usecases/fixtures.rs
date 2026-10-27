@@ -47,6 +47,7 @@ impl World {
             properties: self.store.clone(),
             fields: self.store.clone(),
             plantings: self.store.clone(),
+            applications: self.store.clone(),
             harvests: self.harvests.clone(),
             finance: self.finance.clone(),
         }

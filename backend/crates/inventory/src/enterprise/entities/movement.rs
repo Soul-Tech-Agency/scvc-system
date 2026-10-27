@@ -445,6 +445,7 @@ impl Movement {
                 self.kind == MovementKind::Adjustment
                     && self.lines.iter().all(|line| line.quantity > 0)
             }
+            MovementOrigin::FieldApplication(_) => self.kind == MovementKind::Exit,
             MovementOrigin::Reversal(_) => self.kind == MovementKind::Reversal,
         };
         if matches {

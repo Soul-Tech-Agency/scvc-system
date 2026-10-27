@@ -1,11 +1,13 @@
 pub mod get;
 pub mod list;
+pub mod post_field_application_stock;
 pub mod post_ticket_stock;
 pub mod register;
 pub mod register_harvest_surplus;
 pub mod register_input_purchase_entries;
 pub mod register_purchase_transfer;
 pub mod reverse;
+pub mod reverse_field_application_stock;
 pub mod reverse_ticket_stock;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -88,6 +90,7 @@ fn movement_registered(
         MovementOrigin::Purchase(id) => (None, None, Some(id)),
         MovementOrigin::Manual
         | MovementOrigin::HarvestClosing(_)
+        | MovementOrigin::FieldApplication(_)
         | MovementOrigin::Reversal(_) => (None, None, None),
     };
     let reverses_id = match movement.origin() {

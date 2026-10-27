@@ -1,6 +1,7 @@
 mod audit_company_data;
 mod drying_company_data;
 mod farming_company_data;
+mod farming_planting_directory;
 mod finance_company_data;
 mod finance_cost_directory;
 mod finance_operation_directory;
@@ -36,6 +37,7 @@ use sqlx::PgPool;
 pub use audit_company_data::AuditCompanyData;
 pub use drying_company_data::DryingCompanyData;
 pub use farming_company_data::FarmingCompanyData;
+pub use farming_planting_directory::FarmingPlantingDirectory;
 pub use finance_company_data::FinanceCompanyData;
 pub use finance_cost_directory::FinanceCostDirectory;
 pub use finance_operation_directory::FinanceOperationDirectory;

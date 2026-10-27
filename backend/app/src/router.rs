@@ -13,10 +13,11 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    FinanceCostDirectory, FinancePlantingExpenses, InventoryHarvestCatalog,
-    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
-    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
-    PartyPartnerDirectory, PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
+    FarmingPlantingDirectory, FinanceCostDirectory, FinancePlantingExpenses,
+    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
+    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
+    PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory, PartyUserDirectory,
+    WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
 use crate::gateways::Gateways;
@@ -212,6 +213,7 @@ fn api_routes(
                 Arc::new(WeighingTicketDirectory::new(pool.clone())),
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
         ))
@@ -252,7 +254,15 @@ fn api_routes(
             drying::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            farming::router(pool.clone(), harvests, Arc::new(FinancePlantingExpenses)),
+            farming::router(
+                pool.clone(),
+                farming::Ports {
+                    harvests,
+                    finance: Arc::new(FinancePlantingExpenses::new(pool.clone())),
+                    products: Arc::new(InventoryProductCatalog::new(pool.clone())),
+                    stock: Arc::new(InventoryStockDirectory::new(pool.clone())),
+                },
+            ),
             farming::COMPANY_KINDS,
         ))
         .merge(data_export::router(
@@ -4185,6 +4195,38 @@ mod tests {
         assert_eq!(merchant_body["error"]["code"], "not_found");
         assert_eq!(properties_of_farm, StatusCode::OK);
         assert_eq!(properties_of_anonymous, StatusCode::UNAUTHORIZED);
+
+        let planting = Uuid::now_v7();
+        for uri in [
+            "/field-applications".to_string(),
+            format!("/field-applications/{planting}"),
+            format!("/plantings/{planting}/costs"),
+        ] {
+            let (of_merchant, _, _) = api
+                .call("GET", &uri, Some(&token), Some(&grain_merchant), None)
+                .await;
+            assert_eq!(of_merchant, StatusCode::NOT_FOUND, "{uri}");
+        }
+        let (applications_of_farm, _, _) = api
+            .call(
+                "GET",
+                "/field-applications",
+                Some(&token),
+                Some(&farm),
+                None,
+            )
+            .await;
+        assert_eq!(applications_of_farm, StatusCode::OK);
+        let (cancel_of_merchant, _, _) = api
+            .call(
+                "POST",
+                &format!("/field-applications/{planting}/cancel"),
+                Some(&token),
+                Some(&grain_merchant),
+                None,
+            )
+            .await;
+        assert_eq!(cancel_of_merchant, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test]

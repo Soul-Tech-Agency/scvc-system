@@ -7,11 +7,13 @@ use sqlx::{Acquire, Postgres};
 
 pub use application::ports::finance_directory::{FinanceDirectory, PlantingExpense};
 pub use application::ports::harvest_catalog::{CatalogHarvest, HarvestCatalog};
+pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
+pub use application::ports::stock_directory::StockDirectory;
 pub use application::queries::planting::PlantingSummary;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::find_plantings;
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, router};
+pub use infra::http::{ApiDoc, Ports, router};
 
 pub const PERMISSIONS: &[&str] = &[
     "field:create",

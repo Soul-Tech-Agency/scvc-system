@@ -21,6 +21,7 @@ macro_rules! impl_event {
 mod audit;
 mod auth;
 mod data_export;
+mod farming;
 mod finance;
 mod fiscal;
 mod inventory;
@@ -31,14 +32,19 @@ mod weighing;
 pub use audit::{ActionPerformed, RequestHandled};
 pub use auth::{CompanyPurgeConfirmed, ContactChangeConfirmed, LoginCodeRequested, UserConfirmed};
 pub use data_export::CompanyExportReady;
+pub use farming::{
+    FieldApplicationItem, FieldApplicationReversalRequested, FieldApplicationStockRequested,
+};
 pub use finance::{
     HarvestClosed, HarvestSurplus, InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered,
     PurchaseRequestExpenseChanged, WithholdingTaxPaymentChanged,
 };
 pub use fiscal::CertificateExpiryDetected;
 pub use inventory::{
-    BalanceChange, HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected,
-    MovementRegistered, ProductPurged, PurchaseRejected, TicketStockPosted, TicketStockRejected,
+    BalanceChange, FieldApplicationItemCost, FieldApplicationReversalRejected,
+    FieldApplicationStockPosted, FieldApplicationStockRejected, FieldApplicationStockReversed,
+    HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected, MovementRegistered,
+    ProductPurged, PurchaseRejected, TicketStockPosted, TicketStockRejected,
     TicketStockReversalRejected, TicketStockReversed,
 };
 pub use party::{

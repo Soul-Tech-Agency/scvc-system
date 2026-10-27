@@ -21,6 +21,7 @@ pub fn transaction_json(transaction: &Transaction) -> serde_json::Value {
         "origin": transaction.origin().as_str(),
         "origin_id": transaction.origin().origin_id(),
         "category_id": transaction.origin().category_id(),
+        "planting_id": transaction.planting_id(),
         "created_at": transaction.created_at(),
         "deleted_at": transaction.deleted_at(),
     })
@@ -32,6 +33,7 @@ pub fn label_ids<'a>(entries: impl Iterator<Item = &'a TransactionEntry>) -> Lab
         ids.accounts.push(entry.transaction.account_id());
         ids.accounts.extend(entry.counterpart_account_id);
         ids.categories.extend(entry.category_id);
+        ids.plantings.extend(entry.transaction.planting_id());
     }
     ids
 }

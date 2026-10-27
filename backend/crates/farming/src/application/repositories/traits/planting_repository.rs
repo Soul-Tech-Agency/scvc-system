@@ -16,6 +16,12 @@ pub struct PlantingFilter {
 pub trait PlantingRepository: Send + Sync {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Planting>, RepositoryError>;
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Planting>, RepositoryError>;
+
     async fn list(
         &self,
         company_id: Uuid,

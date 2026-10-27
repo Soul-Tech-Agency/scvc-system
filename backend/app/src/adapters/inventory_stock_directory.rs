@@ -51,6 +51,19 @@ impl finance::StockDirectory for InventoryStockDirectory {
     }
 }
 
+#[async_trait]
+impl farming::StockDirectory for InventoryStockDirectory {
+    async fn quantity(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+        owner_id: Option<Uuid>,
+        harvest_id: Option<Uuid>,
+    ) -> Result<i64, UseCaseError> {
+        finance::StockDirectory::quantity(self, company_id, product_id, owner_id, harvest_id).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use finance::StockDirectory;
@@ -115,6 +128,25 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[sqlx::test]
+    async fn farming_gets_the_farms_own_balance_of_its_company_only(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let (company_id, product_id) = (Uuid::now_v7(), Uuid::now_v7());
+        balance(&pool, company_id, product_id, None, 30_000).await;
+        let directory = InventoryStockDirectory::new(pool);
+
+        let mine =
+            farming::StockDirectory::quantity(&directory, company_id, product_id, None, None)
+                .await
+                .unwrap();
+        let theirs =
+            farming::StockDirectory::quantity(&directory, Uuid::now_v7(), product_id, None, None)
+                .await
+                .unwrap();
+
+        assert_eq!((mine, theirs), (30_000, 0));
     }
 
     #[sqlx::test]

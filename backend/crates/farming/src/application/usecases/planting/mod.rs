@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::repositories::traits::application_repository::ApplicationRepository;
 use crate::application::repositories::traits::field_repository::FieldRepository;
 use crate::application::repositories::traits::planting_repository::PlantingRepository;
 use crate::application::repositories::traits::property_repository::PropertyRepository;
@@ -24,6 +25,7 @@ pub struct PlantingDeps {
     pub properties: Arc<dyn PropertyRepository>,
     pub fields: Arc<dyn FieldRepository>,
     pub plantings: Arc<dyn PlantingRepository>,
+    pub applications: Arc<dyn ApplicationRepository>,
     pub harvests: Arc<dyn HarvestCatalog>,
     pub finance: Arc<dyn FinanceDirectory>,
 }
@@ -56,6 +58,13 @@ impl PlantingDeps {
     }
 
     async fn require_unused(&self, planting: &Planting) -> Result<(), UseCaseError> {
+        if self
+            .applications
+            .in_use(planting.company_id(), planting.id())
+            .await?
+        {
+            return Err(Planting::in_use_error().into());
+        }
         let expenses = self
             .finance
             .planting_expenses(planting.company_id(), &[planting.id()])

@@ -8,6 +8,7 @@ pub struct CompanyDataCounts {
     pub properties: i64,
     pub fields: i64,
     pub plantings: i64,
+    pub applications: i64,
 }
 
 impl CompanyDataCounts {

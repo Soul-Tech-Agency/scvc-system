@@ -9,6 +9,8 @@ use super::corrupt;
 const PROPERTIES: &str = "lavoura/propriedades.csv";
 const FIELDS: &str = "lavoura/talhoes.csv";
 const PLANTINGS: &str = "lavoura/plantios.csv";
+const APPLICATIONS: &str = "lavoura/aplicacoes.csv";
+const APPLICATION_ITEMS: &str = "lavoura/itens_das_aplicacoes.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -33,6 +35,8 @@ pub async fn export_company(
         properties(&mut tx, company_id).await?,
         fields(&mut tx, company_id).await?,
         plantings(&mut tx, company_id).await?,
+        applications(&mut tx, company_id).await?,
+        application_items(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -166,4 +170,146 @@ async fn plantings(
         ]);
     }
     csv.finish(PLANTINGS).map_err(corrupt)
+}
+
+fn stock_status_label(status: &str) -> &'static str {
+    match status {
+        "requested" => "Aguardando o estoque",
+        "posted" => "Lançada no estoque",
+        "rejected" => "Recusada pelo estoque",
+        "reversal_requested" => "Cancelando no estoque",
+        "canceled" => "Cancelada",
+        _ => "",
+    }
+}
+
+fn operation_label(operation: &str) -> &'static str {
+    match operation {
+        "planting" => "Plantio",
+        "fertilizing" => "Adubação",
+        "spraying" => "Pulverização",
+        "fueling" => "Abastecimento",
+        "other" => "Outra",
+        _ => "",
+    }
+}
+
+fn area_unit_label(unit: &str) -> &'static str {
+    match unit {
+        "hectare" => "ha",
+        "alqueire_paulista" => "alq. paulista",
+        "alqueire_mineiro" => "alq. mineiro",
+        _ => "",
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct ApplicationRow {
+    id: Uuid,
+    planting_id: Uuid,
+    started_on: NaiveDate,
+    ended_on: Option<NaiveDate>,
+    applied_area_m2: i64,
+    area_per_pump_m2: Option<i64>,
+    operation: Option<String>,
+    notes: Option<String>,
+    stock_status: String,
+    stock_rejection: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+async fn applications(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<ApplicationRow> = sqlx::query_as(
+        "SELECT id, planting_id, started_on, ended_on, applied_area_m2, area_per_pump_m2,
+                operation, notes, stock_status, stock_rejection, created_at
+         FROM farming.applications WHERE company_id = $1 ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do plantio",
+        "Data inicial",
+        "Data final",
+        "Área aplicada (ha)",
+        "Área por bomba (ha)",
+        "Operação",
+        "Observação",
+        "Situação no estoque",
+        "Código da recusa",
+        "Criada em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.planting_id),
+            CsvField::date(row.started_on),
+            row.ended_on.map(CsvField::date).unwrap_or_default(),
+            hectares(row.applied_area_m2),
+            row.area_per_pump_m2.map(hectares).unwrap_or_default(),
+            row.operation
+                .as_deref()
+                .map(|operation| CsvField::text(operation_label(operation)))
+                .unwrap_or_default(),
+            row.notes.map(CsvField::text).unwrap_or_default(),
+            CsvField::text(stock_status_label(&row.stock_status)),
+            row.stock_rejection.map(CsvField::text).unwrap_or_default(),
+            CsvField::date_time(row.created_at),
+        ]);
+    }
+    csv.finish(APPLICATIONS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct ApplicationItemRow {
+    application_id: Uuid,
+    product_id: Uuid,
+    dose_per_area: i64,
+    dose_area_unit: String,
+    quantity: i64,
+    movement_id: Option<Uuid>,
+    cost: Option<i64>,
+}
+
+async fn application_items(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<ApplicationItemRow> = sqlx::query_as(
+        "SELECT i.application_id, i.product_id, i.dose_per_area, i.dose_area_unit, i.quantity,
+                i.movement_id, i.cost
+         FROM farming.application_items i
+         JOIN farming.applications a ON a.id = i.application_id
+         WHERE a.company_id = $1 ORDER BY a.created_at, a.id, i.position",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id da aplicação",
+        "Id do produto",
+        "Dose por área",
+        "Unidade de área da dose",
+        "Quantidade",
+        "Id do movimento",
+        "Custo",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.application_id),
+            CsvField::uuid(row.product_id),
+            CsvField::integer(row.dose_per_area),
+            CsvField::text(area_unit_label(&row.dose_area_unit)),
+            CsvField::integer(row.quantity),
+            row.movement_id.map(CsvField::uuid).unwrap_or_default(),
+            row.cost.map(CsvField::money).unwrap_or_default(),
+        ]);
+    }
+    csv.finish(APPLICATION_ITEMS).map_err(corrupt)
 }

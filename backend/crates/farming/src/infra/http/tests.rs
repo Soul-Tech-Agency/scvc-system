@@ -10,35 +10,51 @@ use uuid::Uuid;
 use super::*;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::infra::database::testing::{actions, migrate};
 
 #[derive(Clone, Copy)]
-enum As {
+pub(super) enum As {
     Owner,
     Member(&'static [&'static str]),
 }
 
-struct Api {
-    router: Router,
-    company_id: Uuid,
-    harvests: Arc<FakeHarvestCatalog>,
-    finance: Arc<FakeFinanceDirectory>,
+pub(super) struct Api {
+    pub(super) router: Router,
+    pub(super) company_id: Uuid,
+    pub(super) harvests: Arc<FakeHarvestCatalog>,
+    pub(super) finance: Arc<FakeFinanceDirectory>,
+    pub(super) products: Arc<FakeProductCatalog>,
+    pub(super) stock: Arc<FakeStockDirectory>,
 }
 
 impl Api {
-    async fn new(pool: &PgPool) -> Self {
+    pub(super) async fn new(pool: &PgPool) -> Self {
         migrate(pool).await;
         let harvests = Arc::new(FakeHarvestCatalog::default());
         let finance = Arc::new(FakeFinanceDirectory::default());
+        let products = Arc::new(FakeProductCatalog::default());
+        let stock = Arc::new(FakeStockDirectory::default());
         Self {
-            router: router(pool.clone(), harvests.clone(), finance.clone()),
+            router: router(
+                pool.clone(),
+                Ports {
+                    harvests: harvests.clone(),
+                    finance: finance.clone(),
+                    products: products.clone(),
+                    stock: stock.clone(),
+                },
+            ),
             company_id: Uuid::now_v7(),
             harvests,
             finance,
+            products,
+            stock,
         }
     }
 
-    async fn call(
+    pub(super) async fn call(
         &self,
         who: As,
         method: Method,
@@ -75,11 +91,16 @@ impl Api {
         )
     }
 
-    async fn owner(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    pub(super) async fn owner(
+        &self,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         self.call(As::Owner, method, uri, body).await
     }
 
-    async fn created(&self, uri: &str, body: Value) -> Value {
+    pub(super) async fn created(&self, uri: &str, body: Value) -> Value {
         let (status, body) = self.owner(Method::POST, uri, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         body["data"].clone()
@@ -470,7 +491,7 @@ fn every_operation_has_its_own_id_and_the_farming_tag() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), count);
-    assert_eq!(count, 18);
+    assert_eq!(count, 24);
 }
 
 #[sqlx::test(migrations = false)]
