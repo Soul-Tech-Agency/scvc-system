@@ -622,6 +622,13 @@ impl Ticket {
             || self.last_sent_fingerprint.as_deref() == Some(fingerprint)
     }
 
+    pub fn was_last_sent_as(&self, fingerprint: &str) -> bool {
+        self.last_sent_fingerprint
+            .as_deref()
+            .unwrap_or(&self.sent_fingerprint)
+            == fingerprint
+    }
+
     pub fn corrections(&self) -> &[TicketCorrection] {
         &self.corrections
     }

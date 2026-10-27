@@ -520,6 +520,35 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_scale_sends_an_event_id_once_and_its_reuse_or_bad_form_is_refused(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut first = api.ticket();
+        first["event_id"] = json!(" e-1 ");
+
+        let (created, ticket) = api.send(&scale["id"], first.clone()).await;
+        let (repeated, again) = api.send(&scale["id"], first.clone()).await;
+        let mut other = first.clone();
+        other["gross_weight_kg"] = json!(33100);
+        let (reused, error) = api.send(&scale["id"], other).await;
+        let mut blank = first;
+        blank["event_id"] = json!("  ");
+        let (invalid, refused) = api.send(&scale["id"], blank).await;
+
+        assert_eq!(created, StatusCode::CREATED, "{ticket}");
+        assert_eq!(repeated, StatusCode::OK, "{again}");
+        assert_eq!(again["data"], ticket["data"]);
+        assert_eq!(reused, StatusCode::CONFLICT);
+        assert_eq!(error["error"]["code"], "event_id_reused");
+        assert_eq!(
+            error["error"]["message"],
+            "Este evento da balança já foi recebido com outros dados."
+        );
+        assert_eq!(invalid, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["field"], "event_id");
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_scale_sends_a_ticket_that_reaches_the_stock_once_its_codes_are_linked(
         pool: PgPool,
     ) {

@@ -66,6 +66,7 @@ impl RepostTicketUseCase {
             ticket,
             action,
             events,
+            ..
         } = reposted(actor, ticket, harvest_id, &aliases)?;
         self.ticket_repository
             .save(&ticket, &action, &events)
@@ -98,6 +99,7 @@ pub fn reposted(
         ticket,
         action,
         events,
+        scale_event: None,
     })
 }
 

@@ -15,8 +15,8 @@ use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey,
-    TicketRepository,
+    Admission, Admit, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases, TicketFilter,
+    TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::ticket::{
     Discount, Participant, Ticket, TicketCorrection, TicketProduct, TicketRecord, TicketStock,
@@ -506,6 +506,20 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     write_children(conn, ticket).await
 }
 
+async fn insert_event(conn: &mut PgConnection, event: &ScaleEvent) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO weighing.scale_events (scale_id, event_id, ticket_id, fingerprint, received_at)
+         VALUES ($1, $2, $3, $4, now())",
+    )
+    .bind(event.scale_id)
+    .bind(&event.event_id)
+    .bind(event.ticket_id)
+    .bind(&event.fingerprint)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 fn plates(ticket: &Ticket) -> Vec<&str> {
     ticket.trailer_plates().iter().map(Plate::as_str).collect()
 }
@@ -694,6 +708,9 @@ impl PgTicketRepository {
         let resolved = resolve(&mut tx, candidates).await?;
         let admission = admit(&resolved).map_err(corrupt)?;
         insert_ticket(&mut tx, &admission.ticket).await?;
+        if let Some(event) = &admission.scale_event {
+            insert_event(&mut tx, event).await?;
+        }
         outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
         tx.commit().await?;
         Ok(admission.ticket)
@@ -708,6 +725,9 @@ impl PgTicketRepository {
         let resolved = resolve(&mut tx, candidates).await?;
         let admission = apply(&resolved).map_err(corrupt)?;
         update_ticket(&mut tx, &admission.ticket).await?;
+        if let Some(event) = &admission.scale_event {
+            insert_event(&mut tx, event).await?;
+        }
         outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
         tx.commit().await?;
         Ok(admission.ticket)
@@ -880,6 +900,38 @@ impl TicketRepository for PgTicketRepository {
         self.amend(candidates, apply)
             .await
             .map_err(foreign_key_conflict)
+    }
+
+    async fn find_event(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        event_id: &str,
+    ) -> Result<Option<ScaleEvent>, RepositoryError> {
+        let row: Option<(Uuid, String, Uuid, String)> = sqlx::query_as(
+            "SELECT e.scale_id, e.event_id, e.ticket_id, e.fingerprint
+             FROM weighing.scale_events e
+             JOIN weighing.tickets t ON t.id = e.ticket_id
+             WHERE t.company_id = $1 AND e.scale_id = $2 AND e.event_id = $3",
+        )
+        .bind(company_id)
+        .bind(scale_id)
+        .bind(event_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(
+            row.map(|(scale_id, event_id, ticket_id, fingerprint)| ScaleEvent {
+                scale_id,
+                event_id,
+                ticket_id,
+                fingerprint,
+            }),
+        )
+    }
+
+    async fn record_event(&self, event: &ScaleEvent) -> Result<(), RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        insert_event(&mut conn, event).await
     }
 
     async fn save(
@@ -2181,6 +2233,125 @@ mod race_tests {
         assert_eq!(name, "Marco");
         assert_eq!((products, by_scale), (1, 1));
         assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
+    }
+
+    fn with_event(pg: &PgWorld, event_id: &str) -> RegisterTicketRequest {
+        RegisterTicketRequest {
+            event_id: Some(event_id.to_string()),
+            ..pg.request()
+        }
+    }
+
+    async fn event_count(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM weighing.scale_events")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_new_ticket_racing_its_own_event_answers_as_a_repeat(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let rival = {
+            let (tickets, sources, company_id, request) = (
+                pg.tickets(),
+                pg.sources(),
+                pg.company_id(),
+                with_event(&pg, "e-3"),
+            );
+            async move {
+                RegisterTicketUseCase::new(tickets, sources)
+                    .handle(&integration(company_id, &["ticket:create"]), request)
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let ticket = resend_racing(&pg, rival, with_event(&pg, "e-3"))
+            .await
+            .unwrap();
+
+        assert_eq!(pg.stored(ticket.id()).await, ticket);
+        assert_eq!(event_count(&pool).await, 1);
+        assert_eq!(actions(&pool, "weighing.ticket.register").await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_resend_racing_its_own_event_answers_as_a_repeat_and_writes_once(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(with_event(&pg, "e-1")).await;
+        let mut second = with_event(&pg, "e-2");
+        second.scale_code = "48299".to_string();
+        let rival = {
+            let (tickets, sources, company_id, request) = (
+                pg.tickets(),
+                pg.sources(),
+                pg.company_id(),
+                RegisterTicketRequest {
+                    scale_code: "48299".to_string(),
+                    ..with_event(&pg, "e-2")
+                },
+            );
+            async move {
+                RegisterTicketUseCase::new(tickets, sources)
+                    .handle(&integration(company_id, &["ticket:create"]), request)
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let updated = resend_racing(&pg, rival, second).await.unwrap();
+
+        assert_eq!(updated.id(), ticket.id());
+        assert_eq!(updated.scale_code(), "48299");
+        assert_eq!(updated.corrections().len(), 1);
+        assert_eq!(pg.stored(ticket.id()).await, updated);
+        assert_eq!(event_count(&pool).await, 2);
+        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_event_is_found_only_in_its_company_and_the_purge_deletes_it(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(with_event(&pg, "e-1")).await;
+        let repository = PgTicketRepository::new(pool.clone());
+
+        let found = repository
+            .find_event(pg.company_id(), ticket.scale_id(), "e-1")
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(found.ticket_id, ticket.id());
+        assert_eq!(found.event_id, "e-1");
+        assert_eq!(found.fingerprint, ticket.sent_fingerprint());
+        assert!(
+            repository
+                .find_event(Uuid::now_v7(), ticket.scale_id(), "e-1")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            repository.record_event(&found).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        let mut removed = ticket.clone();
+        removed.remove().unwrap();
+        repository
+            .save(&removed, &action(ticket.id()), &[])
+            .await
+            .unwrap();
+        let removed = repository
+            .find_any(pg.company_id(), ticket.id())
+            .await
+            .unwrap()
+            .unwrap();
+        repository
+            .purge(&removed, &action(ticket.id()))
+            .await
+            .unwrap();
+        assert_eq!(event_count(&pool).await, 0);
     }
 }
 

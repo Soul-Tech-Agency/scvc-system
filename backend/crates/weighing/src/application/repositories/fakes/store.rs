@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 use std::sync::Mutex;
 
+use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
 use uuid::Uuid;
 
-use crate::application::repositories::traits::ticket_repository::TicketAliases;
+use crate::application::repositories::traits::ticket_repository::{ScaleEvent, TicketAliases};
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -21,6 +22,7 @@ pub struct FakeStore {
     pub(super) product_aliases: Mutex<Vec<ProductAlias>>,
     pub(super) discount_aliases: Mutex<Vec<DiscountAlias>>,
     pub(super) aliases_on_write: Mutex<Option<AliasesOnWrite>>,
+    pub(super) scale_events: Mutex<Vec<ScaleEvent>>,
     actions: Mutex<Vec<ActionPerformed>>,
     events: Mutex<Vec<EventEnvelope>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
@@ -101,6 +103,10 @@ impl FakeStore {
         self.discount_aliases.lock().unwrap().clone()
     }
 
+    pub fn scale_events(&self) -> Vec<ScaleEvent> {
+        self.scale_events.lock().unwrap().clone()
+    }
+
     pub fn actions(&self) -> Vec<ActionPerformed> {
         self.actions.lock().unwrap().clone()
     }
@@ -165,6 +171,18 @@ impl FakeStore {
     pub(super) fn record(&self, action: &ActionPerformed, events: &[EventEnvelope]) {
         self.actions.lock().unwrap().push(action.clone());
         self.events.lock().unwrap().extend(events.iter().cloned());
+    }
+
+    pub(super) fn insert_event(&self, event: &ScaleEvent) -> Result<(), RepositoryError> {
+        let mut events = self.scale_events.lock().unwrap();
+        if events
+            .iter()
+            .any(|stored| stored.scale_id == event.scale_id && stored.event_id == event.event_id)
+        {
+            return Err(RepositoryError::Conflict("scale_events_pkey".to_string()));
+        }
+        events.push(event.clone());
+        Ok(())
     }
 
     pub(super) fn first_entry(&self, entry: &InboxEntry) -> bool {

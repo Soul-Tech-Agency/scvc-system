@@ -48,7 +48,7 @@ Tickets are sent by a local automation running next to each scale, through this 
 
 ## Routes
 
-- `POST /tickets` is the import (see Import): it answers 201 with the new ticket, 200 with the existing one when the resend is identical, or 200 with the updated ticket when the resend changed it. `third_party`, the plates, the product, the participants (`partner_type`, `external_id`, `name`), and the discounts (`external_id`, `name`, `measured_value`, `discount_percentage`, `weight_kg`) may be absent or `null`, and so may each entry's `external_id` and `name` (see Import for blank codes, names, and plates); a product, participant, or discount without a name is answered with `name` `null`. `measured_value`, `discount_percentage`, and a discount's `weight_kg` come as numbers or strings.
+- `POST /tickets` is the import (see Import): it answers 201 with the new ticket, 200 with the existing one when the resend is identical (or its `event_id` was already applied), or 200 with the updated ticket when the resend changed it. `event_id` is optional (see Import). `third_party`, the plates, the product, the participants (`partner_type`, `external_id`, `name`), and the discounts (`external_id`, `name`, `measured_value`, `discount_percentage`, `weight_kg`) may be absent or `null`, and so may each entry's `external_id` and `name` (see Import for blank codes, names, and plates); a product, participant, or discount without a name is answered with `name` `null`. `measured_value`, `discount_percentage`, and a discount's `weight_kg` come as numbers or strings.
 
 ## Errors
 
@@ -66,3 +66,4 @@ Tickets are sent by a local automation running next to each scale, through this 
 | Table | Description |
 |---|---|
 | `weighing.scales` | scales; unique `(company_id, name)` among those not removed |
+| `weighing.scale_events` | the `event_id`s each scale applied (201, or 200 updated or unchanged): primary key `(scale_id, event_id)`, the `ticket_id` it reached (`ON DELETE CASCADE`, so purging the ticket frees them; index on `ticket_id`), the send's `fingerprint` (to answer `event_id_reused`), and `received_at`; written in the same transaction as the ticket; not exported |

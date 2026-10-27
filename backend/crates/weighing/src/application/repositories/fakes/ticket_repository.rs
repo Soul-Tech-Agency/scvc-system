@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::paginate;
 use super::store::FakeStore;
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AwaitingScale, StockAnswer, TicketAliases, TicketFilter, TicketKey,
-    TicketRepository,
+    Admission, Admit, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases, TicketFilter,
+    TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -301,6 +301,13 @@ impl TicketRepository for FakeStore {
                 "tickets_external_id_key".to_string(),
             ));
         }
+        if let Some(event) = &admission.scale_event
+            && let Err(error) = self.insert_event(event)
+        {
+            drop(tickets);
+            rollback();
+            return Err(error);
+        }
         tickets.push(admission.ticket.clone());
         drop(tickets);
         self.record(&admission.action, &admission.events);
@@ -333,12 +340,41 @@ impl TicketRepository for FakeStore {
                 return Err(RepositoryError::Unexpected(Box::new(error)));
             }
         };
+        if let Some(event) = &admission.scale_event
+            && let Err(error) = self.insert_event(event)
+        {
+            rollback();
+            return Err(error);
+        }
         if let Err(error) = self.store_ticket(&admission.ticket) {
+            self.scale_events
+                .lock()
+                .unwrap()
+                .retain(|stored| Some(stored) != admission.scale_event.as_ref());
             rollback();
             return Err(error);
         }
         self.record(&admission.action, &admission.events);
         Ok(admission.ticket)
+    }
+
+    async fn find_event(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        event_id: &str,
+    ) -> Result<Option<ScaleEvent>, RepositoryError> {
+        Ok(self.scale_events().into_iter().find(|event| {
+            event.scale_id == scale_id
+                && event.event_id == event_id
+                && self
+                    .ticket(event.ticket_id)
+                    .is_some_and(|ticket| ticket.company_id() == company_id)
+        }))
+    }
+
+    async fn record_event(&self, event: &ScaleEvent) -> Result<(), RepositoryError> {
+        self.insert_event(event)
     }
 
     async fn save(
@@ -411,6 +447,10 @@ impl TicketRepository for FakeStore {
             return Err(conflict());
         }
         drop(tickets);
+        self.scale_events
+            .lock()
+            .unwrap()
+            .retain(|event| event.ticket_id != ticket.id());
         self.record(action, &[]);
         Ok(())
     }

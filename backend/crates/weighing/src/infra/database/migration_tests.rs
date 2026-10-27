@@ -711,3 +711,44 @@ async fn the_legacy_final_weight_kg_column_is_dropped_and_the_down_file_recreate
     assert_eq!(final_weight_kg_columns(&pool).await, 1);
     assert_eq!(kilograms_of(&pool, posted).await, before);
 }
+
+const SCALE_EVENTS_VERSION: i64 = 20261027120000;
+
+#[sqlx::test(migrations = false)]
+async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_it_was(
+    pool: PgPool,
+) {
+    use crate::application::usecases::ticket::register::RegisterTicketRequest;
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = pg.import(pg.request()).await;
+    let mut resend = pg.request();
+    resend.scale_code = "48299".to_string();
+    pg.import(resend).await;
+    let tickets = "SELECT (t.*)::text FROM weighing.tickets t ORDER BY id";
+    let corrections = "SELECT (c.*)::text FROM weighing.ticket_corrections c ORDER BY corrected_at";
+    let before = (rows(&pool, tickets).await, rows(&pool, corrections).await);
+    pg.import(RegisterTicketRequest {
+        event_id: Some("e-1".to_string()),
+        scale_code: "48299".to_string(),
+        ..pg.request()
+    })
+    .await;
+    assert_eq!(
+        (rows(&pool, tickets).await, rows(&pool, corrections).await),
+        before
+    );
+
+    sqlx::migrate!()
+        .undo(&pool, SCALE_EVENTS_VERSION - 1)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (rows(&pool, tickets).await, rows(&pool, corrections).await),
+        before
+    );
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(pg.stored(ticket.id()).await.scale_code(), "48299");
+}
