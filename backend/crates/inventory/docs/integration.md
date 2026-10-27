@@ -11,7 +11,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)` | `party::find_partners` |
 | `MembershipDirectory` | `allows(company_id, user_id, permission)`: whether the user is the owner of that company, or a member with that permission | `party::find_membership` |
 | `CompanyDirectory` | `documents(ids)`: the document of each company that exists and isn't removed | `party::find_companies` |
-| `CompanyLinkDirectory` | `links_of_farm(farm_company_id)`: the farm's links to cerealistas (`link_id`, `grain_merchant_company_id`, `grain_merchant_name`, `partner_id`, `partner_removed`), for the balance at a linked cerealista (`docs/stock-balances.md`; proposed, not built) | `party::find_company_links_of_farm` |
+| `CompanyLinkDirectory` | `links_of_farm(farm_company_id)`: the farm's links to cerealistas (`link_id`, `grain_merchant_company_id`, `grain_merchant_name`, `partner_id`, `partner_removed`), for the balance at a linked cerealista (`docs/stock-balances.md`; ADR 0002, not built) | `party::find_company_links_of_farm` |
 
 ## Public queries
 
