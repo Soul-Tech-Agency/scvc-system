@@ -23,7 +23,7 @@ A farm often gets its inputs (fertilizer, seed, agrochemicals) before planting f
 | Barter above the contract (ADR 0003 Q-2 a) | refused: "A troca passa da quantidade do contrato." | user, 2026-10-27 |
 | The offset's date (ADR 0003 Q-3 a) | the sale's date | user, 2026-10-27 |
 | The contracts list (design Q-A a) | no "Troca" mark on the contracts list in slice 1 | Maestro (provisional), 2026-10-27 |
-| Who sees the barter summary | whoever reads a contract (`contract:read`) sees the summary of its input purchases (total, NF, open amount); the purchase details and links need `input_purchase:read` | user, 2026-10-27 |
+| Who sees the barter summary | whoever reads a contract (`contract:read`) sees the summary of its input purchases (invoice number, purchase date, total, open amount); the links and other purchase details need `input_purchase:read` | user, 2026-10-27; summary fields and link split: Maestro (provisional), 2026-10-27 |
 | Barter above the contract on the screen | a notice on the screen; the API refuses it on save | user, 2026-10-27 |
 
 ## How it works
@@ -57,7 +57,7 @@ Example: the buyer Agro Insumos delivers fertilizer of R$ 120.000 (input purchas
 - **AC-10** Given a grain merchant, then the same barter works on its sale contracts.
 - **AC-11** Given a member without `contract:update`, or the input purchases of another company, then 403 or 404 as today; the barter changes nothing in `inventory` (inputs enter by the input purchase, grain leaves by the ticket) nor in `fiscal`.
 - **AC-12** Given the release, then no contract, title, or settlement stored changes; the barter is new, additive storage.
-- **AC-13** Given a member with `contract:read` but without `input_purchase:read`, when they open a contract with a barter part, then they see the barter summary of its input purchases (total, NF, open amount) and not the purchases' details or links; given a member with `input_purchase:read` too, then the details and links show. Without `contract:read` the contract, and its barter, answer 403 as today.
+- **AC-13** Given a member with `contract:read` but without `input_purchase:read`, when they open a contract with a barter part, then they see the barter summary of its input purchases (invoice number, purchase date, total, and open amount) and not the purchases' links or other details; given a member with `input_purchase:read` too, then the links and details show. Without `contract:read` the contract, and its barter, answer 403 as today.
 - **AC-14** Given a barter part with more sacas than the contract's quantity, when the farm types it, then the screen shows a notice "A troca passa da quantidade do contrato."; when it saves, the API refuses it with 422 on `barter` and the same text.
 
 ## Out of scope
