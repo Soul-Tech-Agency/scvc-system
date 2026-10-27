@@ -15,6 +15,7 @@ x-hardening: &hardening
 services:
   postgres:
     <<: *restart
+    container_name: scvc-postgres
     image: postgres:16-bookworm
     security_opt:
       - no-new-privileges:true
@@ -146,6 +147,7 @@ services:
   rustfs:
     <<: [*restart, *hardening]
     profiles: ["rustfs"]
+    container_name: scvc-rustfs
     image: rustfs/rustfs:1.0.1
     environment:
       RUSTFS_VOLUMES: /data

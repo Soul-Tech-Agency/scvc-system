@@ -31,7 +31,8 @@ Nenhuma porta é publicada no host: o proxy do EasyPanel (Traefik) encontra os s
 3. Aba **Environment**: cole os nomes de `deploy/env.example` e preencha (tabela a seguir).
 4. **Domains** (na aba do serviço Compose, um por serviço): `app.<domínio>` → `web`, porta 3000; `api.<domínio>` → `api`, porta 8080; `mcp.<domínio>` → `mcp`, porta 8081; `s3.<domínio>` → `rustfs`, porta 9000. HTTPS ligado nos quatro (Let's Encrypt do EasyPanel).
 5. **Deploy.** A ordem é automática: `postgres` saudável → `api` (roda as migrações ao iniciar) saudável → `mcp` e `web`.
-6. Confira o primeiro boot (abaixo).
+6. **Bloqueie `POST /oauth/introspect` em `api.<domínio>` (obrigatório, veja "Ajustes no proxy"): não publique o sistema para os usuários antes de passar no teste de lá.**
+7. Confira o primeiro boot (abaixo).
 
 **Alternativa: um serviço App por contêiner.** `api`: origem Git, build Dockerfile `backend/Dockerfile`, contexto `backend`, argumento de build `--target api` (se a tela não aceitar `target`, use o Compose). `mcp`: o mesmo com `--target mcp`. `web`: Dockerfile `frontend/Dockerfile`, contexto `frontend`, argumento de build `NEXT_PUBLIC_API_URL`. `postgres`: serviço Postgres do EasyPanel (versão 16). As variáveis são as do `docker-compose.yml`; troque `postgres` por o nome interno que o EasyPanel mostrar no `DATABASE_URL`.
 
@@ -118,20 +119,38 @@ Cuidado: o `sync` apaga no destino o que não existe na origem; use sempre a ori
 - Abra `https://app.<domínio>` e crie o primeiro cadastro.
 - **Migração do e-mail (#46):** o usuário do banco que roda as migrações precisa de `SELECT` em `audit.change_records`, senão todos os e-mails existentes ficam "não comprovados". Neste compose o usuário é `scvc`, dono do banco, então já tem esse acesso; só importa se você trocar por um usuário restrito.
 
-## Ajustes no proxy do EasyPanel (confira)
+## Ajustes no proxy do EasyPanel
 
 O compose não consegue configurar estes pontos; são do Traefik do EasyPanel:
 
-1. **Bloquear `POST /oauth/introspect` no domínio público da API.** Só o `mcp` o chama, por dentro. A API já limita tentativas com segredo errado, mas bloquear evita gastar esse limite. Se o EasyPanel não oferecer regra por caminho, aceite o risco residual (documentado em [mcp.md](mcp.md)) ou use um roteador Traefik próprio.
+1. **OBRIGATÓRIO: bloquear `POST /oauth/introspect` no domínio público da API.** Só o `mcp` o chama, por dentro (`http://api:8080`). Aberto na internet, qualquer pessoa gasta o limite compartilhado de tentativas com segredo errado e pode atrapalhar o assistente. **Não publique o sistema antes de bloquear e passar no teste:**
+   `curl -s -o /dev/null -w "%{http_code}\n" -X POST https://api.<domínio>/oauth/introspect -d token=x` → tem de responder **403 ou 404**. Se responder 400 ou 401, a rota ainda está aberta.
+   Como bloquear: se o EasyPanel não tiver regra por caminho na tela de domínios, use a configuração personalizada do Traefik dele (arquivo de configuração dinâmica) com um roteador de prioridade alta que barra o caminho. Exemplo a adaptar (nomes de entrypoint e de middlewares dependem da versão do EasyPanel, **não foi testado**):
+   ```yaml
+   http:
+     routers:
+       scvc-block-introspect:
+         rule: "Host(`api.<domínio>`) && PathPrefix(`/oauth/introspect`)"
+         entryPoints: ["https"]
+         priority: 10000
+         middlewares: ["scvc-deny"]
+         service: noop@internal
+         tls: {}
+     middlewares:
+       scvc-deny:
+         ipAllowList:
+           sourceRange: ["127.0.0.1/32"]
+   ```
+   O teste do `curl` acima é a prova; repita-o depois de cada mudança no EasyPanel.
 2. **`idleConnTimeout` do Traefik abaixo de 10 s** (por exemplo 5 s) nas conexões para a API; o padrão (90 s) pode causar 502 intermitentes (`backend/app/docs/startup.md`).
 3. **Upload lento** (`POST /observations/{id}/attachments`): limite de tempo do corpo da requisição e taxa mínima, para um cliente lento não segurar um slot por 10 minutos.
 4. **Uma instância de cada serviço.** Não aumente as réplicas (os limites de taxa são em memória).
 
 ## Backups
 
-- **Postgres** (o mais importante). Backup diário do banco, com cópia fora do servidor:
-  `docker exec $(docker ps -qf name=postgres) pg_dump -U scvc -Fc scvc > scvc-$(date +%F).dump`
-  (ou o agendamento de backup do EasyPanel, se houver para o seu serviço). Teste a restauração em um banco à parte: `pg_restore -U scvc -d scvc_teste scvc-AAAA-MM-DD.dump`. O volume `pgdata` é a única cópia dos dados.
+- **Postgres** (o mais importante). Backup diário do banco (o contêiner se chama `scvc-postgres`; confira o nome exato com `docker ps --format '{{.Names}}'` no servidor, porque o EasyPanel pode ter acrescentado um prefixo):
+  `docker exec scvc-postgres pg_dump -U scvc -Fc scvc > scvc-$(date +%F).dump`
+  (ou o agendamento de backup do EasyPanel, se houver para o seu serviço). **O dump contém dados pessoais e de negócio:** criptografe antes de sair do servidor (por exemplo `gpg --symmetric --cipher-algo AES256 scvc-AAAA-MM-DD.dump`, ou `age`), guarde só a cópia criptografada fora do servidor, apague o arquivo em claro e proteja a senha da criptografia no cofre. Teste a restauração em um banco à parte: `docker exec -i scvc-postgres sh -c 'createdb -U scvc scvc_teste && pg_restore -U scvc -d scvc_teste' < scvc-AAAA-MM-DD.dump`, e apague o `scvc_teste` depois. O volume `pgdata` é a única cópia dos dados.
 - **RustFS:** o volume `rustfsdata` guarda as fotos e exportações. Copie-o fora do servidor, de preferência com o `rustfs` parado: `docker run --rm -v <volume>:/data -v $PWD:/backup busybox tar czf /backup/rustfs-$(date +%F).tgz -C /data .`; ou copie o bucket com `rclone sync rustfs:<bucket> <outro-destino>` (mais seguro com o sistema no ar). Teste a restauração em outro volume.
 - **S3 externo:** ligue o versionamento ou a replicação do provedor, se o plano oferecer; a API só apaga arquivos de empresas removidas.
 - **Segredos:** guarde `CERTIFICATE_KEY`, `AUTH_CODE_SECRET` e a senha do Postgres em um cofre de senhas.
@@ -139,13 +158,35 @@ O compose não consegue configurar estes pontos; são do Traefik do EasyPanel:
 
 ## Console do banco (psql, somente leitura)
 
-No EasyPanel: serviço `postgres` → **Console** (ou, no terminal do servidor, `docker exec -it <contêiner postgres> sh`). Depois:
+Para consultas, use um usuário que **não consegue** escrever, em vez de confiar em cuidado. Uma vez, como administrador (`scvc`), no console do serviço `postgres` do EasyPanel ou no servidor com `docker exec -it scvc-postgres sh`:
 
 ```
-PGOPTIONS='-c default_transaction_read_only=on' psql -U scvc -d scvc
+psql -U scvc -d scvc
+CREATE ROLE leitura LOGIN PASSWORD '<senha gerada com: openssl rand -hex 24>';
+GRANT pg_read_all_data TO leitura;
+ALTER ROLE leitura SET default_transaction_read_only = on;
 ```
 
-Com `PGOPTIONS` assim, a sessão recusa qualquer escrita. Para rodar um arquivo: `PGOPTIONS='-c default_transaction_read_only=on' psql -U scvc -d scvc -f arquivo.sql`. Os scripts de `docs/ops/` (`farm-grain-merchant-records.sql`, `weighing-stale-kg.sql`) só têm `SELECT`; cole o conteúdo no console ou envie o arquivo. Nunca rode `UPDATE`, `DELETE` ou `DROP` à mão em produção.
+Guarde a senha no cofre. Depois, no dia a dia, entre sempre com esse usuário (o `-h 127.0.0.1` força a conferência da senha):
+
+```
+psql -h 127.0.0.1 -U leitura -d scvc
+```
+
+Ele lê **todas** as tabelas, inclusive dados pessoais: use só quando precisar, e não copie resultados para fora sem necessidade. O `default_transaction_read_only` e, se quiser, `PGOPTIONS='-c default_transaction_read_only=on'` só protegem contra acidente (um usuário com permissão pode desligá-los); quem impede a escrita de verdade é o papel `leitura` não ter permissão de gravar. Os scripts de `docs/ops/` (`farm-grain-merchant-records.sql`, `weighing-stale-kg.sql`) só têm `SELECT`: `psql -h 127.0.0.1 -U leitura -d scvc -f arquivo.sql` (ou cole o conteúdo). Nunca rode `UPDATE`, `DELETE` ou `DROP` à mão em produção; correções saem pelo sistema.
+
+## Depois da primeira subida (checklist)
+
+Faça uma vez, na ordem, e marque cada item:
+
+- [ ] **Introspecção bloqueada:** o teste do `curl` de "Ajustes no proxy" responde 403/404.
+- [ ] **IP do cliente:** de fora do servidor, envie `curl -s -H 'X-Forwarded-For: 1.2.3.4' https://api.<domínio>/health` e confira nos logs da `api` (ou na tela de auditoria/sessões, num login de teste) que o IP registrado é o **seu**, não `1.2.3.4`. Se aparecer `1.2.3.4`, `TRUSTED_PROXY_HOPS` está menor do que o número de proxies. **Variante com Cloudflare** (`CLIENT_IP_HEADER=cf-connecting-ip`): repita com `-H 'CF-Connecting-IP: 1.2.3.4'` direto no IP do servidor (sem passar pelo Cloudflare) e confira que o cabeçalho é ignorado; só o que vem das faixas do Cloudflare vale.
+- [ ] **Domínio `s3`:** `curl -s -o /dev/null -w "%{http_code}\n" https://s3.<domínio>/<bucket>/qualquer` (sem credenciais) → **403**. Listar o bucket sem credenciais também → 403. O console web não pode responder (`https://s3.<domínio>/rustfs/console/` não abre; não existe domínio para a porta 9001).
+- [ ] **Segredos em cofre:** `CERTIFICATE_KEY`, `AUTH_CODE_SECRET`, `MCP_INTROSPECTION_SECRET`, as senhas do Postgres, do `leitura` e as chaves do RustFS, do Resend e da Evolution estão no cofre de senhas, fora do servidor.
+- [ ] **Backup e restauração:** faça o primeiro backup do Postgres (criptografado, fora do servidor) e **restaure-o num banco de teste**; só confie no backup depois disso.
+- [ ] **`/health` com as 5 raízes ICP-Brasil:** `curl https://api.<domínio>/health` responde `ok` (a API não inicia sem as raízes; confira também que o log da `api` não tem aviso sobre elas).
+- [ ] **Chave restrita do RustFS (L-1):** a API começa com a chave de administrador. Ligue o console do RustFS por pouco tempo (`RUSTFS_CONSOLE_ENABLE=true` e um acesso só seu, por exemplo túnel SSH, nunca um domínio público), crie uma chave só para o bucket, troque `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` no `api`, desligue o console de novo e redeploy. Teste enviando uma foto.
+- [ ] **Datas de renovação das raízes ICP-Brasil:** v5 vence em **2029-03-02**; v10 e v11 em **2032-07-01** (v12 em 2037-10-22, v13 em 2045-02-14). Anote no calendário a revisão da pasta `backend/crates/fiscal/certs/icp-brasil/` seis meses antes de cada data.
 
 ## Atualizar para uma nova versão
 
