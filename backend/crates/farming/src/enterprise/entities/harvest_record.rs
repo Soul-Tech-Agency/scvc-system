@@ -63,6 +63,18 @@ fn harvested_on(today: NaiveDate, harvested_on: NaiveDate) -> Result<NaiveDate, 
     Ok(harvested_on)
 }
 
+const MAX_NET_GRAMS: i64 = 100_000_000;
+
+fn capped_weights(net_grams: i64, final_grams: i64) -> Result<(i64, i64), DomainError> {
+    if net_grams > MAX_NET_GRAMS {
+        return Err(invalid(
+            "net_grams",
+            "O peso não pode passar de 100 toneladas.",
+        ));
+    }
+    weights(net_grams, final_grams)
+}
+
 fn weights(net_grams: i64, final_grams: i64) -> Result<(i64, i64), DomainError> {
     const MISSING: &str = "Informe o peso.";
     if net_grams <= 0 {
@@ -85,7 +97,7 @@ impl HarvestRecord {
         if new.field.is_removed() {
             return Err(Field::removed_error());
         }
-        let (net_grams, final_grams) = weights(new.net_grams, new.final_grams)?;
+        let (net_grams, final_grams) = capped_weights(new.net_grams, new.final_grams)?;
         Ok(Self {
             id: Uuid::now_v7(),
             company_id: new.planting.company_id(),
@@ -182,7 +194,7 @@ impl HarvestRecord {
     }
 
     pub fn change_weights(&mut self, net_grams: i64, final_grams: i64) -> Result<(), DomainError> {
-        (self.net_grams, self.final_grams) = weights(net_grams, final_grams)?;
+        (self.net_grams, self.final_grams) = capped_weights(net_grams, final_grams)?;
         Ok(())
     }
 
@@ -332,5 +344,29 @@ mod tests {
         record.change_weights(20, 20).unwrap();
 
         assert_eq!((record.net_grams(), record.final_grams()), (20, 20));
+    }
+
+    #[test]
+    fn a_colheita_weighs_at_most_100_tonnes_on_register_and_on_update() {
+        let field = field();
+        let planting = planting(&field);
+        let message = "O peso não pode passar de 100 toneladas.".to_string();
+
+        let mut record = HarvestRecord::new(NewHarvestRecord {
+            net_grams: 100_000_000,
+            final_grams: 100_000_000,
+            ..new(&planting, &field)
+        })
+        .unwrap();
+        let refused = HarvestRecord::new(NewHarvestRecord {
+            net_grams: 100_000_001,
+            final_grams: 100_000_000,
+            ..new(&planting, &field)
+        });
+
+        assert_eq!(invalid_of(refused), ("net_grams", message));
+        assert!(record.change_weights(100_000_001, 100_000_000).is_err());
+        assert_eq!(record.net_grams(), 100_000_000);
+        record.change_weights(100_000_000, 99_999_999).unwrap();
     }
 }

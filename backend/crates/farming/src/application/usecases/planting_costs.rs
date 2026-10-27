@@ -228,8 +228,9 @@ mod tests {
             .finance
             .add(world.company_id, planting.id(), 12_000_000);
         world.finance.add(Uuid::now_v7(), planting.id(), 555_555);
-        world.harvest_record(&planting, 450_000_000, 435_600_000);
-        world.harvest_record(&planting, 450_000_000, 435_600_000);
+        for _ in 0..10 {
+            world.harvest_record(&planting, 90_000_000, 87_120_000);
+        }
         let mut removed = world.harvest_record(&planting, 9_000_000, 9_000_000);
         removed.remove(chrono::Utc::now());
         world.store.replace_harvest_record(&removed);

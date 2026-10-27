@@ -79,15 +79,17 @@ async fn talhao_a_yields_14_520_sacas_60_per_ha_and_costs_45_reais_per_saca(pool
         .api
         .created(
             "/harvest-records",
-            farm.load("4521", 450_000_000, 435_600_000),
+            farm.load("4521", 90_000_000, 87_120_000),
         )
         .await;
-    farm.api
-        .created(
-            "/harvest-records",
-            farm.load("4522", 450_000_000, 435_600_000),
-        )
-        .await;
+    for ticket in 4522..4531 {
+        farm.api
+            .created(
+                "/harvest-records",
+                farm.load(&ticket.to_string(), 90_000_000, 87_120_000),
+            )
+            .await;
+    }
     let costs = farm
         .get(&format!("/plantings/{}/costs", farm.planting_id))
         .await;
@@ -185,12 +187,14 @@ async fn the_comparison_lists_every_plantio_with_its_figures_and_the_safras_tota
         without["id"].as_str().unwrap().parse().unwrap(),
         100_000,
     );
-    farm.api
-        .created(
-            "/harvest-records",
-            farm.load("4521", 900_000_000, 871_200_000),
-        )
-        .await;
+    for ticket in 4521..4531 {
+        farm.api
+            .created(
+                "/harvest-records",
+                farm.load(&ticket.to_string(), 90_000_000, 87_120_000),
+            )
+            .await;
+    }
 
     let comparison = farm
         .get(&format!(

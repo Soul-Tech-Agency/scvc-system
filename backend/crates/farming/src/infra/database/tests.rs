@@ -17,7 +17,9 @@ use crate::application::repositories::traits::harvest_record_repository::{
 use crate::application::repositories::traits::planting_repository::PlantingRepository;
 use crate::application::repositories::traits::property_repository::PropertyRepository;
 use crate::enterprise::entities::field::Field;
-use crate::enterprise::entities::harvest_record::{HarvestRecord, NewHarvestRecord};
+use crate::enterprise::entities::harvest_record::{
+    HarvestRecord, NewHarvestRecord, StoredHarvestRecord,
+};
 use crate::enterprise::entities::planting::{NewPlanting, Planting};
 use crate::enterprise::entities::property::Property;
 use crate::infra::database::export::export_company;
@@ -370,8 +372,8 @@ async fn colheitas_are_listed_summed_versioned_purged_and_keep_their_plantio_in_
     let s = seed(&pool).await;
     let records = PgHarvestRecordRepository::new(pool.clone());
     let plantings = PgPlantingRepository::new(pool.clone());
-    let first = harvest_record(&s, 450_000_000, 435_600_000);
-    let second = harvest_record(&s, 450_000_000, 435_600_000);
+    let first = harvest_record(&s, 90_000_000, 87_120_000);
+    let second = harvest_record(&s, 90_000_000, 87_120_000);
     let mut removed = harvest_record(&s, 1_000, 1_000);
     for record in [&first, &second, &removed] {
         records
@@ -426,8 +428,8 @@ async fn colheitas_are_listed_summed_versioned_purged_and_keep_their_plantio_in_
     assert_eq!(
         totals.get(&s.planting.id()),
         Some(&HarvestTotals {
-            net_grams: 900_000_000,
-            final_grams: 871_200_000,
+            net_grams: 180_000_000,
+            final_grams: 174_240_000,
         })
     );
     assert!(foreign.is_empty());
@@ -630,7 +632,21 @@ async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
     let s = seed(&pool).await;
     let records = PgHarvestRecordRepository::new(pool.clone());
     for _ in 0..2 {
-        let record = harvest_record(&s, i64::MAX - 1, i64::MAX - 1);
+        let record = HarvestRecord::restore(StoredHarvestRecord {
+            id: Uuid::now_v7(),
+            company_id: s.company_id,
+            planting_id: s.planting.id(),
+            harvested_on: "2026-03-10".parse().unwrap(),
+            net_grams: i64::MAX - 1,
+            final_grams: i64::MAX - 1,
+            destination_id: None,
+            ticket_code: None,
+            notes: None,
+            version: 0,
+            created_at: chrono::Utc::now(),
+            deleted_at: None,
+        })
+        .unwrap();
         records
             .register(&record, &action(s.company_id, record.id()))
             .await

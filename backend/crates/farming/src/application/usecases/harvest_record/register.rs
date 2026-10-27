@@ -194,6 +194,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_load_above_100_tonnes_is_refused_and_exactly_100_is_recorded() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 10_000);
+        let planting = world.planting(&field, &world.soybean());
+
+        let over = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterHarvestRecordRequest {
+                    net_grams: 100_000_001,
+                    final_grams: 100_000_000,
+                    ..request(planting.id())
+                },
+            )
+            .await;
+        let limit = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterHarvestRecordRequest {
+                    net_grams: 100_000_000,
+                    final_grams: 100_000_000,
+                    ..request(planting.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            over,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "net_grams",
+                ref message,
+            })) if message == "O peso não pode passar de 100 toneladas."
+        ));
+        assert!(limit.is_ok());
+    }
+
+    #[tokio::test]
     async fn a_removed_field_answers_field_removed_and_unknown_references_are_not_found() {
         let world = World::new();
         let field = world.field(None, "Talhão A", 10_000);

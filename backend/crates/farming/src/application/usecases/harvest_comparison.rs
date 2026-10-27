@@ -115,6 +115,7 @@ impl HarvestComparisonUseCase {
 
         let mut area = 0_i64;
         let mut total = 0_i64;
+        let mut harvested_cost = 0_i64;
         let mut all = HarvestTotals::default();
         let mut rows = Vec::with_capacity(details.len());
         for planting in details {
@@ -124,6 +125,9 @@ impl HarvestComparisonUseCase {
             let yielded = harvested.get(&id).copied().unwrap_or_default();
             area = checked(area.checked_add(planted_area_m2))?;
             total = checked(total.checked_add(cost))?;
+            if yielded.final_grams > 0 {
+                harvested_cost = checked(harvested_cost.checked_add(cost))?;
+            }
             all.net_grams = all
                 .net_grams
                 .checked_add(yielded.net_grams)
@@ -138,11 +142,14 @@ impl HarvestComparisonUseCase {
             });
         }
 
+        let mut totals = Figures::new(area, total, all)?;
+        totals.cost_per_sack = Figures::new(area, harvested_cost, all)?.cost_per_sack;
+
         Ok(HarvestComparisonResponse {
             data: HarvestComparison {
                 harvest,
                 rows,
-                totals: Figures::new(area, total, all)?,
+                totals,
             },
         })
     }
@@ -228,8 +235,9 @@ mod tests {
         world
             .finance
             .add(world.company_id, talhao_b.id(), 1_000_000);
-        world.harvest_record(&talhao_a, 450_000_000, 435_600_000);
-        world.harvest_record(&talhao_a, 450_000_000, 435_600_000);
+        for _ in 0..10 {
+            world.harvest_record(&talhao_a, 90_000_000, 87_120_000);
+        }
 
         let comparison = HarvestComparisonUseCase::new(world.planting_deps())
             .handle(
@@ -269,7 +277,7 @@ mod tests {
         assert_eq!(totals.total, 66_340_000);
         assert_eq!(totals.final_grams, 871_200_000);
         assert_eq!(totals.sacks, Some(1_452_000));
-        assert_eq!(totals.cost_per_sack, Some(4_569));
+        assert_eq!(totals.cost_per_sack, Some(4_500));
         assert_eq!(totals.cost_per_area.alqueire_paulista, Some(414_625));
     }
 
