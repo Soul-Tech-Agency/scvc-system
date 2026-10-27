@@ -5370,3 +5370,110 @@ async fn the_estorno_of_an_offset_answers_its_offset_and_of_a_payment_answers_no
     assert_eq!(removed["data"]["offset"], Value::Null);
     assert_eq!(removed["data"]["account_id"], cash["id"]);
 }
+
+#[sqlx::test(migrations = false)]
+async fn every_other_typed_money_field_refuses_one_cent_above_the_cap_on_its_field(pool: PgPool) {
+    let api = api(&pool).await;
+    let cap: i64 = 10_000_000_000_000;
+    let message = "Informe um valor de até R$ 100.000.000.000,00.";
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let bank = api
+        .created(
+            "/accounts",
+            json!({ "name": "Reserva", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let energy = api.category("Energia").await;
+    let title = |amount: i64| {
+        json!({
+            "kind": "payable", "partner_id": api.supplier, "description": "Energia", "category_id": energy,
+            "installments": [{ "due_on": "2999-05-10", "amount": amount }]
+        })
+    };
+
+    let refused = [
+        (
+            Method::POST,
+            "/board-prices".to_string(),
+            json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": cap + 1 }),
+            "price_per_sack",
+        ),
+        (
+            Method::PATCH,
+            "/finance/settings".to_string(),
+            json!({ "drying_cleaning_fee_per_sack": cap + 1 }),
+            "drying_cleaning_fee_per_sack",
+        ),
+        (
+            Method::PATCH,
+            "/finance/settings".to_string(),
+            json!({ "withdrawal_markup_per_sack": -cap - 1 }),
+            "withdrawal_markup_per_sack",
+        ),
+        (
+            Method::POST,
+            format!("/accounts/{}/transfer", id(&cash)),
+            json!({ "to_account_id": bank["id"], "amount": cap + 1, "occurred_on": "2026-03-11", "description": "Depósito" }),
+            "amount",
+        ),
+        (
+            Method::POST,
+            "/titles".to_string(),
+            title(cap + 1),
+            "installments",
+        ),
+        (
+            Method::POST,
+            "/freights".to_string(),
+            json!({ "ticket_id": api.ticket, "terms": "fob", "informed_value": cap + 1 }),
+            "informed_value",
+        ),
+        (
+            Method::POST,
+            "/freights".to_string(),
+            json!({
+                "ticket_id": api.ticket, "terms": "cif",
+                "payment": { "method": "per_ton", "rate": cap + 1, "due_on": "2026-04-10" }
+            }),
+            "payment.rate",
+        ),
+    ];
+    for (method, uri, body, field) in refused {
+        let (status, answer) = api.owner(method, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {answer}");
+        assert_eq!(
+            answer["error"],
+            json!({ "code": "invalid", "message": message, "field": field }),
+            "{uri}"
+        );
+    }
+
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": cap }),
+    )
+    .await;
+    let settings = api
+        .ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "drying_cleaning_fee_per_sack": cap, "withdrawal_markup_per_sack": cap })),
+        )
+        .await;
+    assert_eq!(settings["data"]["drying_cleaning_fee_per_sack"], cap);
+    assert_eq!(settings["data"]["withdrawal_markup_per_sack"], cap);
+    let titled = api.created("/titles", title(cap)).await;
+    assert_eq!(titled["installments"][0]["amount"], cap);
+    let freight = api
+        .created(
+            "/freights",
+            json!({ "ticket_id": api.ticket, "terms": "fob", "informed_value": cap }),
+        )
+        .await;
+    assert_eq!(freight["informed_value"], cap);
+}
