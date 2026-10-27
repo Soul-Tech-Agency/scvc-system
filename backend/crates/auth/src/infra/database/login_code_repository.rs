@@ -455,7 +455,7 @@ mod tests {
     }
 
     async fn insert_sent(pool: &PgPool, destination: &str, seconds_ago: i64) {
-        let created_at = Utc::now() - TimeDelta::seconds(seconds_ago);
+        let created_at = shared_kernel::now() - TimeDelta::seconds(seconds_ago);
         sqlx::query(
             "INSERT INTO auth.login_codes
                (id, user_id, purpose, channel, destination, code_hash, expires_at, created_at)
@@ -788,7 +788,7 @@ mod tests {
                 .unwrap(),
             Attempt::Counted
         );
-        let now = Utc::now();
+        let now = shared_kernel::now();
         assert!(code.take_try(now));
         assert!(code.confirm(&secret(), "123456", now));
         code
@@ -966,7 +966,7 @@ mod tests {
     }
 
     async fn insert_sent_to_user(pool: &PgPool, user_id: Uuid, seconds_ago: i64) {
-        let created_at = Utc::now() - TimeDelta::seconds(seconds_ago);
+        let created_at = shared_kernel::now() - TimeDelta::seconds(seconds_ago);
         sqlx::query(
             "INSERT INTO auth.login_codes
                (id, user_id, purpose, channel, destination, code_hash, expires_at, created_at)
@@ -990,7 +990,7 @@ mod tests {
         .bind(Uuid::now_v7())
         .bind(user_id)
         .bind(Uuid::now_v7())
-        .bind(Utc::now() - TimeDelta::seconds(seconds_ago))
+        .bind(shared_kernel::now() - TimeDelta::seconds(seconds_ago))
         .execute(pool)
         .await
         .unwrap();
@@ -1213,7 +1213,7 @@ mod tests {
                     {
                         return false;
                     }
-                    let now = Utc::now();
+                    let now = shared_kernel::now();
                     assert!(submitted.take_try(now));
                     assert!(submitted.confirm(&secret(), "123456", now));
                     repository
@@ -1311,7 +1311,7 @@ mod tests {
         .bind(Uuid::now_v7())
         .bind(user_id)
         .bind(code_id)
-        .bind(Utc::now() - TimeDelta::seconds(seconds_ago))
+        .bind(shared_kernel::now() - TimeDelta::seconds(seconds_ago))
         .execute(pool)
         .await
         .unwrap();
@@ -1328,7 +1328,7 @@ mod tests {
         .unwrap();
         times
             .into_iter()
-            .map(|time| (Utc::now() - time).num_seconds())
+            .map(|time| (shared_kernel::now() - time).num_seconds())
             .collect()
     }
 
@@ -1338,7 +1338,7 @@ mod tests {
         let repository = PgLoginCodeRepository::new(pool.clone());
         let code = unique_code_for(Uuid::now_v7());
         issue(&repository, &code).await;
-        let before = Utc::now();
+        let before = shared_kernel::now();
 
         assert_eq!(
             repository
@@ -1355,7 +1355,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!((user_id, code_id), (code.user_id(), code.id()));
-        assert!(at >= before - TimeDelta::seconds(1) && at <= Utc::now());
+        assert!(at >= before - TimeDelta::seconds(1) && at <= shared_kernel::now());
     }
 
     #[sqlx::test(migrations = false)]
@@ -1526,7 +1526,7 @@ mod tests {
             insert_try_of_code(&pool, code.user_id(), code.id(), seconds).await;
         }
         insert_try_of_code(&pool, code.user_id(), other.id(), 10).await;
-        let now = Utc::now();
+        let now = shared_kernel::now();
         assert!(code.take_try(now));
         assert!(code.confirm(&secret(), "123456", now));
 
@@ -1553,7 +1553,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let now = Utc::now();
+        let now = shared_kernel::now();
         assert!(code.take_try(now));
         assert!(code.confirm(&secret(), "123456", now));
 
@@ -1671,7 +1671,7 @@ mod tests {
                             }
                             2 => {
                                 let mut submitted = purge_code;
-                                let now = Utc::now();
+                                let now = shared_kernel::now();
                                 assert!(submitted.take_try(now));
                                 assert!(submitted.confirm(&secret(), "123456", now));
                                 repository

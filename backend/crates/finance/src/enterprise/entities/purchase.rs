@@ -270,7 +270,7 @@ impl Purchase {
             stock_movement_id: None,
             rejection_code: None,
             version: 0,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
         })
     }
 

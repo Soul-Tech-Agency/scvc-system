@@ -45,7 +45,7 @@ impl CompanyPurgeRequest {
             status: CompanyPurgeStatus::AwaitingCode,
             purge_at: None,
             canceled_by: None,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
         })
     }
 

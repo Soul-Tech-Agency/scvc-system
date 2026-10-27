@@ -391,6 +391,7 @@ pub async fn register(
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
+#[allow(clippy::result_large_err)]
 pub async fn list(
     State(usecases): TasksState,
     actor: Actor,

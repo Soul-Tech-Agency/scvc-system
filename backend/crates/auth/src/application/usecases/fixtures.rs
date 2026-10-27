@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use chrono::{TimeDelta, Utc};
+use chrono::TimeDelta;
 use shared_kernel::value_objects::{Channel, Email, LoginCodePurpose, Permission, Phone};
 use shared_kernel::{Actor, Caller, CallerKind};
 use uuid::Uuid;
@@ -55,7 +55,7 @@ pub fn code_secret() -> CodeSecret {
 }
 
 pub fn sent_hours_ago(user_id: Uuid, hours: i64) -> LoginCode {
-    let created_at = Utc::now() - TimeDelta::hours(hours);
+    let created_at = shared_kernel::now() - TimeDelta::hours(hours);
     LoginCode::restore(LoginCodeRecord {
         id: Uuid::now_v7(),
         user_id,
@@ -187,7 +187,7 @@ pub fn authorization_params() -> AuthorizationParams {
 }
 
 pub fn pending_authorization() -> AssistantAuthorization {
-    AssistantAuthorization::new(authorization_params(), Utc::now()).unwrap()
+    AssistantAuthorization::new(authorization_params(), shared_kernel::now()).unwrap()
 }
 
 pub fn allowed_authorization(
@@ -202,7 +202,7 @@ pub fn allowed_authorization(
             company_id,
             AssistantScope::Read,
             SecretHash::of(code),
-            Utc::now(),
+            shared_kernel::now(),
         )
         .unwrap();
     authorization
@@ -226,7 +226,7 @@ pub fn connection(user_id: Uuid, company_id: Uuid) -> AssistantConnection {
         client_name: "Claude".to_string(),
         scope: AssistantScope::Read,
         resource: RESOURCE.to_string(),
-        created_at: Utc::now(),
+        created_at: shared_kernel::now(),
         last_used_at: None,
         last_refreshed_at: None,
         revoked_at: None,
@@ -235,5 +235,5 @@ pub fn connection(user_id: Uuid, company_id: Uuid) -> AssistantConnection {
 
 pub fn token(connection: &AssistantConnection, kind: TokenKind) -> (String, AssistantToken) {
     let secret = Secret::generate(getrandom::fill).unwrap();
-    AssistantToken::issue(connection.id, kind, &secret, Utc::now())
+    AssistantToken::issue(connection.id, kind, &secret, shared_kernel::now())
 }

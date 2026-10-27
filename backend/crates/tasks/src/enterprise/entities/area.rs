@@ -27,7 +27,7 @@ impl Area {
             id: Uuid::now_v7(),
             company_id,
             name: AREA_NAME.required(name)?,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
             deleted_at: None,
         })
     }

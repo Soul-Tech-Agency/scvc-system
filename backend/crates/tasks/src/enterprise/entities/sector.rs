@@ -63,7 +63,7 @@ impl Sector {
             what_to_look_at: WHAT_TO_LOOK_AT.optional(new.what_to_look_at)?,
             frequency_days: frequency(new.frequency_days)?,
             version: 0,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
             deleted_at: None,
         })
     }

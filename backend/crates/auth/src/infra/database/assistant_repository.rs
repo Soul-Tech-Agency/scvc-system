@@ -664,7 +664,9 @@ mod tests {
             .await
             .unwrap();
         let connection = connection(user_id, company_id);
-        authorization.redeem(connection.id, Utc::now()).unwrap();
+        authorization
+            .redeem(connection.id, shared_kernel::now())
+            .unwrap();
         let tokens = vec![
             token(&connection, TokenKind::Access),
             token(&connection, TokenKind::Refresh),
@@ -699,7 +701,7 @@ mod tests {
                 company_id,
                 AssistantScope::Read,
                 SecretHash::of("code"),
-                Utc::now(),
+                shared_kernel::now(),
             )
             .unwrap();
         repository
@@ -736,7 +738,9 @@ mod tests {
             .await
             .unwrap();
         let first = connection(user_id, company_id);
-        authorization.redeem(first.id, Utc::now()).unwrap();
+        authorization
+            .redeem(first.id, shared_kernel::now())
+            .unwrap();
         let tokens = [token(&first, TokenKind::Access).1];
         repository
             .redeem_code(&authorization, &first, &tokens, &action())
@@ -778,7 +782,7 @@ mod tests {
         assert_eq!(found, connection);
         assert_eq!(refresh.kind, TokenKind::Refresh);
 
-        refresh.spent_at = Some(Utc::now());
+        refresh.spent_at = Some(shared_kernel::now());
         let next = [token(&connection, TokenKind::Refresh).1];
         repository.rotate(&refresh, &next, &action()).await.unwrap();
         assert!(matches!(
@@ -817,13 +821,13 @@ mod tests {
 
         assert!(
             repository
-                .revoke_connection(mine.id, Utc::now(), &action())
+                .revoke_connection(mine.id, shared_kernel::now(), &action())
                 .await
                 .unwrap()
         );
         assert!(
             !repository
-                .revoke_connection(mine.id, Utc::now(), &action())
+                .revoke_connection(mine.id, shared_kernel::now(), &action())
                 .await
                 .unwrap()
         );
@@ -858,7 +862,7 @@ mod tests {
             repository
                 .revoke_connections(
                     ConnectionOwner::User(user_id),
-                    Utc::now(),
+                    shared_kernel::now(),
                     &action(),
                     &entry
                 )
@@ -869,7 +873,7 @@ mod tests {
             !repository
                 .revoke_connections(
                     ConnectionOwner::User(user_id),
-                    Utc::now(),
+                    shared_kernel::now(),
                     &action(),
                     &entry
                 )
@@ -916,11 +920,11 @@ mod tests {
         migrate(&pool).await;
         let repository = PgAssistantRepository::new(pool.clone());
         opened(&repository, Uuid::now_v7(), Uuid::now_v7()).await;
-        let later = Utc::now() + TimeDelta::days(31);
+        let later = shared_kernel::now() + TimeDelta::days(31);
 
         assert_eq!(
             repository
-                .count_stale(Utc::now() - TimeDelta::hours(1))
+                .count_stale(shared_kernel::now() - TimeDelta::hours(1))
                 .await
                 .unwrap(),
             0

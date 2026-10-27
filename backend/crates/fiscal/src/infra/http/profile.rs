@@ -238,6 +238,7 @@ pub async fn update(
     Ok(Json(body(&response.data, &response.document)))
 }
 
+#[allow(clippy::result_large_err)]
 async fn capped(mut field: Field<'_>, limit: usize) -> Result<Zeroizing<Vec<u8>>, Response> {
     let mut bytes = Zeroizing::new(Vec::with_capacity(limit + 1));
     while let Some(chunk) = field.chunk().await.map_err(|_| bad_request())? {
@@ -250,6 +251,7 @@ async fn capped(mut field: Field<'_>, limit: usize) -> Result<Zeroizing<Vec<u8>>
     Ok(bytes)
 }
 
+#[allow(clippy::result_large_err)]
 async fn certificate_form(mut multipart: Multipart) -> Result<SetCertificateRequest, Response> {
     let mut file = Zeroizing::new(Vec::new());
     let mut password = Zeroizing::new(String::new());

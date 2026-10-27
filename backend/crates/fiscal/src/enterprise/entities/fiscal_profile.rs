@@ -98,7 +98,7 @@ impl FiscalProfile {
             series: data.series,
             next_number: data.next_number,
             certificate: None,
-            updated_at: Utc::now(),
+            updated_at: shared_kernel::now(),
         })
     }
 

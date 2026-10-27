@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use chrono::{NaiveDate, TimeDelta, Utc};
+use chrono::{NaiveDate, TimeDelta};
 use serde_json::json;
 use shared_kernel::Actor;
 use shared_kernel::events::{Event, EventEnvelope, InboxEntry};
@@ -112,7 +112,7 @@ pub fn certificate(days_left: i64) -> Certificate {
         pfx: sealed(b"pfx-bytes"),
         password: sealed(PFX_PASSWORD.as_bytes()),
         owner: "CEREALISTA BOA SAFRA LTDA".to_string(),
-        expires_at: Utc::now() + TimeDelta::days(days_left),
+        expires_at: shared_kernel::now() + TimeDelta::days(days_left),
         last_warned_days: None,
     })
 }
@@ -130,7 +130,7 @@ pub fn sealed_certificate(company_id: Uuid, days_left: i64) -> Certificate {
             PFX_PASSWORD.as_bytes(),
         ),
         owner: "CEREALISTA BOA SAFRA LTDA".to_string(),
-        expires_at: Utc::now() + TimeDelta::days(days_left),
+        expires_at: shared_kernel::now() + TimeDelta::days(days_left),
         last_warned_days: None,
     })
 }

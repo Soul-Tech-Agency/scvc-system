@@ -190,7 +190,7 @@ impl Shift {
             notes: NOTES.optional(input.notes)?,
             readings: Vec::new(),
             version: 1,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
             deleted_at: None,
         })
     }

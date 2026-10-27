@@ -390,7 +390,7 @@ mod tests {
             pfx: sealed(b"another-pfx"),
             password: sealed(b"another-password"),
             owner: "CEREALISTA BOA SAFRA LTDA".to_string(),
-            expires_at: Utc::now() + chrono::TimeDelta::days(365),
+            expires_at: shared_kernel::now() + chrono::TimeDelta::days(365),
             last_warned_days: None,
         }));
         repository
