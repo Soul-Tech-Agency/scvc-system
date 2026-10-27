@@ -1593,6 +1593,128 @@
         ]
       }
     },
+    "/assistant/confirmations": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_assistant_confirmation_register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueConfirmationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The confirmation token for this exact batch, valid for 10 minutes, for this member, company, and connection; each item is then sent with `Assistant-Confirmation: <confirmation>; item=<index>; batch=<batch_sha256>`",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-store`"
+              },
+              "Pragma": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-cache`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "An item whose write permission the connection's scope (`partners_titles`) or the member lacks (`forbidden`); nothing is registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not an assistant caller (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No item, an item that isn't a write, or no tool (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 100 items (`too_many_requests`); nothing is registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/auth/assistant/authorizations/{id}": {
       "get": {
         "tags": [
@@ -42616,6 +42738,81 @@
         },
         "additionalProperties": false
       },
+      "ConfirmationBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ConfirmationData"
+          }
+        }
+      },
+      "ConfirmationData": {
+        "type": "object",
+        "required": [
+          "confirmation",
+          "expires_at",
+          "batch_sha256",
+          "items"
+        ],
+        "properties": {
+          "batch_sha256": {
+            "type": "string"
+          },
+          "confirmation": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationItemData"
+            }
+          }
+        }
+      },
+      "ConfirmationItemBody": {
+        "type": "object",
+        "required": [
+          "method",
+          "path"
+        ],
+        "properties": {
+          "body": {
+            "type": "object"
+          },
+          "method": {
+            "type": "string",
+            "example": "POST"
+          },
+          "path": {
+            "type": "string",
+            "example": "/partners"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfirmationItemData": {
+        "type": "object",
+        "required": [
+          "index",
+          "item_sha256"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "item_sha256": {
+            "type": "string"
+          }
+        }
+      },
       "ConfirmedCompanyPurgeBody": {
         "type": "object",
         "required": [
@@ -45983,6 +46180,26 @@
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "IssueConfirmationBody": {
+        "type": "object",
+        "required": [
+          "tool",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationItemBody"
+            }
+          },
+          "tool": {
+            "type": "string",
+            "example": "party_preview_partners"
+          }
+        },
+        "additionalProperties": false
       },
       "IssueData": {
         "type": "object",

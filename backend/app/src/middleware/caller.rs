@@ -1,5 +1,5 @@
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, Method};
+use axum::http::HeaderMap;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use shared_kernel::http::{ActorUse, CompanyRejection};
@@ -100,8 +100,7 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
     }
 
     if matches!(identity, Identity::Assistant { .. })
-        && (!matches!(*request.method(), Method::GET | Method::HEAD)
-            || is_closed_to_assistant(request.uri().path()))
+        && is_closed_to_assistant(request.uri().path())
     {
         let mut response = UseCaseError::Forbidden("assistant").into_response();
         response.extensions_mut().insert(caller);

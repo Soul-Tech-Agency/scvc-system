@@ -319,6 +319,20 @@ pub async fn find_employee_payment_partner_ids(
     .await?)
 }
 
+pub async fn find_title_partner_id(
+    pool: &PgPool,
+    company_id: Uuid,
+    title_id: Uuid,
+) -> Result<Option<(Uuid, String)>, RepositoryError> {
+    Ok(sqlx::query_as(
+        "SELECT partner_id, origin FROM finance.titles WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company_id)
+    .bind(title_id)
+    .fetch_optional(pool)
+    .await?)
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
@@ -780,6 +794,49 @@ mod tests {
                 .await
                 .unwrap(),
             expected
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_title_partner_id_answers_only_the_company_s_title(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let other_company_id = Uuid::now_v7();
+        let partner_id = Uuid::now_v7();
+        let title_id = Uuid::now_v7();
+        let category_id = category(&pool, company_id, "Energia", "expense").await;
+        sqlx::query(
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, created_at,
+                deleted_at)
+             VALUES ($1, $2, 'payable', $3, 'Conta', $4, 'manual', $5, $5)",
+        )
+        .bind(title_id)
+        .bind(company_id)
+        .bind(partner_id)
+        .bind(category_id)
+        .bind(Utc::now())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(
+            find_title_partner_id(&pool, company_id, title_id)
+                .await
+                .unwrap(),
+            Some((partner_id, "manual".to_string()))
+        );
+        assert_eq!(
+            find_title_partner_id(&pool, other_company_id, title_id)
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            find_title_partner_id(&pool, company_id, Uuid::now_v7())
+                .await
+                .unwrap(),
+            None
         );
     }
 }

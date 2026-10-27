@@ -1,54 +1,67 @@
 use shared_kernel::DomainError;
 
-const READ_PERMISSIONS: &[&str] = &[
-    "partner:read",
-    "account:read",
-    "transaction:read",
-    "title:read",
-    "settlement:read",
-    "contract:read",
-    "fixation:read",
-    "contract_link:read",
-    "purchase:read",
-    "sale:read",
-    "board_price:read",
-    "freight:read",
-    "withdrawal:read",
-    "input_purchase:read",
-    "category:read",
-    "finance_report:read",
-    "withholding_tax:read",
-    "commission:read",
-    "quality_standard:read",
-    "invoice:read",
-    "tax_rule:read",
-    "tax_profile:read",
-    "partner_tax_profile:read",
-    "product_tax:read",
-    "product:read",
-    "harvest:read",
-    "movement:read",
-    "stock_balance:read",
-    "purchase_request:read",
-    "quote:read",
-    "task:read",
-    "observation:read",
-    "routine:read",
-    "scale:read",
-    "ticket:read",
-    "participant_alias:read",
-    "product_alias:read",
-    "discount_alias:read",
-    "drying_cost:read",
-    "dryer:read",
-    "drying_shift:read",
-    "receiving_capacity:read",
-    "field:read",
-    "field_application:read",
-    "field_harvest:read",
-    "field_cost:read",
-];
+macro_rules! with_read_permissions {
+    ($($extra:literal),*) => {
+        &[
+            "partner:read",
+            "account:read",
+            "transaction:read",
+            "title:read",
+            "settlement:read",
+            "contract:read",
+            "fixation:read",
+            "contract_link:read",
+            "purchase:read",
+            "sale:read",
+            "board_price:read",
+            "freight:read",
+            "withdrawal:read",
+            "input_purchase:read",
+            "category:read",
+            "finance_report:read",
+            "withholding_tax:read",
+            "commission:read",
+            "quality_standard:read",
+            "invoice:read",
+            "tax_rule:read",
+            "tax_profile:read",
+            "partner_tax_profile:read",
+            "product_tax:read",
+            "product:read",
+            "harvest:read",
+            "movement:read",
+            "stock_balance:read",
+            "purchase_request:read",
+            "quote:read",
+            "task:read",
+            "observation:read",
+            "routine:read",
+            "scale:read",
+            "ticket:read",
+            "participant_alias:read",
+            "product_alias:read",
+            "discount_alias:read",
+            "drying_cost:read",
+            "dryer:read",
+            "drying_shift:read",
+            "receiving_capacity:read",
+            "field:read",
+            "field_application:read",
+            "field_harvest:read",
+            "field_cost:read",
+            $($extra),*
+        ]
+    };
+}
 
+const READ_PERMISSIONS: &[&str] = with_read_permissions!();
+
+const PARTNERS_TITLES_PERMISSIONS: &[&str] = with_read_permissions!(
+    "partner:create",
+    "partner:update",
+    "title:create",
+    "title:update"
+);
 pub const NEVER_GRANTED: &[&str] = &[
     "integration_key:",
     "partner_payment_account:",
@@ -63,14 +76,16 @@ pub const NEVER_GRANTED: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AssistantScope {
     Read,
+    PartnersTitles,
 }
 
 impl AssistantScope {
-    pub const ALL: [AssistantScope; 1] = [AssistantScope::Read];
+    pub const ALL: [AssistantScope; 2] = [AssistantScope::Read, AssistantScope::PartnersTitles];
 
     pub fn parse(value: &str) -> Result<Self, DomainError> {
         match value {
             "read" => Ok(Self::Read),
+            "partners_titles" => Ok(Self::PartnersTitles),
             _ => Err(DomainError::Invalid {
                 field: "scope",
                 message: "Escolha o que o assistente pode fazer.".to_string(),
@@ -96,12 +111,14 @@ impl AssistantScope {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Read => "read",
+            Self::PartnersTitles => "partners_titles",
         }
     }
 
     pub fn permissions(&self) -> &'static [&'static str] {
         match self {
             Self::Read => READ_PERMISSIONS,
+            Self::PartnersTitles => PARTNERS_TITLES_PERMISSIONS,
         }
     }
 }
@@ -113,6 +130,10 @@ mod tests {
     #[test]
     fn parses_only_the_scopes_it_serves() {
         assert_eq!(AssistantScope::parse("read").unwrap(), AssistantScope::Read);
+        assert_eq!(
+            AssistantScope::parse("partners_titles").unwrap(),
+            AssistantScope::PartnersTitles
+        );
         for value in ["write", "READ", "", "staff"] {
             assert!(AssistantScope::parse(value).is_err(), "{value}");
         }
@@ -135,6 +156,32 @@ mod tests {
     fn reading_grants_only_read_permissions() {
         for permission in AssistantScope::Read.permissions() {
             assert!(permission.ends_with(":read"), "{permission}");
+        }
+    }
+
+    #[test]
+    fn partners_and_titles_adds_only_their_creations_and_edits_to_reading() {
+        let extra: Vec<&str> = AssistantScope::PartnersTitles
+            .permissions()
+            .iter()
+            .filter(|permission| !READ_PERMISSIONS.contains(permission))
+            .copied()
+            .collect();
+        assert_eq!(
+            extra,
+            [
+                "partner:create",
+                "partner:update",
+                "title:create",
+                "title:update"
+            ]
+        );
+        for permission in READ_PERMISSIONS {
+            assert!(
+                AssistantScope::PartnersTitles
+                    .permissions()
+                    .contains(permission)
+            );
         }
     }
 

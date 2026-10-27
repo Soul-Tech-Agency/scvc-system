@@ -1,3 +1,4 @@
+mod assistant_confirmation;
 mod assistant_rate_limit;
 mod audit;
 mod authentication;
@@ -21,6 +22,7 @@ use sqlx::PgPool;
 
 use crate::config::{Config, Environment};
 
+pub use assistant_confirmation::employee_partner_ids;
 pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
 #[cfg(test)]
 pub use caller::is_closed_to_assistant;
@@ -37,6 +39,10 @@ fn apply_with(
     timeouts: timeout::Timeouts,
 ) -> Router {
     router
+        .layer(from_fn_with_state(
+            pool.clone(),
+            assistant_confirmation::gate,
+        ))
         .layer(from_fn_with_state(
             assistant_rate_limit::AssistantRateLimit::new(),
             assistant_rate_limit::limit,

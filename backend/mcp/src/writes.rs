@@ -1,0 +1,503 @@
+use std::sync::LazyLock;
+
+use reqwest::{Method, StatusCode};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::api::{Identity, TOO_MANY, ToolFailure};
+use crate::catalog::OPENAPI;
+use crate::privacy::{self, Employees};
+use crate::tools::Assistant;
+
+pub const WRITE_SCOPE: &str = "partners_titles";
+pub const MAX_ITEMS: usize = 100;
+pub const WRITES_PER_HOUR: u32 = 300;
+pub const UNCONFIRMED: &str = "Não confirmado; confira na tela.";
+const NO_EMPLOYEES: &str = "O assistente não cadastra nem edita funcionários.";
+const ONLY_MANUAL: &str = "O assistente só edita contas lançadas à mão. Edite as contas geradas por uma operação na tela.";
+const STOPPING: [&str; 3] = [
+    "confirmation_changed",
+    "confirmation_expired",
+    "confirmation_used",
+];
+
+pub struct WriteTool {
+    pub name: &'static str,
+    pub description: &'static str,
+    resource: &'static str,
+    create: &'static str,
+    update: &'static str,
+}
+
+pub const PARTNERS: WriteTool = WriteTool {
+    name: "party_preview_partners",
+    description: "Prévia de cadastro e edição de parceiros (produtores, clientes, fornecedores, transportadoras, \
+corretores, motoristas, cerealistas; nunca funcionários). Não grava nada: devolve cada item como será salvo \
+(numa edição, o antes e o depois) e uma confirmação válida por 10 minutos. Mostre a prévia ao membro e só \
+depois chame apply_confirmed com o objeto apply, sem mudar nada. Campo que a fonte não mostra é perguntado ao \
+membro, nunca inventado. Até 100 itens.",
+    resource: "/partners",
+    create: "party_partner_register",
+    update: "party_partner_update",
+};
+
+pub const TITLES: WriteTool = WriteTool {
+    name: "finance_preview_titles",
+    description: "Prévia de lançamento e edição de contas a pagar e a receber lançadas à mão (kind payable ou \
+receivable), com parceiro, categoria, descrição e parcelas (valor em centavos e vencimento). Nunca para \
+funcionários. Não grava nada: devolve cada item como será salvo (numa edição, o antes e o depois) e uma \
+confirmação válida por 10 minutos. Mostre a prévia ao membro e só depois chame apply_confirmed com o objeto \
+apply, sem mudar nada. Campo que a fonte não mostra é perguntado ao membro, nunca inventado. Para uma conta de \
+um parceiro novo, cadastre o parceiro numa prévia e confirme antes; depois faça a prévia das contas. Até 100 itens.",
+    resource: "/titles",
+    create: "finance_title_register",
+    update: "finance_title_update",
+};
+
+pub const WRITE_TOOLS: [&WriteTool; 2] = [&PARTNERS, &TITLES];
+
+pub fn is_assistant_write(method: &Method, path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').skip(1).collect();
+    match (method.as_str(), segments.as_slice()) {
+        ("POST", ["partners" | "titles"]) => true,
+        ("PATCH", ["partners" | "titles", id]) => Uuid::parse_str(id).is_ok(),
+        _ => false,
+    }
+}
+
+pub fn can_write(identity: &Identity) -> bool {
+    identity.scope.split(' ').any(|scope| scope == WRITE_SCOPE)
+}
+
+static DOC: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(OPENAPI).unwrap_or_default());
+
+fn operation(id: &str) -> Option<(String, String, Value)> {
+    let doc = &*DOC;
+    let (path, method, operation) = doc["paths"]
+        .as_object()?
+        .iter()
+        .flat_map(|(path, item)| {
+            item.as_object()
+                .into_iter()
+                .flatten()
+                .map(move |(method, operation)| (path, method, operation))
+        })
+        .find(|(_, _, operation)| operation["operationId"] == id)?;
+    let schema = &operation["requestBody"]["content"]["application/json"]["schema"];
+    Some((method.to_uppercase(), path.clone(), inline(doc, schema, 0)))
+}
+
+fn inline(doc: &Value, schema: &Value, depth: usize) -> Value {
+    if depth > 8 {
+        return json!({});
+    }
+    match schema {
+        Value::Object(fields) => {
+            if let Some(name) = fields
+                .get("$ref")
+                .and_then(Value::as_str)
+                .and_then(|r| r.strip_prefix("#/components/schemas/"))
+            {
+                return inline(doc, &doc["components"]["schemas"][name], depth + 1);
+            }
+            Value::Object(
+                fields
+                    .iter()
+                    .filter(|(key, _)| key.as_str() != "example")
+                    .map(|(key, value)| (key.clone(), inline(doc, value, depth + 1)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| inline(doc, item, depth + 1))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+impl WriteTool {
+    pub fn input_schema(&self) -> Value {
+        let body = |id| {
+            operation(id)
+                .map(|(_, _, schema)| schema)
+                .unwrap_or_default()
+        };
+        json!({
+            "type": "object",
+            "required": ["items"],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_ITEMS,
+                    "items": {
+                        "oneOf": [
+                            {
+                                "type": "object",
+                                "required": ["action", "body"],
+                                "properties": {
+                                    "action": { "const": "create" },
+                                    "body": body(self.create),
+                                },
+                            },
+                            {
+                                "type": "object",
+                                "required": ["action", "id", "body"],
+                                "properties": {
+                                    "action": { "const": "update" },
+                                    "id": { "type": "string", "format": "uuid" },
+                                    "body": body(self.update),
+                                },
+                            },
+                        ],
+                    },
+                },
+            },
+        })
+    }
+}
+
+pub fn apply_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["confirmation", "items"],
+        "properties": {
+            "confirmation": { "type": "string" },
+            "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_ITEMS,
+                "items": {
+                    "type": "object",
+                    "required": ["method", "path", "body"],
+                    "properties": {
+                        "method": { "type": "string" },
+                        "path": { "type": "string" },
+                        "body": { "type": "object" },
+                    },
+                },
+            },
+        },
+    })
+}
+
+fn canonical(value: &Value) -> String {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let fields: Vec<String> = keys
+                .into_iter()
+                .map(|key| format!("{}:{}", Value::String(key.clone()), canonical(&map[key])))
+                .collect();
+            format!("{{{}}}", fields.join(","))
+        }
+        Value::Array(items) => {
+            let items: Vec<String> = items.iter().map(canonical).collect();
+            format!("[{}]", items.join(","))
+        }
+        scalar => scalar.to_string(),
+    }
+}
+
+fn sha256(value: &Value) -> String {
+    Sha256::digest(canonical(value).as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+pub fn batch_sha256(items: &[Value]) -> String {
+    sha256(&Value::Array(
+        items
+            .iter()
+            .map(|item| {
+                Value::String(sha256(&json!({
+                    "method": item["method"].as_str().unwrap_or_default().to_uppercase(),
+                    "path": item["path"],
+                    "body": item["body"],
+                })))
+            })
+            .collect(),
+    ))
+}
+
+fn is_employee_type(body: &Value) -> bool {
+    body["types"]
+        .as_array()
+        .is_some_and(|types| types.iter().any(|kind| kind == "employee"))
+}
+
+fn items_of(arguments: &Map<String, Value>) -> Result<&Vec<Value>, ToolFailure> {
+    let items = arguments
+        .get("items")
+        .and_then(Value::as_array)
+        .filter(|items| !items.is_empty())
+        .ok_or_else(|| ToolFailure::new("Informe os itens."))?;
+    if items.len() > MAX_ITEMS {
+        return Err(too_many());
+    }
+    Ok(items)
+}
+
+fn too_many() -> ToolFailure {
+    ToolFailure {
+        status: Some(StatusCode::TOO_MANY_REQUESTS),
+        message: TOO_MANY.to_owned(),
+    }
+}
+
+impl Assistant {
+    pub async fn preview(
+        &self,
+        identity: &Identity,
+        tool: &WriteTool,
+        arguments: &Map<String, Value>,
+    ) -> Result<Value, ToolFailure> {
+        let items = items_of(arguments)?;
+        let employees = self.employees(identity).await?;
+        let mut writes = Vec::with_capacity(items.len());
+        let mut shown = Vec::with_capacity(items.len());
+        for (index, item) in items.iter().enumerate() {
+            let at = |message: &str| ToolFailure::new(format!("Item {index}: {message}"));
+            let body = item
+                .get("body")
+                .filter(|body| body.is_object())
+                .ok_or_else(|| at("informe body como objeto."))?;
+            if is_employee_type(body) {
+                return Err(at(NO_EMPLOYEES));
+            }
+            if body["partner_id"].as_str().is_some_and(|id| {
+                employees.mentioned_in(&Map::from_iter([("id".into(), id.into())]))
+            }) {
+                return Err(at(privacy::UNAVAILABLE));
+            }
+            match item["action"].as_str() {
+                Some("create") => {
+                    let (method, path, _) =
+                        operation(tool.create).ok_or_else(|| at("operação indisponível."))?;
+                    writes.push(json!({ "method": method, "path": path, "body": body }));
+                    shown.push(json!({ "index": index, "action": "create", "after": body }));
+                }
+                Some("update") => {
+                    let id = item["id"]
+                        .as_str()
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                        .ok_or_else(|| at("informe o id do registro."))?;
+                    let (current, body) = self
+                        .current(identity, tool, id, body, &employees)
+                        .await
+                        .map_err(|failure| at(&failure.message))?;
+                    let before: Map<String, Value> = body
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter(|(key, _)| key.as_str() != "version")
+                        .map(|(key, _)| (key.clone(), shown_value(key, &current[key])))
+                        .collect();
+                    let (method, _, _) =
+                        operation(tool.update).ok_or_else(|| at("operação indisponível."))?;
+                    shown.push(json!({
+                        "index": index, "action": "update", "id": id,
+                        "name": current["name"].as_str().or(current["description"].as_str()),
+                        "before": before, "after": body,
+                    }));
+                    writes.push(json!({
+                        "method": method,
+                        "path": format!("{}/{id}", tool.resource),
+                        "body": body,
+                    }));
+                }
+                _ => return Err(at("action deve ser create ou update.")),
+            }
+        }
+        let mut shown = json!({ "items": shown });
+        let unchanged = shown.clone();
+        if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
+        }
+        let issued = self
+            .state
+            .api
+            .post_json(
+                identity,
+                "/assistant/confirmations",
+                &json!({ "tool": tool.name, "items": writes }),
+            )
+            .await?;
+        let confirmation = issued["data"]["confirmation"].clone();
+        shown["expires_at"] = issued["data"]["expires_at"].clone();
+        shown["apply"] = json!({ "confirmation": confirmation, "items": writes });
+        Ok(shown)
+    }
+
+    async fn current(
+        &self,
+        identity: &Identity,
+        tool: &WriteTool,
+        id: Uuid,
+        body: &Value,
+        employees: &Employees,
+    ) -> Result<(Value, Value), ToolFailure> {
+        if employees.mentioned_in(&Map::from_iter([("id".into(), id.to_string().into())])) {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
+        }
+        let mut current = self
+            .state
+            .api
+            .get(identity, &format!("{}/{id}", tool.resource), &[])
+            .await?
+            .json()?;
+        if employees.mentioned_in(&Map::from_iter([(
+            "partner_id".into(),
+            current["data"]["partner_id"].clone(),
+        )])) {
+            return Err(ToolFailure::new(privacy::UNAVAILABLE));
+        }
+        let get = if tool.resource == "/partners" {
+            "party_partner_get"
+        } else {
+            "finance_title_get"
+        };
+        privacy::apply(get, &mut current, employees).map_err(ToolFailure::new)?;
+        let current = current["data"].take();
+        let mut body = body.clone();
+        if tool.resource == "/titles" {
+            if current["origin"] != "manual" {
+                return Err(ToolFailure::new(ONLY_MANUAL));
+            }
+            if body.get("version").is_none_or(Value::is_null) {
+                body["version"] = current["version"].clone();
+            }
+        }
+        Ok((current, body))
+    }
+
+    pub async fn apply_confirmed(
+        &self,
+        identity: &Identity,
+        arguments: &Map<String, Value>,
+    ) -> Result<Value, ToolFailure> {
+        let confirmation = arguments
+            .get("confirmation")
+            .and_then(Value::as_str)
+            .filter(|token| token.starts_with("scc_") && !token.contains([';', '\r', '\n']))
+            .ok_or_else(|| ToolFailure::new("Informe a confirmação da prévia."))?;
+        let items = items_of(arguments)?;
+        let batch = batch_sha256(items);
+        let employees = self.employees(identity).await?;
+        let mut results = Vec::with_capacity(items.len());
+        let mut stopped: Option<String> = None;
+        for (index, item) in items.iter().enumerate() {
+            if let Some(reason) = &stopped {
+                results.push(json!({ "index": index, "status": "pending", "message": reason }));
+                continue;
+            }
+            let method = item["method"]
+                .as_str()
+                .and_then(|method| Method::from_bytes(method.to_uppercase().as_bytes()).ok());
+            let path = item["path"].as_str();
+            let (Some(method), Some(path)) = (method, path) else {
+                return Err(ToolFailure::new(
+                    "O lote mudou depois da prévia. Gere uma nova prévia.",
+                ));
+            };
+            if !is_assistant_write(&method, path) {
+                return Err(ToolFailure::new(
+                    "O lote mudou depois da prévia. Gere uma nova prévia.",
+                ));
+            }
+            if !self
+                .state
+                .writes
+                .allow(identity.user_id, identity.company_id)
+            {
+                let reason = TOO_MANY.to_owned();
+                results.push(json!({ "index": index, "status": "pending", "message": reason }));
+                stopped = Some(reason);
+                continue;
+            }
+            let header = format!("{confirmation}; item={index}; batch={batch}");
+            let response = match self
+                .state
+                .api
+                .write(identity, method, path, &item["body"], &header)
+                .await
+            {
+                Ok(response) => response,
+                Err(_) => {
+                    results.push(
+                        json!({ "index": index, "status": "unconfirmed", "message": UNCONFIRMED }),
+                    );
+                    continue;
+                }
+            };
+            let status = response.status;
+            if status.is_success() {
+                let mut body = response.json()?;
+                let data = match privacy::apply("", &mut body, &employees) {
+                    Ok(()) => body["data"].take(),
+                    Err(_) => Value::Null,
+                };
+                results.push(json!({ "index": index, "status": "done", "data": data }));
+                continue;
+            }
+            let (code, message) = response.error();
+            let message = message.unwrap_or_else(|| UNCONFIRMED.to_owned());
+            match (status, code.as_deref()) {
+                (StatusCode::UNAUTHORIZED, _) => {
+                    return Err(ToolFailure::new(
+                        "A conexão do assistente não vale mais. Conecte o assistente de novo.",
+                    ));
+                }
+                (StatusCode::TOO_MANY_REQUESTS, _) => {
+                    results
+                        .push(json!({ "index": index, "status": "pending", "message": TOO_MANY }));
+                    stopped = Some(TOO_MANY.to_owned());
+                }
+                (_, Some(code)) if STOPPING.contains(&code) => {
+                    if index == 0 {
+                        return Err(ToolFailure {
+                            status: Some(status),
+                            message,
+                        });
+                    }
+                    results.push(json!({ "index": index, "status": "failed", "code": code, "message": message }));
+                    stopped = Some(message);
+                }
+                (_, Some("confirmation_unconfirmed")) => {
+                    results.push(
+                        json!({ "index": index, "status": "unconfirmed", "message": UNCONFIRMED }),
+                    );
+                }
+                (status, _) if status.is_server_error() => {
+                    results.push(
+                        json!({ "index": index, "status": "unconfirmed", "message": UNCONFIRMED }),
+                    );
+                }
+                (_, code) => {
+                    results.push(json!({ "index": index, "status": "failed", "code": code, "message": message }));
+                }
+            }
+        }
+        Ok(json!({ "items": results }))
+    }
+}
+
+fn shown_value(key: &str, current: &Value) -> Value {
+    match (key, current) {
+        ("installments", Value::Array(installments)) => Value::Array(
+            installments
+                .iter()
+                .map(|installment| {
+                    json!({ "due_on": installment["due_on"], "amount": installment["amount"] })
+                })
+                .collect(),
+        ),
+        _ => current.clone(),
+    }
+}

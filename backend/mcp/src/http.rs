@@ -56,11 +56,14 @@ pub fn router(config: Config, tools: ToolState, shutdown: CancellationToken) -> 
         .route("/.well-known/oauth-protected-resource", metadata)
 }
 
+const SCOPES: &str = "read partners_titles";
+
 async fn protected_resource_metadata(State(config): State<Arc<Config>>) -> Response {
     Json(json!({
         "resource": config.resource(),
         "authorization_servers": [config.authorization_server.as_str().trim_end_matches('/')],
         "bearer_methods_supported": ["header"],
+        "scopes_supported": SCOPES.split(' ').collect::<Vec<_>>(),
         "resource_name": "Marco SCVC",
     }))
     .into_response()
@@ -80,7 +83,7 @@ fn bearer(request: &Request) -> Option<&str> {
 
 fn unauthorized(config: &Config, invalid_token: bool) -> Response {
     let mut challenge = format!(
-        "Bearer resource_metadata=\"{}\"",
+        "Bearer resource_metadata=\"{}\", scope=\"{SCOPES}\"",
         config.resource_metadata_url()
     );
     if invalid_token {

@@ -1,0 +1,543 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::Path;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Json, Response};
+use axum::routing::{get, post};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use super::{EMPLOYEE, TOKEN, WRITER, fake_api, server_with};
+use crate::writes::{TITLES, WRITE_TOOLS, batch_sha256};
+
+const PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000010";
+const GENERATED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000011";
+const MANUAL: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
+const EMPLOYEE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000013";
+
+#[derive(Default)]
+struct Ledger {
+    previews: Vec<Value>,
+    answers: HashMap<usize, (StatusCode, Value)>,
+    runs: usize,
+}
+
+type Shared = Arc<Mutex<Ledger>>;
+
+fn error(status: StatusCode, code: &str, message: &str) -> Response {
+    (
+        status,
+        Json(json!({ "error": { "code": code, "message": message } })),
+    )
+        .into_response()
+}
+
+async fn write(
+    ledger: Shared,
+    headers: HeaderMap,
+    method: &str,
+    path: String,
+    body: Value,
+) -> Response {
+    let header = headers
+        .get("assistant-confirmation")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let mut parts = header.split("; ");
+    let (Some("scc_test"), Some(item), Some(batch)) = (parts.next(), parts.next(), parts.next())
+    else {
+        return error(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Você não tem permissão para isso.",
+        );
+    };
+    let index: usize = item.trim_start_matches("item=").parse().unwrap();
+    let mut ledger = ledger.lock().unwrap();
+    let Some(items) = ledger.previews.last().cloned() else {
+        return error(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "Registro não encontrado.",
+        );
+    };
+    let sent = json!({ "method": method, "path": path, "body": body });
+    if batch.trim_start_matches("batch=") != batch_sha256(items.as_array().unwrap())
+        || items[index] != sent
+    {
+        return error(
+            StatusCode::CONFLICT,
+            "confirmation_changed",
+            "O lote mudou depois da prévia. Gere uma nova prévia.",
+        );
+    }
+    if let Some((status, answer)) = ledger.answers.get(&index) {
+        return (*status, Json(answer.clone())).into_response();
+    }
+    ledger.runs += 1;
+    let (status, answer) = match body["document"].as_str() {
+        Some("dup") => (
+            StatusCode::CONFLICT,
+            json!({ "error": { "code": "partner_document_in_use", "message": "Este documento já é de um parceiro da empresa." } }),
+        ),
+        Some("boom") => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        _ => (
+            StatusCode::CREATED,
+            json!({ "data": { "id": PARTNER, "name": body["name"] } }),
+        ),
+    };
+    let summary = match answer["data"].get("id") {
+        Some(id) => json!({ "data": { "id": id } }),
+        None => answer.clone(),
+    };
+    ledger.answers.insert(index, (status, summary));
+    (status, Json(answer)).into_response()
+}
+
+fn write_api(resource: String, ledger: Shared) -> Router {
+    let previews = ledger.clone();
+    let creates = ledger.clone();
+    let partner_updates = ledger.clone();
+    let title_creates = ledger.clone();
+    fake_api(resource)
+        .route(
+            "/assistant/confirmations",
+            post(move |Json(body): Json<Value>| {
+                let ledger = previews.clone();
+                async move {
+                    let items = body["items"].clone();
+                    ledger.lock().unwrap().previews.push(items.clone());
+                    (
+                        StatusCode::CREATED,
+                        Json(json!({ "data": {
+                            "confirmation": "scc_test",
+                            "expires_at": "2026-10-27T12:10:00Z",
+                            "batch_sha256": batch_sha256(items.as_array().unwrap()),
+                        } })),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/partners",
+            post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                write(creates.clone(), headers, "POST", "/partners".to_owned(), body)
+            }),
+        )
+        .route(
+            "/titles/{id}",
+            get(|Path(id): Path<String>| async move {
+                let origin = if id == GENERATED { "purchase" } else { "manual" };
+                let partner = if id == EMPLOYEE_TITLE { EMPLOYEE } else { PARTNER };
+                Json(json!({ "data": {
+                    "id": id, "origin": origin, "version": 3, "description": "Energia",
+                    "partner_id": partner, "partner_name": "Produtor",
+                    "installments": [{ "number": 1, "due_on": "2026-11-10", "amount": 1000, "open": 1000 }],
+                } }))
+            })
+            .patch(move |headers: HeaderMap, Path(id): Path<String>, Json(body): Json<Value>| {
+                write(partner_updates.clone(), headers, "PATCH", format!("/titles/{id}"), body)
+            }),
+        )
+        .route(
+            "/titles",
+            post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                write(title_creates.clone(), headers, "POST", "/titles".to_owned(), body)
+            }),
+        )
+}
+
+async fn writer() -> (super::Server, Shared) {
+    let ledger = Shared::default();
+    let shared = ledger.clone();
+    let server = server_with(move |resource| write_api(resource, shared)).await;
+    (server, ledger)
+}
+
+fn partner(name: &str, document: &str) -> Value {
+    json!({ "action": "create", "body": {
+        "name": name, "document": document, "phone": "(14) 98888-7777", "types": ["producer"],
+    } })
+}
+
+async fn preview(server: &super::Server, tool: &str, items: Value) -> (bool, Value) {
+    let (is_error, text) = server
+        .call_as(WRITER, tool, json!({ "items": items }))
+        .await;
+    (
+        is_error,
+        serde_json::from_str(&text).unwrap_or(Value::String(text)),
+    )
+}
+
+async fn apply(server: &super::Server, apply: &Value) -> (bool, Value) {
+    let (is_error, text) = server
+        .call_as(WRITER, "apply_confirmed", apply.clone())
+        .await;
+    (
+        is_error,
+        serde_json::from_str(&text).unwrap_or(Value::String(text)),
+    )
+}
+
+#[tokio::test]
+async fn a_writer_connection_lists_the_previews_and_apply_confirmed() {
+    let (server, _) = writer().await;
+    let body: Value = server
+        .rpc(Some(WRITER), "tools/list", json!({}))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let tools = body["result"]["tools"].as_array().unwrap();
+    let names: Vec<_> = tools
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "whoami",
+            "list_read_operations",
+            "read",
+            "party_preview_partners",
+            "finance_preview_titles",
+            "apply_confirmed"
+        ]
+    );
+    let apply = &tools[5]["annotations"];
+    assert_eq!(apply["readOnlyHint"], false);
+    assert_eq!(apply["destructiveHint"], true);
+    assert_eq!(apply["idempotentHint"], true);
+    assert!(
+        tools[3..5]
+            .iter()
+            .all(|tool| tool["annotations"]["readOnlyHint"] == true)
+    );
+    assert!(!tools[3].to_string().contains("$ref"));
+}
+
+#[tokio::test]
+async fn a_read_only_connection_cannot_preview_or_apply() {
+    let (server, ledger) = writer().await;
+    for tool in ["party_preview_partners", "apply_confirmed"] {
+        let response = server
+            .rpc(
+                Some(TOKEN),
+                "tools/call",
+                json!({ "name": tool, "arguments": { "items": [partner("Ana", "1")] } }),
+            )
+            .await;
+        let body: Value = response.json().await.unwrap();
+        assert!(body["error"].is_object(), "{body}");
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn the_preview_writes_nothing_and_shows_each_item_as_it_will_be_saved() {
+    let (server, ledger) = writer().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([partner("Ana", "52998224725")]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    assert_eq!(shown["items"][0]["action"], "create");
+    assert_eq!(shown["items"][0]["after"]["name"], "Ana");
+    assert_eq!(shown["apply"]["confirmation"], "scc_test");
+    assert_eq!(
+        shown["apply"]["items"][0],
+        json!({ "method": "POST", "path": "/partners", "body": partner("Ana", "52998224725")["body"] })
+    );
+    let ledger = ledger.lock().unwrap();
+    assert_eq!(ledger.previews.len(), 1);
+    assert_eq!(ledger.runs, 0);
+}
+
+#[tokio::test]
+async fn each_item_answers_on_its_own_and_a_repeat_replays_without_running_again() {
+    let (server, ledger) = writer().await;
+    let (_, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([
+            partner("Ana", "1"),
+            partner("Bia", "dup"),
+            partner("Caio", "boom")
+        ]),
+    )
+    .await;
+
+    let (is_error, first) = apply(&server, &shown["apply"]).await;
+
+    assert!(!is_error, "{first}");
+    assert_eq!(first["items"][0]["status"], "done");
+    assert_eq!(first["items"][0]["data"]["name"], "Ana");
+    assert_eq!(first["items"][1]["status"], "failed");
+    assert_eq!(first["items"][1]["code"], "partner_document_in_use");
+    assert_eq!(first["items"][2]["status"], "unconfirmed");
+    assert_eq!(
+        first["items"][2]["message"],
+        "Não confirmado; confira na tela."
+    );
+    let runs = ledger.lock().unwrap().runs;
+
+    let (_, second) = apply(&server, &shown["apply"]).await;
+
+    assert_eq!(second["items"][0]["status"], "done");
+    assert_eq!(second["items"][0]["data"], json!({ "id": PARTNER }));
+    assert_eq!(second["items"][1], first["items"][1]);
+    assert_eq!(ledger.lock().unwrap().runs, runs + 1);
+}
+
+#[tokio::test]
+async fn a_batch_changed_after_the_preview_writes_nothing() {
+    let (server, ledger) = writer().await;
+    let (_, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([partner("Ana", "1"), partner("Bia", "2")]),
+    )
+    .await;
+    let mut changed = shown["apply"].clone();
+    changed["items"][1]["body"]["name"] = json!("Bianca");
+
+    let (is_error, text) = apply(&server, &changed).await;
+
+    assert!(is_error);
+    assert_eq!(text, "O lote mudou depois da prévia. Gere uma nova prévia.");
+    assert_eq!(ledger.lock().unwrap().runs, 0);
+}
+
+#[tokio::test]
+async fn apply_confirmed_sends_only_the_scope_s_writes() {
+    let (server, ledger) = writer().await;
+    let (_, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([partner("Ana", "1")]),
+    )
+    .await;
+    let id = Uuid::now_v7();
+
+    for (method, path) in [
+        ("DELETE", format!("/partners/{id}")),
+        ("PUT", format!("/partners/{id}")),
+        ("POST", "/members".to_owned()),
+        ("PATCH", format!("/partners/{id}/payment-accounts")),
+        ("PATCH", "/partners/x".to_owned()),
+        ("POST", "/partners?x=1".to_owned()),
+    ] {
+        let mut changed = shown["apply"].clone();
+        changed["items"][0]["method"] = json!(method);
+        changed["items"][0]["path"] = json!(path);
+
+        let (is_error, text) = apply(&server, &changed).await;
+
+        assert!(is_error, "{method} {path}");
+        assert_eq!(
+            text, "O lote mudou depois da prévia. Gere uma nova prévia.",
+            "{method} {path}"
+        );
+    }
+    assert_eq!(ledger.lock().unwrap().runs, 0);
+}
+
+#[tokio::test]
+async fn employees_are_never_registered_edited_or_billed() {
+    let (server, ledger) = writer().await;
+    let mut employee = partner("Zé", "1");
+    employee["body"]["types"] = json!(["producer", "employee"]);
+    let cases = [
+        ("party_preview_partners", json!([employee])),
+        (
+            "party_preview_partners",
+            json!([{ "action": "update", "id": EMPLOYEE, "body": { "phone": "(14) 1" } }]),
+        ),
+        (
+            "finance_preview_titles",
+            json!([{ "action": "create", "body": {
+                "kind": "payable", "partner_id": EMPLOYEE, "description": "Salário",
+                "category_id": PARTNER, "installments": [{ "due_on": "2026-11-05", "amount": 100 }],
+            } }]),
+        ),
+    ];
+    for (tool, items) in cases {
+        let (is_error, text) = preview(&server, tool, items).await;
+        assert!(is_error, "{text}");
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn an_edit_shows_before_and_after_and_binds_the_version_it_read() {
+    let (server, _) = writer().await;
+    let body = json!({ "description": "Energia de março" });
+
+    let (is_error, shown) = preview(
+        &server,
+        "finance_preview_titles",
+        json!([{ "action": "update", "id": MANUAL, "body": body }]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    assert_eq!(
+        shown["items"][0]["before"],
+        json!({ "description": "Energia" })
+    );
+    assert_eq!(
+        shown["items"][0]["after"]["description"],
+        "Energia de março"
+    );
+    assert_eq!(
+        shown["apply"]["items"][0],
+        json!({
+            "method": "PATCH",
+            "path": format!("/titles/{MANUAL}"),
+            "body": { "description": "Energia de março", "version": 3 },
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_title_generated_by_an_operation_is_not_edited() {
+    let (server, ledger) = writer().await;
+    let (is_error, text) = preview(
+        &server,
+        "finance_preview_titles",
+        json!([{ "action": "update", "id": GENERATED, "body": { "description": "x" } }]),
+    )
+    .await;
+    assert!(is_error);
+    assert!(text.as_str().unwrap().contains("lançadas à mão"), "{text}");
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_title_of_an_employee_is_not_edited() {
+    let (server, ledger) = writer().await;
+    let (is_error, text) = preview(
+        &server,
+        "finance_preview_titles",
+        json!([{ "action": "update", "id": EMPLOYEE_TITLE, "body": { "description": "x" } }]),
+    )
+    .await;
+    assert!(is_error, "{text}");
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_preview_over_one_hundred_items_is_refused_whole() {
+    let (server, ledger) = writer().await;
+    let items: Vec<Value> = (0..101).map(|i| partner("Ana", &i.to_string())).collect();
+    let (is_error, text) = preview(&server, "party_preview_partners", json!(items)).await;
+    assert!(is_error);
+    assert_eq!(
+        text,
+        "Muitas solicitações do assistente. Tente novamente em instantes."
+    );
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[test]
+fn every_write_tool_matches_its_openapi_operation() {
+    let doc = super::openapi();
+    let expected = [
+        (
+            "party_partner_register",
+            "post",
+            "/partners",
+            "RegisterPartnerBody",
+        ),
+        (
+            "party_partner_update",
+            "patch",
+            "/partners/{id}",
+            "UpdatePartnerBody",
+        ),
+        (
+            "finance_title_register",
+            "post",
+            "/titles",
+            "RegisterTitleBody",
+        ),
+        (
+            "finance_title_update",
+            "patch",
+            "/titles/{id}",
+            "UpdateTitleBody",
+        ),
+    ];
+    for (id, method, path, schema) in expected {
+        let operation = &doc["paths"][path][method];
+        assert_eq!(operation["operationId"], id);
+        assert_eq!(
+            operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            format!("#/components/schemas/{schema}")
+        );
+    }
+    for tool in WRITE_TOOLS {
+        let schema = tool.input_schema().to_string();
+        assert!(
+            !schema.contains("$ref") && schema.contains("\"body\":{"),
+            "{}",
+            tool.name
+        );
+    }
+    assert!(TITLES.input_schema()["properties"]["items"]["items"]["oneOf"][0]["properties"]["body"]["required"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("installments")));
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[test]
+fn the_batch_hash_is_the_api_test_vector() {
+    let item = json!({ "method": "post", "path": "/partners", "body": { "types": ["producer"], "name": "Ana" } });
+    let item_hash = hex(&Sha256::digest(
+        br#"{"body":{"name":"Ana","types":["producer"]},"method":"POST","path":"/partners"}"#,
+    ));
+    assert_eq!(
+        batch_sha256(&[item]),
+        hex(&Sha256::digest(format!(r#"["{item_hash}"]"#).as_bytes()))
+    );
+}
+
+#[test]
+fn the_batch_hash_matches_the_vector_shared_with_the_api() {
+    let items = [
+        json!({
+            "method": "patch",
+            "path": "/titles/0190a8a8-7b1c-7c3e-8f00-000000000012?x=1&y=%C3%A9",
+            "body": {
+                "version": 3,
+                "installments": [
+                    { "amount": 12345, "due_on": "2026-11-05" },
+                    { "amount": -1, "due_on": "2026-12-05" }
+                ],
+                "category_id": null,
+                "description": "Açúcar \"especial\" \\ 50%",
+                "partner_id": "0190a8a8-7b1c-7c3e-8f00-000000000010",
+                "kind": "payable"
+            }
+        }),
+        json!({ "method": "POST", "path": "/partners", "body": null }),
+    ];
+
+    assert_eq!(
+        batch_sha256(&items),
+        "e60964a6f41219150fbdef212b9bc3cae95d28397f588ae7b164f09504b3a645"
+    );
+}

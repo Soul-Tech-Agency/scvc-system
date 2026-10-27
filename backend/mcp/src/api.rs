@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use reqwest::{Client, StatusCode, Url};
+use reqwest::{Client, Method, RequestBuilder, StatusCode, Url};
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -134,12 +134,44 @@ impl Api {
         path: &str,
         query: &[(String, String)],
     ) -> Result<ApiResponse, ApiError> {
-        let mut response = self
+        let request = self.client.get(format!("{}{path}", self.base)).query(query);
+        self.send(identity, request).await
+    }
+
+    pub async fn write(
+        &self,
+        identity: &Identity,
+        method: Method,
+        path: &str,
+        body: &Value,
+        confirmation: &str,
+    ) -> Result<ApiResponse, ApiError> {
+        let request = self
             .client
-            .get(format!("{}{path}", self.base))
+            .request(method, format!("{}{path}", self.base))
+            .header("assistant-confirmation", confirmation)
+            .json(body);
+        self.send(identity, request).await
+    }
+
+    pub async fn post_json(
+        &self,
+        identity: &Identity,
+        path: &str,
+        body: &Value,
+    ) -> Result<Value, ToolFailure> {
+        let request = self.client.post(format!("{}{path}", self.base)).json(body);
+        self.send(identity, request).await?.json()
+    }
+
+    async fn send(
+        &self,
+        identity: &Identity,
+        request: RequestBuilder,
+    ) -> Result<ApiResponse, ApiError> {
+        let mut response = request
             .bearer_auth(&identity.token)
             .header("x-mcp-secret", &self.introspection_secret)
-            .query(query)
             .send()
             .await?;
         if response
@@ -214,6 +246,13 @@ pub const TOO_LARGE: &str = "Peça uma página menor.";
 pub const TOO_MANY: &str = "Muitas solicitações do assistente. Tente novamente em instantes.";
 
 impl ApiResponse {
+    pub fn error(&self) -> (Option<String>, Option<String>) {
+        let body: Value = serde_json::from_slice(&self.body).unwrap_or_default();
+        let detail = body.get("error").unwrap_or(&body);
+        let text = |key: &str| detail.get(key)?.as_str().map(str::to_owned);
+        (text("code"), text("message"))
+    }
+
     pub fn json(self) -> Result<Value, ToolFailure> {
         let status = self.status;
         if status.is_success() {
@@ -225,9 +264,9 @@ impl ApiResponse {
             StatusCode::UNAUTHORIZED => {
                 "A conexão do assistente não vale mais. Conecte o assistente de novo.".to_owned()
             }
-            _ => serde_json::from_slice::<Value>(&self.body)
-                .ok()
-                .and_then(|body| body.get("message")?.as_str().map(str::to_owned))
+            _ => self
+                .error()
+                .1
                 .unwrap_or_else(|| "O sistema não conseguiu atender o pedido.".to_owned()),
         };
         Err(ToolFailure {

@@ -1,3 +1,4 @@
+pub mod assistant_confirmation_repository;
 pub mod assistant_repository;
 pub mod credential_repository;
 pub mod integration_key_repository;
