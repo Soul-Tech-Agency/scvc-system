@@ -13,6 +13,7 @@ use crate::application::repositories::traits::company_link_repository::CompanyLi
 use crate::application::usecases::company_link::list::ListCompanyLinksRequest;
 use crate::application::usecases::company_link::register::RegisterCompanyLinkRequest;
 use crate::application::usecases::company_link::remove::RemoveCompanyLinkRequest;
+use crate::application::usecases::company_link::shows_partner;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterCompanyLinkBody {
@@ -51,11 +52,9 @@ impl CompanyLinkData {
                 id: link.grain_merchant_company_id(),
                 name: view.grain_merchant_name.clone(),
             },
-            partner: (actor.company_id() == link.grain_merchant_company_id()).then(|| {
-                CompanyLinkSideData {
-                    id: link.partner_id(),
-                    name: view.partner_name.clone(),
-                }
+            partner: shows_partner(actor, link).then(|| CompanyLinkSideData {
+                id: link.partner_id(),
+                name: view.partner_name.clone(),
             }),
             partner_removed: view.partner_removed,
             created_at: link.created_at(),
@@ -135,7 +134,7 @@ pub async fn register(
         CompanyLinkListQuery,
     ),
     responses(
-        (status = 200, description = "The links where the active company is the farm or the cerealista, newest first; `partner` is `null` on the farm's side", body = CompanyLinkListBody),
+        (status = 200, description = "The links where the active company is the farm or the cerealista, newest first; `partner` is `null` on the farm's side and for a member without `partner:read`", body = CompanyLinkListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a user, such as an integration key (`forbidden`)", body = ErrorBody),

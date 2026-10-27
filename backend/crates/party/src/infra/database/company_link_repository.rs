@@ -18,7 +18,8 @@ macro_rules! select_links {
          FROM party.company_links l
          JOIN party.companies f ON f.id = l.farm_company_id
          JOIN party.companies g ON g.id = l.grain_merchant_company_id
-         JOIN party.partners p ON p.id = l.partner_id"
+         JOIN party.partners p ON p.id = l.partner_id
+         WHERE f.deleted_at IS NULL AND g.deleted_at IS NULL"
     };
 }
 
@@ -74,7 +75,7 @@ impl CompanyLinkRepository for PgCompanyLinkRepository {
     ) -> Result<Option<CompanyLinkView>, RepositoryError> {
         let row = sqlx::query_as::<_, LinkRow>(concat!(
             select_links!(),
-            " WHERE l.id = $2 AND (l.farm_company_id = $1 OR l.grain_merchant_company_id = $1)"
+            " AND l.id = $2 AND (l.farm_company_id = $1 OR l.grain_merchant_company_id = $1)"
         ))
         .bind(company_id)
         .bind(id)
@@ -90,7 +91,7 @@ impl CompanyLinkRepository for PgCompanyLinkRepository {
     ) -> Result<Page<CompanyLinkView>, RepositoryError> {
         let items = sqlx::query_as::<_, LinkRow>(concat!(
             select_links!(),
-            " WHERE l.farm_company_id = $1 OR l.grain_merchant_company_id = $1
+            " AND (l.farm_company_id = $1 OR l.grain_merchant_company_id = $1)
               ORDER BY l.created_at DESC, l.id DESC LIMIT $2 OFFSET $3"
         ))
         .bind(company_id)
@@ -103,8 +104,11 @@ impl CompanyLinkRepository for PgCompanyLinkRepository {
         .collect();
 
         let total: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM party.company_links
-             WHERE farm_company_id = $1 OR grain_merchant_company_id = $1",
+            "SELECT count(*) FROM party.company_links l
+             JOIN party.companies f ON f.id = l.farm_company_id
+             JOIN party.companies g ON g.id = l.grain_merchant_company_id
+             WHERE f.deleted_at IS NULL AND g.deleted_at IS NULL
+               AND (l.farm_company_id = $1 OR l.grain_merchant_company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -497,6 +501,68 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    async fn soft_remove(pool: &PgPool, company: &Company) {
+        let mut removed = company.clone();
+        removed.remove();
+        PgCompanyRepository::new(pool.clone())
+            .save(&removed, &action(removed.id()), &[])
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_link_to_a_removed_company_is_neither_listed_found_nor_exported(pool: PgPool) {
+        let seeded = seed(&pool).await;
+        let repository = PgCompanyLinkRepository::new(pool.clone());
+
+        soft_remove(&pool, &seeded.merchant).await;
+
+        let listed = repository.list(seeded.farm.id(), &page()).await.unwrap();
+        assert_eq!(listed.total, 0);
+        assert!(listed.items.is_empty());
+        assert!(
+            repository
+                .find_by_id(seeded.farm.id(), seeded.link.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            !exported_links(&pool, seeded.farm.id())
+                .await
+                .contains(&seeded.link.id().to_string())
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removed_farm_hides_its_link_from_the_grain_merchant(pool: PgPool) {
+        let seeded = seed(&pool).await;
+        let repository = PgCompanyLinkRepository::new(pool.clone());
+
+        soft_remove(&pool, &seeded.farm).await;
+
+        assert_eq!(
+            repository
+                .list(seeded.merchant.id(), &page())
+                .await
+                .unwrap()
+                .total,
+            0
+        );
+        assert!(
+            repository
+                .find_by_id(seeded.merchant.id(), seeded.link.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            !exported_links(&pool, seeded.merchant.id())
+                .await
+                .contains(&seeded.link.id().to_string())
         );
     }
 

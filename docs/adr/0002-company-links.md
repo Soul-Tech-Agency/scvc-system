@@ -185,3 +185,4 @@ Quantities in grams, as every balance; the screen shows sacas of 60 kg, rounded 
 
 - **Q-1 Permission in the farm for the block:** (a) owner or `stock_balance:read` in the farm, the same as in the cerealista. Rejected: (b) `contract:read`; (c) membership only.
 - The rest of this ADR, as written.
+- **Amendment (provisional, Maestro, 2026-10-27, slice 1 security L-1 to L-3):** on the cerealista's side `partner` is `null` for a member without `partner:read`; the farm's audit copy carries no `partner_id` in `before`/`after`; `list`, `find_by_id` and the export leave out links to a soft-deleted company.

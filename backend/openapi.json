@@ -5296,7 +5296,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The links where the active company is the farm or the cerealista, newest first; `partner` is `null` on the farm's side",
+            "description": "The links where the active company is the farm or the cerealista, newest first; `partner` is `null` on the farm's side and for a member without `partner:read`",
             "content": {
               "application/json": {
                 "schema": {

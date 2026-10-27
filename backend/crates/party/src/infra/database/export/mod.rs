@@ -315,7 +315,8 @@ async fn company_links(
          JOIN party.companies o ON o.id = CASE WHEN l.farm_company_id = $1
                                                THEN l.grain_merchant_company_id
                                                ELSE l.farm_company_id END
-         WHERE l.farm_company_id = $1 OR l.grain_merchant_company_id = $1
+         WHERE (l.farm_company_id = $1 OR l.grain_merchant_company_id = $1)
+           AND o.deleted_at IS NULL
          ORDER BY l.created_at, l.id",
     )
     .bind(company_id)
