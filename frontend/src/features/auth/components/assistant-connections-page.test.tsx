@@ -124,6 +124,13 @@ describe("AssistantConnectionsPage", { timeout: 20_000 }, () => {
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
+  it("names the partners and accounts scope", async () => {
+    serve({ own: [aConnection({ scope: "partners_titles" })] });
+    renderPage({ membership: restrictedTo() });
+    const table = await screen.findByRole("table", { name: "Seus assistentes conectados" });
+    expect(within(table).getByText("Consultar e cadastrar parceiros e contas")).toBeInTheDocument();
+  });
+
   it("lists the last used first and the never used last", async () => {
     const older = aConnection({ id: "01960000-0000-7000-8000-0000000000e3", last_used_at: "2026-10-18T09:00:00Z" });
     serve({ company: [beto, older, mine] });

@@ -34,6 +34,8 @@ import {
   type AssistantAuthorizationCompany,
 } from "../api/assistant";
 
+import { ASSISTANT_SCOPES, PARTNERS_TITLES_SCOPE } from "./assistant-scopes";
+
 export const INVALID_REQUEST_PARAM = "invalid";
 export const INVALID_TITLE = "Este pedido não vale mais";
 export const INVALID_TEXT = "Volte ao Claude e toque em Conectar de novo.";
@@ -44,6 +46,7 @@ export const CHOOSE_COMPANY_ERROR = "Escolha a companhia.";
 export const DISABLED_NOW_TEXT = "O assistente foi desativado nesta companhia. Escolha outra.";
 export const DATA_NOTICE =
   "O que o assistente lê é enviado ao provedor de IA que você usa com o Claude, incluindo dados pessoais de parceiros. Funcionários e ponto nunca são compartilhados. Peça só o que precisa.";
+export const WRITE_LIMIT = "Nunca remove nem faz baixa";
 export const REDIRECT_DELAY_MS = 3_000;
 
 export const browser = {
@@ -267,6 +270,9 @@ function Consent({
   const hintPrefix = useId();
   const groupRef = useRef<HTMLDivElement>(null);
   const { client, companies } = authorization;
+  const asked = authorization.scopes.length > 0 ? authorization.scopes : [READ_SCOPE];
+  const offered = ASSISTANT_SCOPES.filter((option) => asked.includes(option.value));
+  const [scope, setScope] = useState<string>(() => offered[0]?.value ?? READ_SCOPE);
   const [companyId, setCompanyId] = useState(() => defaultCompany(companies, activeId));
   const [choiceError, setChoiceError] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -301,7 +307,7 @@ function Consent({
       return;
     }
     try {
-      setLeavingTo(await consent.mutateAsync({ company_id: chosen.id, scope: READ_SCOPE }));
+      setLeavingTo(await consent.mutateAsync({ company_id: chosen.id, scope }));
     } catch (error) {
       if (isApiError(error) && (error.code === "assistant_disabled" || error.status === 403)) {
         setCompanyId("");
@@ -422,10 +428,37 @@ function Consent({
         <h2 id={`${groupLabelId}-scope`} className="font-medium">
           O que o assistente pode fazer
         </h2>
-        <div className="flex flex-col items-start gap-2 rounded-md border p-3">
-          <Badge variant="outline">Somente consultar</Badge>
-          <p className="text-sm">Ver os dados que você vê nas telas e montar relatórios. Não altera nada.</p>
-        </div>
+        {offered.length > 1 ? (
+          <RadioGroup
+            value={scope}
+            onValueChange={setScope}
+            disabled={busy}
+            aria-labelledby={`${groupLabelId}-scope`}
+            className="gap-1"
+          >
+            {offered.map((option) => (
+              <div key={option.value} className="flex min-h-11 items-start gap-3 rounded-md py-2">
+                <RadioGroupItem
+                  id={`${groupLabelId}-scope-${option.value}`}
+                  value={option.value}
+                  aria-describedby={`${groupLabelId}-scope-${option.value}-text`}
+                  className="mt-0.5"
+                />
+                <div className="flex min-w-0 flex-col gap-1">
+                  <Label htmlFor={`${groupLabelId}-scope-${option.value}`}>{option.label}</Label>
+                  <p id={`${groupLabelId}-scope-${option.value}-text`} className="text-sm text-muted-foreground">
+                    {option.description}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </RadioGroup>
+        ) : (
+          <div className="flex flex-col items-start gap-2 rounded-md border p-3">
+            <Badge variant="outline">{offered[0]?.label ?? ASSISTANT_SCOPES[0].label}</Badge>
+            <p className="text-sm">{offered[0]?.description ?? ASSISTANT_SCOPES[0].description}</p>
+          </div>
+        )}
       </section>
       <section aria-labelledby={`${groupLabelId}-out`} className="flex flex-col gap-2">
         <h2 id={`${groupLabelId}-out`} className="font-medium">
@@ -435,6 +468,7 @@ function Consent({
           {OUT_OF_SCOPE.map((item) => (
             <li key={item}>{item}</li>
           ))}
+          {scope === PARTNERS_TITLES_SCOPE ? <li>{WRITE_LIMIT}</li> : null}
         </ul>
       </section>
       <Alert variant="info" role="status">
