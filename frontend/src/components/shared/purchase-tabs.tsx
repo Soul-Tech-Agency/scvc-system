@@ -3,14 +3,15 @@
 import { ClipboardList, Wheat } from "lucide-react";
 
 import { SectionNav } from "@/components/shared/section-nav";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 
 export const PURCHASE_TABS_LABEL = "Tipos de compra";
 
 export function PurchaseTabs() {
+  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
   const canReadGrain = useCan("purchase:read");
   const canReadRequests = useCan("purchase_request:read");
-  if (!canReadGrain || !canReadRequests) return null;
+  if (!isGrainMerchant || !canReadGrain || !canReadRequests) return null;
   return (
     <SectionNav
       label={PURCHASE_TABS_LABEL}

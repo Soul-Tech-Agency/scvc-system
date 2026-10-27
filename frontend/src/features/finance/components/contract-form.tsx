@@ -20,6 +20,7 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { MoneyInput } from "@/components/shared/money-input";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb, type BreadcrumbStep } from "@/components/shared/page-breadcrumb";
+import { NotAvailableState } from "@/components/shared/not-available-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PRODUCTS_NO_PERMISSION, ProductCombobox } from "@/components/shared/product-combobox";
@@ -30,7 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsFarm } from "@/lib/account/active-company-context";
 import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
@@ -580,6 +581,7 @@ function useContractSteps({
   const editing = current !== null;
   const canReadProducts = useCan("product:read");
   const canReadHarvests = useCan("harvest:read");
+  const isFarm = useIsFarm();
   const values = useWatch({ control: form.control });
   const kind = values.kind ?? null;
   const pricing = values.pricing ?? null;
@@ -773,17 +775,19 @@ function useContractSteps({
         </>
       ) : (
         <>
-          <RadioField
-            control={form.control}
-            name="kind"
-            legend={CONTRACT_FORM_TEXTS.kind}
-            options={CONTRACT_KINDS.map((each) => ({
-              value: each,
-              label: CONTRACT_KIND_TEXTS[each].badge,
-              description: CONTRACT_KIND_TEXTS[each].explanation,
-            }))}
-            onValueChange={changeKind}
-          />
+          {isFarm ? null : (
+            <RadioField
+              control={form.control}
+              name="kind"
+              legend={CONTRACT_FORM_TEXTS.kind}
+              options={CONTRACT_KINDS.map((each) => ({
+                value: each,
+                label: CONTRACT_KIND_TEXTS[each].badge,
+                description: CONTRACT_KIND_TEXTS[each].explanation,
+              }))}
+              onValueChange={changeKind}
+            />
+          )}
           {numberField}
           <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
             <FormField
@@ -1083,7 +1087,9 @@ function useContractSteps({
     {
       id: "contrato",
       title: CONTRACT_FORM_TEXTS.about,
-      fields: editing ? ["number", "harvest"] : ["kind", "number", "partner", "product", "harvest"],
+      fields: editing
+        ? ["number", "harvest"]
+        : [...(isFarm ? [] : (["kind"] as const)), "number", "partner", "product", "harvest"],
       render: () => aboutStep,
     },
     {
@@ -1402,6 +1408,7 @@ const LIST_STEP: BreadcrumbStep = { label: "Contratos", href: COMMERCIAL_PATHS.c
 function ContractEdit({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const contract = useContract(id);
+  const isFarm = useIsFarm();
   const canUpdate = useCan("contract:update");
 
   if (contract.isPending) {
@@ -1417,6 +1424,7 @@ function ContractEdit({ id }: { id: string }) {
   }
   if (isForbidden(contract.error)) return <ForbiddenState />;
   if (isNotFound(contract.error)) return <NotFoundState listName="contratos" listHref={COMMERCIAL_PATHS.contracts} />;
+  if (isFarm && contract.data && kindOfContract(contract.data.kind) === "purchase") return <NotAvailableState />;
   if (!contract.data) {
     return (
       <div className="mx-auto w-full max-w-2xl">
@@ -1463,8 +1471,9 @@ const prefillParsers = {
 
 function ContractCreate() {
   const [url] = useQueryStates(prefillParsers);
+  const isFarm = useIsFarm();
   const [prefill] = useState<Prefill>(() => ({
-    kind: url.tipo,
+    kind: isFarm ? "sale" : url.tipo,
     partner: url.parceiro,
     product: url.produto,
     harvest: url.produto ? url.safra : null,

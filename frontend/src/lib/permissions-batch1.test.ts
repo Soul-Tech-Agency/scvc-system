@@ -18,10 +18,18 @@ describe("the resources of the batch 1 in the permission matrix", () => {
     expect(RESOURCE_MODULES[resource]).toBe(module);
   });
 
-  it.each(["withholding_tax", "partner_payment_account"])("serves %s to a farm and to a grain merchant", (resource) => {
-    expect(servesKind(resource, "farm")).toBe(true);
-    expect(servesKind(resource, "grain_merchant")).toBe(true);
+  it("serves partner_payment_account to a farm and to a grain merchant", () => {
+    expect(servesKind("partner_payment_account", "farm")).toBe(true);
+    expect(servesKind("partner_payment_account", "grain_merchant")).toBe(true);
   });
+
+  it.each(["board_price", "purchase", "withdrawal", "withholding_tax", "receiving_capacity", "harvest_closing"])(
+    "serves %s to a grain merchant only",
+    (resource) => {
+      expect(servesKind(resource, "farm")).toBe(false);
+      expect(servesKind(resource, "grain_merchant")).toBe(true);
+    },
+  );
 
   it("writes the lines of a member's permissions with the action words of the matrix", () => {
     expect(
@@ -39,10 +47,10 @@ describe("the resources of the batch 1 in the permission matrix", () => {
     ]);
   });
 
-  it("keeps the permissions of the new resources in the catalog of both kinds", () => {
+  it("keeps the permissions of the new resources in the catalog of the kinds that serve them", () => {
     const catalog = ["withholding_tax:read", "partner_payment_account:create", "ticket:read"];
 
-    expect(permissionsForKind(catalog, "farm")).toEqual(["withholding_tax:read", "partner_payment_account:create"]);
+    expect(permissionsForKind(catalog, "farm")).toEqual(["partner_payment_account:create"]);
     expect(permissionsForKind(catalog, "grain_merchant")).toEqual(catalog);
   });
 

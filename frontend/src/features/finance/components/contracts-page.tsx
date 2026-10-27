@@ -18,7 +18,7 @@ import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsFarm } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
@@ -232,8 +232,9 @@ function statusParam(situacao: FilterValues["situacao"]): Pick<ContractListParam
 
 export function useContractActions() {
   const canFix = useCan("fixation:create");
-  const canBuy = useCan("purchase:create");
-  const canLink = useCan("contract_link:create");
+  const isFarm = useIsFarm();
+  const canBuy = useCan("purchase:create") && !isFarm;
+  const canLink = useCan("contract_link:create") && !isFarm;
   const canUpdate = useCan("contract:update");
   const canDelete = useCan("contract:delete");
   const canSeeHistory = useCan("change_record:read");
@@ -308,12 +309,16 @@ function ContractsList() {
   const canCreate = useCan("contract:create");
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const pagination = usePaginationParams();
-  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(contractFilters);
+  const isFarm = useIsFarm();
+  const listFilters = useListFilters(contractFilters);
+  const { setFilters, clearFilters } = listFilters;
+  const filters = isFarm ? { ...listFilters.filters, tipo: null } : listFilters.filters;
+  const activeKeys = isFarm ? listFilters.activeKeys.filter((key) => key !== "tipo") : listFilters.activeKeys;
   const params: ContractListParams = {
     ...pagination.apiParams,
     ...statusParam(filters.situacao),
     ...(filters.numero ? { number: filters.numero } : {}),
-    ...(filters.tipo ? { kind: filters.tipo } : {}),
+    ...(isFarm ? { kind: "sale" as const } : filters.tipo ? { kind: filters.tipo } : {}),
     ...(filters.safra ? { harvest_id: filters.safra } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
     ...(filters.parceiro ? { partner_id: filters.parceiro } : {}),
@@ -374,7 +379,7 @@ function ContractsList() {
         <span className="flex flex-col items-start gap-1">
           <ContractName contract={info.row.original} className="wrap-anywhere" />
           <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-            <ContractKindBadge kind={info.row.original.kind} />
+            {isFarm ? null : <ContractKindBadge kind={info.row.original.kind} />}
             {info.row.original.number ? null : <span>{NO_NUMBER_TEXT}</span>}
             <span className="xl:hidden">
               <ContractStatusBadge status={info.row.original.status} />
@@ -402,25 +407,29 @@ function ContractsList() {
       meta: { align: "right", className: "whitespace-normal" },
       cell: (info) => <DeliveredCell contract={info.row.original} first={info.row.index === 0} />,
     }),
-    helper.display({
-      id: "coverage",
-      header: "Cobertura",
-      meta: { align: "right", className: "whitespace-normal" },
-      cell: (info) => (
-        <span className="flex flex-col items-end gap-2">
-          <CoverageText contract={info.row.original} />
-          <span className="xl:hidden">
-            <MarginCell contract={info.row.original} />
-          </span>
-        </span>
-      ),
-    }),
-    helper.display({
-      id: "margin",
-      header: "Margem",
-      meta: { align: "right", className: "max-xl:hidden" },
-      cell: (info) => <MarginCell contract={info.row.original} />,
-    }),
+    ...(isFarm
+      ? []
+      : [
+        helper.display({
+          id: "coverage",
+          header: "Cobertura",
+          meta: { align: "right", className: "whitespace-normal" },
+          cell: (info) => (
+            <span className="flex flex-col items-end gap-2">
+              <CoverageText contract={info.row.original} />
+              <span className="xl:hidden">
+                <MarginCell contract={info.row.original} />
+              </span>
+            </span>
+          ),
+        }),
+        helper.display({
+          id: "margin",
+          header: "Margem",
+          meta: { align: "right", className: "max-xl:hidden" },
+          cell: (info) => <MarginCell contract={info.row.original} />,
+        }),
+      ]),
     helper.display({
       id: "status",
       header: "Situação",
@@ -484,12 +493,14 @@ function ContractsList() {
   );
   const otherControls = (draft: FilterValues, change: (patch: Partial<FilterValues>) => void) => (
     <>
-      <FilterSelect
-        label="Tipo"
-        options={KIND_OPTIONS}
-        value={draft.tipo}
-        onChange={(next) => change({ tipo: KINDS.find((each) => each === next) ?? null })}
-      />
+      {isFarm ? null : (
+        <FilterSelect
+          label="Tipo"
+          options={KIND_OPTIONS}
+          value={draft.tipo}
+          onChange={(next) => change({ tipo: KINDS.find((each) => each === next) ?? null })}
+        />
+      )}
       <HarvestSelect
         variant="filter"
         label="Safra"
@@ -555,7 +566,7 @@ function ContractsList() {
             {otherControls(draft, change)}
           </>
         )}
-        filterCount={7}
+        filterCount={isFarm ? 6 : 7}
         activeCount={activeKeys.filter((key) => key !== "numero").length}
         isFiltered={isFiltered}
         onClear={clearFilters}
@@ -569,7 +580,7 @@ function ContractsList() {
         values={values}
         onChange={setFilters}
         renderFilters={otherControls}
-        filterCount={7}
+        filterCount={isFarm ? 6 : 7}
         activeCount={otherFilters.filter((key) => key !== "numero").length}
         isFiltered={isFiltered}
         onClear={clearFilters}
@@ -621,7 +632,7 @@ function ContractsList() {
               <ContractName contract={contract} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere" />
               <div className="flex shrink-0 items-start gap-1">
                 <span className="flex flex-wrap justify-end gap-1 pt-2">
-                  <ContractKindBadge kind={contract.kind} />
+                  {isFarm ? null : <ContractKindBadge kind={contract.kind} />}
                   <ContractStatusBadge status={contract.status} />
                 </span>
                 <RowActions label={menuLabel(contract)} actions={actions(contract)} />
@@ -640,13 +651,17 @@ function ContractsList() {
               {"Entregue "}
               <DeliveredText contract={contract} abbr={contract.id === contracts.data?.data[0]?.id} />
             </span>
-            <span className="text-sm tabular-nums">
-              {`${CONTRACT_KIND_TEXTS[kindOfContract(contract.kind)].covered} ${sacks(contract.covered)}`}
-            </span>
-            <span className="flex flex-wrap items-center gap-1.5 text-sm">
-              {"Margem "}
-              <MarginCell contract={contract} align="start" />
-            </span>
+            {isFarm ? null : (
+              <>
+                <span className="text-sm tabular-nums">
+                  {`${CONTRACT_KIND_TEXTS[kindOfContract(contract.kind)].covered} ${sacks(contract.covered)}`}
+                </span>
+                <span className="flex flex-wrap items-center gap-1.5 text-sm">
+                  {"Margem "}
+                  <MarginCell contract={contract} align="start" />
+                </span>
+              </>
+            )}
           </div>
         )}
       />

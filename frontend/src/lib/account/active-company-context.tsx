@@ -42,3 +42,7 @@ export function useCanAny(permissions: string | readonly string[]): boolean {
 export function useIsOwner(): boolean {
   return useActiveCompany()?.membership.role === "owner";
 }
+
+export function useIsFarm(): boolean {
+  return useActiveCompany()?.company.kind === "farm";
+}
