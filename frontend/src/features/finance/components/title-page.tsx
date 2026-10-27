@@ -43,17 +43,19 @@ import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   WITHHOLDING_PATHS,
   brokerageCommissionsPath,
+  contractPath,
   historyPath,
   newPartnerPaymentAccountPath,
   partnerPath,
   partnerPaymentAccountsPath,
+  salePath,
   statementPath,
   titleEditPath,
   titleHref,
   titleListPath,
 } from "../lib/paths";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
-import { OverdueBadge, SystemCategoryBadge, TitleKindBadge, TitleStatusBadge } from "./finance-badges";
+import { OffsetBadge, OverdueBadge, SystemCategoryBadge, TitleKindBadge, TitleStatusBadge } from "./finance-badges";
 import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
@@ -84,6 +86,9 @@ export const TITLE_PAGE_TEXTS = {
   noPaymentAccount: "ainda não tem conta para pagamento.",
   newPaymentAccount: "Cadastrar conta para pagamento",
   seePaymentAccounts: "Ver as contas para pagamento de",
+  noMove: "não movimenta conta",
+  offsetExplained:
+    "Compensado na troca: a conta a receber da venda e a conta a pagar dos insumos se quitam uma com a outra, sem movimentar conta.",
 };
 
 const NET_EXPLAINED: Readonly<Record<TitleKind, string>> = {
@@ -359,11 +364,33 @@ function InstallmentsSection({
   );
 }
 
-function AccountName({ settlement }: { settlement: Settlement }) {
+function AccountName({ settlement, kind }: { settlement: Settlement; kind: TitleKind }) {
   const canRead = useCan("transaction:read");
-  if (settlement.account_name === null) return <>{REMOVED_ACCOUNT_LABEL}</>;
+  const canReadContracts = useCan("contract:read");
+  const canReadSales = useCan("sale:read");
+  const { offset } = settlement;
+  if (offset) {
+    return (
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <OffsetBadge />
+        {canReadContracts ? <TextLink href={contractPath(offset.contract_id)}>Ver contrato</TextLink> : null}
+        {kind === "payable" && canReadSales ? <TextLink href={salePath(offset.sale_id)}>Ver venda</TextLink> : null}
+      </span>
+    );
+  }
+  if (settlement.account_name === null || settlement.account_id === null) return <>{REMOVED_ACCOUNT_LABEL}</>;
   if (!canRead) return <>{settlement.account_name}</>;
   return <TextLink href={statementPath(settlement.account_id)}>{settlement.account_name}</TextLink>;
+}
+
+function MovedValue({ settlement }: { settlement: Settlement }) {
+  if (!settlement.offset) return <Money value={settlement.net} />;
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">{TITLE_PAGE_TEXTS.noMove}</span>
+    </>
+  );
 }
 
 function SettlementsSection({
@@ -387,7 +414,7 @@ function SettlementsSection({
         type="button"
         variant="outline"
         size={wide ? "default" : "sm"}
-        aria-label={`Estornar a baixa de ${formatCalendarDate(settlement.settled_on)}`}
+        aria-label={`${settlement.offset ? "Estornar a compensação" : "Estornar a baixa"} de ${formatCalendarDate(settlement.settled_on)}`}
         onClick={() => onReverse(settlement)}
         className={cn(wide && "h-11 w-full")}
       >
@@ -441,7 +468,7 @@ function SettlementsSection({
                   </TableCell>
                   <TableCell className="px-3 text-right tabular-nums">{settlement.installment_number}</TableCell>
                   <TableCell className="px-3 whitespace-normal wrap-anywhere">
-                    <AccountName settlement={settlement} />
+                    <AccountName settlement={settlement} kind={kind} />
                   </TableCell>
                   <TableCell className="px-3 text-right">
                     <Money value={settlement.amount} />
@@ -453,7 +480,7 @@ function SettlementsSection({
                     <Money value={settlement.discount} />
                   </TableCell>
                   <TableCell className="px-3 text-right">
-                    <Money value={settlement.net} />
+                    <MovedValue settlement={settlement} />
                   </TableCell>
                   <TableCell className="px-3 text-right">{reverseButton(settlement, false)}</TableCell>
                 </TableRow>
@@ -472,7 +499,7 @@ function SettlementsSection({
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">Conta</dt>
                 <dd className="text-right">
-                  <AccountName settlement={settlement} />
+                  <AccountName settlement={settlement} kind={kind} />
                 </dd>
                 <dt className="text-muted-foreground">Valor</dt>
                 <dd className="text-right">
@@ -488,7 +515,7 @@ function SettlementsSection({
                 </dd>
                 <dt className="text-muted-foreground">{moved}</dt>
                 <dd className="text-right">
-                  <Money value={settlement.net} />
+                  <MovedValue settlement={settlement} />
                 </dd>
               </dl>
               {reverseButton(settlement, true)}
@@ -498,6 +525,9 @@ function SettlementsSection({
       )}
       {title.settlements.length > 0 ? (
         <p className="text-sm text-muted-foreground">{NET_EXPLAINED[kind]}</p>
+      ) : null}
+      {title.settlements.some((settlement) => settlement.offset) ? (
+        <p className="text-sm text-muted-foreground">{TITLE_PAGE_TEXTS.offsetExplained}</p>
       ) : null}
     </section>
   );

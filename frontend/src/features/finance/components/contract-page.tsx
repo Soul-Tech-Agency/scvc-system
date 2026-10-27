@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Info, TriangleAlert } from "lucide-react";
+import { CircleCheck, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
@@ -16,15 +16,18 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { todayInBrasilia } from "@/lib/period";
+import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useContractLinks, type ContractLink } from "../api/contract-links";
-import { useContract, type Contract } from "../api/contracts";
+import { useContract, type Barter, type BarterPurchase, type Contract } from "../api/contracts";
 import { useContractFixations, type Fixation } from "../api/fixations";
 import { contractKeys } from "../api/keys";
 import { LATEST_DELIVERIES, usePurchases } from "../api/purchases";
@@ -33,7 +36,7 @@ import {
   CONTRACT_HAS_DELIVERIES,
   CONTRACT_KIND_TEXTS,
   NO_NUMBER_TEXT,
-  contractPaymentSentence,
+  contractBarterSentence,
   contractTitle,
   kindOfContract,
   otherKind,
@@ -49,6 +52,7 @@ import {
   contractPurchasePath,
   harvestPath,
   historyPath,
+  inputPurchasePath,
   partnerPath,
   productPath,
 } from "../lib/paths";
@@ -59,9 +63,9 @@ import { CloseContractDialog, RemoveContractDialog, RemoveFixationDialog, Remove
 import { ContractNumberDialog } from "./contract-number-dialog";
 import { QualityItemsList } from "./quality-items-list";
 import { ContractLinkDialog } from "./contract-link-dialog";
-import { ProgressBar, SackAbbr, partOfText, sacks } from "./contract-parts";
+import { ProgressBar, SackAbbr, invoiceText, partOfText, sacks } from "./contract-parts";
 import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, linkPartner } from "./contract-sections";
-import { ContractKindBadge, ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
+import { BarterProgressBadge, ContractKindBadge, ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -84,6 +88,10 @@ export const CONTRACT_PAGE_TEXTS = {
   defineItems: "Definir os itens",
   changeItems: "Mudar os itens",
   commissions: "Ver as comissões deste contrato",
+  barter: "Troca por insumos",
+  barterPurchases: "Compras de insumos da troca",
+  barterExplained:
+    "Cada entrega deste contrato compensa a conta a receber dela com a conta a pagar destes insumos, sem movimentar conta.",
 };
 
 const TRAIL = [{ label: CONTRACT_PAGE_TEXTS.list, href: COMMERCIAL_PATHS.contracts }] as const;
@@ -242,7 +250,7 @@ function AboutSection({ contract, today, onNumber }: { contract: Contract; today
           value={<Quantity value={contract.quantity} unit="sc" also="kg" layout="inline" />}
         />
         <LabeledValue label="Preço" value={<ContractPriceValue contract={contract} />} />
-        <LabeledValue label="Pagamento" value={contractPaymentSentence(contract)} />
+        <LabeledValue label="Pagamento" value={contractBarterSentence(contract)} />
         <LabeledValue
           label="Entrega"
           value={
@@ -259,6 +267,115 @@ function AboutSection({ contract, today, onNumber }: { contract: Contract; today
           value={contract.notes ? <span className="whitespace-pre-line wrap-anywhere">{contract.notes}</span> : null}
         />
       </LabeledValueList>
+    </section>
+  );
+}
+
+function OpenAmount({ value }: { value: number }) {
+  return value > 0 ? <Money value={value} /> : <StatusBadge variant="success" icon={CircleCheck} label="Quitada" />;
+}
+
+function BarterSection({ contract, barter }: { contract: Contract; barter: Barter }) {
+  const canReadPurchases = useCan("input_purchase:read");
+  const isDesktop = useMediaQuery("(min-width: 640px)", true);
+  const cash = contract.quantity - barter.quantity;
+  const offset = barter.quantity - barter.remaining_quantity;
+  const date = (purchase: BarterPurchase) => {
+    const text = formatCalendarDate(purchase.purchased_on);
+    return canReadPurchases ? <TextLink href={inputPurchasePath(purchase.id)}>{text}</TextLink> : text;
+  };
+  return (
+    <section aria-labelledby="troca-por-insumos" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SectionHeading id="troca-por-insumos">{CONTRACT_PAGE_TEXTS.barter}</SectionHeading>
+        <BarterProgressBadge remaining={barter.remaining_quantity} />
+      </div>
+      <LabeledValueList>
+        <LabeledValue
+          label="Troca"
+          value={
+            <span className="tabular-nums">
+              {sacks(barter.quantity)} (<Money value={barter.value} />)
+            </span>
+          }
+        />
+        <LabeledValue label="Em dinheiro" value={cash > 0 ? sacks(cash) : "Nenhuma"} />
+        <LabeledValue
+          label="Compensado"
+          value={
+            <span className="flex flex-col gap-1">
+              <span className="tabular-nums">
+                {partOfText(offset, barter.quantity)} (<Money value={barter.offset_value} />)
+              </span>
+              <ProgressBar value={offset} max={barter.quantity} className="max-w-60" />
+            </span>
+          }
+        />
+        {barter.remaining_quantity > 0 ? (
+          <LabeledValue
+            label="Falta compensar"
+            value={
+              <span className="tabular-nums">
+                {sacks(barter.remaining_quantity)} (<Money value={barter.remaining_value} />)
+              </span>
+            }
+          />
+        ) : null}
+      </LabeledValueList>
+      {isDesktop ? (
+        <div className="rounded-lg border">
+          <Table>
+            <caption className="sr-only">{CONTRACT_PAGE_TEXTS.barterPurchases}</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead scope="col" className="rounded-tl-lg bg-muted px-3 text-right">
+                  Data
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3">
+                  Nota
+                </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  Valor
+                </TableHead>
+                <TableHead scope="col" className="rounded-tr-lg bg-muted px-3 text-right">
+                  Em aberto na conta a pagar
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {barter.input_purchases.map((purchase) => (
+                <TableRow key={purchase.id} className="h-10 hover:bg-transparent">
+                  <TableCell className="px-3 text-right tabular-nums">{date(purchase)}</TableCell>
+                  <TableCell className="px-3">{invoiceText(purchase.invoice_number)}</TableCell>
+                  <TableCell className="px-3 text-right">
+                    <Money value={purchase.total} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">
+                    <OpenAmount value={purchase.payable_open_amount} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <ul aria-label={CONTRACT_PAGE_TEXTS.barterPurchases} className="flex flex-col gap-3">
+          {barter.input_purchases.map((purchase) => (
+            <li key={purchase.id} className="flex flex-col gap-1 rounded-lg border p-3 text-sm">
+              <span className="font-medium tabular-nums">
+                {date(purchase)} · {invoiceText(purchase.invoice_number)}
+              </span>
+              <span>
+                Valor <Money value={purchase.total} />
+              </span>
+              <span className="flex flex-wrap items-center gap-1">
+                Em aberto <OpenAmount value={purchase.payable_open_amount} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-sm text-muted-foreground">{CONTRACT_PAGE_TEXTS.barterExplained}</p>
     </section>
   );
 }
@@ -514,6 +631,7 @@ function ContractView({ contract }: { contract: Contract }) {
       />
       <Notices contract={contract} today={today} />
       <AboutSection contract={contract} today={today} onNumber={() => show({ kind: "number" })} />
+      {contract.barter ? <BarterSection contract={contract} barter={contract.barter} /> : null}
       {kind === "sale" ? <QualitySection contract={contract} /> : null}
       <ProgressSection contract={contract} />
       {contract.brokerage ? (

@@ -27,6 +27,7 @@ export const STEP_NAMES = {
   price: "Quantidade e preço",
   payment: "Pagamento",
   delivery: "Entrega",
+  barter: "Troca por insumos (opcional)",
   saleExtras: "Corretor e classificação (opcional)",
   purchaseExtras: "Corretor (opcional)",
 };
@@ -51,6 +52,9 @@ export function setupContractForm({
   const standardsServed = serveQualityStandards(standards);
   const bodies: Record<string, unknown>[] = [];
   server.use(
+    http.get("/input-purchases", ({ response }) =>
+      response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
+    ),
     http.post("/contracts", async ({ request, response }) => {
       const body = (await request.json()) as Record<string, unknown>;
       bodies.push(body);
@@ -67,6 +71,11 @@ export function stepHeading(name: string) {
 
 export async function continueTo(name: string) {
   await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+  if (name === STEP_NAMES.delivery) {
+    const heading = (step: string) => screen.queryByRole("heading", { level: 2, name: step });
+    await waitFor(() => expect(heading(STEP_NAMES.barter) ?? heading(name)).not.toBeNull());
+    if (heading(STEP_NAMES.barter)) await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+  }
   await stepHeading(name);
 }
 

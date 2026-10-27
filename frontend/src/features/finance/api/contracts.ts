@@ -27,6 +27,8 @@ export type RegisterContractBody = components["schemas"]["RegisterContractBody"]
 export type UpdateContractBody = components["schemas"]["UpdateContractBody"];
 export type BrokerageBody = components["schemas"]["BrokerageBody"];
 export type QualityItemBody = components["schemas"]["QualityItemBody"];
+export type Barter = components["schemas"]["BarterData"];
+export type BarterPurchase = components["schemas"]["BarterPurchaseData"];
 
 export const CANDIDATES_PAGE_SIZE = 100;
 

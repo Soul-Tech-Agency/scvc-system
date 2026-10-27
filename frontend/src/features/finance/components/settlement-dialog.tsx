@@ -69,6 +69,9 @@ export const SETTLEMENT_TEXTS = {
   reversed: "Baixa estornada.",
   gone: "Essa baixa não existe mais.",
   afterReverseOfUndone: "Depois do estorno, a conta fica em aberto.",
+  reverseOffsetConfirm: "Estornar compensação",
+  offsetReversed: "Compensação estornada.",
+  offsetGone: "Essa compensação não existe mais.",
 };
 
 const DIRECTION_TEXTS: Readonly<
@@ -474,8 +477,13 @@ export function SettlementDialog({
   );
 }
 
-export function reverseSettlementTitle(settlement: Pick<Settlement, "settled_on">): string {
-  return `Estornar a baixa de ${formatCalendarDate(settlement.settled_on)}?`;
+export function reverseSettlementTitle(settlement: Pick<Settlement, "settled_on" | "offset">): string {
+  const what = settlement.offset ? "a compensação" : "a baixa";
+  return `Estornar ${what} de ${formatCalendarDate(settlement.settled_on)}?`;
+}
+
+export function reverseOffsetDescription(settlement: Pick<Settlement, "amount">): string {
+  return `A compensação é desfeita dos dois lados: a conta a receber da venda e a conta a pagar dos insumos voltam a ficar em aberto em ${formatMoney(settlement.amount)}. Nenhuma conta bancária muda. A compensação continua no registro de alterações.`;
 }
 
 export function reverseSettlementDescription(
@@ -505,13 +513,16 @@ export function ReverseSettlementDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const remove = useRemoveSettlement();
+  const offset = settlement?.offset != null;
   return (
     <ConfirmDialog
       open={open && settlement !== null}
       onOpenChange={onOpenChange}
       title={settlement ? reverseSettlementTitle(settlement) : ""}
-      description={settlement ? reverseSettlementDescription(settlement, undone) : ""}
-      confirmLabel={SETTLEMENT_TEXTS.reverseConfirm}
+      description={
+        settlement ? (offset ? reverseOffsetDescription(settlement) : reverseSettlementDescription(settlement, undone)) : ""
+      }
+      confirmLabel={offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm}
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
       codes={["conflict"]}
       codeHints={{
@@ -535,11 +546,11 @@ export function ReverseSettlementDialog({
           await remove.mutateAsync(settlement.id);
         } catch (error) {
           if (!isNotFound(error)) throw error;
-          notify.info(SETTLEMENT_TEXTS.gone);
+          notify.info(offset ? SETTLEMENT_TEXTS.offsetGone : SETTLEMENT_TEXTS.gone);
           onRefresh();
           return;
         }
-        notify.success(SETTLEMENT_TEXTS.reversed);
+        notify.success(offset ? SETTLEMENT_TEXTS.offsetReversed : SETTLEMENT_TEXTS.reversed);
         onReversed();
       }}
       onCloseAutoFocus={onCloseAutoFocus}

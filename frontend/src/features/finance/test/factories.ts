@@ -258,6 +258,8 @@ export function aSettlement(overrides: Partial<SettlementData> = {}): Settlement
     settled_on: "2026-11-13",
     created_at: "2026-11-13T12:00:00Z",
     deleted_at: null,
+    kind: "payment",
+    offset: null,
     ...overrides,
   };
 }
@@ -325,6 +327,7 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
     total: 1_200_000,
     items: [anInputPurchaseItem()],
     created_at: "2026-10-14T12:00:00Z",
+    barter_contract_id: null,
     ...NO_TITLE,
     title_id: TITLE_ID,
     title_description: "Compra de insumos (NF 123456) em 14/10/2026",
@@ -468,6 +471,7 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
     margin_after_commission_per_sack: null,
     margin_after_commission_total: null,
     quality_items: [],
+    barter: null,
     ...overrides,
   };
 }

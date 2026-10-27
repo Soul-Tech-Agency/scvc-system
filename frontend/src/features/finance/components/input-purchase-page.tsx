@@ -50,6 +50,7 @@ import {
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   OPERATION_PATHS,
+  contractPath,
   historyPath,
   operationMovementsPath,
   partnerPath,
@@ -295,6 +296,16 @@ function SupplierValue({ purchase }: { purchase: InputPurchase }) {
   return <TextLink href={partnerPath(purchase.supplier_id)}>{purchase.supplier_name}</TextLink>;
 }
 
+function BarterValue({ contractId }: { contractId: string }) {
+  const canRead = useCan("contract:read");
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      Paga em sacas pelo contrato
+      {canRead ? <TextLink href={contractPath(contractId)}>Ver contrato</TextLink> : null}
+    </span>
+  );
+}
+
 function InputPurchaseView({
   purchase,
   movements,
@@ -384,6 +395,9 @@ function InputPurchaseView({
           <LabeledValue label="Data" value={<DateTime value={purchase.purchased_on} format="date" />} />
           <LabeledValue label="Nota" value={purchase.invoice_number} />
           <LabeledValue label="Categoria" value={purchase.category_name ?? REMOVED_CATEGORY_LABEL} />
+          {purchase.barter_contract_id ? (
+            <LabeledValue label="Troca" value={<BarterValue contractId={purchase.barter_contract_id} />} />
+          ) : null}
         </LabeledValueList>
       </section>
       <ItemsSection purchase={purchase} />
