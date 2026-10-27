@@ -43,6 +43,11 @@ Registro de cada entrega em `docs/delivery/log/2026-10-27-*.md`.
 - `psql "$DATABASE_URL" -f docs/ops/weighing-stale-kg.sql` (tickets antigos com kg desatualizado — se não der 0, a remoção das colunas para sem apagar nada).
 - A migração do e-mail confirmado (#46) precisa que o usuário das migrações leia `audit.change_records`.
 
+## Checagem de integração (antes do push)
+- Backend no `build/first-round` depois de todos os merges da noite (05:50): formatador, clippy, 7363 testes sem falha, OpenAPI em dia. `schema.ts` gerado de novo (a1ee8753) com tipo e lint verdes.
+- Telas (05:20, antes dos merges de #45 e #61, que não mexem em telas): 6363 testes, build e e2e verdes (1 e2e instável).
+- Pronto para o push quando você autorizar.
+
 ## Problemas e incidentes
 - 01:15: memória de troca em 9 GB; segurei a quinta vaga até a pressão de memória baixar (por volta de 02:00).
 - Disco caiu duas vezes para 2–4 GB: o rust-analyzer dos agentes cria ~2 GB de cache em cada worktree. Apago a cada ciclo; agora 24 GB livres.
