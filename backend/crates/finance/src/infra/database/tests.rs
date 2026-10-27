@@ -6215,3 +6215,180 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
             .is_empty()
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_cleared_and_foreign_ones(
+    pool: PgPool,
+) {
+    use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
+    use crate::application::usecases::title::update::{UpdateTitleRequest, UpdateTitleUseCase};
+    use crate::application::usecases::transaction::register::{
+        RegisterTransactionRequest, RegisterTransactionUseCase,
+    };
+    use crate::application::usecases::transaction::remove::{
+        RemoveTransactionRequest, RemoveTransactionUseCase,
+    };
+    use crate::enterprise::value_objects::category_kind::CategoryKind;
+    use crate::infra::database::queries::find_planting_expenses;
+
+    let pg = Pg::new(&pool).await;
+    let other = Pg {
+        pool: pool.clone(),
+        kit: Kit::new(),
+        repositories: pg_repositories(&pool),
+    };
+    let owner = pg.owner();
+    let expense_of = |categories: Vec<Category>| {
+        categories
+            .into_iter()
+            .find(|category| category.kind() == CategoryKind::Expense)
+            .unwrap()
+    };
+    let expense = expense_of(pg.categories().await);
+    let foreign_expense = expense_of(other.categories().await);
+    let account = pg.account("Caixa", 0).await;
+    let talhao = pg.kit.planting("Talhão A", false);
+    other.kit.plantings.set(
+        other.company_id(),
+        crate::application::ports::planting_directory::PlantingInfo {
+            id: talhao,
+            field_name: "Talhão A".to_string(),
+            harvest_id: other.kit.harvest.id,
+            removed: false,
+        },
+    );
+    let payable = |description: &str, category_id, partner_id| RegisterTitleRequest {
+        kind: "payable".to_string(),
+        partner_id,
+        description: description.to_string(),
+        category_id,
+        installments: vec![
+            InstallmentInput {
+                due_on: date("2026-04-10"),
+                amount: 500_000,
+            },
+            InstallmentInput {
+                due_on: date("2026-05-10"),
+                amount: 700_000,
+            },
+        ],
+        planting_id: Some(talhao),
+    };
+    let settled = RegisterTitleUseCase::new(pg.repositories.clone(), pg.ports())
+        .handle(
+            &owner,
+            payable("Pulverização aérea", expense.id(), pg.kit.supplier),
+        )
+        .await
+        .unwrap()
+        .data
+        .title;
+    let cleared = RegisterTitleUseCase::new(pg.repositories.clone(), pg.ports())
+        .handle(
+            &owner,
+            payable("Análise de solo", expense.id(), pg.kit.supplier),
+        )
+        .await
+        .unwrap()
+        .data
+        .title;
+    RegisterTitleUseCase::new(other.repositories.clone(), other.ports())
+        .handle(
+            &other.owner(),
+            payable("Outra empresa", foreign_expense.id(), other.kit.supplier),
+        )
+        .await
+        .unwrap();
+    RegisterSettlementUseCase::new(pg.repositories.clone(), pg.ports())
+        .handle(&owner, settlement(settled.id(), account.id(), 300_000))
+        .await
+        .unwrap();
+    UpdateTitleUseCase::new(pg.repositories.clone(), pg.ports())
+        .handle(
+            &owner,
+            UpdateTitleRequest {
+                id: cleared.id(),
+                version: None,
+                description: None,
+                category_id: None,
+                installments: None,
+                planting_id: Some(None),
+            },
+        )
+        .await
+        .unwrap();
+    let out = RegisterTransactionUseCase::new(pg.repositories.clone(), pg.ports())
+        .handle(
+            &owner,
+            RegisterTransactionRequest {
+                account_id: account.id(),
+                direction: "out".to_string(),
+                amount: 80_000,
+                occurred_on: date("2026-03-15"),
+                description: "Frete do adubo".to_string(),
+                category_id: expense.id(),
+                planting_id: Some(talhao),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .transaction;
+    RemoveTransactionUseCase::new(pg.repositories.clone())
+        .handle(&owner, RemoveTransactionRequest { id: out.id() })
+        .await
+        .unwrap();
+
+    let expenses = find_planting_expenses(&pool, pg.company_id(), &[talhao])
+        .await
+        .unwrap();
+    assert_eq!(
+        expenses
+            .iter()
+            .map(|expense| (
+                expense.kind.as_str(),
+                expense.id,
+                expense.date,
+                expense.amount
+            ))
+            .collect::<Vec<_>>(),
+        [("title", settled.id(), date("2026-04-10"), 1_200_000)]
+    );
+    let stored: Option<Uuid> =
+        sqlx::query_scalar("SELECT planting_id FROM finance.titles WHERE id = $1")
+            .bind(cleared.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, None);
+    let titles = ListTitlesUseCase::new(pg.repositories.clone(), pg.ports())
+        .handle(
+            &owner,
+            ListTitlesRequest {
+                page: None,
+                per_page: None,
+                kind: None,
+                partner_id: None,
+                category_id: None,
+                status: None,
+                from: None,
+                to: None,
+                origin: None,
+                origin_id: None,
+                planting_id: Some(talhao),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        titles.data.iter().map(Title::id).collect::<Vec<_>>(),
+        [settled.id()]
+    );
+    assert_eq!(
+        find_planting_expenses(&pool, other.company_id(), &[talhao])
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
