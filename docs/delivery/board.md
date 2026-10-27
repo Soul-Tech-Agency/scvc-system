@@ -66,3 +66,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Designer: update the assistant consent screen spec with the approved notice text (2026-10-27) | Product Designer | ready | — | — | docs |
 
 | Product name 'SCVC Sistemas': frontend APP_NAME + tests/e2e (frontend Integration); MCP resource_name (backend mcp) | frontend Integration + backend mcp | ready (after the current frontend branches merge, to avoid conflicts) | — | — | frontend lib, mcp |
+
+| Follow-up: DELETE /settlements on a payment answers account_name null (Labels::default in remove usecase, pre-existing) | backend finance | idea | — | — | finance |
