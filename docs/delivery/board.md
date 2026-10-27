@@ -77,3 +77,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Money cap R$ 100 bi on every money input | backend QA (waits for the machine: swap full) | implemented 7d963326; workspace tests not run | `build/money-cap` | — | shared_kernel + modules |
 
 | Follow-up: planting-dialog.tsx:360 Skeleton <div> inside DialogDescription <p> (invalid nesting warning) | frontend farming | idea | — | — | farming |
+
+| #46 slices 4-6 (unproven phone, other uses of unproven e-mail/phone): specified 3aa6a9bf, designed 72ac9371 | backend-dev party/auth/notification, then frontend party | ready (after the server move); slice 4 migration needs user approval | — | — | party, auth, notification |
