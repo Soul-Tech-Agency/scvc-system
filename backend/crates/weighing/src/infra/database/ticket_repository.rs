@@ -2392,6 +2392,70 @@ mod race_tests {
         ));
         assert_eq!(event_count(&pool).await, 2);
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_event_matching_the_ticket_racing_a_user_edit_is_refused_and_the_retry_applies(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(with_event(&pg, "e-1")).await;
+        UpdateTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(&clerk(&pg), plate_correction(ticket.id(), "XYZ9A87"))
+            .await
+            .unwrap();
+        let corrected = pg.stored(ticket.id()).await;
+        let matching = || RegisterTicketRequest {
+            tractor_plate: Some("XYZ9A87".to_string()),
+            ..with_event(&pg, "e-2")
+        };
+        let rival = {
+            let (tickets, sources, actor, id) =
+                (pg.tickets(), pg.sources(), clerk(&pg), ticket.id());
+            async move {
+                UpdateTicketUseCase::new(tickets, sources)
+                    .handle(&actor, plate_correction(id, "ABC1D23"))
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let refused = resend_racing(&pg, rival, matching()).await;
+
+        assert!(is_conflict(&refused));
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.tractor_plate().unwrap().as_str(), "ABC1D23");
+        assert_eq!(
+            stored.last_sent_fingerprint(),
+            corrected.last_sent_fingerprint()
+        );
+        assert_eq!(stored.corrections().len(), 2);
+        assert_eq!(event_count(&pool).await, 1);
+
+        let retried = RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(
+                &integration(pg.company_id(), &["ticket:create"]),
+                matching(),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(retried.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert_eq!(retried.corrections().len(), 3);
+        assert!(retried.corrections()[2].user_id().is_none());
+        assert_ne!(
+            retried.last_sent_fingerprint(),
+            corrected.last_sent_fingerprint()
+        );
+        let stored = pg.stored(ticket.id()).await;
+        assert_eq!(stored.tractor_plate(), retried.tractor_plate());
+        assert_eq!(
+            stored.last_sent_fingerprint(),
+            retried.last_sent_fingerprint()
+        );
+        assert_eq!(stored.corrections(), retried.corrections());
+        assert_eq!(event_count(&pool).await, 2);
+    }
 }
 
 #[cfg(test)]
