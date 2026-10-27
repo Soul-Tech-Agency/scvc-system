@@ -8,7 +8,7 @@ A plantio's cost is what its talhão spent in that safra: the products of its `P
 
 ## The figures
 
-Every division is computed in `i128` and rounded half up; a figure whose divisor is 0 is `null`. The sums (costs and weights) are read as `NUMERIC` into `i128`; a total that doesn't fit answers 422 `planting_cost_overflow` (the rule in `backend/docs/http.md`; its pt-BR message is not defined yet).
+Every division is computed in `i128` and rounded half up; a figure whose divisor is 0 is `null`. The sums (costs and weights) are read as `NUMERIC` into `i128`; a total that doesn't fit answers 422 `planting_cost_overflow` with the message "O custo do plantio passa do limite suportado." (the rule in `backend/docs/http.md`).
 
 | Figure | Formula | Unit |
 |---|---|---|
@@ -21,7 +21,7 @@ Every division is computed in `i128` and rounded half up; a figure whose divisor
 | `sacks_per_hectare`, `sacks_per_alqueire_paulista`, `sacks_per_alqueire_mineiro` | `final_grams × 100 × unit_m2 / (60.000 × planted_area_m2)` | hundredths of a saca |
 | `cost_per_sack` | `total × 60.000 / final_grams` | cents |
 
-The safra's totals in the comparison are the exception to the last row: their `cost_per_sack` is the `total` of only the plantios that have a colheita not removed, summed, × 60.000 / the totals' `final_grams`. A plantio without colheita adds nothing to the weight, so it doesn't add its cost either; the totals' cost per area keeps every plantio.
+The safra's totals in the comparison are the exception to the last row: their `cost_per_sack` is the `total` of only the plantios that have at least one colheita not removed (final weight > 0), summed, × 60.000 / the totals' `final_grams`. A plantio without colheita adds nothing to the weight, so it doesn't add its cost either; the totals' cost per area keeps every plantio.
 
 Example: Talhão A in Soja 2025/26, 2.420.000 m² planted (242 ha, 100 alqueires paulistas), cost R$ 653.400,00, colheitas of 871.200 kg peso final: 14.520,00 sacas; 60,00 sc/ha, 145,20 sc/alq. paulista, 290,40 sc/alq. mineiro; R$ 2.700,00 per ha; R$ 45,00 per saca.
 
