@@ -459,3 +459,30 @@ fn the_batch_hash_is_the_api_test_vector() {
         hex(&Sha256::digest(format!(r#"["{item_hash}"]"#).as_bytes()))
     );
 }
+
+#[test]
+fn the_batch_hash_matches_the_vector_shared_with_the_api() {
+    let items = [
+        json!({
+            "method": "patch",
+            "path": "/titles/0190a8a8-7b1c-7c3e-8f00-000000000012?x=1&y=%C3%A9",
+            "body": {
+                "version": 3,
+                "installments": [
+                    { "amount": 12345, "due_on": "2026-11-05" },
+                    { "amount": -1, "due_on": "2026-12-05" }
+                ],
+                "category_id": null,
+                "description": "Açúcar \"especial\" \\ 50%",
+                "partner_id": "0190a8a8-7b1c-7c3e-8f00-000000000010",
+                "kind": "payable"
+            }
+        }),
+        json!({ "method": "POST", "path": "/partners", "body": null }),
+    ];
+
+    assert_eq!(
+        batch_sha256(&items),
+        "e60964a6f41219150fbdef212b9bc3cae95d28397f588ae7b164f09504b3a645"
+    );
+}

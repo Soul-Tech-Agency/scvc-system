@@ -5489,6 +5489,51 @@ mod tests {
         assert_eq!(pending, 3);
     }
 
+    async fn confirmed_send(
+        api: &Running,
+        access: &str,
+        method: &str,
+        path: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let (token, batch) = preview(&api.router, access, &[(method, path, body.clone())]).await;
+        let header = format!("{token}; item=0; batch={batch}");
+        mcp_send(&api.router, method, path, access, Some(&header), &body).await
+    }
+
+    #[sqlx::test]
+    async fn closed_routes_refuse_an_assistant_write_even_with_a_confirmation(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "partners_titles").await;
+        let cases = [
+            (
+                "POST",
+                "/integration-keys",
+                json!({ "name": "k", "permissions": [] }),
+            ),
+            ("POST", "/members", json!({ "phone": "(14) 98888-7777" })),
+            ("POST", "/employees", json!({ "name": "Zé" })),
+            ("POST", "/me/contact-changes", json!({ "email": "a@b.c" })),
+            (
+                "DELETE",
+                "/assistant-connections/0190a8a8-7b1c-7c3e-8f00-000000000001",
+                Value::Null,
+            ),
+            ("POST", "/companies", json!({ "name": "Outra" })),
+        ];
+
+        for (method, path, body) in cases {
+            let (status, answer) = confirmed_send(&api, &access, method, path, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
+        }
+        let started: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.assistant_confirmation_items WHERE state <> 'pending'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(started, 0);
+    }
+
     #[sqlx::test]
     async fn the_assistant_connects_reads_through_the_mcp_and_stops_after_the_revocation(
         pool: PgPool,

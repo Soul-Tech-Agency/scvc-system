@@ -307,6 +307,40 @@ mod tests {
     }
 
     #[test]
+    fn hashes_match_the_vector_shared_with_the_mcp_server() {
+        let body = json!({
+            "kind": "payable",
+            "partner_id": "0190a8a8-7b1c-7c3e-8f00-000000000010",
+            "description": "Açúcar \"especial\" \\ 50%",
+            "category_id": null,
+            "installments": [
+                { "due_on": "2026-11-05", "amount": 12345 },
+                { "due_on": "2026-12-05", "amount": -1 }
+            ],
+            "version": 3
+        });
+        let edit = item_sha256(
+            "PATCH",
+            "/titles/0190a8a8-7b1c-7c3e-8f00-000000000012?x=1&y=%C3%A9",
+            &body,
+        );
+        let empty = item_sha256("POST", "/partners", &Value::Null);
+
+        assert_eq!(
+            edit,
+            "009ce487be280031f67c08fa68d84b5969fb07b4d53239a2d4f374105c6ce8b5"
+        );
+        assert_eq!(
+            empty,
+            "502f096ed37a7995985dcc364066a44aff54c7e37f161a1531ff51f35421eb0e"
+        );
+        assert_eq!(
+            batch_sha256([edit.as_str(), empty.as_str()]),
+            "e60964a6f41219150fbdef212b9bc3cae95d28397f588ae7b164f09504b3a645"
+        );
+    }
+
+    #[test]
     fn issues_a_prefixed_token_for_ten_minutes_with_pending_items() {
         let (token, confirmation) = AssistantConfirmation::issue(
             owner(),
