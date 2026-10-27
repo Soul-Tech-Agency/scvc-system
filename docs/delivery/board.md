@@ -57,19 +57,16 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 
 
 
-| PO: align field-form.md (zero area message, 200-char message) and AC-2 with the design system | PO | ready | — | — | docs |
 | Flaky e2e: shell-navigation 'switches from a grain merchant to a farm' asserts a not-found page that shows only for a moment (account-shell.tsx:143) | frontend QA | idea | — | — | shell |
 
 | Follow-up: barter views N+1 on GET /contracts lists (finance barter.rs:48-58, 128-174) | backend finance | idea | — | — | finance |
 
 
-| Designer: update the assistant consent screen spec with the approved notice text (2026-10-27) | Product Designer | ready | — | — | docs |
 
 | Product name 'SCVC Sistemas': frontend APP_NAME + tests/e2e (frontend Integration); MCP resource_name (backend mcp) | frontend Integration + backend mcp | ready (after the current frontend branches merge, to avoid conflicts) | — | — | frontend lib, mcp |
 
 | Follow-up: DELETE /settlements on a payment answers account_name null (Labels::default in remove usecase, pre-existing) | backend finance | idea | — | — | finance |
 
-| Designer: write the MCP slice 2 scope texts into assistant-consent.md and assistant-connections.md | Product Designer | ready | — | — | docs |
 
 | Flaky backend test: app dispatcher::tests::delivers_events_in_the_order_they_were_published (failed once under load) | backend QA app | idea | — | — | app |
 
