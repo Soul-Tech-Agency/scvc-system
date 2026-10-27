@@ -111,5 +111,5 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 |---|---|
 | `finance.titles` | titles; with `version`; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set and the title isn't removed (an operation's removed title doesn't block a new one) |
 | `finance.installments` | installments; primary key `(title_id, number)` |
-| `finance.settlements` | settlements; proposed for the barter (additive): `kind` (`payment` default / `offset`), `offset_id` (references `finance.offsets`), `account_id` nullable, and a `CHECK` tying `account_id` to `payment` and `offset_id`, zero interest and discount to `offset` |
-| `finance.offsets` | proposed: a barter's offsets; index `(contract_id) WHERE deleted_at IS NULL` and on `sale_id` |
+| `finance.settlements` | settlements; for the barter (ADR 0003, additive, not built): `kind` (`payment` default / `offset`), `offset_id` (references `finance.offsets`), `account_id` nullable, and a `CHECK` tying `account_id` to `payment` and `offset_id`, zero interest and discount to `offset` |
+| `finance.offsets` | a barter's offsets (ADR 0003, not built); index `(contract_id) WHERE deleted_at IS NULL` and on `sale_id` |

@@ -172,4 +172,4 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 | `finance.contracts` | contracts; with `version`; `number` nullable (no backfill), unique `(company_id, kind, lower(number))` among those not removed where it is set; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
 | `finance.fixations` | fixations |
 | `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |
-| `finance.barter_purchases` | proposed: a contract's barter part; primary key `input_purchase_id` (one contract per input purchase); index on `contract_id` |
+| `finance.barter_purchases` | a contract's barter part (ADR 0003, not built); primary key `input_purchase_id` (one contract per input purchase); index on `contract_id` |
