@@ -68,7 +68,7 @@ test.describe("Membros", () => {
     const calls = await mockApi(page, membersApi());
     await page.goto("/membros");
 
-    await expect(page).toHaveTitle("Membros · Management");
+    await expect(page).toHaveTitle("Membros · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Membros" })).toBeVisible();
     await expect(page.getByText("Ana Pereira").first()).toBeVisible();
     await expect(page.getByText("Você").first()).toBeVisible();
@@ -96,7 +96,7 @@ test.describe("Membros", () => {
     const calls = await mockApi(page, membersApi());
     await page.goto("/membros/novo");
 
-    await expect(page).toHaveTitle("Adicionar membro · Management");
+    await expect(page).toHaveTitle("Adicionar membro · SCVC Sistemas");
     const contact = page.getByRole("textbox", { name: "E-mail ou celular da pessoa" });
     await expect(contact).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Ver Parceiros", exact: true })).toBeVisible();
@@ -124,7 +124,7 @@ test.describe("Membros", () => {
     await page.goto("/membros/m9");
 
     await expect(page.getByRole("heading", { level: 1, name: "Ana Pereira" })).toBeVisible();
-    await expect(page).toHaveTitle("Ana Pereira · Management");
+    await expect(page).toHaveTitle("Ana Pereira · SCVC Sistemas");
     await expect(page.getByRole("checkbox", { name: "Ver Parceiros", exact: true })).toBeChecked();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

@@ -102,7 +102,7 @@ test.describe("Contas a pagar", () => {
       }),
     );
 
-    await expect(page).toHaveTitle("Contas a pagar · Management");
+    await expect(page).toHaveTitle("Contas a pagar · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Contas a pagar" })).toBeVisible();
     await expect(page.getByText("1 conta a pagar está vencida, num total de R$ 1.840,00.")).toBeVisible();
     await expect(page.getByText("Em aberto R$ 12.820,00 · Vencido R$ 1.840,00 (nas 2 contas do filtro)")).toBeVisible();

@@ -7,13 +7,13 @@ describe("BrandMark", () => {
   it("shows the app's initial, hidden from assistive technology", () => {
     const { container } = render(<BrandMark />);
 
-    expect(container.firstChild).toHaveTextContent("M");
+    expect(container.firstChild).toHaveTextContent("S");
     expect(container.firstChild).toHaveAttribute("aria-hidden", "true");
   });
 
   it("is followed by the app name in Brand", () => {
     render(<Brand />);
 
-    expect(screen.getByText("Management")).toBeInTheDocument();
+    expect(screen.getByText("SCVC Sistemas")).toBeInTheDocument();
   });
 });

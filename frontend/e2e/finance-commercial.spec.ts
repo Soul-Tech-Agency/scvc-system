@@ -143,7 +143,7 @@ for (const dataset of DATASETS) {
           return { status: 201, body: { data: aBoardPrice() } };
         },
       });
-      await expect(page).toHaveTitle("Lousa · Management");
+      await expect(page).toHaveTitle("Lousa · SCVC Sistemas");
       await expect(page.getByRole("heading", { level: 1, name: "Lousa" })).toBeVisible();
       await expect(page.getByRole("heading", { level: 2, name: "Em vigor agora" })).toBeVisible();
       await expect(page.getByRole("heading", { level: 2, name: "Histórico" })).toBeVisible();
@@ -164,7 +164,7 @@ for (const dataset of DATASETS) {
 
     test("lists the contracts and keeps the row menu inside the screen", async ({ page }) => {
       await open(page, "/comercial/contratos", dataset);
-      await expect(page).toHaveTitle("Contratos · Management");
+      await expect(page).toHaveTitle("Contratos · SCVC Sistemas");
       await expect(page.getByText("3 contratos", { exact: true })).toBeVisible();
       await expectAccessible(page);
 
@@ -175,7 +175,7 @@ for (const dataset of DATASETS) {
     test("shows a sale contract a fixar with its sections", async ({ page }) => {
       await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset);
       await expect(page.getByRole("heading", { level: 1, name: `Contrato de venda · ${dataset.partner}` })).toBeVisible();
-      await expect(page).toHaveTitle(`Contrato de venda · ${dataset.partner} · Management`);
+      await expect(page).toHaveTitle(`Contrato de venda · ${dataset.partner} · SCVC Sistemas`);
       await expect(page.getByRole("heading", { level: 2, name: "Fixações" })).toBeVisible();
       await expect(page.getByRole("heading", { level: 2, name: "Entregas (vendas)" })).toBeVisible();
       await expect(page.getByRole("heading", { level: 2, name: "Ligações" })).toBeVisible();

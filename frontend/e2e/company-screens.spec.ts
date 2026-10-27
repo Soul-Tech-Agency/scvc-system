@@ -17,7 +17,7 @@ test.describe("Escolher a companhia", () => {
     await mockApi(page, signedIn());
     await page.goto("/companhias");
 
-    await expect(page).toHaveTitle("Escolha a companhia · Management");
+    await expect(page).toHaveTitle("Escolha a companhia · SCVC Sistemas");
     const first = page.getByRole("button", { name: "Abrir Cerealista Boa Safra, Cerealista, Dono" });
     await expect(first).toBeFocused();
     await expect(page.getByRole("navigation", { name: "Menu principal" })).toHaveCount(0);
@@ -101,7 +101,7 @@ test.describe("Dados da companhia", () => {
     });
     await page.goto("/companhia");
 
-    await expect(page).toHaveTitle("Dados da companhia · Management");
+    await expect(page).toHaveTitle("Dados da companhia · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Remover a companhia" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

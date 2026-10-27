@@ -117,7 +117,7 @@ test.describe("banners of the shell together", () => {
 
     await expect(page.getByRole("heading", { level: 1, name: "Parceiros" })).toBeVisible();
     await expect(page.getByText(/certificado digital/i)).toHaveCount(0);
-    await expect(page.getByRole("alert").filter({ hasText: /\S/ }).filter({ hasNotText: "Management" })).toHaveCount(0);
+    await expect(page.getByRole("alert").filter({ hasText: /\S/ }).filter({ hasNotText: "SCVC Sistemas" })).toHaveCount(0);
     await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
   });
 });

@@ -127,7 +127,7 @@ test.describe("Saldos", () => {
   test("shows the balances with sacas, value, and average cost, accessible at every width", async ({ page }) => {
     await openAs(page, "/estoque/saldos");
 
-    await expect(page).toHaveTitle("Saldos · Management");
+    await expect(page).toHaveTitle("Saldos · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Saldos" })).toBeVisible();
     await expect(page.getByText("208,33 sc").first()).toBeVisible();
     await expect(page.getByText("R$ 6,10 / L").locator("visible=true").first()).toBeVisible();
@@ -146,13 +146,13 @@ test.describe("Movimentos", () => {
   test("lists the movements and opens one", async ({ page }) => {
     await openAs(page, "/estoque/movimentos");
 
-    await expect(page).toHaveTitle("Movimentos · Management");
+    await expect(page).toHaveTitle("Movimentos · SCVC Sistemas");
     await expect(page.getByText("João da Silva → Estoque da companhia").first()).toBeVisible();
     await expectAccessible(page);
 
     await page.getByRole("link", { name: "Diesel S10" }).first().click();
     await expect(page.getByRole("heading", { level: 1, name: "Saída de Diesel S10" })).toBeVisible();
-    await expect(page).toHaveTitle("Saída de Diesel S10 · Management");
+    await expect(page).toHaveTitle("Saída de Diesel S10 · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Como corrigir" })).toBeVisible();
     await expectAccessible(page);
   });
@@ -202,7 +202,7 @@ test.describe("Produtos", () => {
   test("lists the products and opens the removal dialog", async ({ page }) => {
     await openAs(page, "/estoque/produtos");
 
-    await expect(page).toHaveTitle("Produtos · Management");
+    await expect(page).toHaveTitle("Produtos · SCVC Sistemas");
     await expect(page.getByRole("link", { name: "Diesel S10" }).first()).toBeVisible();
     await expectAccessible(page);
 
@@ -254,7 +254,7 @@ test.describe("Safras", () => {
   test("lists the harvests, opens one, and its costs", async ({ page }) => {
     await openAs(page, "/estoque/safras");
 
-    await expect(page).toHaveTitle("Safras · Management");
+    await expect(page).toHaveTitle("Safras · SCVC Sistemas");
     await expect(page.getByRole("link", { name: "Soja 2025/26" }).first()).toBeVisible();
     await expectAccessible(page);
 
@@ -264,7 +264,7 @@ test.describe("Safras", () => {
 
     await page.goto("/estoque/safras/h1/custos");
     await expect(page.getByRole("heading", { level: 1, name: "Custos da safra Soja 2025/26" })).toBeVisible();
-    await expect(page).toHaveTitle("Custos da safra Soja 2025/26 · Management");
+    await expect(page).toHaveTitle("Custos da safra Soja 2025/26 · SCVC Sistemas");
     await expect(page.getByText("R$ 7.320,00").first()).toBeVisible();
     await expectAccessible(page);
   });

@@ -74,7 +74,7 @@ describe("ConfirmCodeForm", () => {
     expect(code()).toHaveFocus();
     expect(screen.queryByRole("button", { name: /Receber por/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "E-mail ou celular" })).not.toBeInTheDocument();
-    expect(document.title).toBe("Confirme seu cadastro · Management");
+    expect(document.title).toBe("Confirme seu cadastro · SCVC Sistemas");
   });
 
   it("names the login flow without saying the contact has an account", () => {

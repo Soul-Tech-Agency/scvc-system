@@ -34,7 +34,7 @@ describe("unknown route page", () => {
     expect(screen.getByRole("main")).toHaveAttribute("id", "conteudo");
   });
 
-  it("sets the title that the layout turns into 'Página não encontrada · Management'", () => {
+  it("sets the title that the layout turns into 'Página não encontrada · SCVC Sistemas'", () => {
     expect(metadata.title).toBe("Página não encontrada");
   });
 });

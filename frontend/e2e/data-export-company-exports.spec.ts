@@ -44,7 +44,7 @@ test.describe("company data exports", () => {
   test("lists the user's exports in the bare layout, accessible and without overflow", async ({ page }) => {
     await open(page);
 
-    await expect(page).toHaveTitle("Dados exportados · Management");
+    await expect(page).toHaveTitle("Dados exportados · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Dados exportados" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Voltar para Cerealista Boa Safra" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Menu principal" })).toHaveCount(0);

@@ -55,7 +55,7 @@ test.describe("Chaves de integração", () => {
     const calls = await mockApi(page, keysApi());
     await page.goto("/chaves-de-integracao");
 
-    await expect(page).toHaveTitle("Chaves de integração · Management");
+    await expect(page).toHaveTitle("Chaves de integração · SCVC Sistemas");
     await expect(
       page.getByRole("heading", { level: 1, name: "Chaves de integração" }),
     ).toBeVisible();
@@ -94,7 +94,7 @@ test.describe("Chaves de integração", () => {
     const calls = await mockApi(page, keysApi());
     await page.goto("/chaves-de-integracao/nova");
 
-    await expect(page).toHaveTitle("Nova chave · Management");
+    await expect(page).toHaveTitle("Nova chave · SCVC Sistemas");
     const name = page.getByRole("textbox", { name: "Nome da chave" });
     await expect(name).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Criar Tickets" })).toBeVisible();
@@ -175,7 +175,7 @@ test.describe("Chaves de integração", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Automação da balança" }),
     ).toBeVisible();
-    await expect(page).toHaveTitle("Automação da balança · Management");
+    await expect(page).toHaveTitle("Automação da balança · SCVC Sistemas");
     await expect(page.getByRole("checkbox", { name: "Criar Tickets" })).toBeChecked();
     await expect(page.getByRole("button", { name: "Revogar chave" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);

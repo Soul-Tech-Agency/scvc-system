@@ -50,7 +50,7 @@ test.describe("Perfil fiscal", () => {
   test("shows a company not set up yet, accessible at every width", async ({ page }) => {
     await open(page, "/fiscal/perfil", profileApi(null));
 
-    await expect(page).toHaveTitle("Perfil fiscal · Management");
+    await expect(page).toHaveTitle("Perfil fiscal · SCVC Sistemas");
     await expect(page.getByRole("heading", { name: "Situação: Perfil fiscal ainda não preenchido" })).toBeVisible();
     await expect(page.getByText("Salve os dados do emitente primeiro.").first()).toBeVisible();
     await expectAccessible(page);
@@ -136,7 +136,7 @@ test.describe("Anexar nota recebida", () => {
       "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
     });
 
-    await expect(page).toHaveTitle("Anexar nota recebida · Management");
+    await expect(page).toHaveTitle("Anexar nota recebida · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Arquivos" })).toBeVisible();
     await expect(page.getByText("Etapa 1 de 4", { exact: true })).toBeVisible();
     await expectAccessible(page);

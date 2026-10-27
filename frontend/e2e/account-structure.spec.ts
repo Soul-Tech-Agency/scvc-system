@@ -20,7 +20,7 @@ const APP_PAGES = [
 
 async function expectStructure(page: import("@playwright/test").Page, title: string) {
   await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
-  await expect(page).toHaveTitle(`${title} · Management`);
+  await expect(page).toHaveTitle(`${title} · SCVC Sistemas`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
   await expect(page.getByRole("main")).toHaveCount(1);

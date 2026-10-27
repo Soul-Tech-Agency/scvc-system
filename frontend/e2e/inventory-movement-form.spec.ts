@@ -59,7 +59,7 @@ test.describe("Registrar movimento", () => {
   test("starts on the kind and walks the two steps of an exit, accessible at every width", async ({ page }) => {
     await open(page, "/estoque/movimentos/novo");
 
-    await expect(page).toHaveTitle("Registrar movimento · Management");
+    await expect(page).toHaveTitle("Registrar movimento · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Tipo" })).toBeVisible();
     await expect(page.getByText("Etapa 1 de 2", { exact: true })).toBeVisible();
     await expect(page.getByText("Escolha o tipo de movimento para continuar.")).toBeVisible();

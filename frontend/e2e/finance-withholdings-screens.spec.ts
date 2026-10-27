@@ -39,7 +39,7 @@ test.describe("Impostos retidos: the withheld amounts of the period", () => {
   test("lists the period with the totals, the reverted row and its explanation", async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos");
 
-    await expect(page).toHaveTitle("Impostos retidos · Management");
+    await expect(page).toHaveTitle("Impostos retidos · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Pedro" }).first()).toBeVisible();
     await expect(page.getByText("Revertido", { exact: true }).first()).toBeVisible();
@@ -82,7 +82,7 @@ test.describe("Impostos cadastrados: the registry", () => {
   test("lists the taxes, active and inactive", async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos/impostos");
 
-    await expect(page).toHaveTitle("Impostos cadastrados · Management");
+    await expect(page).toHaveTitle("Impostos cadastrados · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos" })).toBeVisible();
     await expect(page.getByText("2 impostos")).toBeVisible();
     await expect(page.getByRole("link", { name: "Funrural" }).first()).toBeVisible();
@@ -113,7 +113,7 @@ test.describe("Impostos cadastrados: the registry", () => {
   test("shows the form to register a tax, empty and with its errors", async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos/impostos/novo");
 
-    await expect(page).toHaveTitle("Novo imposto · Management");
+    await expect(page).toHaveTitle("Novo imposto · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Novo imposto" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Nome" })).toBeFocused();
     await expect(page.getByRole("radio", { name: "Retido", exact: true })).not.toBeChecked();
@@ -152,7 +152,7 @@ test.describe("Impostos retidos de um parceiro", () => {
     await openWithholdings(page, `/parceiros/${PRODUCER_ID}/impostos-retidos`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos de Ana" })).toBeVisible();
-    await expect(page).toHaveTitle("Impostos retidos de Ana · Management");
+    await expect(page).toHaveTitle("Impostos retidos de Ana · SCVC Sistemas");
     await expect(page.getByRole("radio", { name: "Seguir o padrão do imposto: retido na nota" })).toBeChecked();
     await expect(page.getByRole("radio", { name: "Seguir o padrão do imposto: na folha" })).toBeDisabled();
     await expectAccessible(page);

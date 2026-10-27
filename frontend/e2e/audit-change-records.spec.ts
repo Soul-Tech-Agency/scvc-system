@@ -89,7 +89,7 @@ test.describe("Registro de alterações", () => {
   test("lists the changes in words, accessible at every width", async ({ page }) => {
     await openAs(page, "/auditoria/alteracoes");
 
-    await expect(page).toHaveTitle("Registro de alterações · Management");
+    await expect(page).toHaveTitle("Registro de alterações · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Registro de alterações" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Alteração de parceiro" })).toBeVisible();
     await expect(page.getByText("14/10/2026 14:30:07").first()).toBeVisible();
@@ -145,7 +145,7 @@ test.describe("Registro de alterações", () => {
 
     await page.getByRole("link", { name: "Alteração de parceiro" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Alteração de parceiro" })).toBeVisible();
-    await expect(page).toHaveTitle("Alteração de parceiro · Management");
+    await expect(page).toHaveTitle("Alteração de parceiro · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "O que mudou" })).toBeVisible();
     await expect(page.getByText("(14) 99999-2222")).toBeVisible();
     await expectAccessible(page);

@@ -17,7 +17,7 @@ describe("global error page", () => {
     );
 
     expect(markup).toContain('<html lang="pt-BR"');
-    expect(markup).toContain("<title>Não foi possível carregar · Management</title>");
+    expect(markup).toContain("<title>Não foi possível carregar · SCVC Sistemas</title>");
     expect(markup).toContain('<main id="conteudo"');
     expect(markup).toMatch(/<h1[^>]*>Não foi possível carregar<\/h1>/);
     expect(markup).toContain("Tentar de novo");

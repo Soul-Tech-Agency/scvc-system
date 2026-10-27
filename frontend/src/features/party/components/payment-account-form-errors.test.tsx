@@ -245,7 +245,7 @@ describe("PaymentAccountNewPage, the first read of the page", { timeout: 40_000 
     await openNewForm();
 
     await waitFor(() =>
-      expect(document.title).toBe("Nova conta para pagamento de João da Silva · Management"),
+      expect(document.title).toBe("Nova conta para pagamento de João da Silva · SCVC Sistemas"),
     );
   });
 

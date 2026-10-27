@@ -108,7 +108,7 @@ test.describe("Balanças", () => {
   test("lists the scales and opens the removal confirmation", async ({ page }) => {
     await openAs(page, "/balanca/balancas");
 
-    await expect(page).toHaveTitle("Balanças · Management");
+    await expect(page).toHaveTitle("Balanças · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Balanças" })).toBeVisible();
     await expect(page.getByText("Ex-membro").first()).toBeVisible();
     await expectAccessible(page);
@@ -152,7 +152,7 @@ test.describe("Tickets", () => {
   test("lists the tickets with the attention strip, accessible at every width", async ({ page }) => {
     await openAs(page, "/balanca/tickets");
 
-    await expect(page).toHaveTitle("Tickets · Management");
+    await expect(page).toHaveTitle("Tickets · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Tickets que precisam de você" })).toBeVisible();
     await expect(page.getByText("12 tickets aguardam vínculo e ainda não entraram no estoque.")).toBeVisible();
     await expect(page.getByRole("link", { name: "48213" }).first()).toBeVisible();
@@ -162,7 +162,7 @@ test.describe("Tickets", () => {
   test("opens a posted ticket and its undo confirmation", async ({ page }) => {
     await openAs(page, "/balanca/tickets/t1");
 
-    await expect(page).toHaveTitle("Ticket 48213 · Management");
+    await expect(page).toHaveTitle("Ticket 48213 · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: No estoque" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Correções" })).toBeVisible();
     await expectAccessible(page);
@@ -232,7 +232,7 @@ test.describe("Tickets", () => {
       }),
     );
 
-    await expect(page).toHaveTitle("Corrigir ticket 48213 · Management");
+    await expect(page).toHaveTitle("Corrigir ticket 48213 · SCVC Sistemas");
     await expect(page.getByText("Este ticket está no estoque")).toBeVisible();
     await expectAccessible(page);
 
@@ -275,7 +275,7 @@ test.describe("Códigos da balança", () => {
   test("lists the products and the discounts", async ({ page }) => {
     await openAs(page, "/balanca/codigos/produtos");
 
-    await expect(page).toHaveTitle("Produtos da balança · Management");
+    await expect(page).toHaveTitle("Produtos da balança · SCVC Sistemas");
     await expect(page.getByText("MILHO EM GRAO").first()).toBeVisible();
     await expectAccessible(page);
 

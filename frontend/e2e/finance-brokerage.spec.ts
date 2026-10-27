@@ -68,7 +68,7 @@ for (const dataset of DATASETS) {
       await expect(
         page.getByRole("heading", { level: 1, name: `Contrato de venda 004/2026 · ${dataset.partner}` }),
       ).toBeVisible();
-      await expect(page).toHaveTitle(`Contrato de venda 004/2026 · ${dataset.partner} · Management`);
+      await expect(page).toHaveTitle(`Contrato de venda 004/2026 · ${dataset.partner} · SCVC Sistemas`);
       await expect(page.getByRole("heading", { level: 2, name: "Padrão de classificação" })).toBeVisible();
       await expect(page.getByText("Umidade: até 14,00 %")).toBeVisible();
       await expect(page.getByText("Insetos vivos: não permitido")).toBeVisible();
@@ -321,7 +321,7 @@ for (const dataset of DATASETS) {
     test("lists the commissions of every period with the totals, and says what waits for a date", async ({ page }) => {
       await openBrokerage(page, "/financeiro/comissoes", dataset);
       await expect(page.getByRole("heading", { level: 1, name: "Comissões" })).toBeVisible();
-      await expect(page).toHaveTitle("Comissões · Management");
+      await expect(page).toHaveTitle("Comissões · SCVC Sistemas");
       await expect(page.getByText("4 comissões", { exact: true })).toBeVisible();
       await expect(page.getByText("Ganho", { exact: true })).toBeVisible();
       await expect(page.getByText("A pagar, sem data", { exact: true }).first()).toBeVisible();

@@ -28,7 +28,7 @@ describe("CompanyExportsPage", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Dados exportados" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Depois que uma companhia é apagada, o Management não guarda mais os dados dela. O arquivo .zip é a sua cópia: baixe e guarde.",
+        "Depois que uma companhia é apagada, o SCVC Sistemas não guarda mais os dados dela. O arquivo .zip é a sua cópia: baixe e guarde.",
       ),
     ).toBeInTheDocument();
     expect(

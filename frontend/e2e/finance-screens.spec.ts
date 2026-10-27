@@ -101,7 +101,7 @@ test.describe("Contas e caixa", () => {
   test("lists the accounts with the total and opens the removal dialog", async ({ page }) => {
     await openAs(page, "/financeiro/contas");
 
-    await expect(page).toHaveTitle("Contas e caixa · Management");
+    await expect(page).toHaveTitle("Contas e caixa · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Contas e caixa" })).toBeVisible();
     await expect(page.getByText("3 contas · Saldo total R$ 128.400,00")).toBeVisible();
     await expect(page.getByText("−R$ 4.800,00").first()).toBeVisible();
@@ -153,7 +153,7 @@ test.describe("Lançamentos", () => {
   test("shows the extrato of the month and of one account", async ({ page }) => {
     await openAs(page, "/financeiro/lancamentos");
 
-    await expect(page).toHaveTitle("Lançamentos · Management");
+    await expect(page).toHaveTitle("Lançamentos · SCVC Sistemas");
     await expect(page.getByText("4 lançamentos")).toBeVisible();
     await expect(page.getByText("Manual · Outras despesas").first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Transferência para Caixa da balança" }).first()).toBeVisible();
@@ -210,7 +210,7 @@ test.describe("Categorias", () => {
   test("lists the categories and opens the dialog of a new one", async ({ page }) => {
     await openAs(page, "/financeiro/categorias");
 
-    await expect(page).toHaveTitle("Categorias · Management");
+    await expect(page).toHaveTitle("Categorias · SCVC Sistemas");
     await expect(page.getByText("Do sistema").first()).toBeVisible();
     await expectAccessible(page);
 
@@ -228,7 +228,7 @@ test.describe("Resumo por categoria", () => {
   test("shows the despesas and receitas of the month", async ({ page }) => {
     await openAs(page, "/financeiro/resumo-por-categoria");
 
-    await expect(page).toHaveTitle("Resumo por categoria · Management");
+    await expect(page).toHaveTitle("Resumo por categoria · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Despesas" })).toBeVisible();
     await expect(page.getByText("Recebido menos pago no período: R$ 56.040,00")).toBeVisible();
     await expectAccessible(page);
@@ -249,7 +249,7 @@ test.describe("Configurações do financeiro", () => {
       }),
     );
 
-    await expect(page).toHaveTitle("Configurações do financeiro · Management");
+    await expect(page).toHaveTitle("Configurações do financeiro · SCVC Sistemas");
     await expect(
       page.getByText("A taxa de secagem e limpeza ainda não foi definida. As retiradas esperam por ela."),
     ).toBeVisible();

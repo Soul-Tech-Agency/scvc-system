@@ -451,7 +451,7 @@ describe("PaymentAccountsPage, what each account shows", { timeout: 40_000 }, ()
     renderPage();
 
     await waitFor(() =>
-      expect(document.title).toBe("Contas para pagamento de João da Silva · Management"),
+      expect(document.title).toBe("Contas para pagamento de João da Silva · SCVC Sistemas"),
     );
     const breadcrumb = screen.getByRole("navigation", { name: "Trilha de navegação" });
     expect(within(breadcrumb).getByRole("link", { name: "Parceiros" })).toHaveAttribute("href", "/parceiros");

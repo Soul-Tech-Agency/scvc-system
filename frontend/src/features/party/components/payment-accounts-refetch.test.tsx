@@ -158,7 +158,7 @@ describe("Two accounts of the same way are told apart everywhere", { timeout: 40
       ),
     ).toBeInTheDocument();
     await waitFor(() =>
-      expect(document.title).toBe(`Conta para pagamento de João da Silva · ${SECOND_NAME} · Management`),
+      expect(document.title).toBe(`Conta para pagamento de João da Silva · ${SECOND_NAME} · SCVC Sistemas`),
     );
   });
 });

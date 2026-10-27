@@ -20,7 +20,7 @@ describe("BareShell", () => {
     renderShell();
 
     const header = screen.getByRole("banner");
-    expect(header).toHaveTextContent("Management");
+    expect(header).toHaveTextContent("SCVC Sistemas");
     expect(within(header).getByRole("button", { name: "Luan" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
     expect(screen.getByRole("main")).toHaveAttribute("id", "conteudo");

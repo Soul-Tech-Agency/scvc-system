@@ -124,7 +124,7 @@ test.describe("unknown route", () => {
     await page.goto(UNKNOWN_ROUTE);
 
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-    await expect(page).toHaveTitle("Página não encontrada · Management");
+    await expect(page).toHaveTitle("Página não encontrada · SCVC Sistemas");
     await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
     await expect(page.locator("meta[name=viewport]")).toHaveAttribute(
       "content",

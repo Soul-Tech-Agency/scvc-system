@@ -15,7 +15,7 @@ test("an unknown route shows the not-found page, accessible and with the securit
   expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
   expect(headers["permissions-policy"]).toContain("camera=()");
 
-  await expect(page).toHaveTitle("Página não encontrada · Management");
+  await expect(page).toHaveTitle("Página não encontrada · SCVC Sistemas");
   await expect(
     page.getByRole("heading", { level: 1, name: "Página não encontrada" }),
   ).toBeVisible();
