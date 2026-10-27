@@ -75,7 +75,7 @@ A plantio: one talhão in one safra (an `inventory` `Harvest`, which gives the c
 | planting register | owner or `field:create` | see Planting; `planted_area_m2` defaults to the talhão's area |
 | planting get / list | owner or `field:read` | `list` ordered by the safra's `starts_on` (newest first), then the talhão's name; filters: `field_id`, `harvest_id`, `property_id` |
 | planting update | owner or `field:update` | `planted_area_m2`, `planted_on`, `cultivar`; the area at most the talhão's |
-| planting remove / purge | owner or `field:delete` / owner only | only for a plantio without applications (canceled included), colheitas, or `finance` expenses (`FinanceDirectory.planting_expenses`); `planting_in_use` otherwise |
+| planting remove / purge | owner or `field:delete` / owner only | only for a plantio without applications (canceled included), colheitas (removed ones included), or `finance` expenses (`FinanceDirectory.planting_expenses`); `planting_in_use` otherwise |
 
 - **A plantio's purge is a soft delete** (decided by the user, 2026-10-26, for #39): it sets `deleted_at`, as `remove` does, instead of deleting the row, so a `finance` expense that was removed keeps pointing at a plantio that still exists (its `planting_name` still reads). It records `farming.planting.purge` with the plantio as it was before, as every purge does (see Audit in `docs/integration.md`); a plantio already removed can be purged, keeping its `deleted_at`. The plantio leaves every list and can't be read by its id afterwards, as a removed one. This is an exception to "`purge` is a hard `DELETE`" (`backend/docs/usecases.md`). The company purge still deletes it.
 - A purged plantio keeps its talhão in use: the talhão's purge still answers `field_in_use`.

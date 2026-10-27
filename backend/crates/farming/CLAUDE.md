@@ -56,7 +56,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 ## Quantities, areas, and money
 
 - Areas are whole square meters (`i64`, `BIGINT`): the business keeps them in hectares, and 1 ha = 10.000 m², 1 alqueire paulista = 24.200 m², 1 alqueire mineiro = 48.400 m², so every unit converts exactly. The API receives and returns square meters; converting from and to ha and alqueires is the frontend's job (`lib/units.ts`), shown with 2 decimals, rounded half up. Area inputs open in alqueire paulista (see Area in `docs/fields-and-plantings.md`).
-- Product quantities are in the product's smallest unit, as in `inventory` (grams, milliliters, units); grain weights in grams; money in cents. Sacas are 60 kg.
+- Product quantities are in the product's smallest unit, as in `inventory` (grams, milliliters, units); grain weights in grams; money in cents. Sacas are 60 kg. A colheita's peso líquido is at most 100 t (see `docs/harvest-records.md`).
 - Every ratio is computed in `i128` and rounded half up (see `docs/costs-and-yield.md`).
 
 ## This module's permissions
