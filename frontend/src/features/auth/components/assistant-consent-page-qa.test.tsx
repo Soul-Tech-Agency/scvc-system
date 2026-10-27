@@ -1,0 +1,89 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { delay } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { aUser, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, setLocation } from "@/test/navigation";
+import { renderWithProviders } from "@/test/render";
+
+import { AssistantConsentPage, browser } from "./assistant-consent-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+const REQUEST_ID = "01960000-0000-7000-8000-00000000aa01";
+const MERCHANT = "01960000-0000-7000-8000-0000000000c1";
+const REDIRECT = "https://claude.ai/api/mcp/auth_callback?code=abc&state=xyz";
+
+function serveAuthorization() {
+  server.use(
+    http.get("/me", ({ response }) => response(200).json({ data: aUser({ name: "Ana Souza" }) })),
+    http.get("/auth/assistant/authorizations/{id}", ({ response }) =>
+      response(200).json({
+        data: {
+          id: REQUEST_ID,
+          client: { id: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude", redirect_host: "claude.ai" },
+          companies: [{ id: MERCHANT, name: "Cerealista Boa Safra", owner: true, assistant_enabled: true }],
+          scopes: ["read"],
+          expires_at: "2026-10-26T12:10:00Z",
+        },
+      }),
+    ),
+  );
+}
+
+function renderPage() {
+  setLocation("/conectar-assistente", `request=${REQUEST_ID}`);
+  return renderWithProviders(<AssistantConsentPage />);
+}
+
+describe("AssistantConsentPage (QA)", { timeout: 20_000 }, () => {
+  let leaveTo: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    resetNavigation();
+    window.localStorage.clear();
+    leaveTo = vi.spyOn(browser, "leaveTo").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => leaveTo.mockRestore());
+
+  it("preselects the only enabled company", async () => {
+    serveAuthorization();
+    renderPage();
+    expect(await screen.findByRole("radio", { name: "Cerealista Boa Safra" })).toBeChecked();
+  });
+
+  it("shows Permitindo… and disables the choices while the consent is sent", async () => {
+    serveAuthorization();
+    server.use(
+      http.post("/auth/assistant/authorizations/{id}/consent", async ({ response }) => {
+        await delay(300);
+        return response(200).json({ data: { redirect_to: REDIRECT } });
+      }),
+    );
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Permitir" }));
+    expect(await screen.findByRole("button", { name: /Permitindo…/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Cerealista Boa Safra" })).toBeDisabled();
+    await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
+  });
+
+  it("shows any other error above the buttons and keeps them enabled, without leaving", async () => {
+    serveAuthorization();
+    server.use(
+      http.post("/auth/assistant/authorizations/{id}/consent", ({ response }) =>
+        response(500).json(errorBody("internal", "Algo deu errado. Tente de novo.")),
+      ),
+    );
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Permitir" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Algo deu errado. Tente de novo.");
+    expect(screen.getByRole("button", { name: "Permitir" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
+    expect(leaveTo).not.toHaveBeenCalled();
+  });
+});

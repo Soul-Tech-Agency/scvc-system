@@ -174,7 +174,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(names(groups)).toEqual(["Comercial", "Financeiro", "Tarefas", "Companhia"]);
     expect(texts(groups, "Comercial")).toEqual(["Contratos", "Vendas"]);
     expect(texts(groups, "Financeiro")).toEqual(["Configurações"]);
-    expect(texts(groups, "Companhia")).toEqual(["Dados da companhia"]);
+    expect(texts(groups, "Companhia")).toEqual(["Dados da companhia", "Assistentes conectados"]);
   });
 
   test("opens the finance settings to someone who can read withdrawals only", async ({ page }) => {
