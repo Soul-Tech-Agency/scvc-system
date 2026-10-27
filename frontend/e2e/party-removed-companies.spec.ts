@@ -95,7 +95,7 @@ test.describe("Companhias removidas", () => {
     await page.goto("/companhias/removidas");
 
     await expect(page.getByRole("heading", { level: 1, name: "Companhias removidas" })).toBeVisible();
-    await expect(page).toHaveTitle("Companhias removidas · Management");
+    await expect(page).toHaveTitle("Companhias removidas · SCVC Sistemas");
     await expect(page.getByText("2 companhias")).toBeVisible();
     await expect(page.getByRole("link", { name: "Voltar para Cerealista Boa Safra" })).toBeVisible();
     await expect(page.getByText("Será apagada em 10/01/2099 09:00")).toBeVisible();
@@ -137,7 +137,7 @@ test.describe("Companhias removidas", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Apagar os dados de Fazenda Santa Luzia" }),
     ).toBeVisible();
-    await expect(page).toHaveTitle("Apagar os dados de Fazenda Santa Luzia · Management");
+    await expect(page).toHaveTitle("Apagar os dados de Fazenda Santa Luzia · SCVC Sistemas");
     await expect(page.getByRole("button", { name: "Receber código" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

@@ -119,7 +119,7 @@ describe("AssistantConsentPage", { timeout: 20_000 }, () => {
     setActiveCompanyId(FARM);
     serve(anAuthorization());
     renderPage();
-    const heading = await screen.findByRole("heading", { level: 1, name: "Conectar o Claude ao Management" });
+    const heading = await screen.findByRole("heading", { level: 1, name: "Conectar o Claude ao SCVC Sistemas" });
     await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getByText(/Entrou como Ana Souza/)).toBeInTheDocument();
     const group = screen.getByRole("radiogroup", { name: "Em qual companhia o assistente vai trabalhar?" });

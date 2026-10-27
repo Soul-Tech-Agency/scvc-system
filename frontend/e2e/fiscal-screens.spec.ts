@@ -143,7 +143,7 @@ test.describe("Notas", () => {
   test("lists the notes with the attention strip, accessible at every width", async ({ page }) => {
     await open(page, "/fiscal/notas");
 
-    await expect(page).toHaveTitle("Notas · Management");
+    await expect(page).toHaveTitle("Notas · SCVC Sistemas");
     await expect(page.getByRole("heading", { name: "Notas que precisam de você" })).toBeVisible();
     await expect(page.getByText("1 nota foi rejeitada pela SEFAZ e espera correção.")).toBeVisible();
     await expect(page.getByText("Agro Insumos Ltda").first()).toBeVisible();
@@ -154,7 +154,7 @@ test.describe("Notas", () => {
     await open(page, "/fiscal/notas/n1");
 
     await expect(page.getByRole("heading", { level: 1, name: "Nota 12" })).toBeVisible();
-    await expect(page).toHaveTitle("Nota 12 · Management");
+    await expect(page).toHaveTitle("Nota 12 · SCVC Sistemas");
     await expect(page.getByRole("heading", { name: "Situação: Autorizada" })).toBeVisible();
     await expect(page.getByText("Nota de teste: foi emitida em homologação e não tem valor fiscal.")).toBeVisible();
     await expectAccessible(page);
@@ -191,7 +191,7 @@ test.describe("Regras fiscais", () => {
   test("shows the grid with what is missing", async ({ page }) => {
     await open(page, "/fiscal/regras");
 
-    await expect(page).toHaveTitle("Regras fiscais · Management");
+    await expect(page).toHaveTitle("Regras fiscais · SCVC Sistemas");
     await expect(page.getByText("2 de 8 combinações têm regra")).toBeVisible();
     await expect(page.getByText("Faltam regras para 6 combinações. Uma venda para elas não recebe nota fiscal.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Cadastrar regra para Cooperativa, dentro do estado" })).toBeVisible();
@@ -217,7 +217,7 @@ test.describe("Perfis de cliente", () => {
   test("lists the profiles and opens the dialog", async ({ page }) => {
     await open(page, "/fiscal/perfis");
 
-    await expect(page).toHaveTitle("Perfis fiscais de cliente · Management");
+    await expect(page).toHaveTitle("Perfis fiscais de cliente · SCVC Sistemas");
     await expect(page.getByText("CPF com inscrição estadual numérica.").first()).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Perfis de cliente" })).toBeVisible();
     await expectAccessible(page);
@@ -232,7 +232,7 @@ test.describe("Perfis de cliente", () => {
   test("lists the partners with a profile chosen", async ({ page }) => {
     await open(page, "/fiscal/perfis/parceiros");
 
-    await expect(page).toHaveTitle("Perfil fiscal dos parceiros · Management");
+    await expect(page).toHaveTitle("Perfil fiscal dos parceiros · SCVC Sistemas");
     await expect(page.getByText("Cooperativa Vale").first()).toBeVisible();
     await expect(page.getByText("1 parceiro com perfil definido")).toBeVisible();
     await expectAccessible(page);
@@ -257,7 +257,7 @@ test.describe("Dados fiscais dos produtos", () => {
   test("lists the products without NCM first and opens the dialog", async ({ page }) => {
     await open(page, "/fiscal/produtos");
 
-    await expect(page).toHaveTitle("Dados fiscais dos produtos · Management");
+    await expect(page).toHaveTitle("Dados fiscais dos produtos · SCVC Sistemas");
     await expect(page.getByText("2 produtos · 1 sem NCM")).toBeVisible();
     await expect(page.getByText("Sem NCM").first()).toBeVisible();
     await expectAccessible(page);

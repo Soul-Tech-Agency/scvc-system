@@ -69,9 +69,9 @@ test.describe("Conectar o assistente", () => {
     await mockApi(page, consentApi());
     await page.goto(CONSENT_URL);
 
-    const heading = page.getByRole("heading", { level: 1, name: "Conectar o Claude ao Management" });
+    const heading = page.getByRole("heading", { level: 1, name: "Conectar o Claude ao SCVC Sistemas" });
     await expect(heading).toBeFocused();
-    await expect(page).toHaveTitle("Conectar o assistente · Management");
+    await expect(page).toHaveTitle("Conectar o assistente · SCVC Sistemas");
     await expect(page.getByRole("radio", { name: "Cerealista Boa Safra" })).toBeChecked();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
@@ -297,7 +297,7 @@ test.describe("Assistentes conectados", () => {
     await mockApi(page, connectionsApi());
     await page.goto("/assistentes");
 
-    await expect(page).toHaveTitle("Assistentes conectados · Management");
+    await expect(page).toHaveTitle("Assistentes conectados · SCVC Sistemas");
     await expect(page.getByText("Nunca usado").first()).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
 

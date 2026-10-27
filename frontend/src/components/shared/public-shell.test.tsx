@@ -13,7 +13,7 @@ describe("PublicShell", () => {
       </PublicShell>,
     );
 
-    expect(screen.getByRole("banner")).toHaveTextContent("Management");
+    expect(screen.getByRole("banner")).toHaveTextContent("SCVC Sistemas");
     expect(screen.getByRole("main")).toHaveAttribute("id", "conteudo");
     expect(screen.getByRole("heading", { level: 1, name: "Entrar" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ir para o conteúdo" })).toBeInTheDocument();

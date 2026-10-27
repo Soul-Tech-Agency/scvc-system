@@ -18,7 +18,7 @@ test.describe("Meu perfil", () => {
     await mockApi(page, signedIn());
     await page.goto("/perfil");
 
-    await expect(page).toHaveTitle("Meu perfil · Management");
+    await expect(page).toHaveTitle("Meu perfil · SCVC Sistemas");
     await expect(page.getByRole("textbox", { name: "Nome" })).toHaveValue("Luan Vinicius Dias");
     await expect(page.getByRole("navigation", { name: "Minha conta" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
@@ -51,7 +51,7 @@ test.describe("Minhas sessões", () => {
     });
     await page.goto("/perfil/sessoes");
 
-    await expect(page).toHaveTitle("Minhas sessões · Management");
+    await expect(page).toHaveTitle("Minhas sessões · SCVC Sistemas");
     await expect(page.getByText("Chrome em Windows")).toBeVisible();
     await expect(page.getByText("Este dispositivo")).toBeVisible();
     await expect(

@@ -201,7 +201,7 @@ for (const dataset of DATASETS) {
   test.describe(`Compras, vendas e retiradas with ${dataset.name}`, () => {
     test("lists the purchases with the attention strip and keeps the row menu inside the screen", async ({ page }) => {
       await open(page, "/comercial/compras", dataset);
-      await expect(page).toHaveTitle("Compras de grão · Management");
+      await expect(page).toHaveTitle("Compras de grão · SCVC Sistemas");
       await expect(page.getByRole("heading", { level: 1, name: "Compras de grão" })).toBeVisible();
       await expect(page.getByText("1 compra está sem preço e ainda não gerou conta a pagar.")).toBeVisible();
       await expect(page.getByText("2 compras", { exact: true })).toBeVisible();
@@ -213,7 +213,7 @@ for (const dataset of DATASETS) {
     test("shows a purchase without price and its price dialog", async ({ page }) => {
       await open(page, "/comercial/compras/01960000-0000-7000-8000-0000000002e2", dataset);
       await expect(page.getByRole("heading", { level: 1, name: `Compra de ${dataset.product}` })).toBeVisible();
-      await expect(page).toHaveTitle(`Compra de ${dataset.product} · Management`);
+      await expect(page).toHaveTitle(`Compra de ${dataset.product} · SCVC Sistemas`);
       await expect(page.getByRole("heading", { level: 2, name: "Situação: Sem preço" })).toBeVisible();
       await expect(page.getByRole("heading", { level: 2, name: "Notas fiscais" })).toBeVisible();
       await expectAccessible(page);
@@ -280,7 +280,7 @@ for (const dataset of DATASETS) {
 
     test("lists the sales and opens a sale waiting for a fixation", async ({ page }) => {
       await open(page, "/comercial/vendas", dataset);
-      await expect(page).toHaveTitle("Vendas · Management");
+      await expect(page).toHaveTitle("Vendas · SCVC Sistemas");
       await expect(page.getByText("4 vendas estão pendentes e ainda não geraram conta a receber.")).toBeVisible();
       await expectAccessible(page);
 
@@ -322,7 +322,7 @@ for (const dataset of DATASETS) {
           return { status: 200, body: { data: aWithdrawal() } };
         },
       });
-      await expect(page).toHaveTitle("Retiradas · Management");
+      await expect(page).toHaveTitle("Retiradas · SCVC Sistemas");
       await expect(page.getByText("A taxa de secagem e limpeza ainda não foi definida.")).toBeVisible();
       await expectAccessible(page);
 

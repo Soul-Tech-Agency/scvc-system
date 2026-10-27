@@ -63,7 +63,7 @@ test.describe("Apagar a companhia", () => {
     await page.getByRole("link", { name: "Apagar a companhia" }).click();
     await expect(page).toHaveURL(/\/companhia\/apagar$/);
     await expect(page.getByRole("heading", { level: 1, name: "Apagar a companhia" })).toBeVisible();
-    await expect(page).toHaveTitle("Apagar a companhia · Management");
+    await expect(page).toHaveTitle("Apagar a companhia · SCVC Sistemas");
     await expect(page.getByRole("radio", { name: "WhatsApp" })).toBeChecked();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

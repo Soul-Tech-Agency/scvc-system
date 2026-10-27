@@ -141,7 +141,7 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
   test("lists the accounts, the principal first, with the owners' notice and no sideways scroll", async ({ page }) => {
     await open(page, BASE);
 
-    await expect(page).toHaveTitle("Contas para pagamento de João da Silva · Management");
+    await expect(page).toHaveTitle("Contas para pagamento de João da Silva · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: LIST_NAME })).toBeVisible();
     const nav = page.getByRole("navigation", { name: "Páginas do parceiro" });
     await expect(nav.getByRole("link", { name: "Contas para pagamento" })).toHaveAttribute("aria-current", "page");

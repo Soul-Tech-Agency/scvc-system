@@ -392,7 +392,7 @@ describe("PaymentAccountEditPage, the read-only view", { timeout: 40_000 }, () =
     await openEdit(aPlainAccount("check"));
 
     await waitFor(() =>
-      expect(document.title).toBe("Conta para pagamento de João da Silva · Cheque · Management"),
+      expect(document.title).toBe("Conta para pagamento de João da Silva · Cheque · SCVC Sistemas"),
     );
     const breadcrumb = screen.getByRole("navigation", { name: "Trilha de navegação" });
     expect(within(breadcrumb).getByRole("link", { name: "Parceiros" })).toHaveAttribute("href", "/parceiros");

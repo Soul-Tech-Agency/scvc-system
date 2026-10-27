@@ -88,7 +88,7 @@ async function expectAccessible(page: Page) {
 test.describe("Compras de insumos", () => {
   test("lists the purchases and opens one with its status block", async ({ page }) => {
     await openAs(page, "/financeiro/compras-de-insumos");
-    await expect(page).toHaveTitle("Compras de insumos · Management");
+    await expect(page).toHaveTitle("Compras de insumos · SCVC Sistemas");
     await expect(page.getByText("1 compra", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Posto Boa Estrada" }).first()).toBeVisible();
     await expectAccessible(page);
@@ -143,7 +143,7 @@ test.describe("Compras de insumos", () => {
 test.describe("Fretes", () => {
   test("lists the freights and opens one to edit", async ({ page }) => {
     await openAs(page, "/financeiro/fretes");
-    await expect(page).toHaveTitle("Fretes · Management");
+    await expect(page).toHaveTitle("Fretes · SCVC Sistemas");
     await expect(page.getByText("2 fretes")).toBeVisible();
     await expect(page.getByText("A companhia paga").first()).toBeVisible();
     await expectAccessible(page);

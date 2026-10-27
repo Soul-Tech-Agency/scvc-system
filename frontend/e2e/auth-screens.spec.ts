@@ -20,7 +20,7 @@ test.describe("Entrar", () => {
     });
     await page.goto("/entrar?motivo=sessao");
 
-    await expect(page).toHaveTitle("Entrar · Management");
+    await expect(page).toHaveTitle("Entrar · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Entrar" })).toBeVisible();
     await expect(page.getByRole("status")).toContainText("Sua sessão terminou.");
     expect(await wcagViolations(page)).toEqual([]);
@@ -121,7 +121,7 @@ test.describe("Criar conta", () => {
     });
     await page.goto("/cadastro");
 
-    await expect(page).toHaveTitle("Criar conta · Management");
+    await expect(page).toHaveTitle("Criar conta · SCVC Sistemas");
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 

@@ -66,7 +66,7 @@ test.describe("Parceiros", () => {
     await mockApi(page, partnersApi());
     await page.goto("/parceiros");
 
-    await expect(page).toHaveTitle("Parceiros · Management");
+    await expect(page).toHaveTitle("Parceiros · SCVC Sistemas");
     await expect(page.getByRole("link", { name: "Transportes Alfa" })).toBeVisible();
     await expect(page.getByText("11.222.333/0001-81")).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
@@ -86,7 +86,7 @@ test.describe("Parceiros", () => {
     const calls = await mockApi(page, partnersApi());
     await page.goto("/parceiros/novo");
 
-    await expect(page).toHaveTitle("Novo parceiro · Management");
+    await expect(page).toHaveTitle("Novo parceiro · SCVC Sistemas");
     await expect(page.getByRole("textbox", { name: "Nome" })).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

@@ -134,7 +134,7 @@ describe("ActiveCompanyPurgePage, step 1", { timeout: 30_000 }, () => {
     expect(await screen.findByText("Apagar é definitivo.")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Depois do prazo, os dados saem do Management. A única cópia fica no arquivo .zip que você vai baixar.",
+        "Depois do prazo, os dados saem do SCVC Sistemas. A única cópia fica no arquivo .zip que você vai baixar.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Cerealista Boa Safra · CNPJ 11.222.333/0001-81")).toBeInTheDocument();
@@ -580,7 +580,7 @@ describe("RemovedCompanyPurgePage", { timeout: 30_000 }, () => {
     expect(screen.getByText(FARM_ARCHIVE)).toBeInTheDocument();
     expect(screen.queryByText(/da balança/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/companhias/removidas");
-    await waitFor(() => expect(document.title).toBe("Apagar os dados de Fazenda Antiga · Management"));
+    await waitFor(() => expect(document.title).toBe("Apagar os dados de Fazenda Antiga · SCVC Sistemas"));
 
     await userEvent.click(screen.getByRole("button", { name: "Receber código" }));
 

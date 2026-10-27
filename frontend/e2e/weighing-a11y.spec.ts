@@ -567,15 +567,15 @@ test.describe("Códigos da balança: accessibility in every state", () => {
 
 test.describe("Balança: page titles and landmarks", () => {
   const titles: [string, string][] = [
-    ["/balanca/balancas", "Balanças · Management"],
-    ["/balanca/balancas/nova", "Nova balança · Management"],
-    ["/balanca/balancas/s1", "Balança da matriz · Management"],
-    ["/balanca/tickets", "Tickets · Management"],
-    ["/balanca/tickets/t1", "Ticket 48213 · Management"],
-    ["/balanca/tickets/t1/corrigir", "Corrigir ticket 48213 · Management"],
-    ["/balanca/codigos/participantes", "Participantes da balança · Management"],
-    ["/balanca/codigos/produtos", "Produtos da balança · Management"],
-    ["/balanca/codigos/descontos", "Descontos da balança · Management"],
+    ["/balanca/balancas", "Balanças · SCVC Sistemas"],
+    ["/balanca/balancas/nova", "Nova balança · SCVC Sistemas"],
+    ["/balanca/balancas/s1", "Balança da matriz · SCVC Sistemas"],
+    ["/balanca/tickets", "Tickets · SCVC Sistemas"],
+    ["/balanca/tickets/t1", "Ticket 48213 · SCVC Sistemas"],
+    ["/balanca/tickets/t1/corrigir", "Corrigir ticket 48213 · SCVC Sistemas"],
+    ["/balanca/codigos/participantes", "Participantes da balança · SCVC Sistemas"],
+    ["/balanca/codigos/produtos", "Produtos da balança · SCVC Sistemas"],
+    ["/balanca/codigos/descontos", "Descontos da balança · SCVC Sistemas"],
   ];
 
   for (const [path, title] of titles) {

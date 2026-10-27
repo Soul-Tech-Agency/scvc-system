@@ -1,1 +1,1 @@
-export const APP_NAME = "Management";
+export const APP_NAME = "SCVC Sistemas";

@@ -324,18 +324,18 @@ for (const dataset of DATASETS) {
 test.describe("Comercial: the document titles of the lousa and the contracts", () => {
   test("names the tab after the lousa and the contract", async ({ page }) => {
     await open(page, "/comercial/lousa", LONG);
-    await expect(page).toHaveTitle("Lousa · Management");
+    await expect(page).toHaveTitle("Lousa · SCVC Sistemas");
     await page.goto(`/comercial/contratos/${CONTRACT_ID}`);
-    await expect(page).toHaveTitle(`Contrato de compra · ${LONG.partner} · Management`);
+    await expect(page).toHaveTitle(`Contrato de compra · ${LONG.partner} · SCVC Sistemas`);
     await page.goto("/comercial/contratos/novo");
-    await expect(page).toHaveTitle("Novo contrato · Management");
+    await expect(page).toHaveTitle("Novo contrato · SCVC Sistemas");
     await page.goto(`/comercial/compras/${id(10)}`);
-    await expect(page).toHaveTitle(`Compra de ${LONG.product} · Management`);
+    await expect(page).toHaveTitle(`Compra de ${LONG.product} · SCVC Sistemas`);
     await page.goto(`/comercial/vendas/${id(22)}`);
-    await expect(page).toHaveTitle(`Venda de ${LONG.product} · Management`);
+    await expect(page).toHaveTitle(`Venda de ${LONG.product} · SCVC Sistemas`);
     await page.goto(`/comercial/retiradas/${id(30)}`);
-    await expect(page).toHaveTitle(`Retirada de ${LONG.product} · Management`);
+    await expect(page).toHaveTitle(`Retirada de ${LONG.product} · SCVC Sistemas`);
     await page.goto("/comercial/compras/nova");
-    await expect(page).toHaveTitle("Registrar compra · Management");
+    await expect(page).toHaveTitle("Registrar compra · SCVC Sistemas");
   });
 });

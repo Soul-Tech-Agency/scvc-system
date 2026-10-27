@@ -43,7 +43,7 @@ describe("The partner's pages, on the page of the partner", { timeout: 30_000 },
 
     expect(heading.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(nav.compareDocumentPosition(firstField) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(document.title).toBe("João da Silva · Management");
+    expect(document.title).toBe("João da Silva · SCVC Sistemas");
     const breadcrumb = screen.getByRole("navigation", { name: "Trilha de navegação" });
     expect(within(breadcrumb).getByRole("link", { name: "Parceiros" })).toHaveAttribute("href", "/parceiros");
     expect(within(breadcrumb).getByText("João da Silva")).toHaveAttribute("aria-current", "page");

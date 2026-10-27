@@ -78,7 +78,7 @@ test.describe("Registro de requisições", () => {
   test("lists the requests in words with their results, accessible at every width", async ({ page }) => {
     await openAs(page, "/auditoria/requisicoes");
 
-    await expect(page).toHaveTitle("Registro de requisições · Management");
+    await expect(page).toHaveTitle("Registro de requisições · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 1, name: "Registro de requisições" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Consulta" })).toBeVisible();
     await expect(page.getByText("Recusada 403").first()).toBeVisible();
@@ -120,7 +120,7 @@ test.describe("Registro de requisições", () => {
 
     await page.getByRole("link", { name: "Remoção" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Remoção de /partners/{id}" })).toBeVisible();
-    await expect(page).toHaveTitle("Remoção de /partners/{id} · Management");
+    await expect(page).toHaveTitle("Remoção de /partners/{id} · SCVC Sistemas");
     await expect(page.getByText("Chrome em Windows")).toBeVisible();
     await expect(page.getByText("Registro: p1")).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver as alterações feitas por esta requisição" })).toHaveAttribute(
