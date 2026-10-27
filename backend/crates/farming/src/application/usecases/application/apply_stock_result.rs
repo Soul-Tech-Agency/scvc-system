@@ -255,6 +255,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_posting_that_does_not_match_the_items_is_ignored_and_recorded() {
+        let world = World::new();
+        let application = requested(&world).await;
+        let usecase = usecase(&world);
+        let mismatched = request(
+            &application,
+            StockResult::Posted(vec![PostedItem {
+                product_id: Uuid::now_v7(),
+                movement_id: Uuid::now_v7(),
+                cost: 50_000,
+            }]),
+        );
+        let entry = mismatched.inbox;
+
+        let ignored = usecase
+            .handle(&system(world.company_id), mismatched)
+            .await
+            .unwrap();
+        let again = usecase
+            .handle(
+                &system(world.company_id),
+                ApplyApplicationStockResultRequest {
+                    inbox: entry,
+                    ..request(&application, StockResult::Posted(Vec::new()))
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(ignored.data, Applied::Ignored);
+        assert_eq!(again.data, Applied::Duplicate);
+        let stored = world.store.application(application.id()).unwrap();
+        assert_eq!(stored.stock_status(), StockStatus::Requested);
+        assert_eq!(stored.items()[0].movement_id(), None);
+    }
+
+    #[tokio::test]
     async fn canceling_a_posted_application_asks_the_stock_to_reverse_it() {
         let world = World::new();
         let application = requested(&world).await;
