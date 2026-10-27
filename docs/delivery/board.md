@@ -56,9 +56,10 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Flaky e2e: finance-commerce-keyboard.spec.ts:76 price dialog on desktop-dark under full-suite load (3/3 alone) | frontend QA finance | idea | — | — | finance |
 
 
-| Backend: rename farming's StockStatusData to ApplicationStockStatusData (collides with finance's in openapi.json) + document 502 gateway_error on GET /plantings/{id}/costs | backend farming | ready | — | — | farming |
 
 | PO: align field-form.md (zero area message, 200-char message) and AC-2 with the design system | PO | ready | — | — | docs |
 | Flaky e2e: shell-navigation 'switches from a grain merchant to a farm' asserts a not-found page that shows only for a moment (account-shell.tsx:143) | frontend QA | idea | — | — | shell |
 
 | Follow-up: barter views N+1 on GET /contracts lists (finance barter.rs:48-58, 128-174) | backend finance | idea | — | — | finance |
+
+| build/farming-enum (schema renames ApplicationStockStatusData, InvoiceCancellationData; backend QA approved) | Maestro | merge after Engate's check; then schema.ts regen + drop 'protocol' in procurement purchase-request-page.test.tsx:233 | `build/farming-enum` @ 44eb3781 | — | farming, fiscal, frontend procurement |
