@@ -41032,7 +41032,6 @@
         "type": "object",
         "required": [
           "reason",
-          "protocol",
           "canceled_at"
         ],
         "properties": {
@@ -41040,11 +41039,9 @@
             "type": "string",
             "format": "date-time"
           },
-          "protocol": {
-            "type": "string"
-          },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "example": "Não precisa mais"
           }
         }
       },
@@ -45833,6 +45830,26 @@
           }
         }
       },
+      "InvoiceCancellationData": {
+        "type": "object",
+        "required": [
+          "reason",
+          "protocol",
+          "canceled_at"
+        ],
+        "properties": {
+          "canceled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "InvoiceData": {
         "type": "object",
         "required": [
@@ -46014,7 +46031,7 @@
           "cancellation": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/CancellationData"
+                "$ref": "#/components/schemas/InvoiceCancellationData"
               },
               {
                 "type": "null"

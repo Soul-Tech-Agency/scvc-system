@@ -105,7 +105,7 @@ pub struct SefazAnswerData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct CancellationData {
+pub struct InvoiceCancellationData {
     reason: String,
     protocol: String,
     canceled_at: DateTime<Utc>,
@@ -122,7 +122,7 @@ pub struct IssueData {
     tax_rule_name: Option<String>,
     answers: Vec<SefazAnswerData>,
     #[schema(required = true)]
-    cancellation: Option<CancellationData>,
+    cancellation: Option<InvoiceCancellationData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -205,14 +205,13 @@ impl InvoiceData {
                         answered_at: answer.answered_at,
                     })
                     .collect(),
-                cancellation: issue
-                    .cancellation
-                    .as_ref()
-                    .map(|cancellation| CancellationData {
+                cancellation: issue.cancellation.as_ref().map(|cancellation| {
+                    InvoiceCancellationData {
                         reason: cancellation.reason().to_string(),
                         protocol: cancellation.protocol().to_string(),
                         canceled_at: cancellation.canceled_at(),
-                    }),
+                    }
+                }),
             }),
             files: labels
                 .files(invoice)
