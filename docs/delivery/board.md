@@ -56,3 +56,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Flaky e2e: finance-commerce-keyboard.spec.ts:76 price dialog on desktop-dark under full-suite load (3/3 alone) | frontend QA finance | idea | — | — | finance |
 
 | #61 slice 1 screen: where the owner manages company links | Product Designer, then frontend | ready (backend integrated) | — | — | party |
+
+| Backend: rename farming's StockStatusData to ApplicationStockStatusData (collides with finance's in openapi.json) + document 502 gateway_error on GET /plantings/{id}/costs | backend farming | ready | — | — | farming |
