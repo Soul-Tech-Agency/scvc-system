@@ -31,7 +31,7 @@ fn area(area_m2: i64) -> Result<i64, DomainError> {
     } else {
         Err(DomainError::Invalid {
             field: "area_m2",
-            message: "Informe a área do talhão.".to_string(),
+            message: "A área deve ser maior que zero.".to_string(),
         })
     }
 }
@@ -143,7 +143,7 @@ mod tests {
             match Field::new(Uuid::now_v7(), None, "Talhão A", area_m2) {
                 Err(DomainError::Invalid { field, message }) => {
                     assert_eq!(field, "area_m2");
-                    assert_eq!(message, "Informe a área do talhão.");
+                    assert_eq!(message, "A área deve ser maior que zero.");
                 }
                 other => panic!("expected an invalid area, got {other:?}"),
             }

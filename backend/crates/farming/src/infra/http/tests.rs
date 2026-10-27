@@ -163,6 +163,16 @@ async fn an_area_of_zero_or_a_bad_name_answers_422_and_a_repeated_name_409(pool:
             Some(json!({ "name": "Talhão B", "area_m2": 0 })),
         )
         .await;
+    let (missing, missing_body) = api
+        .owner(Method::POST, "/fields", Some(json!({ "name": "Talhão B" })))
+        .await;
+    let (long, long_body) = api
+        .owner(
+            Method::POST,
+            "/fields",
+            Some(json!({ "name": "T".repeat(201), "area_m2": 10 })),
+        )
+        .await;
     let (bad, bad_body) = api
         .owner(
             Method::POST,
@@ -194,7 +204,22 @@ async fn an_area_of_zero_or_a_bad_name_answers_422_and_a_repeated_name_409(pool:
 
     assert_eq!(zero, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(zero_body["error"]["field"], "area_m2");
-    assert_eq!(zero_body["error"]["message"], "Informe a área do talhão.");
+    assert_eq!(
+        zero_body["error"]["message"],
+        "A área deve ser maior que zero."
+    );
+    assert_eq!(missing, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(missing_body["error"]["field"], "area_m2");
+    assert_eq!(
+        missing_body["error"]["message"],
+        "Informe a área do talhão."
+    );
+    assert_eq!(long, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(long_body["error"]["field"], "name");
+    assert_eq!(
+        long_body["error"]["message"],
+        "O nome deve ter no máximo 200 caracteres."
+    );
     assert_eq!(bad, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(bad_body["error"]["field"], "name");
     assert_eq!(taken, StatusCode::CONFLICT);
