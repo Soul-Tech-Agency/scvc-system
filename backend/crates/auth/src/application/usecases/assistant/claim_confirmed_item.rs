@@ -166,7 +166,8 @@ mod tests {
 
     async fn setup() -> Setup {
         let repository = Arc::new(FakeAssistantConfirmationRepository::default());
-        let actor = restricted(Uuid::now_v7(), &[]).with_assistant_connection(Uuid::now_v7());
+        let actor = restricted(Uuid::now_v7(), &["partner:create"])
+            .with_assistant_connection(Uuid::now_v7());
         let issued = IssueConfirmationUseCase::new(repository.clone())
             .handle(
                 &actor,

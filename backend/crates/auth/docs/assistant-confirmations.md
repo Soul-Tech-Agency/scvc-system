@@ -14,9 +14,9 @@ Every write by the AI assistant is two calls: a preview, which writes nothing in
 | expires_at | 10 minutes after creation | |
 
 - An item is one API write: `method` (POST, PUT, PATCH, or DELETE), `path` (with its query, as sent), and the JSON `body` (`null` when empty). `item_sha256` is the SHA-256 of the canonical JSON of `{ "method", "path", "body" }`, the method in upper case. Canonical JSON: object keys sorted at every level, no spaces, arrays in order, scalars as `serde_json` writes them (RFC 8785 for the integers and strings these bodies use).
-- Item states: `pending` → `running` (one conditional `UPDATE ... WHERE state = 'pending'`) → `done` (2xx, with its status and answer) or `failed` (4xx, with its status and answer). A 5xx leaves the item `running`.
+- Item states: `pending` → `running` (one conditional `UPDATE ... WHERE state = 'pending'`) → `done` (2xx, with its status and answer) or `failed` (4xx, with its status and answer). A 5xx leaves the item `running`. The stored answer is only a summary, never the route's whole answer (LGPD): `{ "data": { "id" } }` when the answer has `data.id`, and `{ "error": { "code", "message" } }` when it has an `error`; nothing else.
 - An item is only one of the scope's writes: `POST /partners`, `PATCH /partners/{id}`, `POST /titles`, or `PATCH /titles/{id}`, with `{id}` a UUID as written (no percent-encoding) and no query; `auth::is_assistant_write` holds this list, and `app`'s confirmation gate uses it too.
-- Only an assistant caller registers a confirmation (any other caller: 404 `not_found`). More than 100 items: 429 `too_many_requests`, "Muitas solicitações do assistente. Tente novamente em instantes.", nothing registered. No item, an item outside that list, or no tool: 422 `invalid`.
+- Only an assistant caller registers a confirmation (any other caller: 404 `not_found`). Each item needs its write's permission in the caller's `Actor` (the member's permissions ∩ the connection's scope, so only `partners_titles` grants them): `partner:create` for `POST /partners`, `partner:update` for `PATCH /partners/{id}`, `title:create` for `POST /titles`, `title:update` for `PATCH /titles/{id}`; otherwise 403 `forbidden`, nothing registered. More than 100 items: 429 `too_many_requests`, "Muitas solicitações do assistente. Tente novamente em instantes.", nothing registered. No item, an item outside that list, or no tool: 422 `invalid`.
 
 ## The check on a write
 
@@ -32,7 +32,7 @@ The assistant sends each item with `Assistant-Confirmation: <token>; item=<index
 | item `pending` | `ConfirmedItem::Run`: moved to `running`; the route runs as usual |
 | item `running` for less than 2 minutes (a concurrent repeat) | 409 `confirmation_running`, "Este item ainda está sendo gravado. Aguarde e confira na tela." |
 | item `running` for 2 minutes or more (interrupted by a failure) | 409 `confirmation_unconfirmed`, "Não confirmado; confira na tela."; never retried with that token |
-| item `done` or `failed` | `ConfirmedItem::Replay`: its stored status and answer, without running again |
+| item `done` or `failed` | `ConfirmedItem::Replay`: its stored status and the answer's summary, without running again |
 
 After the route answers, `auth::finish_confirmed_item(pool, actor, run, status, body)` stores the answer. Since the batch hash travels with every item, a batch changed in anything is refused at its first item, before any write.
 

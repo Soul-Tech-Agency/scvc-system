@@ -27,7 +27,7 @@ fn assistant_of(request: &Request) -> Option<Actor> {
     Some(actor.clone())
 }
 
-async fn touches_employee(
+async fn refused(
     pool: &PgPool,
     actor: &Actor,
     path: &str,
@@ -45,7 +45,10 @@ async fn touches_employee(
             .as_str()
             .and_then(|id| Uuid::parse_str(id).ok()),
         ["titles", id] => match Uuid::parse_str(id) {
-            Ok(id) => finance::find_title_partner_id(pool, actor.company_id(), id).await?,
+            Ok(id) => match finance::find_title_partner_id(pool, actor.company_id(), id).await? {
+                Some((_, origin)) if origin != "manual" => return Ok(true),
+                title => title.map(|(partner_id, _)| partner_id),
+            },
             Err(_) => None,
         },
         ["partners", id] => Uuid::parse_str(id).ok(),
@@ -81,7 +84,7 @@ pub async fn gate(State(pool): State<PgPool>, request: Request, next: Next) -> R
         );
     };
     let json: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    match touches_employee(&pool, &actor, parts.uri.path(), &json).await {
+    match refused(&pool, &actor, parts.uri.path(), &json).await {
         Ok(false) => {}
         Ok(true) => return UseCaseError::Forbidden("assistant").into_response(),
         Err(error) => return UseCaseError::Repository(error).into_response(),

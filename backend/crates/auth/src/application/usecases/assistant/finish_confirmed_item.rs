@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 
 use super::claim_confirmed_item::ItemRun;
 use crate::application::repositories::traits::assistant_confirmation_repository::AssistantConfirmationRepository;
-use crate::enterprise::entities::assistant_confirmation::ItemState;
+use crate::enterprise::entities::assistant_confirmation::{ItemState, answer_summary};
 
 pub struct FinishConfirmedItemRequest {
     pub run: ItemRun,
@@ -37,6 +37,7 @@ impl FinishConfirmedItemUseCase {
             status,
             response,
         } = request;
+        let response = answer_summary(&response);
         let state = match status {
             200..=299 => ItemState::Done { status, response },
             400..=499 => ItemState::Failed { status, response },
@@ -98,7 +99,10 @@ mod tests {
                 FinishConfirmedItemRequest {
                     run,
                     status,
-                    response: json!({ "status": status }),
+                    response: json!({
+                        "data": { "id": "a1", "name": "Ana", "document": "390.533.447-05" },
+                        "error": { "code": "invalid", "message": "Inválido.", "field": "name" }
+                    }),
                 },
             )
             .await
@@ -106,7 +110,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_success_is_done_and_a_refusal_is_failed_with_its_answer() {
+    async fn a_success_is_done_and_a_refusal_is_failed_with_only_a_summary_of_its_answer() {
         for (status, state) in [(201, "done"), (422, "failed")] {
             let (repository, run) = running().await;
             finish(&repository, run, status).await;
@@ -115,7 +119,10 @@ mod tests {
             assert!(matches!(
                 stored,
                 ItemState::Done { response, .. } | ItemState::Failed { response, .. }
-                    if response == json!({ "status": status })
+                    if response == json!({
+                        "data": { "id": "a1" },
+                        "error": { "code": "invalid", "message": "Inválido." }
+                    })
             ));
         }
     }

@@ -276,9 +276,9 @@ pub async fn find_title_partner_id(
     pool: &PgPool,
     company_id: Uuid,
     title_id: Uuid,
-) -> Result<Option<Uuid>, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT partner_id FROM finance.titles WHERE company_id = $1 AND id = $2",
+) -> Result<Option<(Uuid, String)>, RepositoryError> {
+    Ok(sqlx::query_as(
+        "SELECT partner_id, origin FROM finance.titles WHERE company_id = $1 AND id = $2",
     )
     .bind(company_id)
     .bind(title_id)
@@ -777,7 +777,7 @@ mod tests {
             find_title_partner_id(&pool, company_id, title_id)
                 .await
                 .unwrap(),
-            Some(partner_id)
+            Some((partner_id, "manual".to_string()))
         );
         assert_eq!(
             find_title_partner_id(&pool, other_company_id, title_id)

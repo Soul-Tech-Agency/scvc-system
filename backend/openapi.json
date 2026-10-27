@@ -1654,6 +1654,16 @@
               }
             }
           },
+          "403": {
+            "description": "An item whose write permission the connection's scope (`partners_titles`) or the member lacks (`forbidden`); nothing is registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not an assistant caller (`not_found`)",
             "content": {

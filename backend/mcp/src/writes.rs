@@ -57,6 +57,15 @@ um parceiro novo, cadastre o parceiro numa prévia e confirme antes; depois faç
 
 pub const WRITE_TOOLS: [&WriteTool; 2] = [&PARTNERS, &TITLES];
 
+pub fn is_assistant_write(method: &Method, path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').skip(1).collect();
+    match (method.as_str(), segments.as_slice()) {
+        ("POST", ["partners" | "titles"]) => true,
+        ("PATCH", ["partners" | "titles", id]) => Uuid::parse_str(id).is_ok(),
+        _ => false,
+    }
+}
+
 pub fn can_write(identity: &Identity) -> bool {
     identity.scope.split(' ').any(|scope| scope == WRITE_SCOPE)
 }
@@ -390,14 +399,18 @@ impl Assistant {
             }
             let method = item["method"]
                 .as_str()
-                .and_then(|method| Method::from_bytes(method.to_uppercase().as_bytes()).ok())
-                .filter(|method| *method != Method::GET);
-            let path = item["path"].as_str().filter(|path| path.starts_with('/'));
+                .and_then(|method| Method::from_bytes(method.to_uppercase().as_bytes()).ok());
+            let path = item["path"].as_str();
             let (Some(method), Some(path)) = (method, path) else {
                 return Err(ToolFailure::new(
                     "O lote mudou depois da prévia. Gere uma nova prévia.",
                 ));
             };
+            if !is_assistant_write(&method, path) {
+                return Err(ToolFailure::new(
+                    "O lote mudou depois da prévia. Gere uma nova prévia.",
+                ));
+            }
             if !self
                 .state
                 .writes

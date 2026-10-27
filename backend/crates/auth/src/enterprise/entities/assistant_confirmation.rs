@@ -49,13 +49,34 @@ pub fn batch_sha256<'a>(item_hashes: impl IntoIterator<Item = &'a str>) -> Strin
     ))
 }
 
-pub fn is_assistant_write(method: &str, path: &str) -> bool {
+pub fn assistant_write_permission(method: &str, path: &str) -> Option<&'static str> {
     let segments: Vec<&str> = path.split('/').skip(1).collect();
     match (method.to_ascii_uppercase().as_str(), segments.as_slice()) {
-        ("POST", ["partners" | "titles"]) => true,
-        ("PATCH", ["partners" | "titles", id]) => Uuid::parse_str(id).is_ok(),
-        _ => false,
+        ("POST", ["partners"]) => Some("partner:create"),
+        ("POST", ["titles"]) => Some("title:create"),
+        ("PATCH", ["partners", id]) if Uuid::parse_str(id).is_ok() => Some("partner:update"),
+        ("PATCH", ["titles", id]) if Uuid::parse_str(id).is_ok() => Some("title:update"),
+        _ => None,
     }
+}
+
+pub fn is_assistant_write(method: &str, path: &str) -> bool {
+    assistant_write_permission(method, path).is_some()
+}
+
+pub fn answer_summary(response: &Value) -> Value {
+    let mut summary = serde_json::Map::new();
+    if let Some(id) = response["data"].get("id") {
+        summary.insert("data".to_string(), json!({ "id": id }));
+    }
+    if let Some(error) = response.get("error") {
+        let kept: serde_json::Map<String, Value> = ["code", "message"]
+            .into_iter()
+            .filter_map(|key| Some((key.to_string(), error.get(key)?.clone())))
+            .collect();
+        summary.insert("error".to_string(), Value::Object(kept));
+    }
+    Value::Object(summary)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

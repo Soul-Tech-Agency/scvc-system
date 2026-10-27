@@ -8,6 +8,7 @@ use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use super::{EMPLOYEE, TOKEN, WRITER, fake_api, server_with};
 use crate::writes::{TITLES, WRITE_TOOLS, batch_sha256};
@@ -308,6 +309,40 @@ async fn a_batch_changed_after_the_preview_writes_nothing() {
 
     assert!(is_error);
     assert_eq!(text, "O lote mudou depois da prévia. Gere uma nova prévia.");
+    assert_eq!(ledger.lock().unwrap().runs, 0);
+}
+
+#[tokio::test]
+async fn apply_confirmed_sends_only_the_scope_s_writes() {
+    let (server, ledger) = writer().await;
+    let (_, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([partner("Ana", "1")]),
+    )
+    .await;
+    let id = Uuid::now_v7();
+
+    for (method, path) in [
+        ("DELETE", format!("/partners/{id}")),
+        ("PUT", format!("/partners/{id}")),
+        ("POST", "/members".to_owned()),
+        ("PATCH", format!("/partners/{id}/payment-accounts")),
+        ("PATCH", "/partners/x".to_owned()),
+        ("POST", "/partners?x=1".to_owned()),
+    ] {
+        let mut changed = shown["apply"].clone();
+        changed["items"][0]["method"] = json!(method);
+        changed["items"][0]["path"] = json!(path);
+
+        let (is_error, text) = apply(&server, &changed).await;
+
+        assert!(is_error, "{method} {path}");
+        assert_eq!(
+            text, "O lote mudou depois da prévia. Gere uma nova prévia.",
+            "{method} {path}"
+        );
+    }
     assert_eq!(ledger.lock().unwrap().runs, 0);
 }
 

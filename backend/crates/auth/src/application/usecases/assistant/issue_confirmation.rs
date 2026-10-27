@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use crate::application::repositories::traits::assistant_confirmation_repository::AssistantConfirmationRepository;
 use crate::application::usecases::random_secret;
 use crate::enterprise::entities::assistant_confirmation::{
-    AssistantConfirmation, ConfirmationOwner, ItemInput, MAX_ITEMS,
+    AssistantConfirmation, ConfirmationOwner, ItemInput, MAX_ITEMS, assistant_write_permission,
 };
 
 pub const TOO_MANY: &str = "Muitas solicitações do assistente. Tente novamente em instantes.";
@@ -56,6 +56,11 @@ impl IssueConfirmationUseCase {
         request: IssueConfirmationRequest,
     ) -> Result<IssueConfirmationResponse, UseCaseError> {
         let owner = owner_of(actor)?;
+        for item in &request.items {
+            if let Some(permission) = assistant_write_permission(&item.method, &item.path) {
+                actor.require(permission)?;
+            }
+        }
         if request.items.len() > MAX_ITEMS {
             return Err(UseCaseError::RateLimited {
                 code: "too_many_requests",
@@ -114,7 +119,8 @@ mod tests {
     async fn stores_the_batch_bound_to_the_member_company_and_connection() {
         let repository = Arc::new(FakeAssistantConfirmationRepository::default());
         let connection_id = Uuid::now_v7();
-        let actor = restricted(Uuid::now_v7(), &[]).with_assistant_connection(connection_id);
+        let actor = restricted(Uuid::now_v7(), &["partner:create"])
+            .with_assistant_connection(connection_id);
 
         let issued = IssueConfirmationUseCase::new(repository.clone())
             .handle(&actor, request(2))
@@ -145,7 +151,8 @@ mod tests {
     #[tokio::test]
     async fn a_batch_over_one_hundred_items_is_refused_whole() {
         let repository = Arc::new(FakeAssistantConfirmationRepository::default());
-        let actor = restricted(Uuid::now_v7(), &[]).with_assistant_connection(Uuid::now_v7());
+        let actor = restricted(Uuid::now_v7(), &["partner:create"])
+            .with_assistant_connection(Uuid::now_v7());
 
         let error = IssueConfirmationUseCase::new(repository.clone())
             .handle(&actor, request(101))
@@ -160,6 +167,22 @@ mod tests {
                 ..
             }
         ));
+        assert!(repository.confirmations.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_item_needs_its_write_permission_in_the_connection_s_scope() {
+        let repository = Arc::new(FakeAssistantConfirmationRepository::default());
+        let actor = restricted(Uuid::now_v7(), &["partner:read", "title:create"])
+            .with_assistant_connection(Uuid::now_v7());
+
+        let error = IssueConfirmationUseCase::new(repository.clone())
+            .handle(&actor, request(1))
+            .await
+            .err()
+            .unwrap();
+
+        assert!(matches!(error, UseCaseError::Forbidden("partner:create")));
         assert!(repository.confirmations.lock().unwrap().is_empty());
     }
 

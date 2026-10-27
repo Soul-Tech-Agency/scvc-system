@@ -70,6 +70,7 @@ pub struct ConfirmationBody {
             )),
         (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not authenticated (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "An item whose write permission the connection's scope (`partners_titles`) or the member lacks (`forbidden`); nothing is registered", body = ErrorBody),
         (status = 404, description = "Not an assistant caller (`not_found`)", body = ErrorBody),
         (status = 422, description = "No item, an item that isn't a write, or no tool (`invalid`, with `field`)", body = ErrorBody),
         (status = 429, description = "More than 100 items (`too_many_requests`); nothing is registered", body = ErrorBody),
@@ -181,7 +182,8 @@ mod tests {
     async fn a_previewed_batch_runs_each_item_once_and_replays_its_answer(pool: PgPool) {
         migrate(&pool).await;
         let app = app(&pool);
-        let actor = restricted(Uuid::now_v7(), &[]).with_assistant_connection(Uuid::now_v7());
+        let actor = restricted(Uuid::now_v7(), &["partner:create"])
+            .with_assistant_connection(Uuid::now_v7());
         let items = json!([
             { "method": "POST", "path": "/partners", "body": partner("Ana") },
             { "method": "POST", "path": "/partners", "body": partner("Bia") },
@@ -228,14 +230,20 @@ mod tests {
                 ..
             })
         ));
-        finish_confirmed_item(&pool, &actor, run, 201, br#"{"data":{"name":"Ana"}}"#)
-            .await
-            .unwrap();
+        finish_confirmed_item(
+            &pool,
+            &actor,
+            run,
+            201,
+            br#"{"data":{"id":"a1","name":"Ana"}}"#,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             claim(body).await.unwrap(),
             ConfirmedItem::Replay {
                 status: 201,
-                response: json!({ "data": { "name": "Ana" } })
+                response: json!({ "data": { "id": "a1" } })
             }
         );
         assert!(matches!(
@@ -261,7 +269,8 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
-        let assistant = restricted(Uuid::now_v7(), &[]).with_assistant_connection(Uuid::now_v7());
+        let assistant =
+            restricted(Uuid::now_v7(), &["title:create"]).with_assistant_connection(Uuid::now_v7());
         let (status, body) = issue(
             &app,
             &assistant,

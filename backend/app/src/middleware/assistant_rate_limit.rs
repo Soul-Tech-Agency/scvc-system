@@ -51,8 +51,7 @@ pub async fn limit(
     let allowed = match assistant_of(&request) {
         Some((company_id, user_id)) if request.uri().path() != EMPLOYEES_PATH => {
             let now = Instant::now();
-            let writes = !matches!(*request.method(), Method::GET | Method::HEAD)
-                && request.uri().path() != auth::CONFIRMATIONS_PATH;
+            let writes = !matches!(*request.method(), Method::GET | Method::HEAD);
             rate_limit.members.allow((company_id, user_id), now)
                 && rate_limit.companies.allow(company_id, now)
                 && (!writes
@@ -169,7 +168,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn writes_have_their_own_hourly_budget_per_member_and_per_company() {
+    async fn writes_and_previews_have_their_own_hourly_budget_per_member_and_per_company() {
         let mut rate_limit = AssistantRateLimit::new();
         rate_limit.member_writes = RateLimiter::shared(2, WRITE_WINDOW);
         rate_limit.company_writes = RateLimiter::shared(3, WRITE_WINDOW);
@@ -214,9 +213,12 @@ mod tests {
         assert_eq!(send("GET", "/things", ana.clone()).await, StatusCode::OK);
         assert_eq!(
             send("POST", auth::CONFIRMATIONS_PATH, ana.clone()).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(
+            send("POST", auth::CONFIRMATIONS_PATH, bruno.clone()).await,
             StatusCode::OK
         );
-        assert_eq!(send("POST", "/things", bruno.clone()).await, StatusCode::OK);
         assert_eq!(
             send("POST", "/things", bruno).await,
             StatusCode::TOO_MANY_REQUESTS

@@ -5287,7 +5287,14 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(again, created);
+        assert_eq!(again, json!({ "data": { "id": created["data"]["id"] } }));
+        let stored: Value = sqlx::query_scalar(
+            "SELECT response FROM auth.assistant_confirmation_items WHERE index = 0",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, again);
         assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 1);
 
         let second = format!("{token}; item=1; batch={batch}");
@@ -5669,6 +5676,104 @@ mod tests {
         }
         let (status, answer) =
             confirmed_send(&api, &access, "PATCH", &format!("/titles/{id}"), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        let description: String =
+            sqlx::query_scalar("SELECT description FROM finance.titles WHERE id = $1::uuid")
+                .bind(id)
+                .fetch_one(&api.pool)
+                .await
+                .unwrap();
+        assert_eq!(description, "Acerto");
+    }
+
+    #[sqlx::test]
+    async fn a_read_only_connection_gets_no_confirmation(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant(pool).await;
+
+        let (status, answer) = mcp_send(
+            &api.router,
+            "POST",
+            "/assistant/confirmations",
+            &access,
+            None,
+            &json!({
+                "tool": "party_preview_partners",
+                "items": [{ "method": "POST", "path": "/partners", "body": { "name": "Ana" } }]
+            }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer["error"]["code"], "forbidden");
+        let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.assistant_confirmations")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(stored, 0);
+    }
+
+    #[sqlx::test]
+    async fn the_assistant_never_edits_a_title_an_operation_generated(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "partners_titles").await;
+        let (status, _, partner) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(new_partner("Rui Costa", "390.533.447-05")),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+        let (_, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        let category = categories["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|category| category["name"] == "Energia")
+            .unwrap()["id"]
+            .clone();
+        let (status, _, title) = api
+            .call(
+                "POST",
+                "/titles",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "kind": "payable", "partner_id": partner["data"]["id"], "description": "Acerto",
+                    "category_id": category,
+                    "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{title}");
+        let id = title["data"]["id"].as_str().unwrap();
+        sqlx::query(
+            "UPDATE finance.titles SET origin = 'purchase', origin_id = $2 WHERE id = $1::uuid",
+        )
+        .bind(id)
+        .bind(Uuid::now_v7())
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let body = json!({ "description": "Mudado", "version": title["data"]["version"] });
+
+        let (status, answer) =
+            confirmed_send(&api, &access, "PATCH", &format!("/titles/{id}"), body).await;
+
         assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
         let description: String =
             sqlx::query_scalar("SELECT description FROM finance.titles WHERE id = $1::uuid")
