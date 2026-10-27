@@ -5591,6 +5591,95 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_assistant_never_edits_a_former_employee_s_title_in_any_spelling(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "partners_titles").await;
+        let (status, _, former) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(new_partner("Rui Costa", "390.533.447-05")),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{former}");
+        let former_id: Uuid = former["data"]["id"].as_str().unwrap().parse().unwrap();
+        sqlx::query(
+            "INSERT INTO staff.employees
+               (id, company_id, partner_id, kind, job_title, admitted_on, terminated_on, version,
+                created_at)
+             VALUES ($1, $2::uuid, $3, 'registered', 'Operador', '2025-01-01', '2025-06-01', 1, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(&company)
+        .bind(former_id)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        let (_, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        let category = categories["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|category| category["name"] == "Energia")
+            .unwrap()["id"]
+            .clone();
+        let (status, _, title) = api
+            .call(
+                "POST",
+                "/titles",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "kind": "payable", "partner_id": former_id, "description": "Acerto",
+                    "category_id": category,
+                    "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{title}");
+        let id = title["data"]["id"].as_str().unwrap();
+        let body = json!({ "description": "Mudado", "version": title["data"]["version"] });
+
+        for (method, path) in [
+            ("PATCH", format!("/titles/{id}")),
+            ("PATCH", format!("/titles/{id}?x=1")),
+            ("PATCH", format!("/titles/{id}/")),
+            ("patch", format!("/titles/{id}")),
+            ("PATCH", format!("/titles/{}", id.to_uppercase())),
+            ("PATCH", format!("/titles/{}", id.replace('-', ""))),
+        ] {
+            let (status, answer) =
+                send_with_another_item_s_confirmation(&api, &access, method, &path, body.clone())
+                    .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
+        }
+        let (status, answer) =
+            confirmed_send(&api, &access, "PATCH", &format!("/titles/{id}"), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        let description: String =
+            sqlx::query_scalar("SELECT description FROM finance.titles WHERE id = $1::uuid")
+                .bind(id)
+                .fetch_one(&api.pool)
+                .await
+                .unwrap();
+        assert_eq!(description, "Acerto");
+    }
+
+    #[sqlx::test]
     async fn a_percent_encoded_employee_id_is_still_refused(pool: PgPool) {
         let Connected {
             api,
