@@ -84,14 +84,19 @@ describe("MoneyInput", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Informe um valor de até R$ 100.000.000.000,00.");
   });
 
-  it("stops accepting digits past R$ 100.000.000.000,00 when typing", async () => {
+  it("keeps the cap and shows the message when typing past it, and recovers on Backspace", async () => {
     render(<Controlled initial={10_000_000_000_000} />);
     const input = screen.getByRole("textbox", { name: "Valor" });
 
     await userEvent.type(input, "1");
 
     expect(input).toHaveValue("100.000.000.000,00");
-    expect(screen.getByRole("status")).toHaveTextContent("10000000000000");
+    expect(screen.getByRole("status")).toHaveTextContent("Informe um valor de até R$ 100.000.000.000,00.");
+
+    await userEvent.type(input, "{Backspace}");
+
+    expect(input).toHaveValue("10.000.000.000,00");
+    expect(screen.getByRole("status")).toHaveTextContent("1000000000000");
   });
 
   it("shows the cap message for a pasted value above it", async () => {

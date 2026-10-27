@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/input-group";
 import { isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
 import {
+  MONEY_CAP_CENTS,
   MONEY_TOO_LARGE_MESSAGE,
   formatCentsDigits,
   formatMoneyInput,
@@ -60,7 +61,11 @@ export function MoneyInput({
       onChange(null);
       return;
     }
-    if (tooLarge === null && !isWithinMoneyCap(digits)) return;
+    if (text.length > display.length && !isWithinMoneyCap(digits)) {
+      setTooLarge(String(MONEY_CAP_CENTS));
+      onChange({ invalid: MONEY_TOO_LARGE_MESSAGE });
+      return;
+    }
     emit(digits);
   };
 
