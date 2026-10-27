@@ -72,3 +72,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Designer: write the MCP slice 2 scope texts into assistant-consent.md and assistant-connections.md | Product Designer | ready | — | — | docs |
 
 | Flaky backend test: app dispatcher::tests::delivers_events_in_the_order_they_were_published (failed once under load) | backend QA app | idea | — | — | app |
+
+| Follow-up: move PlantingDialog to components/shared so finance's planting picker offers 'Adicionar plantio' | frontend Integration | idea | — | — | farming, finance |
