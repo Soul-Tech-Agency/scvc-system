@@ -72,7 +72,7 @@ impl SendAlertUseCase {
         };
         let outgoing = recipients
             .into_iter()
-            .map(|recipient| Outgoing::by_whatsapp(recipient, content.clone()))
+            .filter_map(|recipient| Outgoing::by_whatsapp(recipient, content.clone()))
             .collect();
 
         let deliveries = deliver(
@@ -160,6 +160,31 @@ mod tests {
         );
         assert_eq!(deliveries[0].user_id(), ana.user_id);
         assert_eq!(setup.repository.actions()[0].company_id, Some(company_id));
+    }
+
+    #[tokio::test]
+    async fn ac33_nothing_goes_to_a_responsible_with_an_unproven_phone_and_the_event_is_done() {
+        let company_id = Uuid::now_v7();
+        let (mut ana, bruno) = (ana(), bruno());
+        ana.phone_proven = false;
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&bruno), member(&ana)]),
+        );
+        let request = request(ana.user_id);
+        let entry = request.inbox;
+
+        let deliveries = setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request)
+            .await
+            .unwrap()
+            .data;
+
+        assert!(deliveries.is_empty());
+        assert!(setup.gateway.sent().is_empty());
+        assert!(setup.repository.all().is_empty());
+        assert!(setup.repository.inbox_has(&entry));
     }
 
     #[tokio::test]

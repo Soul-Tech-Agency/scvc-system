@@ -27,7 +27,9 @@ impl notification::RecipientDirectory for PartyRecipientDirectory {
                     user_id: member.user_id,
                     name: member.name,
                     email: member.email,
+                    email_proven: member.email_proven,
                     phone: member.phone,
+                    phone_proven: member.phone_proven,
                 },
                 owner: member.owner,
             })
@@ -56,7 +58,9 @@ fn recipient(user: party::UserContact) -> notification::Recipient {
         user_id: user.user_id,
         name: user.name,
         email: user.email,
+        email_proven: user.email_proven,
         phone: user.phone,
+        phone_proven: user.phone_proven,
     }
 }
 
@@ -104,7 +108,7 @@ mod tests {
             .unwrap();
         call(pool, request).await;
         sqlx::query_scalar(
-            "UPDATE party.users SET confirmed_at = now() WHERE email = $1 RETURNING id",
+            "UPDATE party.users SET confirmed_at = now(), email_proven_at = now(), phone_proven_at = now() WHERE email = $1 RETURNING id",
         )
         .bind(email)
         .fetch_one(pool)

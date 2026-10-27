@@ -37,23 +37,23 @@ pub struct Outgoing {
 
 impl Outgoing {
     fn by_email_and_whatsapp(recipient: &Recipient, content: Content) -> Vec<Outgoing> {
-        let by_email = recipient.email.as_ref().map(|email| Outgoing {
+        let by_email = recipient.usable_email().map(|email| Outgoing {
             user_id: recipient.user_id,
             destination: Destination::Email(email.clone()),
             content: content.clone(),
         });
         by_email
             .into_iter()
-            .chain([Self::by_whatsapp(recipient, content)])
+            .chain(Self::by_whatsapp(recipient, content))
             .collect()
     }
 
-    fn by_whatsapp(recipient: &Recipient, content: Content) -> Outgoing {
-        Outgoing {
+    fn by_whatsapp(recipient: &Recipient, content: Content) -> Option<Outgoing> {
+        recipient.usable_phone().map(|phone| Outgoing {
             user_id: recipient.user_id,
-            destination: Destination::WhatsApp(recipient.phone.clone()),
+            destination: Destination::WhatsApp(phone.clone()),
             content,
-        }
+        })
     }
 }
 
@@ -251,11 +251,13 @@ mod tests {
     use super::*;
     use crate::application::gateways::fakes::message_gateway::FakeMessageGateway;
     use crate::application::repositories::fakes::delivery_repository::FakeDeliveryRepository;
+    use crate::enterprise::value_objects::delivery::content::LoginWith;
     use crate::enterprise::value_objects::delivery::template::Template;
 
     fn notice() -> Content {
         Content::MemberAdded {
             company_name: "Cerealista Boa Safra".to_string(),
+            login_with: LoginWith::EmailOrPhone,
         }
     }
 
@@ -264,6 +266,34 @@ mod tests {
             .iter()
             .flat_map(|recipient| Outgoing::by_email_and_whatsapp(recipient, notice()))
             .collect()
+    }
+
+    #[test]
+    fn ac26_an_unproven_email_is_left_out_and_ac32_so_is_an_unproven_phone() {
+        let mut unproven_email = ana();
+        unproven_email.email_proven = false;
+        let mut unproven_phone = ana();
+        unproven_phone.phone_proven = false;
+
+        let by_email_only = Outgoing::by_email_and_whatsapp(&unproven_phone, notice());
+        let by_whatsapp_only = Outgoing::by_email_and_whatsapp(&unproven_email, notice());
+
+        assert_eq!(
+            by_email_only
+                .iter()
+                .map(|outgoing| outgoing.destination.channel())
+                .collect::<Vec<_>>(),
+            [Channel::Email]
+        );
+        assert_eq!(
+            by_whatsapp_only
+                .iter()
+                .map(|outgoing| outgoing.destination.channel())
+                .collect::<Vec<_>>(),
+            [Channel::WhatsApp]
+        );
+        assert!(Outgoing::by_whatsapp(&unproven_phone, notice()).is_none());
+        assert!(Outgoing::by_whatsapp(&unproven_email, notice()).is_some());
     }
 
     #[tokio::test]
