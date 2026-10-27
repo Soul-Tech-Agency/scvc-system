@@ -17,7 +17,7 @@ Aggregate: the fields every note has, issued or received, plus the operation it 
 | issuer_name | `String` | required |
 | recipient_document | `Option<Document>` | |
 | issued_on | `NaiveDate` | |
-| total | `i64` | cents |
+| total | `i64` | cents; a typed total (attach without the XML, or update) is capped at R$ 100 bilhões (see Money in `backend/docs/http.md`); the total read from an NF-e XML is not |
 | operation | `Option<InvoiceOperation>` | the `finance` operation it belongs to: `Sale(id)`, `Purchase(id)`, `Freight(id)`, or `InputPurchase(id)`, checked with `FinanceDirectory`; required for `Issued`, always a `Sale` |
 | issue | `Option<IssueData>` | present for `Issued` and absent for `Received` (see IssueData) |
 | created_at | `DateTime<Utc>` | set in `new` |

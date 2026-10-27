@@ -319,6 +319,28 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_entry_cost_takes_up_to_one_hundred_billion_reais(pool: PgPool) {
+        let api = api(&pool).await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        let cap: i64 = 10_000_000_000_000;
+        let entry = |cost: i64| json!({ "kind": "entry", "lines": [{ "product_id": diesel["id"], "quantity": 1_000, "cost": cost }] });
+
+        let (status, above) = api
+            .owner(Method::POST, "/movements", Some(entry(cap + 1)))
+            .await;
+        let entered = api.created("/movements", entry(cap)).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            above["error"],
+            json!({ "code": "invalid", "message": "Informe um valor de até R$ 100.000.000.000,00.", "field": "lines.0.cost" })
+        );
+        assert_eq!(entered["lines"][0]["cost"], cap);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_main_flow_keeps_the_balance_the_average_cost_and_the_harvest_costs(pool: PgPool) {
         let api = api(&pool).await;
         let diesel = api

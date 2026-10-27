@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 
 use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
@@ -36,6 +37,7 @@ impl RegisterAccountUseCase {
         request: RegisterAccountRequest,
     ) -> Result<RegisterAccountResponse, UseCaseError> {
         actor.require("account:create")?;
+        capped_money("opening_balance", request.opening_balance)?;
 
         let account = Account::new(
             actor.company_id(),

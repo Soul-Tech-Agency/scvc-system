@@ -46,7 +46,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 ## Numbers, quantities, and money
 
-- Money is an integer number of cents (`i64`, `BIGINT`). The API receives and returns cents.
+- Money is an integer number of cents (`i64`, `BIGINT`). The API receives and returns cents. A choice's or a purchase's `amount` is capped at R$ 100 bilhões (see Money in `backend/docs/http.md`); a quote's unit prices keep their own smaller bound.
 - A request's quantity is a decimal greater than 0 with up to 3 places and below 1 trillion (`rust_decimal`, `NUMERIC(15,3)`), sent and answered as a decimal string (`"2.5"`), as a freight's `measure` in `finance`; a quote's prices have a technical upper bound (see `docs/requests-and-quotes.md`).
 - A quote's total is `quantity × (product_unit_price + service_unit_price)`, rounded half up to the cent; it is computed, never stored. A total that doesn't fit in `i64` cents or rounds to 0 is refused (422).
 - Item, names, notes, and reasons are trimmed, and are `invalid` when a required one is empty, when they hold a control character, or above 200 characters (the same technical guard as `finance`).

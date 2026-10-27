@@ -44,7 +44,7 @@ Every `list` is paginated.
 Decided by the user (2026-10-26), for every module:
 
 - Money is an integer number of cents (`i64`, stored as `BIGINT`), never floating point; the API receives and returns cents. Prices (per saca, per unit, per km) are money too.
-- **Cap:** every money field a request carries, in any module, is at most R$ 100.000.000.000,00 (100 bilhões, `10^13` cents) in absolute value (`-10^13` where a negative value is allowed). Above it the field answers 422 `invalid` on that field, "Informe um valor de até R$ 100.000.000.000,00.", and nothing is saved. A module's own smaller limit (e.g. a quote's unit price, `crates/procurement/docs/requests-and-quotes.md`) still holds and keeps its own message.
+- **Cap:** every money field a request carries, in any module, is at most R$ 100.000.000.000,00 (100 bilhões, `10^13` cents) in absolute value (`-10^13` where a negative value is allowed), checked by `shared_kernel::value_objects::capped_money`. Above it the field answers 422 `invalid` on that field, "Informe um valor de até R$ 100.000.000.000,00.", and nothing is saved. A module's own smaller limit (e.g. a quote's unit price, `crates/procurement/docs/requests-and-quotes.md`) still holds and keeps its own message.
 - The cap is for typed input only. Figures the system computes from inputs (a quantity times a price, a contract's margin, totals) are never refused for it: they follow their module's rules for a result too large (`null`, or capped at the largest `BIGINT`).
 - Sums over many records (list totals, reports, balances) are computed as `NUMERIC` or `i128`, so they never overflow into a 500.
 

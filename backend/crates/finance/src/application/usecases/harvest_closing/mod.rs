@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -36,6 +37,11 @@ fn check_products(inputs: &[ClosingInput]) -> Result<(), DomainError> {
             field: "products",
             message: format!("Informe no máximo {MAX_PRODUCTS} produtos."),
         });
+    }
+    for (index, input) in inputs.iter().enumerate() {
+        if let Some(price) = input.surplus_price_per_sack {
+            capped_money(product_field(Some(index), PRICE), price)?;
+        }
     }
     let mut seen = HashSet::new();
     match inputs

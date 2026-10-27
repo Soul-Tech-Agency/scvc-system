@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+use shared_kernel::value_objects::{MovementKind, TransferPurpose, capped_money};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -167,6 +167,9 @@ impl RegisterMovementUseCase {
                     field(index, Field::Quantity),
                     "A quantidade deve ser maior que zero.",
                 ));
+            }
+            if let Some(cost) = line.cost {
+                capped_money(field(index, Field::Cost), cost)?;
             }
         }
         let origin = &request.lines[0];

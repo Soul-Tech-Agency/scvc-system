@@ -1,6 +1,7 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -49,6 +50,7 @@ impl RegisterFixationUseCase {
         request: RegisterFixationRequest,
     ) -> Result<RegisterFixationResponse, UseCaseError> {
         actor.require("fixation:create")?;
+        capped_money("price_per_sack", request.price_per_sack)?;
 
         let contract = self
             .repositories

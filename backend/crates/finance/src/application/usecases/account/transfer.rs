@@ -1,6 +1,7 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -46,6 +47,7 @@ impl TransferBetweenAccountsUseCase {
         request: TransferBetweenAccountsRequest,
     ) -> Result<TransferBetweenAccountsResponse, UseCaseError> {
         actor.require("transaction:create")?;
+        capped_money("amount", request.amount)?;
 
         let from = self
             .repositories

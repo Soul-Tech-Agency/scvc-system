@@ -422,6 +422,34 @@ async fn accounts_transactions_and_transfers_keep_the_balance(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn money_inputs_take_up_to_one_hundred_billion_reais(pool: PgPool) {
+    let api = api(&pool).await;
+    let cap: i64 = 10_000_000_000_000;
+    let account = |opening_balance: i64| json!({ "name": "Caixa", "kind": "cash", "opening_balance": opening_balance, "opening_on": "2026-01-01" });
+
+    let (status, body) = api
+        .owner(Method::POST, "/accounts", Some(account(cap + 1)))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body["error"],
+        json!({ "code": "invalid", "message": "Informe um valor de até R$ 100.000.000.000,00.", "field": "opening_balance" })
+    );
+    let cash = api.created("/accounts", account(cap)).await;
+    assert_eq!(cash["opening_balance"], cap);
+
+    let energy = api.category("Energia").await;
+    let transaction = |amount: i64| json!({ "account_id": cash["id"], "direction": "out", "amount": amount, "occurred_on": "2026-03-10", "description": "Luz", "category_id": energy });
+    let (status, body) = api
+        .owner(Method::POST, "/transactions", Some(transaction(cap + 1)))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "amount");
+    let light = api.created("/transactions", transaction(cap)).await;
+    assert_eq!(light["amount"], cap);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_title_is_settled_listed_with_totals_and_its_estorno_reopens_it(pool: PgPool) {
     let api = api(&pool).await;
     let cash = api
@@ -3152,13 +3180,18 @@ async fn a_contract_patch_changes_only_what_it_names_and_null_clears_the_optiona
 async fn extreme_amounts_are_answered_never_with_a_server_error(pool: PgPool) {
     let api = api(&pool).await;
     let energy = api.category("Energia").await;
-    let largest = i64::MAX;
     let cash = api
         .created(
             "/accounts",
-            json!({ "name": "Caixa", "kind": "cash", "opening_balance": largest, "opening_on": "2026-01-01" }),
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
         )
         .await;
+    sqlx::query("UPDATE finance.accounts SET opening_balance = $1 WHERE id = $2")
+        .bind(i64::MAX)
+        .bind(Uuid::parse_str(cash["id"].as_str().unwrap()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
     let (status, body) = api
         .owner(
             Method::POST,
@@ -5336,4 +5369,111 @@ async fn the_estorno_of_an_offset_answers_its_offset_and_of_a_payment_answers_no
     assert_eq!(removed["data"]["kind"], "payment");
     assert_eq!(removed["data"]["offset"], Value::Null);
     assert_eq!(removed["data"]["account_id"], cash["id"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_other_typed_money_field_refuses_one_cent_above_the_cap_on_its_field(pool: PgPool) {
+    let api = api(&pool).await;
+    let cap: i64 = 10_000_000_000_000;
+    let message = "Informe um valor de até R$ 100.000.000.000,00.";
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let bank = api
+        .created(
+            "/accounts",
+            json!({ "name": "Reserva", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let energy = api.category("Energia").await;
+    let title = |amount: i64| {
+        json!({
+            "kind": "payable", "partner_id": api.supplier, "description": "Energia", "category_id": energy,
+            "installments": [{ "due_on": "2999-05-10", "amount": amount }]
+        })
+    };
+
+    let refused = [
+        (
+            Method::POST,
+            "/board-prices".to_string(),
+            json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": cap + 1 }),
+            "price_per_sack",
+        ),
+        (
+            Method::PATCH,
+            "/finance/settings".to_string(),
+            json!({ "drying_cleaning_fee_per_sack": cap + 1 }),
+            "drying_cleaning_fee_per_sack",
+        ),
+        (
+            Method::PATCH,
+            "/finance/settings".to_string(),
+            json!({ "withdrawal_markup_per_sack": -cap - 1 }),
+            "withdrawal_markup_per_sack",
+        ),
+        (
+            Method::POST,
+            format!("/accounts/{}/transfer", id(&cash)),
+            json!({ "to_account_id": bank["id"], "amount": cap + 1, "occurred_on": "2026-03-11", "description": "Depósito" }),
+            "amount",
+        ),
+        (
+            Method::POST,
+            "/titles".to_string(),
+            title(cap + 1),
+            "installments",
+        ),
+        (
+            Method::POST,
+            "/freights".to_string(),
+            json!({ "ticket_id": api.ticket, "terms": "fob", "informed_value": cap + 1 }),
+            "informed_value",
+        ),
+        (
+            Method::POST,
+            "/freights".to_string(),
+            json!({
+                "ticket_id": api.ticket, "terms": "cif",
+                "payment": { "method": "per_ton", "rate": cap + 1, "due_on": "2026-04-10" }
+            }),
+            "payment.rate",
+        ),
+    ];
+    for (method, uri, body, field) in refused {
+        let (status, answer) = api.owner(method, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {answer}");
+        assert_eq!(
+            answer["error"],
+            json!({ "code": "invalid", "message": message, "field": field }),
+            "{uri}"
+        );
+    }
+
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": cap }),
+    )
+    .await;
+    let settings = api
+        .ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "drying_cleaning_fee_per_sack": cap, "withdrawal_markup_per_sack": cap })),
+        )
+        .await;
+    assert_eq!(settings["data"]["drying_cleaning_fee_per_sack"], cap);
+    assert_eq!(settings["data"]["withdrawal_markup_per_sack"], cap);
+    let titled = api.created("/titles", title(cap)).await;
+    assert_eq!(titled["installments"][0]["amount"], cap);
+    let freight = api
+        .created(
+            "/freights",
+            json!({ "ticket_id": api.ticket, "terms": "fob", "informed_value": cap }),
+        )
+        .await;
+    assert_eq!(freight["informed_value"], cap);
 }

@@ -1,5 +1,6 @@
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -11,7 +12,7 @@ use crate::application::usecases::brokerage::{
 use crate::application::usecases::commercial::{
     check_net_total, price_purchase, purchase_title, title_of,
 };
-use crate::application::usecases::title::{InstallmentInput, drafts};
+use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
     added, changed, choose_taxes, month_changes, months_json, name_paths, payees,
 };
@@ -90,6 +91,12 @@ impl UpdatePurchaseUseCase {
         request: UpdatePurchaseRequest,
     ) -> Result<UpdatePurchaseResponse, UseCaseError> {
         actor.require("purchase:update")?;
+        request
+            .spot_price
+            .and_then(|spot| spot.premium)
+            .map(|premium| capped_money("premium", premium))
+            .transpose()?;
+        capped_installments(request.installments.as_deref().unwrap_or_default())?;
 
         let stored = self
             .repositories

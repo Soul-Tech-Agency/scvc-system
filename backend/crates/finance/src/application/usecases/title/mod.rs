@@ -7,7 +7,8 @@ pub mod update;
 
 use chrono::NaiveDate;
 use serde_json::json;
-use shared_kernel::{RepositoryError, UseCaseError};
+use shared_kernel::value_objects::capped_money;
+use shared_kernel::{DomainError, RepositoryError, UseCaseError};
 
 use crate::application::usecases::LabelIds;
 use crate::enterprise::entities::settlement::Settlement;
@@ -30,6 +31,12 @@ impl InstallmentInput {
 
 pub fn drafts(installments: &[InstallmentInput]) -> Vec<InstallmentDraft> {
     installments.iter().map(InstallmentInput::draft).collect()
+}
+
+pub fn capped_installments(installments: &[InstallmentInput]) -> Result<(), DomainError> {
+    installments
+        .iter()
+        .try_for_each(|installment| capped_money("installments", installment.amount).map(drop))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

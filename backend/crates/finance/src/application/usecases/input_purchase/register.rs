@@ -3,6 +3,7 @@ use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, EventEnvelope, InputPurchaseItem as EventItem, InputPurchaseRegistered,
 };
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -10,7 +11,7 @@ use super::{input_purchase_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 pub use crate::application::usecases::commercial::PaidFromInput;
 use crate::application::usecases::commercial::{GeneratedTitle, generated, settle_paid};
-use crate::application::usecases::title::{InstallmentInput, drafts};
+use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_partner, rule,
 };
@@ -76,6 +77,10 @@ impl RegisterInputPurchaseUseCase {
         request: RegisterInputPurchaseRequest,
     ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
         actor.require("input_purchase:create")?;
+        for item in &request.items {
+            capped_money("items", item.cost)?;
+        }
+        capped_installments(request.installments.as_deref().unwrap_or_default())?;
 
         let items = request
             .items

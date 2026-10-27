@@ -452,6 +452,28 @@ async fn a_purchase_without_quotes_takes_the_store_and_value(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_amount_takes_up_to_one_hundred_billion_reais(pool: PgPool) {
+    let api = api(&pool).await;
+    let request = api.register("Trator").await;
+    let buy = format!("/purchase-requests/{}/buy", request["id"].as_str().unwrap());
+    let cap: i64 = 10_000_000_000_000;
+    let body = |amount: i64| json!({ "store_name": "Concessionária", "amount": amount, "bought_by": "Marquinho" });
+
+    let (status, above) = api
+        .owner_call(Method::POST, &buy, Some(body(cap + 1)))
+        .await;
+    let bought = api.ok(Method::POST, &buy, Some(body(cap))).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&above), ("invalid", Some("amount")));
+    assert_eq!(
+        above["error"]["message"],
+        "Informe um valor de até R$ 100.000.000.000,00."
+    );
+    assert_eq!(bought["choice"]["amount"], cap);
+}
+
+#[sqlx::test(migrations = false)]
 async fn with_quotes_a_store_not_quoted_is_refused(pool: PgPool) {
     let api = api(&pool).await;
     let (id, _) = api.quoted().await;

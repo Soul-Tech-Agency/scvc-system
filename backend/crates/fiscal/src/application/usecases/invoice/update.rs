@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -46,6 +47,11 @@ impl UpdateInvoiceUseCase {
         request: UpdateInvoiceRequest,
     ) -> Result<UpdateInvoiceResponse, UseCaseError> {
         actor.require("invoice:update")?;
+        request
+            .fields
+            .total
+            .map(|total| capped_money("total", total))
+            .transpose()?;
 
         let mut invoice = self
             .invoice_repository
