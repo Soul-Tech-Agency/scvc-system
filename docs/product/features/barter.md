@@ -22,6 +22,7 @@ A farm often gets its inputs (fertilizer, seed, agrochemicals) before planting f
 | Changing the barter part (ADR 0003 Q-1 a) | only before the contract's first delivery, like its price | user, 2026-10-27 |
 | Barter above the contract (ADR 0003 Q-2 a) | refused: "A troca passa da quantidade do contrato." | user, 2026-10-27 |
 | The offset's date (ADR 0003 Q-3 a) | the sale's date | user, 2026-10-27 |
+| The contracts list (design Q-A a) | no "Troca" mark on the contracts list in slice 1 | Maestro (provisional), 2026-10-27 |
 
 ## How it works
 
