@@ -1,0 +1,188 @@
+# SCVC production stack for EasyPanel (Compose service, Git source).
+# Every ${VAR:?} is required and has no default: set it in the service's Environment tab.
+# Nothing is published on the host: EasyPanel's proxy reaches web (3000), api (8080) and mcp (8081) by domain.
+name: scvc
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  postgres:
+    <<: *restart
+    container_name: scvc-postgres
+    image: postgres:16-bookworm
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: scvc
+      POSTGRES_DB: scvc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (openssl rand -hex 24)}
+      TZ: America/Sao_Paulo
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-512MB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scvc -d scvc"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    stop_grace_period: 60s
+
+  api:
+    <<: [*restart, *hardening]
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      target: api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+        required: false
+    environment:
+      DATABASE_URL: postgres://scvc:${POSTGRES_PASSWORD}@postgres:5432/scvc
+      DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-20}
+      BIND_ADDRESS: 0.0.0.0:8080
+      APP_ENV: production
+      APP_NAME: ${APP_NAME:-SCVC Sistemas}
+      ALLOWED_ORIGINS: ${WEB_PUBLIC_URL:?set WEB_PUBLIC_URL (https://app.<domain>)}
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-x-forwarded-for}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+      CLOUDFLARE_IP_RANGES: ${CLOUDFLARE_IP_RANGES:-}
+      RUST_LOG: ${RUST_LOG:-info}
+      AUTH_CODE_SECRET: ${AUTH_CODE_SECRET:?set AUTH_CODE_SECRET (openssl rand -base64 48)}
+      CERTIFICATE_KEY: ${CERTIFICATE_KEY:?set CERTIFICATE_KEY (openssl rand -base64 32)}
+      SMTP_HOST: ${SMTP_HOST:-smtp.resend.com}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USERNAME: ${SMTP_USERNAME:-resend}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?set SMTP_PASSWORD (the Resend API key)}
+      SMTP_FROM: ${SMTP_FROM:?set SMTP_FROM (an address on a domain verified in Resend)}
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:?set EVOLUTION_API_URL (https://)}
+      EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:?set EVOLUTION_INSTANCE}
+      EVOLUTION_INSTANCE_TOKEN: ${EVOLUTION_INSTANCE_TOKEN:?set EVOLUTION_INSTANCE_TOKEN}
+      S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT (https://)}
+      S3_REGION: ${S3_REGION:?set S3_REGION}
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+      S3_SERVER_SIDE_ENCRYPTION: ${S3_SERVER_SIDE_ENCRYPTION:-false}
+      ASSISTANT_ISSUER_URL: ${API_PUBLIC_URL:?set API_PUBLIC_URL (https://api.<domain>)}
+      APP_URL: ${WEB_PUBLIC_URL}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:?set MCP_PUBLIC_URL (https://mcp.<domain>/mcp)}
+      MCP_INTROSPECTION_SECRET: ${MCP_INTROSPECTION_SECRET:?set MCP_INTROSPECTION_SECRET (openssl rand -base64 48)}
+      ASSISTANT_REDIRECT_URIS: ${ASSISTANT_REDIRECT_URIS:-}
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    stop_grace_period: 45s
+
+  mcp:
+    <<: [*restart, *hardening]
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      target: mcp
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      BIND_ADDRESS: 0.0.0.0:8081
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL}
+      API_INTERNAL_URL: http://api:8080
+      API_PUBLIC_URL: ${API_PUBLIC_URL}
+      MCP_INTROSPECTION_SECRET: ${MCP_INTROSPECTION_SECRET}
+      RUST_LOG: ${RUST_LOG:-info}
+    expose:
+      - "8081"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/.well-known/oauth-protected-resource"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    stop_grace_period: 15s
+
+  web:
+    <<: [*restart, *hardening]
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${API_PUBLIC_URL}
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    stop_grace_period: 15s
+
+  rustfs:
+    <<: [*restart, *hardening]
+    profiles: ["rustfs"]
+    container_name: scvc-rustfs
+    image: rustfs/rustfs:1.0.1
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY (openssl rand -hex 16)}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY (openssl rand -hex 32)}
+      RUSTFS_OBS_LOGGER_LEVEL: info
+    volumes:
+      - rustfsdata:/data
+    expose:
+      - "9000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    stop_grace_period: 30s
+
+  rustfs-setup:
+    profiles: ["rustfs"]
+    image: rclone/rclone:1.75.2
+    restart: "no"
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      RCLONE_CONFIG_LOCAL_TYPE: s3
+      RCLONE_CONFIG_LOCAL_PROVIDER: Other
+      RCLONE_CONFIG_LOCAL_ENDPOINT: http://rustfs:9000
+      RCLONE_CONFIG_LOCAL_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY (openssl rand -hex 16)}
+      RCLONE_CONFIG_LOCAL_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY (openssl rand -hex 32)}
+    command: ["mkdir", "local:${S3_BUCKET}"]
+
+volumes:
+  pgdata:
+  rustfsdata:
