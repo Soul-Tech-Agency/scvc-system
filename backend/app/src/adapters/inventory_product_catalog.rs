@@ -117,10 +117,71 @@ impl procurement::ProductCatalog for InventoryProductCatalog {
     }
 }
 
+#[async_trait]
+impl farming::ProductCatalog for InventoryProductCatalog {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<farming::CatalogProduct>, UseCaseError> {
+        Ok(inventory::find_products(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|product| farming::CatalogProduct {
+                id: product.id,
+                name: product.name,
+                category: product.category,
+                subcategory: product.subcategory,
+                unit: product.unit,
+            })
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::adapters::testing::product_of;
+
+    #[sqlx::test]
+    async fn farming_gets_only_the_companys_products(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let disperse = product_of(
+            &pool,
+            company_id,
+            "Diesel S10",
+            "fuel",
+            Some("diesel_s10"),
+            "liter",
+        )
+        .await;
+        let elsewhere = product_of(
+            &pool,
+            Uuid::now_v7(),
+            "Diesel S10",
+            "fuel",
+            Some("diesel_s10"),
+            "liter",
+        )
+        .await;
+        let catalog = InventoryProductCatalog::new(pool);
+
+        let products = farming::ProductCatalog::find(&catalog, company_id, &[disperse, elsewhere])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            products,
+            [farming::CatalogProduct {
+                id: disperse,
+                name: "Diesel S10".to_string(),
+                category: "fuel".to_string(),
+                subcategory: Some("diesel_s10".to_string()),
+                unit: "liter".to_string(),
+            }]
+        );
+    }
 
     #[sqlx::test]
     async fn weighing_gets_the_products_with_whether_they_are_measured_in_kilograms(pool: PgPool) {

@@ -21,8 +21,11 @@ drying_shift_get                          open
 drying_shift_list                         open
 drying_silo_get                           open
 drying_silo_list                          open
+farming_application_get                   open
+farming_application_list                  open
 farming_field_get                         open
 farming_field_list                        open
+farming_planting_costs                    open
 farming_planting_get                      open
 farming_planting_list                     open
 farming_property_get                      open

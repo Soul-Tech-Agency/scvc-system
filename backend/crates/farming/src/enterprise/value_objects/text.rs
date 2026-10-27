@@ -30,6 +30,13 @@ pub const CULTIVAR: TextRules = TextRules {
     too_long: "A cultivar deve ter no máximo 200 caracteres.",
 };
 
+pub const NOTES: TextRules = TextRules {
+    field: "notes",
+    missing: "Informe a observação.",
+    invalid: "A observação tem caracteres inválidos.",
+    too_long: "A observação deve ter no máximo 200 caracteres.",
+};
+
 pub const SEARCH: TextRules = TextRules {
     field: "search",
     missing: "Informe o que buscar.",

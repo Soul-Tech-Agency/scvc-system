@@ -11,6 +11,7 @@ shared_kernel = { workspace = true, features = ["export", "http", "postgres"] }
 async-trait.workspace = true
 axum.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true

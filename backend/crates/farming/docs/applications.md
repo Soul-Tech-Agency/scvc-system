@@ -106,4 +106,4 @@ A cancellation `inventory` refused (`FieldApplicationReversalRejected`) puts the
 | Table | Description |
 |---|---|
 | `farming.applications` | applications; with `version`; `CHECK` constraints tying `stock_rejection` to `rejected`/`posted` and the dates (`ended_on >= started_on`); indexes on `(company_id, started_on)` and `planting_id` |
-| `farming.application_items` | the items; primary key `(application_id, product_id)`; `CHECK (dose_per_area > 0)`, `CHECK (quantity > 0)`; `movement_id` and `cost` set together; index on `product_id` |
+| `farming.application_items` | the items, in the order typed (`position`); primary key `(application_id, product_id)`; `CHECK (dose_per_area > 0)`, `CHECK (quantity > 0)`; `movement_id` and `cost` set together; index on `product_id` |

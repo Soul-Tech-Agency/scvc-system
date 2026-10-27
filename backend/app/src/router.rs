@@ -252,7 +252,15 @@ fn api_routes(
             drying::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            farming::router(pool.clone(), harvests, Arc::new(FinancePlantingExpenses)),
+            farming::router(
+                pool.clone(),
+                farming::Ports {
+                    harvests,
+                    finance: Arc::new(FinancePlantingExpenses),
+                    products: Arc::new(InventoryProductCatalog::new(pool.clone())),
+                    stock: Arc::new(InventoryStockDirectory::new(pool.clone())),
+                },
+            ),
             farming::COMPANY_KINDS,
         ))
         .merge(data_export::router(

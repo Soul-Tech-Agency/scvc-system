@@ -242,6 +242,31 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
 ) {
     migrate(&pool).await;
     let s = seed(&pool).await;
+    let (application, product, movement) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO farming.applications
+           (id, company_id, planting_id, started_on, applied_area_m2, area_per_pump_m2,
+            operation, notes, stock_status, created_at)
+         VALUES ($1, $2, $3, '2025-11-10', 1210000, 242000, 'spraying', 'Vento fraco', 'posted', now())",
+    )
+    .bind(application)
+    .bind(s.company_id)
+    .bind(s.planting.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO farming.application_items
+           (application_id, product_id, position, dose_per_area, dose_area_unit, quantity,
+            movement_id, cost)
+         VALUES ($1, $2, 0, 100, 'alqueire_paulista', 10000, $3, 50000)",
+    )
+    .bind(application)
+    .bind(product)
+    .bind(movement)
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let files = export_company(&pool, s.company_id).await.unwrap();
     let none = export_company(&pool, Uuid::now_v7()).await.unwrap();
@@ -252,7 +277,9 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
         [
             "lavoura/propriedades.csv",
             "lavoura/talhoes.csv",
-            "lavoura/plantios.csv"
+            "lavoura/plantios.csv",
+            "lavoura/aplicacoes.csv",
+            "lavoura/itens_das_aplicacoes.csv"
         ]
     );
     let text = |index: usize| String::from_utf8_lossy(files[index].bytes()).to_string();
@@ -269,6 +296,13 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
         s.planting.id(),
         s.field.id(),
         s.planting.harvest_id()
+    )));
+    assert!(text(3).contains(&format!(
+        "{application};{};10/11/2025;;121,0000;24,2000;Pulverização;Vento fraco;Lançada no estoque;;",
+        s.planting.id()
+    )));
+    assert!(text(4).contains(&format!(
+        "{application};{product};100;alq. paulista;10000;{movement};500,00"
     )));
     assert!(none.is_empty());
 }

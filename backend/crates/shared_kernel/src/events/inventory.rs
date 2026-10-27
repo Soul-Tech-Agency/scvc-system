@@ -93,6 +93,41 @@ pub struct HarvestSurplusRejected {
     pub code: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldApplicationItemCost {
+    pub product_id: Uuid,
+    pub movement_id: Uuid,
+    pub cost: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldApplicationStockPosted {
+    pub application_id: Uuid,
+    pub company_id: Uuid,
+    pub items: Vec<FieldApplicationItemCost>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldApplicationStockRejected {
+    pub application_id: Uuid,
+    pub company_id: Uuid,
+    pub code: String,
+    pub product_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldApplicationStockReversed {
+    pub application_id: Uuid,
+    pub company_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldApplicationReversalRejected {
+    pub application_id: Uuid,
+    pub company_id: Uuid,
+    pub code: String,
+}
+
 impl_event!(
     ProductPurged,
     TicketStockPosted,
@@ -103,6 +138,10 @@ impl_event!(
     PurchaseRejected,
     HarvestSurplusRecorded,
     HarvestSurplusRejected,
+    FieldApplicationStockPosted,
+    FieldApplicationStockRejected,
+    FieldApplicationStockReversed,
+    FieldApplicationReversalRejected,
 );
 
 #[cfg(test)]
@@ -188,6 +227,30 @@ mod tests {
             closing_id: id(),
             company_id,
             code: "product_not_found".to_string(),
+        });
+        assert_round_trip(FieldApplicationStockPosted {
+            application_id: id(),
+            company_id,
+            items: vec![FieldApplicationItemCost {
+                product_id: id(),
+                movement_id: id(),
+                cost: 50_000,
+            }],
+        });
+        assert_round_trip(FieldApplicationStockRejected {
+            application_id: id(),
+            company_id,
+            code: "insufficient_stock".to_string(),
+            product_id: Some(id()),
+        });
+        assert_round_trip(FieldApplicationStockReversed {
+            application_id: id(),
+            company_id,
+        });
+        assert_round_trip(FieldApplicationReversalRejected {
+            application_id: id(),
+            company_id,
+            code: "movement_not_found".to_string(),
         });
     }
 }

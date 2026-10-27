@@ -1,3 +1,7 @@
+mod application;
+#[cfg(test)]
+mod application_tests;
+mod costs;
 mod field;
 mod planting;
 mod property;
@@ -15,8 +19,16 @@ use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::repositories::traits::field_repository::FieldRepository;
 use crate::application::repositories::traits::property_repository::PropertyRepository;
+use crate::application::usecases::application::ApplicationDeps;
+use crate::application::usecases::application::cancel::CancelApplicationUseCase;
+use crate::application::usecases::application::get::GetApplicationUseCase;
+use crate::application::usecases::application::list::ListApplicationsUseCase;
+use crate::application::usecases::application::register::RegisterApplicationUseCase;
+use crate::application::usecases::application::resend::ResendApplicationUseCase;
 use crate::application::usecases::field::get::GetFieldUseCase;
 use crate::application::usecases::field::list::ListFieldsUseCase;
 use crate::application::usecases::field::purge::PurgeFieldUseCase;
@@ -30,12 +42,14 @@ use crate::application::usecases::planting::purge::PurgePlantingUseCase;
 use crate::application::usecases::planting::register::RegisterPlantingUseCase;
 use crate::application::usecases::planting::remove::RemovePlantingUseCase;
 use crate::application::usecases::planting::update::UpdatePlantingUseCase;
+use crate::application::usecases::planting_costs::PlantingCostsUseCase;
 use crate::application::usecases::property::get::GetPropertyUseCase;
 use crate::application::usecases::property::list::ListPropertiesUseCase;
 use crate::application::usecases::property::purge::PurgePropertyUseCase;
 use crate::application::usecases::property::register::RegisterPropertyUseCase;
 use crate::application::usecases::property::remove::RemovePropertyUseCase;
 use crate::application::usecases::property::update::UpdatePropertyUseCase;
+use crate::infra::database::application_repository::PgApplicationRepository;
 use crate::infra::database::field_repository::PgFieldRepository;
 use crate::infra::database::planting_repository::PgPlantingRepository;
 use crate::infra::database::property_repository::PgPropertyRepository;
@@ -67,23 +81,44 @@ struct UseCases {
     update_planting: UpdatePlantingUseCase,
     remove_planting: RemovePlantingUseCase,
     purge_planting: PurgePlantingUseCase,
+    planting_costs: PlantingCostsUseCase,
+    register_application: RegisterApplicationUseCase,
+    list_applications: ListApplicationsUseCase,
+    get_application: GetApplicationUseCase,
+    resend_application: ResendApplicationUseCase,
+    cancel_application: CancelApplicationUseCase,
 }
 
 type FarmingState = axum::extract::State<Arc<UseCases>>;
 
-pub fn router(
-    pool: PgPool,
-    harvests: Arc<dyn HarvestCatalog>,
-    finance: Arc<dyn FinanceDirectory>,
-) -> Router {
+pub struct Ports {
+    pub harvests: Arc<dyn HarvestCatalog>,
+    pub finance: Arc<dyn FinanceDirectory>,
+    pub products: Arc<dyn ProductCatalog>,
+    pub stock: Arc<dyn StockDirectory>,
+}
+
+pub fn router(pool: PgPool, ports: Ports) -> Router {
     let properties: Arc<dyn PropertyRepository> = Arc::new(PgPropertyRepository::new(pool.clone()));
     let fields: Arc<dyn FieldRepository> = Arc::new(PgFieldRepository::new(pool.clone()));
+    let plantings = Arc::new(PgPlantingRepository::new(pool.clone()));
+    let applications = Arc::new(PgApplicationRepository::new(pool));
     let deps = PlantingDeps {
         properties: properties.clone(),
         fields: fields.clone(),
-        plantings: Arc::new(PgPlantingRepository::new(pool)),
-        harvests,
-        finance,
+        plantings: plantings.clone(),
+        applications: applications.clone(),
+        harvests: ports.harvests.clone(),
+        finance: ports.finance.clone(),
+    };
+    let application_deps = ApplicationDeps {
+        properties: properties.clone(),
+        fields: fields.clone(),
+        plantings,
+        applications,
+        harvests: ports.harvests,
+        products: ports.products,
+        stock: ports.stock,
     };
 
     let usecases = UseCases {
@@ -105,6 +140,12 @@ pub fn router(
         update_planting: UpdatePlantingUseCase::new(deps.clone()),
         remove_planting: RemovePlantingUseCase::new(deps.clone()),
         purge_planting: PurgePlantingUseCase::new(deps),
+        planting_costs: PlantingCostsUseCase::new(application_deps.clone(), ports.finance),
+        register_application: RegisterApplicationUseCase::new(application_deps.clone()),
+        list_applications: ListApplicationsUseCase::new(application_deps.clone()),
+        get_application: GetApplicationUseCase::new(application_deps.clone()),
+        resend_application: ResendApplicationUseCase::new(application_deps.clone()),
+        cancel_application: CancelApplicationUseCase::new(application_deps),
     };
 
     Router::new()
@@ -130,6 +171,14 @@ pub fn router(
                 .delete(planting::remove),
         )
         .route("/plantings/{id}/purge", post(planting::purge))
+        .route("/plantings/{id}/costs", get(costs::planting_costs))
+        .route(
+            "/field-applications",
+            post(application::register).get(application::list),
+        )
+        .route("/field-applications/{id}", get(application::get))
+        .route("/field-applications/{id}/resend", post(application::resend))
+        .route("/field-applications/{id}/cancel", post(application::cancel))
         .with_state(Arc::new(usecases))
 }
 
@@ -154,6 +203,12 @@ pub fn router(
         planting::update,
         planting::remove,
         planting::purge,
+        costs::planting_costs,
+        application::register,
+        application::list,
+        application::get,
+        application::resend,
+        application::cancel,
     ),
     components(schemas(
         property::RegisterPropertyBody,
@@ -171,9 +226,21 @@ pub fn router(
         planting::PlantingData,
         planting::PlantingBody,
         planting::PlantingListBody,
+        costs::PlantingExpenseData,
+        costs::PlantingCostsData,
+        costs::PlantingCostsBody,
+        application::AreaUnitData,
+        application::FieldOperationData,
+        application::StockStatusData,
+        application::ApplicationItemBody,
+        application::RegisterApplicationBody,
+        application::ApplicationItemData,
+        application::ApplicationData,
+        application::ApplicationBody,
+        application::ApplicationListBody,
     )),
     modifiers(&ActiveCompanyHeader),
-    tags((name = "farming", description = "A farm's propriedades, talhões, and plantios"))
+    tags((name = "farming", description = "A farm's propriedades, talhões, plantios, applications, and costs"))
 )]
 pub struct ApiDoc;
 

@@ -75,6 +75,7 @@ pub fn origin(origin: OriginKind) -> &'static str {
         OriginKind::Purchase => "Compra",
         OriginKind::InputPurchase => "Compra de insumo",
         OriginKind::HarvestClosing => "Fechamento de safra",
+        OriginKind::FieldApplication => "Aplicação na lavoura",
         OriginKind::Reversal => "Estorno",
     }
 }
@@ -475,6 +476,7 @@ mod tests {
                 "Compra",
                 "Compra de insumo",
                 "Fechamento de safra",
+                "Aplicação na lavoura",
                 "Estorno"
             ]
         );

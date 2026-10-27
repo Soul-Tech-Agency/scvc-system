@@ -493,6 +493,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_field_application_exit_is_undone_only_through_its_application() {
+        let company_id = Uuid::now_v7();
+        let product = diesel(company_id);
+        let exit = Movement::new(MovementDraft {
+            kind: MovementKind::Exit,
+            origin: MovementOrigin::FieldApplication(Uuid::now_v7()),
+            used_in_harvest_id: Some(Uuid::now_v7()),
+            lines: vec![MovementLine::new(
+                company_id,
+                product.id(),
+                None,
+                None,
+                -10,
+                LineCost::Known(-5),
+            )],
+            ..draft_of(&entry(&product, None, None, 10, 0))
+        })
+        .unwrap();
+        let movements = Arc::new(FakeMovementRepository::default().with_movement(exit.clone()));
+
+        let result = usecase(movements.clone(), vec![product])
+            .handle(
+                &member(company_id, &["movement:create"]),
+                ReverseMovementRequest { id: exit.id() },
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "movement_not_reversible",
+                ..
+            }))
+        ));
+        assert!(movements.events().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_movement_of_another_company_is_not_found() {
         let product = soybean(Uuid::now_v7());
         let sale = sale(&product, Uuid::now_v7(), 10);

@@ -11671,6 +11671,647 @@
         ]
       }
     },
+    "/field-applications": {
+      "get": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_application_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "planting_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "field_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "harvest_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "property_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stock_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "requested",
+                "posted",
+                "rejected",
+                "reversal_requested",
+                "canceled"
+              ]
+            }
+          },
+          {
+            "name": "started_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2025-11-01"
+          },
+          {
+            "name": "started_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2025-11-30"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's applications, canceled ones included, by `started_on` (newest first)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_application:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page or period (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_application_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterApplicationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The application, `Requested`: its products are asked of the farm's own stock",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_application:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such plantio (or it was removed) or product in the company, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The plantio changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/field-applications/{id}": {
+      "get": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_application_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The application's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The application; a product, safra, or talhão no longer found has its names `null`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_application:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application in the company, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/field-applications/{id}/cancel": {
+      "post": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_application_cancel",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The application's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The application: `ReversalRequested` when its products had left the stock, `Canceled` when the stock had refused it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_application:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application in the company, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Still waiting for the stock (`application_awaiting_stock`), or already canceled (`application_canceled`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/field-applications/{id}/resend": {
+      "post": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_application_resend",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The application's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The application, `Requested` again with the same items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_application:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such application in the company, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not `Rejected` (`application_not_resendable`), or the farm's own stock doesn't hold an item's quantity (`insufficient_stock`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/fields": {
       "get": {
         "tags": [
@@ -23655,6 +24296,102 @@
           },
           "422": {
             "description": "Invalid data (`invalid`, with `field`: a planted area above the talhão's)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/plantings/{id}/costs": {
+      "get": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_planting_costs",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The plantio's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plantio's cost in its safra: its `Posted` applications (newest first, with dates, operation, products, doses, quantities, and costs), its `finance` expenses (by date), the totals, and the cost per ha, per alqueire paulista, and per alqueire mineiro in cents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlantingCostsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_cost:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such plantio in the company, it was removed, or the company is not a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -38886,6 +39623,308 @@
           "disregard"
         ]
       },
+      "ApplicationBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ApplicationData"
+          }
+        }
+      },
+      "ApplicationData": {
+        "type": "object",
+        "required": [
+          "id",
+          "planting_id",
+          "field_id",
+          "field_name",
+          "property_name",
+          "harvest_id",
+          "harvest_name",
+          "started_on",
+          "ended_on",
+          "applied_area_m2",
+          "area_per_pump_m2",
+          "pumps",
+          "operation",
+          "notes",
+          "items",
+          "cost",
+          "stock_status",
+          "stock_rejection",
+          "rejected_product_id",
+          "rejected_product_name",
+          "created_at"
+        ],
+        "properties": {
+          "applied_area_m2": {
+            "type": "integer",
+            "format": "int64",
+            "example": 2420000
+          },
+          "area_per_pump_m2": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 242000
+          },
+          "cost": {
+            "type": "integer",
+            "format": "int64",
+            "example": 50000
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2025-11-11"
+          },
+          "field_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "field_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Talhão A"
+          },
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationItemData"
+            }
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldOperationData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "property_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Paraúna"
+          },
+          "pumps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 1000
+          },
+          "rejected_product_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "rejected_product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Disperse"
+          },
+          "started_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2025-11-10"
+          },
+          "stock_rejection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "insufficient_stock"
+          },
+          "stock_status": {
+            "$ref": "#/components/schemas/StockStatusData"
+          }
+        }
+      },
+      "ApplicationItemBody": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "dose_per_area",
+          "dose_area_unit",
+          "quantity"
+        ],
+        "properties": {
+          "dose_area_unit": {
+            "$ref": "#/components/schemas/AreaUnitData"
+          },
+          "dose_per_area": {
+            "type": "integer",
+            "format": "int64",
+            "example": 100
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 10000
+          }
+        }
+      },
+      "ApplicationItemData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "product_category",
+          "product_subcategory",
+          "product_unit",
+          "dose_per_area",
+          "dose_area_unit",
+          "dose_per_pump",
+          "quantity",
+          "movement_id",
+          "cost"
+        ],
+        "properties": {
+          "cost": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 50000
+          },
+          "dose_area_unit": {
+            "$ref": "#/components/schemas/AreaUnitData"
+          },
+          "dose_per_area": {
+            "type": "integer",
+            "format": "int64",
+            "example": 100
+          },
+          "dose_per_pump": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 1000
+          },
+          "movement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "product_category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "agrochemical"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Disperse"
+          },
+          "product_subcategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product_unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "liter"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 10000
+          }
+        }
+      },
+      "ApplicationListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "ApprovalData": {
         "type": "object",
         "required": [
@@ -39022,6 +40061,14 @@
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "AreaUnitData": {
+        "type": "string",
+        "enum": [
+          "hectare",
+          "alqueire_paulista",
+          "alqueire_mineiro"
+        ]
       },
       "AttachInvoiceForm": {
         "type": "object",
@@ -42998,6 +44045,16 @@
           }
         }
       },
+      "FieldOperationData": {
+        "type": "string",
+        "enum": [
+          "planting",
+          "fertilizing",
+          "spraying",
+          "fueling",
+          "other"
+        ]
+      },
       "FiguresData": {
         "type": "object",
         "required": [
@@ -45119,6 +46176,7 @@
           "purchase",
           "input_purchase",
           "harvest_closing",
+          "field_application",
           "reversal"
         ]
       },
@@ -46316,6 +47374,87 @@
           }
         }
       },
+      "PlantingCostsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlantingCostsData"
+          }
+        }
+      },
+      "PlantingCostsData": {
+        "type": "object",
+        "required": [
+          "planting",
+          "applications",
+          "expenses",
+          "applications_total",
+          "expenses_total",
+          "total",
+          "cost_per_hectare",
+          "cost_per_alqueire_paulista",
+          "cost_per_alqueire_mineiro"
+        ],
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationData"
+            }
+          },
+          "applications_total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 50000
+          },
+          "cost_per_alqueire_mineiro": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 25000
+          },
+          "cost_per_alqueire_paulista": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 12500
+          },
+          "cost_per_hectare": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 5165
+          },
+          "expenses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlantingExpenseData"
+            }
+          },
+          "expenses_total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1200000
+          },
+          "planting": {
+            "$ref": "#/components/schemas/PlantingData"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1250000
+          }
+        }
+      },
       "PlantingData": {
         "type": "object",
         "required": [
@@ -46428,6 +47567,48 @@
             ],
             "format": "date",
             "example": "2026-01-01"
+          }
+        }
+      },
+      "PlantingExpenseData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "description",
+          "category_name",
+          "date",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1200000
+          },
+          "category_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Serviços"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "example": "2025-11-10"
+          },
+          "description": {
+            "type": "string",
+            "example": "Pulverização aérea"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "title"
           }
         }
       },
@@ -48495,6 +49676,72 @@
             "type": "string",
             "format": "date",
             "example": "2026-01-01"
+          }
+        }
+      },
+      "RegisterApplicationBody": {
+        "type": "object",
+        "required": [
+          "planting_id",
+          "started_on",
+          "items"
+        ],
+        "properties": {
+          "applied_area_m2": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 2420000
+          },
+          "area_per_pump_m2": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 242000
+          },
+          "ended_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2025-11-11"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationItemBody"
+            }
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Vento fraco pela manhã"
+          },
+          "operation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldOperationData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "started_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2025-11-10"
           }
         }
       },
@@ -56176,7 +57423,7 @@
     },
     {
       "name": "farming",
-      "description": "A farm's propriedades, talhões, and plantios"
+      "description": "A farm's propriedades, talhões, plantios, applications, and costs"
     },
     {
       "name": "data_export",

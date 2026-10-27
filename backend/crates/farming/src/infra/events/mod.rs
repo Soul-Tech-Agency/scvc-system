@@ -1,18 +1,32 @@
 mod company_purged;
+mod stock_result;
 
 use std::sync::Arc;
 
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
+use crate::application::usecases::application::apply_stock_result::ApplyApplicationStockResultUseCase;
 use crate::application::usecases::company_data::purge::PurgeCompanyDataUseCase;
+use crate::infra::database::application_repository::PgApplicationRepository;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use company_purged::CompanyPurgedSubscriber;
+use stock_result::StockResultSubscriber;
 
 pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-    vec![Arc::new(CompanyPurgedSubscriber::new(
-        PurgeCompanyDataUseCase::new(Arc::new(PgCompanyDataRepository::new(pool))),
-    ))]
+    let results = ApplyApplicationStockResultUseCase::new(Arc::new(PgApplicationRepository::new(
+        pool.clone(),
+    )));
+    let mut subscribers: Vec<Arc<dyn EventSubscriber>> =
+        vec![Arc::new(CompanyPurgedSubscriber::new(
+            PurgeCompanyDataUseCase::new(Arc::new(PgCompanyDataRepository::new(pool))),
+        ))];
+    subscribers.extend(
+        StockResultSubscriber::all(results)
+            .into_iter()
+            .map(|subscriber| Arc::new(subscriber) as Arc<dyn EventSubscriber>),
+    );
+    subscribers
 }
 
 #[cfg(test)]
@@ -58,13 +72,39 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
+        let application = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO farming.applications
+               (id, company_id, planting_id, started_on, applied_area_m2, stock_status, created_at)
+             VALUES ($1, $2, $3, '2025-11-10', 2420000, 'requested', now())",
+        )
+        .bind(application)
+        .bind(company_id)
+        .bind(planting)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO farming.application_items
+               (application_id, product_id, position, dose_per_area, dose_area_unit, quantity)
+             VALUES ($1, $2, 0, 100, 'hectare', 1000)",
+        )
+        .bind(application)
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
     }
 
     async fn rows(pool: &PgPool, company_id: Uuid) -> i64 {
         sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM farming.properties WHERE company_id = $1)
                   + (SELECT count(*) FROM farming.fields WHERE company_id = $1)
-                  + (SELECT count(*) FROM farming.plantings WHERE company_id = $1)",
+                  + (SELECT count(*) FROM farming.plantings WHERE company_id = $1)
+                  + (SELECT count(*) FROM farming.applications WHERE company_id = $1)
+                  + (SELECT count(*) FROM farming.application_items i
+                     JOIN farming.applications a ON a.id = i.application_id
+                     WHERE a.company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(pool)
@@ -87,7 +127,7 @@ mod tests {
 
         assert_eq!(subscriber.name(), "farming.CompanyPurged");
         assert_eq!(rows(&pool, purged).await, 0);
-        assert_eq!(rows(&pool, kept).await, 3);
+        assert_eq!(rows(&pool, kept).await, 5);
         let purges: Vec<_> = actions(&pool)
             .await
             .into_iter()
@@ -95,5 +135,38 @@ mod tests {
             .collect();
         assert_eq!(purges.len(), 1);
         assert_eq!(purges[0].after.as_ref().unwrap()["plantings"], 1);
+        assert_eq!(purges[0].after.as_ref().unwrap()["applications"], 1);
+    }
+
+    #[test]
+    fn subscribes_to_the_company_purge_and_the_four_stock_answers() {
+        let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
+        let names: Vec<(&str, &str)> = subscribers(pool)
+            .iter()
+            .map(|subscriber| (subscriber.name(), subscriber.event_type()))
+            .collect();
+
+        assert_eq!(
+            names,
+            [
+                ("farming.CompanyPurged", "CompanyPurged"),
+                (
+                    "farming.FieldApplicationStockPosted",
+                    "FieldApplicationStockPosted"
+                ),
+                (
+                    "farming.FieldApplicationStockRejected",
+                    "FieldApplicationStockRejected"
+                ),
+                (
+                    "farming.FieldApplicationStockReversed",
+                    "FieldApplicationStockReversed"
+                ),
+                (
+                    "farming.FieldApplicationReversalRejected",
+                    "FieldApplicationReversalRejected"
+                ),
+            ]
+        );
     }
 }

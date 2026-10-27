@@ -56,6 +56,7 @@ impl PurgeCompanyDataUseCase {
             "properties": counts.properties,
             "fields": counts.fields,
             "plantings": counts.plantings,
+            "applications": counts.applications,
         }));
         let purged = self
             .company_data_repository
@@ -109,6 +110,7 @@ mod tests {
                 properties: 1,
                 fields: 1,
                 plantings: 1,
+                applications: 0,
             })
         );
         assert_eq!(again.data, None);

@@ -2,10 +2,13 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::application_repository::{
+    ApplicationFilter, ApplicationRepository,
+};
 use crate::application::repositories::traits::company_data_repository::{
     CompanyDataCounts, CompanyDataRepository,
 };
@@ -14,6 +17,7 @@ use crate::application::repositories::traits::planting_repository::{
     PlantingFilter, PlantingRepository,
 };
 use crate::application::repositories::traits::property_repository::PropertyRepository;
+use crate::enterprise::entities::application::Application;
 use crate::enterprise::entities::field::Field;
 use crate::enterprise::entities::planting::Planting;
 use crate::enterprise::entities::property::Property;
@@ -23,6 +27,8 @@ pub struct FakeStore {
     properties: Mutex<Vec<Property>>,
     fields: Mutex<Vec<Field>>,
     plantings: Mutex<Vec<Planting>>,
+    applications: Mutex<Vec<Application>>,
+    events: Mutex<Vec<EventEnvelope>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
@@ -85,6 +91,19 @@ impl FakeStore {
             .iter()
             .find(|planting| planting.id() == id)
             .cloned()
+    }
+
+    pub fn application(&self, id: Uuid) -> Option<Application> {
+        self.applications
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|application| application.id() == id)
+            .cloned()
+    }
+
+    pub fn events(&self) -> Vec<EventEnvelope> {
+        self.events.lock().unwrap().clone()
     }
 
     pub fn actions(&self) -> Vec<ActionPerformed> {
@@ -375,6 +394,21 @@ impl PlantingRepository for FakeStore {
             .filter(|planting| planting.company_id() == company_id))
     }
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Planting>, RepositoryError> {
+        Ok(self
+            .plantings
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|planting| planting.company_id() == company_id && ids.contains(&planting.id()))
+            .cloned()
+            .collect())
+    }
+
     async fn list(
         &self,
         company_id: Uuid,
@@ -494,6 +528,13 @@ impl CompanyDataRepository for FakeStore {
                 .iter()
                 .filter(|planting| planting.company_id() == company_id)
                 .count() as i64,
+            applications: self
+                .applications
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|application| application.company_id() == company_id)
+                .count() as i64,
         })
     }
 
@@ -511,6 +552,10 @@ impl CompanyDataRepository for FakeStore {
         {
             return Ok(false);
         }
+        self.applications
+            .lock()
+            .unwrap()
+            .retain(|application| application.company_id() != company_id);
         self.plantings
             .lock()
             .unwrap()
@@ -533,5 +578,178 @@ impl CompanyDataRepository for FakeStore {
             .unwrap()
             .insert((inbox.event_id, inbox.subscriber));
         Ok(())
+    }
+}
+
+impl FakeStore {
+    fn matches(&self, application: &Application, filter: &ApplicationFilter) -> bool {
+        let planting = self.planting(application.planting_id());
+        let field = planting
+            .as_ref()
+            .and_then(|planting| self.field(planting.field_id()));
+        filter
+            .planting_id
+            .is_none_or(|id| application.planting_id() == id)
+            && filter
+                .field_id
+                .is_none_or(|id| planting.as_ref().is_some_and(|p| p.field_id() == id))
+            && filter
+                .harvest_id
+                .is_none_or(|id| planting.as_ref().is_some_and(|p| p.harvest_id() == id))
+            && filter
+                .property_id
+                .is_none_or(|id| field.as_ref().is_some_and(|f| f.property_id() == Some(id)))
+            && filter.product_id.is_none_or(|id| {
+                application
+                    .items()
+                    .iter()
+                    .any(|item| item.product_id() == id)
+            })
+            && filter
+                .stock_status
+                .is_none_or(|status| application.stock_status() == status)
+            && filter
+                .started_from
+                .is_none_or(|from| application.started_on() >= from)
+            && filter
+                .started_to
+                .is_none_or(|to| application.started_on() <= to)
+    }
+
+    fn store_application(&self, application: &Application) -> Result<(), RepositoryError> {
+        let mut applications = self.applications.lock().unwrap();
+        let stored = applications
+            .iter_mut()
+            .find(|stored| {
+                stored.id() == application.id() && stored.version() == application.version()
+            })
+            .ok_or_else(|| conflict("applications"))?;
+        let mut next = application.clone();
+        next.bump_version();
+        *stored = next;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl ApplicationRepository for FakeStore {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Application>, RepositoryError> {
+        Ok(self
+            .application(id)
+            .filter(|application| application.company_id() == company_id))
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &ApplicationFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Application>, RepositoryError> {
+        let mut found: Vec<Application> = self
+            .applications
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|application| application.company_id() == company_id)
+            .cloned()
+            .collect();
+        found.retain(|application| self.matches(application, filter));
+        found.sort_by(|a, b| {
+            (b.started_on(), b.created_at(), b.id()).cmp(&(a.started_on(), a.created_at(), a.id()))
+        });
+        Ok(page_of(found, page))
+    }
+
+    async fn posted(
+        &self,
+        company_id: Uuid,
+        planting_id: Uuid,
+    ) -> Result<Vec<Application>, RepositoryError> {
+        let filter = ApplicationFilter {
+            planting_id: Some(planting_id),
+            stock_status: Some(crate::enterprise::value_objects::stock_status::StockStatus::Posted),
+            ..ApplicationFilter::default()
+        };
+        Ok(ApplicationRepository::list(
+            self,
+            company_id,
+            &filter,
+            &PageRequest::new(None, Some(100)).unwrap(),
+        )
+        .await?
+        .items)
+    }
+
+    async fn in_use(&self, company_id: Uuid, planting_id: Uuid) -> Result<bool, RepositoryError> {
+        Ok(self.applications.lock().unwrap().iter().any(|application| {
+            application.company_id() == company_id && application.planting_id() == planting_id
+        }))
+    }
+
+    async fn register(
+        &self,
+        application: &Application,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError> {
+        let active = self
+            .planting(application.planting_id())
+            .filter(|planting| !planting.is_removed())
+            .and_then(|planting| self.field(planting.field_id()))
+            .is_some_and(|field| !field.is_removed());
+        if !active {
+            return Err(conflict("plantings_active"));
+        }
+        self.applications.lock().unwrap().push(application.clone());
+        self.events.lock().unwrap().extend_from_slice(events);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        application: &Application,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError> {
+        self.store_application(application)?;
+        self.events.lock().unwrap().extend_from_slice(events);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn apply(
+        &self,
+        application: &Application,
+        action: &ActionPerformed,
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        if self
+            .inbox
+            .lock()
+            .unwrap()
+            .contains(&(inbox.event_id, inbox.subscriber))
+        {
+            return Ok(false);
+        }
+        self.store_application(application)?;
+        self.inbox
+            .lock()
+            .unwrap()
+            .insert((inbox.event_id, inbox.subscriber));
+        self.record(action);
+        Ok(true)
+    }
+
+    async fn record_inbox(&self, inbox: &InboxEntry) -> Result<bool, RepositoryError> {
+        Ok(self
+            .inbox
+            .lock()
+            .unwrap()
+            .insert((inbox.event_id, inbox.subscriber)))
     }
 }

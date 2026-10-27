@@ -22,11 +22,12 @@ impl PgCompanyDataRepository {
 #[async_trait]
 impl CompanyDataRepository for PgCompanyDataRepository {
     async fn count(&self, company_id: Uuid) -> Result<CompanyDataCounts, RepositoryError> {
-        let (properties, fields, plantings): (i64, i64, i64) = sqlx::query_as(
+        let (properties, fields, plantings, applications): (i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM farming.properties WHERE company_id = $1),
                (SELECT count(*) FROM farming.fields WHERE company_id = $1),
-               (SELECT count(*) FROM farming.plantings WHERE company_id = $1)",
+               (SELECT count(*) FROM farming.plantings WHERE company_id = $1),
+               (SELECT count(*) FROM farming.applications WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -35,6 +36,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             properties,
             fields,
             plantings,
+            applications,
         })
     }
 
@@ -49,6 +51,10 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             return Ok(false);
         }
         for statement in [
+            "DELETE FROM farming.application_items WHERE application_id IN (
+               SELECT id FROM farming.applications WHERE company_id = $1
+             )",
+            "DELETE FROM farming.applications WHERE company_id = $1",
             "DELETE FROM farming.plantings WHERE company_id = $1",
             "DELETE FROM farming.fields WHERE company_id = $1",
             "DELETE FROM farming.properties WHERE company_id = $1",
