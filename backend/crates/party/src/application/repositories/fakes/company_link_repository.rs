@@ -89,7 +89,16 @@ impl CompanyLinkRepository for FakeCompanyLinkRepository {
         link: &CompanyLink,
         actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
-        self.links.lock().unwrap().push(CompanyLinkView {
+        let mut links = self.links.lock().unwrap();
+        if links.iter().any(|view| {
+            view.link.farm_company_id() == link.farm_company_id()
+                && view.link.grain_merchant_company_id() == link.grain_merchant_company_id()
+        }) {
+            return Err(RepositoryError::Conflict(
+                "company_links_pair_key".to_string(),
+            ));
+        }
+        links.push(CompanyLinkView {
             link: link.clone(),
             farm_name: String::new(),
             grain_merchant_name: String::new(),
@@ -105,10 +114,12 @@ impl CompanyLinkRepository for FakeCompanyLinkRepository {
         link: &CompanyLink,
         actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
-        self.links
-            .lock()
-            .unwrap()
-            .retain(|view| view.link.id() != link.id());
+        let mut links = self.links.lock().unwrap();
+        let before = links.len();
+        links.retain(|view| view.link.id() != link.id());
+        if links.len() == before {
+            return Err(RepositoryError::Conflict("party.company_links".to_string()));
+        }
         self.actions.lock().unwrap().extend_from_slice(actions);
         Ok(())
     }

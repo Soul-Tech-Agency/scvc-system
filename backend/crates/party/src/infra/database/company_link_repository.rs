@@ -499,4 +499,117 @@ mod tests {
                 .is_empty()
         );
     }
+
+    async fn audits(pool: &PgPool, action: &str) -> Vec<(Uuid, serde_json::Value)> {
+        sqlx::query_as(
+            "SELECT (payload->'payload'->>'company_id')::uuid, payload->'payload'->'subject_ids'
+             FROM outbox.events
+             WHERE event_type = 'ActionPerformed' AND payload->'payload'->>'action' = $1
+             ORDER BY payload->'payload'->>'company_id'",
+        )
+        .bind(action)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    fn sorted(mut pairs: Vec<(Uuid, serde_json::Value)>) -> Vec<(Uuid, serde_json::Value)> {
+        pairs.sort_by_key(|(company_id, _)| company_id.to_string());
+        pairs
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac5_two_links_of_the_same_pair_at_once_create_one_and_answer_the_other_a_conflict(
+        pool: PgPool,
+    ) {
+        use std::sync::Arc;
+
+        use shared_kernel::UseCaseError;
+
+        use crate::application::usecases::company_link::register::{
+            RegisterCompanyLinkRequest, RegisterCompanyLinkUseCase,
+        };
+        use crate::application::usecases::fixtures::owner_of;
+
+        let seeded = seed(&pool).await;
+        PgCompanyLinkRepository::new(pool.clone())
+            .remove(&seeded.link, &[])
+            .await
+            .unwrap();
+        let usecase = RegisterCompanyLinkUseCase::new(
+            Arc::new(PgCompanyLinkRepository::new(pool.clone())),
+            Arc::new(PgCompanyRepository::new(pool.clone())),
+            Arc::new(PgPartnerRepository::new(pool.clone())),
+        );
+        let actor = owner_of(&seeded.merchant, seeded.link.created_by());
+        let request = || RegisterCompanyLinkRequest {
+            farm_company_id: seeded.farm.id(),
+            partner_id: seeded.record.id(),
+        };
+
+        let (first, second) = tokio::join!(
+            usecase.handle(&actor, request()),
+            usecase.handle(&actor, request())
+        );
+
+        let results = [first, second];
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert!(results.iter().any(|result| matches!(
+            result,
+            Err(UseCaseError::Conflict { code, .. }) if *code == "company_link_exists"
+        )));
+        assert_eq!(links_left(&pool).await, 1);
+        assert_eq!(
+            audits(&pool, "party.company_link.create").await,
+            sorted(vec![
+                (seeded.farm.id(), serde_json::json!([])),
+                (
+                    seeded.merchant.id(),
+                    serde_json::json!([seeded.record.id()])
+                ),
+            ])
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac6_the_farms_owner_removes_the_link_and_both_companies_get_the_audit(pool: PgPool) {
+        use std::sync::Arc;
+
+        use crate::application::usecases::company_link::remove::{
+            RemoveCompanyLinkRequest, RemoveCompanyLinkUseCase,
+        };
+        use crate::application::usecases::fixtures::owner_of;
+
+        let seeded = seed(&pool).await;
+        let repository = Arc::new(PgCompanyLinkRepository::new(pool.clone()));
+
+        RemoveCompanyLinkUseCase::new(repository.clone())
+            .handle(
+                &owner_of(&seeded.farm, seeded.link.created_by()),
+                RemoveCompanyLinkRequest {
+                    id: seeded.link.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(links_left(&pool).await, 0);
+        assert!(
+            repository
+                .find_by_id(seeded.merchant.id(), seeded.link.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            audits(&pool, "party.company_link.remove").await,
+            sorted(vec![
+                (seeded.farm.id(), serde_json::json!([])),
+                (
+                    seeded.merchant.id(),
+                    serde_json::json!([seeded.record.id()])
+                ),
+            ])
+        );
+    }
 }
