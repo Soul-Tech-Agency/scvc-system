@@ -25,6 +25,12 @@ pub trait InputPurchaseRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<InputPurchase>, RepositoryError>;
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<InputPurchase>, RepositoryError>;
+
     async fn list(
         &self,
         company_id: Uuid,

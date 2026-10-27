@@ -6406,6 +6406,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
 
 mod barter {
     use std::borrow::Cow;
+    use std::sync::Arc;
 
     use super::*;
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
@@ -6420,6 +6421,12 @@ mod barter {
     use shared_kernel::value_objects::MovementKind;
 
     use crate::application::repositories::traits::category_repository::CategoryTotals;
+    use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
+    use crate::application::usecases::company::purge::{
+        PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
+    };
+    use crate::application::usecases::fixtures::inbox;
+    use crate::infra::database::company_data_repository::PgCompanyDataRepository;
     use shared_kernel::DomainError;
 
     const BARTER_MIGRATION: i64 = 20261027180000;
@@ -6823,10 +6830,26 @@ mod barter {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_barter_down_file_reverts_when_there_is_no_offset(pool: PgPool) {
+    async fn the_barter_down_file_refuses_while_a_barter_purchase_exists(pool: PgPool) {
         let pg = Pg::new(&pool).await;
         let expense = expense(&pg).await;
-        barter(&pg, &expense, 12_000_000).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+
+        let refused = sqlx::migrate!().undo(&pool, BARTER_VERSION - 1).await;
+
+        assert!(refused.is_err());
+        let linked: Vec<Uuid> =
+            sqlx::query_scalar("SELECT input_purchase_id FROM finance.barter_purchases")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(linked, barter.contract.barter_purchase_ids());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_barter_down_file_reverts_when_there_is_no_barter(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        pg.save_contract(&pg.sale_contract(100)).await;
 
         sqlx::migrate!()
             .undo(&pool, BARTER_VERSION - 1)
@@ -6840,6 +6863,41 @@ mod barter {
                 .unwrap();
         assert_eq!(offsets, None);
         crate::migrate(&pool).await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_company_removes_its_barter_and_offsets(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let delivered = sale(&pg, 600).await;
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+        let data = PgCompanyDataRepository::new(pool.clone());
+        let counts = data.count(pg.company_id()).await.unwrap();
+        assert_eq!((counts.offsets, counts.barter_purchases), (1, 1));
+
+        PurgeCompanyFinanceUseCase::new(Arc::new(data), pg.repositories.unit_of_work.clone())
+            .handle(
+                &pg.kit.system(),
+                PurgeCompanyFinanceRequest {
+                    inbox: inbox("finance.CompanyPurged"),
+                },
+            )
+            .await
+            .unwrap();
+
+        let left: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM finance.offsets),
+                    (SELECT count(*) FROM finance.barter_purchases),
+                    (SELECT count(*) FROM finance.contracts)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(left, (0, 0, 0));
     }
 
     #[sqlx::test(migrations = false)]

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{Repositories, rule};
@@ -15,6 +15,7 @@ use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
+use crate::enterprise::value_objects::money::cents;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,12 +38,14 @@ fn counted(purchase: &InputPurchase) -> bool {
     purchase.status() != InputPurchaseStatus::Canceled
 }
 
-fn value_of(purchases: &[InputPurchase]) -> i64 {
-    purchases
-        .iter()
-        .filter(|purchase| counted(purchase))
-        .map(InputPurchase::total)
-        .sum()
+fn value_of(purchases: &[InputPurchase]) -> Result<i64, DomainError> {
+    cents(
+        purchases
+            .iter()
+            .filter(|purchase| counted(purchase))
+            .map(|purchase| i128::from(purchase.total()))
+            .sum(),
+    )
 }
 
 async fn purchases_of(
@@ -50,11 +53,10 @@ async fn purchases_of(
     company_id: Uuid,
     ids: &[Uuid],
 ) -> Result<Vec<InputPurchase>, UseCaseError> {
-    let mut purchases = Vec::with_capacity(ids.len());
-    for id in ids {
-        purchases.extend(repositories.input_purchases.find(company_id, *id).await?);
-    }
-    Ok(purchases)
+    Ok(repositories
+        .input_purchases
+        .find_many(company_id, ids)
+        .await?)
 }
 
 async fn payables_of(
@@ -108,7 +110,7 @@ pub async fn check_barter(
             "Esta compra de insumos já está em outro contrato de troca.",
         ));
     }
-    contract.check_barter_quantity(value_of(&purchases))?;
+    contract.check_barter_quantity(value_of(&purchases)?)?;
     Ok(())
 }
 
@@ -122,7 +124,7 @@ pub async fn barter_value(
         contract.barter_purchase_ids(),
     )
     .await?;
-    Ok(value_of(&purchases))
+    Ok(value_of(&purchases)?)
 }
 
 pub async fn barter_views(
@@ -145,7 +147,7 @@ pub async fn barter_views(
             .iter()
             .map(Offset::amount)
             .sum();
-        let value = value_of(&purchases);
+        let value = value_of(&purchases)?;
         let remaining_value = (value - offset_value).max(0);
         views.insert(
             contract.id(),
@@ -394,6 +396,21 @@ mod tests {
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
     use crate::enterprise::value_objects::title_kind::TitleKind;
+
+    #[test]
+    fn the_barter_value_sums_without_overflow() {
+        let kit = Kit::new();
+        let huge = inputs(&kit, kit.buyer, i64::MAX);
+
+        assert!(matches!(
+            value_of(std::slice::from_ref(&huge)),
+            Ok(i64::MAX)
+        ));
+        assert!(matches!(
+            value_of(&[huge.clone(), huge]),
+            Err(DomainError::Invalid { .. })
+        ));
+    }
 
     fn inputs(kit: &Kit, supplier_id: Uuid, total: i64) -> InputPurchase {
         inputs_of(kit, kit.company_id, supplier_id, total, "2026-04-30")

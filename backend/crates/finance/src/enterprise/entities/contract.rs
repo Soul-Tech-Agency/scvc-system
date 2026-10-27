@@ -211,6 +211,8 @@ fn check_premium(
     Ok(None)
 }
 
+const MAX_BARTER_PURCHASES: usize = 50;
+
 fn check_barter(
     kind: ContractKind,
     pricing: Pricing,
@@ -218,6 +220,12 @@ fn check_barter(
 ) -> Result<(), DomainError> {
     if barter_purchase_ids.is_empty() {
         return Ok(());
+    }
+    if barter_purchase_ids.len() > MAX_BARTER_PURCHASES {
+        return Err(invalid(
+            "barter",
+            "A troca aceita no máximo 50 compras de insumo.",
+        ));
     }
     if kind != ContractKind::Sale {
         return Err(invalid("barter", "A troca só vale para contrato de venda."));
@@ -866,6 +874,30 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_barter_takes_at_most_50_input_purchases() {
+        let mut sale = Contract::new(
+            Uuid::now_v7(),
+            terms(
+                ContractKind::Sale,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+        )
+        .unwrap();
+        let ids: Vec<Uuid> = (0..51).map(|_| Uuid::now_v7()).collect();
+
+        assert!(matches!(
+            sale.set_barter(ids.clone()),
+            Err(DomainError::Invalid { field: "barter", message }) if message == "A troca aceita no máximo 50 compras de insumo."
+        ));
+        assert!(sale.barter_purchase_ids().is_empty());
+        assert!(sale.set_barter(ids[..50].to_vec()).is_ok());
+        assert_eq!(sale.barter_purchase_ids().len(), 50);
     }
 
     #[test]

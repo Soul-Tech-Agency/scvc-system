@@ -5,6 +5,9 @@ BEGIN
   IF EXISTS (SELECT 1 FROM finance.offsets) THEN
     RAISE EXCEPTION 'finance.offsets has offsets: the barter migration cannot be reverted';
   END IF;
+  IF EXISTS (SELECT 1 FROM finance.barter_purchases) THEN
+    RAISE EXCEPTION 'finance.barter_purchases has rows: the barter migration cannot be reverted';
+  END IF;
 END $$;
 
 DROP INDEX finance.settlements_offset_idx;

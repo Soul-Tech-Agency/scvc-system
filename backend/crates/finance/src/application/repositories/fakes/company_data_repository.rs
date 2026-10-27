@@ -55,6 +55,13 @@ impl CompanyDataRepository for FakeFinance {
                 .map(|quality| quality.items().len() as i64)
                 .sum(),
             employee_payments: count!(state.employee_payments, company_id),
+            offsets: count!(state.offsets, company_id),
+            barter_purchases: state
+                .contracts
+                .iter()
+                .filter(|contract| contract.company_id() == company_id)
+                .map(|contract| contract.barter_purchase_ids().len() as i64)
+                .sum(),
         })
     }
 
@@ -82,6 +89,7 @@ impl CompanyDataRepository for FakeFinance {
         state
             .settlements
             .retain(|item| item.company_id() != company_id);
+        state.offsets.retain(|item| item.company_id() != company_id);
         state
             .contracts
             .retain(|item| item.company_id() != company_id);

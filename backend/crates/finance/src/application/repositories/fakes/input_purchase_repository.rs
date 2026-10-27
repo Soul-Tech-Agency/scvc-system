@@ -25,6 +25,22 @@ impl InputPurchaseRepository for FakeFinance {
             .cloned())
     }
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<InputPurchase>, RepositoryError> {
+        let mut purchases: Vec<InputPurchase> = self
+            .state()
+            .input_purchases
+            .iter()
+            .filter(|purchase| purchase.company_id() == company_id && ids.contains(&purchase.id()))
+            .cloned()
+            .collect();
+        purchases.sort_by_key(InputPurchase::id);
+        Ok(purchases)
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

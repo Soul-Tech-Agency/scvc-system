@@ -121,6 +121,23 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         Ok(assemble(&mut conn, rows).await?.into_iter().next())
     }
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<InputPurchase>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        let rows = sqlx::query_as::<_, InputPurchaseRow>(concat!(
+            select_input_purchases!(),
+            " WHERE p.company_id = $1 AND p.id = ANY($2) ORDER BY p.id"
+        ))
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&mut *conn)
+        .await?;
+        assemble(&mut conn, rows).await
+    }
+
     async fn list(
         &self,
         company_id: Uuid,
