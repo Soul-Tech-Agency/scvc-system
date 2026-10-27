@@ -68,3 +68,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Product name 'SCVC Sistemas': frontend APP_NAME + tests/e2e (frontend Integration); MCP resource_name (backend mcp) | frontend Integration + backend mcp | ready (after the current frontend branches merge, to avoid conflicts) | — | — | frontend lib, mcp |
 
 | Follow-up: DELETE /settlements on a payment answers account_name null (Labels::default in remove usecase, pre-existing) | backend finance | idea | — | — | finance |
+
+| Designer: write the MCP slice 2 scope texts into assistant-consent.md and assistant-connections.md | Product Designer | ready | — | — | docs |
