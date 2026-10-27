@@ -33,6 +33,7 @@ import { hasPermission } from "@/lib/permissions";
 import { COMPANY_PURGE_PATH, PICKER_PATH } from "@/lib/routes";
 
 import { useLeaveCompany, useRemoveCompany, useUpdateCompany } from "../api/companies";
+import { CompanyAssistantSection } from "./company-assistant-section";
 import {
   companyRenameSchema,
   type CompanyRenameInput,
@@ -262,6 +263,12 @@ function Settings({ active, company }: { active: ActiveCompany; company: Company
           </div>
         ) : null}
       </section>
+      {company.deleted_at ? null : (
+        <>
+          <Separator />
+          <CompanyAssistantSection company={company} isOwner={isOwner} />
+        </>
+      )}
       {isOwner ? (
         <>
           <Separator />

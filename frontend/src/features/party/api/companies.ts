@@ -5,6 +5,7 @@ import { fetchMe, type Company } from "@/lib/account/queries";
 import { COMPANY_HEADER, api, dataOf } from "@/lib/api/client";
 import { isApiError } from "@/lib/api/api-error";
 import type { components } from "@/lib/api/schema";
+import { assistantConnectionKeys } from "@/lib/assistant-connections";
 
 export type RegisterCompanyBody = components["schemas"]["RegisterCompanyBody"];
 
@@ -48,6 +49,14 @@ export async function updateCompany(companyId: string, body: { name: string }): 
   const result = await api.PATCH("/company", {
     params: { header: { [COMPANY_HEADER]: companyId } },
     body,
+  });
+  return dataOf(result).data;
+}
+
+export async function updateCompanyAssistant(companyId: string, enabled: boolean): Promise<Company> {
+  const result = await api.PUT("/company/assistant", {
+    params: { header: { [COMPANY_HEADER]: companyId } },
+    body: { enabled },
   });
   return dataOf(result).data;
 }
@@ -113,6 +122,25 @@ export function useLeaveCompany(companyId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (memberId: string) => removeMember(companyId, memberId),
+    onError: (error) => {
+      if (isForbidden(error)) {
+        void queryClient.invalidateQueries({ queryKey: companyKeys.detail(companyId) });
+      }
+    },
+  });
+}
+
+export function useUpdateCompanyAssistant(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) => updateCompanyAssistant(companyId, enabled),
+    onSuccess: (company) => {
+      queryClient.setQueryData(companyKeys.detail(companyId), company);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: accountKeys.companies() }),
+        queryClient.invalidateQueries({ queryKey: assistantConnectionKeys.all }),
+      ]);
+    },
     onError: (error) => {
       if (isForbidden(error)) {
         void queryClient.invalidateQueries({ queryKey: companyKeys.detail(companyId) });

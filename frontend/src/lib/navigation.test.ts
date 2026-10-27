@@ -67,7 +67,7 @@ describe("visibleNavigation", () => {
     ["Tarefas", ["Minhas tarefas", "Tarefas", "Observações", "Áreas e setores"]],
     ["Equipe", ["Funcionários", "Ponto"]],
     ["Cadastros", ["Parceiros"]],
-    ["Companhia", ["Dados da companhia", "Membros", "Chaves de integração"]],
+    ["Companhia", ["Dados da companhia", "Membros", "Chaves de integração", "Assistentes conectados"]],
     ["Auditoria", ["Alterações", "Requisições"]],
   ];
 
@@ -141,6 +141,7 @@ describe("visibleNavigation", () => {
       ["/companhia", null],
       ["/membros", "member:read"],
       ["/chaves-de-integracao", "integration_key:read"],
+      ["/assistentes", null],
       ["/auditoria/alteracoes", "change_record:read"],
       ["/auditoria/requisicoes", "request_record:read"],
     ]);
@@ -175,7 +176,7 @@ describe("visibleNavigation", () => {
       ["Comercial", ["Retiradas"]],
       ["Financeiro", ["Configurações"]],
       ["Tarefas", ["Minhas tarefas"]],
-      ["Companhia", ["Dados da companhia"]],
+      ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
   });
 
@@ -183,13 +184,13 @@ describe("visibleNavigation", () => {
     expect(labels(visibleNavigation("farm", restricted("withholding_tax:read")))).toEqual([
       ["Financeiro", ["Impostos retidos"]],
       ["Tarefas", ["Minhas tarefas"]],
-      ["Companhia", ["Dados da companhia"]],
+      ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
     expect(labels(visibleNavigation("grain_merchant", restricted("purchase:read")))).toEqual([
       ["Comercial", ["Compras"]],
       ["Financeiro", ["Impostos retidos"]],
       ["Tarefas", ["Minhas tarefas"]],
-      ["Companhia", ["Dados da companhia"]],
+      ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
   });
 
@@ -197,11 +198,11 @@ describe("visibleNavigation", () => {
     expect(labels(visibleNavigation("grain_merchant", restricted("discount_alias:read")))).toEqual([
       ["Balança", ["Códigos da balança"]],
       ["Tarefas", ["Minhas tarefas"]],
-      ["Companhia", ["Dados da companhia"]],
+      ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
     expect(labels(visibleNavigation("farm", restricted("ticket:read", "scale:read")))).toEqual([
       ["Tarefas", ["Minhas tarefas"]],
-      ["Companhia", ["Dados da companhia"]],
+      ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
     ]);
   });
 
@@ -216,7 +217,7 @@ describe("visibleNavigation", () => {
     ).toEqual([
       ["Estoque", ["Movimentos", "Safras"]],
       ["Tarefas", ["Minhas tarefas"]],
-      ["Companhia", ["Dados da companhia"]],
+      ["Companhia", ["Dados da companhia", "Assistentes conectados"]],
       ["Auditoria", ["Requisições"]],
     ]);
   });
@@ -226,7 +227,7 @@ describe("visibleNavigation", () => {
       labels(visibleNavigation("grain_merchant", restricted("member:read"))),
     ).toEqual([
       ["Tarefas", ["Minhas tarefas"]],
-      ["Companhia", ["Dados da companhia", "Membros"]],
+      ["Companhia", ["Dados da companhia", "Membros", "Assistentes conectados"]],
     ]);
   });
 
