@@ -231,7 +231,7 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         costs::PlantingCostsBody,
         application::AreaUnitData,
         application::FieldOperationData,
-        application::StockStatusData,
+        application::ApplicationStockStatusData,
         application::ApplicationItemBody,
         application::RegisterApplicationBody,
         application::ApplicationItemData,

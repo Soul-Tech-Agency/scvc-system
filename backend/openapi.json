@@ -40138,7 +40138,7 @@
             "example": "insufficient_stock"
           },
           "stock_status": {
-            "$ref": "#/components/schemas/StockStatusData"
+            "$ref": "#/components/schemas/ApplicationStockStatusData"
           }
         }
       },
@@ -40272,6 +40272,16 @@
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "ApplicationStockStatusData": {
+        "type": "string",
+        "enum": [
+          "requested",
+          "posted",
+          "rejected",
+          "reversal_requested",
+          "canceled"
+        ]
       },
       "ApprovalData": {
         "type": "object",
