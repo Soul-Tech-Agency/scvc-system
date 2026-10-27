@@ -79,3 +79,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Follow-up: planting-dialog.tsx:360 Skeleton <div> inside DialogDescription <p> (invalid nesting warning) | frontend farming | idea | — | — | farming |
 
 | #46 slices 4-6 (unproven phone, other uses of unproven e-mail/phone): specified 3aa6a9bf, designed 72ac9371 | backend-dev party/auth/notification, then frontend party | ready (after the server move); slice 4 migration needs user approval | — | — | party, auth, notification |
+
+| On the server: rerun frontend step-form-lifecycle.test.tsx and payment-accounts-a11y.test.tsx (3 failures seen in a killed full run under load, likely timeouts) + full vitest and backend workspace on build/first-round | frontend QA / DevOps | first task on the server | build/first-round @ 89f63bf0 | — | all |
