@@ -519,7 +519,7 @@ export function ReverseSettlementDialog({
       open={open && settlement !== null}
       onOpenChange={onOpenChange}
       title={settlement ? reverseSettlementTitle(settlement) : ""}
-        description={
+      description={
         settlement ? (offset ? reverseOffsetDescription(settlement) : reverseSettlementDescription(settlement, undone)) : ""
       }
       confirmLabel={offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm}

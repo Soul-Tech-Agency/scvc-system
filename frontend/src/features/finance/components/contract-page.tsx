@@ -271,7 +271,6 @@ function AboutSection({ contract, today, onNumber }: { contract: Contract; today
   );
 }
 
-
 function OpenAmount({ value }: { value: number }) {
   return value > 0 ? <Money value={value} /> : <StatusBadge variant="success" icon={CircleCheck} label="Quitada" />;
 }
