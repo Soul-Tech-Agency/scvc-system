@@ -59,6 +59,13 @@ Each settlement creates one transaction, with origin `Settlement`: `In` for a re
 
 An **offset** (compensação) of a barter settles a receivable and a payable of the same partner together, for the same amount, with no account and no account movement; reversing one reverses the other (see Barter in `docs/contracts.md`).
 
+**Technical design of the offset** (proposed in `docs/adr/0003-barter-offset.md` at the repository root, not built):
+
+- A settlement has a `kind` (`SettlementKind`): `Payment { account_id }`, every settlement above, or `Offset { offset_id }`: no account, `interest` and `discount` 0, no transaction, no `account.check_date`. `Title::settle` and `unsettle` are the same for both, so `has_settlements()` and every guard on it see offsets.
+- `Offset` (aggregate): `id`, `company_id`, `contract_id`, `sale_id`, `amount`, `settled_on` (the sale's date), its settlements (one on the sale's receivable, one or more on the payables' installments, each side summing `amount`), `created_at`, `deleted_at`. `Offset::plan` (pure) takes `min(receivable open, barter left, payables open)`, the payables' installments oldest `due_on` first.
+- Settlement `remove` of either side of an offset reverses the whole offset in one commit (`finance.offset.remove`), with `settlement:delete`.
+- Routes: each settlement carries `kind` (`payment` / `offset`), `account_id` (`null` for an offset), and `offset` (`id`, `contract_id`, `sale_id`; `null` for a payment); the screen labels an offset "Compensado na troca". `GET /settlements?account_id=` never returns offsets.
+
 ### Value objects
 
 - `TitleKind`: `Payable` or `Receivable`. Stored as `payable` / `receivable`.
@@ -104,4 +111,5 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 |---|---|
 | `finance.titles` | titles; with `version`; `origin` and `origin_id`, unique `(origin, origin_id)` where `origin_id` is set and the title isn't removed (an operation's removed title doesn't block a new one) |
 | `finance.installments` | installments; primary key `(title_id, number)` |
-| `finance.settlements` | settlements |
+| `finance.settlements` | settlements; proposed for the barter (additive): `kind` (`payment` default / `offset`), `offset_id` (references `finance.offsets`), `account_id` nullable, and a `CHECK` tying `account_id` to `payment` and `offset_id`, zero interest and discount to `offset` |
+| `finance.offsets` | proposed: a barter's offsets; index `(contract_id) WHERE deleted_at IS NULL` and on `sale_id` |
