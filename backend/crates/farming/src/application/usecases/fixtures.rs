@@ -7,10 +7,13 @@ use uuid::Uuid;
 
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::harvest_catalog::CatalogHarvest;
 use crate::application::repositories::fakes::store::FakeStore;
+use crate::application::usecases::harvest_record::HarvestRecordDeps;
 use crate::application::usecases::planting::PlantingDeps;
 use crate::enterprise::entities::field::Field;
+use crate::enterprise::entities::harvest_record::{HarvestRecord, NewHarvestRecord};
 use crate::enterprise::entities::planting::{NewPlanting, Planting};
 use crate::enterprise::entities::property::Property;
 
@@ -30,6 +33,7 @@ pub struct World {
     pub store: Arc<FakeStore>,
     pub harvests: Arc<FakeHarvestCatalog>,
     pub finance: Arc<FakeFinanceDirectory>,
+    pub partners: Arc<FakePartnerDirectory>,
 }
 
 impl World {
@@ -39,6 +43,7 @@ impl World {
             store: Arc::new(FakeStore::default()),
             harvests: Arc::new(FakeHarvestCatalog::default()),
             finance: Arc::new(FakeFinanceDirectory::default()),
+            partners: Arc::new(FakePartnerDirectory::default()),
         }
     }
 
@@ -48,8 +53,20 @@ impl World {
             fields: self.store.clone(),
             plantings: self.store.clone(),
             applications: self.store.clone(),
+            harvest_records: self.store.clone(),
             harvests: self.harvests.clone(),
             finance: self.finance.clone(),
+        }
+    }
+
+    pub fn harvest_record_deps(&self) -> HarvestRecordDeps {
+        HarvestRecordDeps {
+            properties: self.store.clone(),
+            fields: self.store.clone(),
+            plantings: self.store.clone(),
+            harvest_records: self.store.clone(),
+            harvests: self.harvests.clone(),
+            partners: self.partners.clone(),
         }
     }
 
@@ -141,5 +158,28 @@ impl World {
         .unwrap();
         self.store.add_planting(planting.clone());
         planting
+    }
+
+    pub fn harvest_record(
+        &self,
+        planting: &Planting,
+        net_grams: i64,
+        final_grams: i64,
+    ) -> HarvestRecord {
+        let field = self.store.field(planting.field_id()).unwrap();
+        let record = HarvestRecord::new(NewHarvestRecord {
+            planting,
+            field: &field,
+            today: "2026-04-30".parse().unwrap(),
+            harvested_on: "2026-03-10".parse().unwrap(),
+            net_grams,
+            final_grams,
+            destination_id: None,
+            ticket_code: None,
+            notes: None,
+        })
+        .unwrap();
+        self.store.add_harvest_record(record.clone());
+        record
     }
 }

@@ -1,0 +1,69 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Page, PageRequest, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::harvest_record::HarvestRecord;
+
+#[derive(Debug, Clone, Default)]
+pub struct HarvestRecordFilter {
+    pub planting_id: Option<Uuid>,
+    pub field_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub property_id: Option<Uuid>,
+    pub destination_id: Option<Uuid>,
+    pub ticket_code: Option<String>,
+    pub harvested_from: Option<NaiveDate>,
+    pub harvested_to: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HarvestTotals {
+    pub net_grams: i64,
+    pub final_grams: i64,
+}
+
+#[async_trait]
+pub trait HarvestRecordRepository: Send + Sync {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<HarvestRecord>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &HarvestRecordFilter,
+        page: &PageRequest,
+    ) -> Result<Page<HarvestRecord>, RepositoryError>;
+
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        planting_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, HarvestTotals>, RepositoryError>;
+
+    async fn in_use(&self, company_id: Uuid, planting_id: Uuid) -> Result<bool, RepositoryError>;
+
+    async fn register(
+        &self,
+        record: &HarvestRecord,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save(
+        &self,
+        record: &HarvestRecord,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn purge(
+        &self,
+        record: &HarvestRecord,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+}

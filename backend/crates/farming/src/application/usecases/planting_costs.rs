@@ -1,22 +1,16 @@
 use std::sync::Arc;
 
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::finance_directory::{FinanceDirectory, PlantingExpense};
+use crate::application::repositories::traits::harvest_record_repository::HarvestRecordRepository;
 use crate::application::usecases::application::{ApplicationDeps, ApplicationDetails};
+use crate::application::usecases::figures::{Figures, checked};
 use crate::application::usecases::{Lookups, PlantingDetails, planting_details};
-use crate::enterprise::value_objects::area_unit::AreaUnit;
 
 pub struct PlantingCostsRequest {
     pub id: Uuid,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CostPerArea {
-    pub hectare: Option<i64>,
-    pub alqueire_paulista: Option<i64>,
-    pub alqueire_mineiro: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,8 +20,7 @@ pub struct PlantingCosts {
     pub expenses: Vec<PlantingExpense>,
     pub applications_total: i64,
     pub expenses_total: i64,
-    pub total: i64,
-    pub cost_per_area: CostPerArea,
+    pub figures: Figures,
 }
 
 pub struct PlantingCostsResponse {
@@ -37,28 +30,20 @@ pub struct PlantingCostsResponse {
 pub struct PlantingCostsUseCase {
     deps: ApplicationDeps,
     finance: Arc<dyn FinanceDirectory>,
-}
-
-fn per_area(total: i64, unit: AreaUnit, planted_area_m2: i64) -> Option<i64> {
-    if planted_area_m2 == 0 {
-        return None;
-    }
-    let value = (i128::from(total) * i128::from(unit.square_meters()) * 2
-        + i128::from(planted_area_m2))
-        / (i128::from(planted_area_m2) * 2);
-    i64::try_from(value).ok()
-}
-
-fn checked(total: Option<i64>) -> Result<i64, DomainError> {
-    total.ok_or_else(|| DomainError::Rule {
-        code: "planting_cost_overflow",
-        message: "O custo do plantio passa do limite suportado.".to_string(),
-    })
+    harvest_records: Arc<dyn HarvestRecordRepository>,
 }
 
 impl PlantingCostsUseCase {
-    pub fn new(deps: ApplicationDeps, finance: Arc<dyn FinanceDirectory>) -> Self {
-        Self { deps, finance }
+    pub fn new(
+        deps: ApplicationDeps,
+        finance: Arc<dyn FinanceDirectory>,
+        harvest_records: Arc<dyn HarvestRecordRepository>,
+    ) -> Self {
+        Self {
+            deps,
+            finance,
+            harvest_records,
+        }
     }
 
     pub async fn handle(
@@ -80,7 +65,7 @@ impl PlantingCostsUseCase {
         let applications = self
             .deps
             .applications
-            .posted(company_id, planting.id())
+            .posted(company_id, &[planting.id()])
             .await?;
         let applications = self.deps.details(company_id, applications).await?;
         let mut expenses = self
@@ -88,6 +73,12 @@ impl PlantingCostsUseCase {
             .planting_expenses(company_id, &[planting.id()])
             .await?;
         expenses.sort_by_key(|expense| (expense.date, expense.id));
+        let harvested = self
+            .harvest_records
+            .totals(company_id, &[planting.id()])
+            .await?
+            .remove(&planting.id())
+            .unwrap_or_default();
         let planting = planting_details(
             Lookups {
                 properties: self.deps.properties.as_ref(),
@@ -117,12 +108,7 @@ impl PlantingCostsUseCase {
                 expenses,
                 applications_total,
                 expenses_total,
-                total,
-                cost_per_area: CostPerArea {
-                    hectare: per_area(total, AreaUnit::Hectare, planted_area_m2),
-                    alqueire_paulista: per_area(total, AreaUnit::AlqueirePaulista, planted_area_m2),
-                    alqueire_mineiro: per_area(total, AreaUnit::AlqueireMineiro, planted_area_m2),
-                },
+                figures: Figures::new(planted_area_m2, total, harvested),
             },
         })
     }
@@ -130,18 +116,21 @@ impl PlantingCostsUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::DomainError;
     use shared_kernel::events::ActionPerformed;
 
     use super::*;
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
     use crate::application::repositories::traits::application_repository::ApplicationRepository;
+    use crate::application::usecases::figures::PerArea;
     use crate::application::usecases::fixtures::{World, inbox};
     use crate::enterprise::entities::application::{
         Application, NewApplication, NewItem, PostedItem,
     };
     use crate::enterprise::entities::field::Field;
     use crate::enterprise::entities::planting::Planting;
+    use crate::enterprise::value_objects::area_unit::AreaUnit;
 
     const ALQUEIRE: i64 = 24_200;
 
@@ -157,6 +146,7 @@ mod tests {
                 stock: Arc::new(FakeStockDirectory::default()),
             },
             world.finance.clone(),
+            world.store.clone(),
         )
     }
 
@@ -207,9 +197,7 @@ mod tests {
             "application",
             application.id(),
         );
-        world
-            .store
-            .register(&application, &action, &[])
+        ApplicationRepository::register(world.store.as_ref(), &application, &action, &[])
             .await
             .unwrap();
         let mut posted = application;
@@ -240,6 +228,11 @@ mod tests {
             .finance
             .add(world.company_id, planting.id(), 12_000_000);
         world.finance.add(Uuid::now_v7(), planting.id(), 555_555);
+        world.harvest_record(&planting, 450_000_000, 435_600_000);
+        world.harvest_record(&planting, 450_000_000, 435_600_000);
+        let mut removed = world.harvest_record(&planting, 9_000_000, 9_000_000);
+        removed.remove(chrono::Utc::now());
+        world.store.replace_harvest_record(&removed);
 
         let costs = usecase(&world)
             .handle(
@@ -259,16 +252,28 @@ mod tests {
         assert_eq!(costs.applications_total, 53_340_000);
         assert_eq!(costs.expenses.len(), 1);
         assert_eq!(costs.expenses_total, 12_000_000);
-        assert_eq!(costs.total, 65_340_000);
+        assert_eq!(costs.figures.total, 65_340_000);
         assert_eq!(
-            costs.cost_per_area,
-            CostPerArea {
+            costs.figures.cost_per_area,
+            PerArea {
                 hectare: Some(270_000),
                 alqueire_paulista: Some(653_400),
                 alqueire_mineiro: Some(1_306_800),
             }
         );
         assert_eq!(costs.planting.planting.id(), planting.id());
+        assert_eq!(costs.figures.final_grams, 871_200_000);
+        assert_eq!(costs.figures.net_grams, 900_000_000);
+        assert_eq!(costs.figures.sacks, Some(1_452_000));
+        assert_eq!(
+            costs.figures.sacks_per_area,
+            PerArea {
+                hectare: Some(6_000),
+                alqueire_paulista: Some(14_520),
+                alqueire_mineiro: Some(29_040),
+            }
+        );
+        assert_eq!(costs.figures.cost_per_sack, Some(4_500));
     }
 
     #[tokio::test]

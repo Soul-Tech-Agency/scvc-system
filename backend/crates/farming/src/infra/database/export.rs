@@ -11,6 +11,7 @@ const FIELDS: &str = "lavoura/talhoes.csv";
 const PLANTINGS: &str = "lavoura/plantios.csv";
 const APPLICATIONS: &str = "lavoura/aplicacoes.csv";
 const APPLICATION_ITEMS: &str = "lavoura/itens_das_aplicacoes.csv";
+const HARVEST_RECORDS: &str = "lavoura/colheitas.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -37,6 +38,7 @@ pub async fn export_company(
         plantings(&mut tx, company_id).await?,
         applications(&mut tx, company_id).await?,
         application_items(&mut tx, company_id).await?,
+        harvest_records(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -312,4 +314,60 @@ async fn application_items(
         ]);
     }
     csv.finish(APPLICATION_ITEMS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct HarvestRecordRow {
+    id: Uuid,
+    planting_id: Uuid,
+    harvested_on: NaiveDate,
+    net_grams: i64,
+    final_grams: i64,
+    destination_id: Option<Uuid>,
+    ticket_code: Option<String>,
+    notes: Option<String>,
+    created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+async fn harvest_records(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<HarvestRecordRow> = sqlx::query_as(
+        "SELECT id, planting_id, harvested_on, net_grams, final_grams, destination_id,
+                ticket_code, notes, created_at, deleted_at
+         FROM farming.harvest_records WHERE company_id = $1 ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do plantio",
+        "Data da colheita",
+        "Peso líquido (kg)",
+        "Peso final (kg)",
+        "Id do destino",
+        "Código do ticket",
+        "Observação",
+        "Criada em",
+        "Removida em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.planting_id),
+            CsvField::date(row.harvested_on),
+            CsvField::quantity(row.net_grams, 3),
+            CsvField::quantity(row.final_grams, 3),
+            row.destination_id.map(CsvField::uuid).unwrap_or_default(),
+            row.ticket_code.map(CsvField::text).unwrap_or_default(),
+            row.notes.map(CsvField::text).unwrap_or_default(),
+            CsvField::date_time(row.created_at),
+            optional_time(row.deleted_at),
+        ]);
+    }
+    csv.finish(HARVEST_RECORDS).map_err(corrupt)
 }

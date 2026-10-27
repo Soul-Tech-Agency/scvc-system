@@ -3,6 +3,9 @@ mod application;
 mod application_tests;
 mod costs;
 mod field;
+mod harvest_record;
+#[cfg(test)]
+mod harvest_record_tests;
 mod planting;
 mod property;
 #[cfg(test)]
@@ -19,6 +22,7 @@ use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::repositories::traits::field_repository::FieldRepository;
@@ -35,6 +39,14 @@ use crate::application::usecases::field::purge::PurgeFieldUseCase;
 use crate::application::usecases::field::register::RegisterFieldUseCase;
 use crate::application::usecases::field::remove::RemoveFieldUseCase;
 use crate::application::usecases::field::update::UpdateFieldUseCase;
+use crate::application::usecases::harvest_comparison::HarvestComparisonUseCase;
+use crate::application::usecases::harvest_record::HarvestRecordDeps;
+use crate::application::usecases::harvest_record::get::GetHarvestRecordUseCase;
+use crate::application::usecases::harvest_record::list::ListHarvestRecordsUseCase;
+use crate::application::usecases::harvest_record::purge::PurgeHarvestRecordUseCase;
+use crate::application::usecases::harvest_record::register::RegisterHarvestRecordUseCase;
+use crate::application::usecases::harvest_record::remove::RemoveHarvestRecordUseCase;
+use crate::application::usecases::harvest_record::update::UpdateHarvestRecordUseCase;
 use crate::application::usecases::planting::PlantingDeps;
 use crate::application::usecases::planting::get::GetPlantingUseCase;
 use crate::application::usecases::planting::list::ListPlantingsUseCase;
@@ -51,6 +63,7 @@ use crate::application::usecases::property::remove::RemovePropertyUseCase;
 use crate::application::usecases::property::update::UpdatePropertyUseCase;
 use crate::infra::database::application_repository::PgApplicationRepository;
 use crate::infra::database::field_repository::PgFieldRepository;
+use crate::infra::database::harvest_record_repository::PgHarvestRecordRepository;
 use crate::infra::database::planting_repository::PgPlantingRepository;
 use crate::infra::database::property_repository::PgPropertyRepository;
 
@@ -87,6 +100,13 @@ struct UseCases {
     get_application: GetApplicationUseCase,
     resend_application: ResendApplicationUseCase,
     cancel_application: CancelApplicationUseCase,
+    register_harvest_record: RegisterHarvestRecordUseCase,
+    list_harvest_records: ListHarvestRecordsUseCase,
+    get_harvest_record: GetHarvestRecordUseCase,
+    update_harvest_record: UpdateHarvestRecordUseCase,
+    remove_harvest_record: RemoveHarvestRecordUseCase,
+    purge_harvest_record: PurgeHarvestRecordUseCase,
+    harvest_comparison: HarvestComparisonUseCase,
 }
 
 type FarmingState = axum::extract::State<Arc<UseCases>>;
@@ -96,20 +116,31 @@ pub struct Ports {
     pub finance: Arc<dyn FinanceDirectory>,
     pub products: Arc<dyn ProductCatalog>,
     pub stock: Arc<dyn StockDirectory>,
+    pub partners: Arc<dyn PartnerDirectory>,
 }
 
 pub fn router(pool: PgPool, ports: Ports) -> Router {
     let properties: Arc<dyn PropertyRepository> = Arc::new(PgPropertyRepository::new(pool.clone()));
     let fields: Arc<dyn FieldRepository> = Arc::new(PgFieldRepository::new(pool.clone()));
     let plantings = Arc::new(PgPlantingRepository::new(pool.clone()));
-    let applications = Arc::new(PgApplicationRepository::new(pool));
+    let applications = Arc::new(PgApplicationRepository::new(pool.clone()));
+    let harvest_records = Arc::new(PgHarvestRecordRepository::new(pool));
     let deps = PlantingDeps {
         properties: properties.clone(),
         fields: fields.clone(),
         plantings: plantings.clone(),
         applications: applications.clone(),
+        harvest_records: harvest_records.clone(),
         harvests: ports.harvests.clone(),
         finance: ports.finance.clone(),
+    };
+    let harvest_record_deps = HarvestRecordDeps {
+        properties: properties.clone(),
+        fields: fields.clone(),
+        plantings: plantings.clone(),
+        harvest_records: harvest_records.clone(),
+        harvests: ports.harvests.clone(),
+        partners: ports.partners,
     };
     let application_deps = ApplicationDeps {
         properties: properties.clone(),
@@ -139,13 +170,24 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         get_planting: GetPlantingUseCase::new(deps.clone()),
         update_planting: UpdatePlantingUseCase::new(deps.clone()),
         remove_planting: RemovePlantingUseCase::new(deps.clone()),
-        purge_planting: PurgePlantingUseCase::new(deps),
-        planting_costs: PlantingCostsUseCase::new(application_deps.clone(), ports.finance),
+        purge_planting: PurgePlantingUseCase::new(deps.clone()),
+        harvest_comparison: HarvestComparisonUseCase::new(deps),
+        planting_costs: PlantingCostsUseCase::new(
+            application_deps.clone(),
+            ports.finance,
+            harvest_records,
+        ),
         register_application: RegisterApplicationUseCase::new(application_deps.clone()),
         list_applications: ListApplicationsUseCase::new(application_deps.clone()),
         get_application: GetApplicationUseCase::new(application_deps.clone()),
         resend_application: ResendApplicationUseCase::new(application_deps.clone()),
         cancel_application: CancelApplicationUseCase::new(application_deps),
+        register_harvest_record: RegisterHarvestRecordUseCase::new(harvest_record_deps.clone()),
+        list_harvest_records: ListHarvestRecordsUseCase::new(harvest_record_deps.clone()),
+        get_harvest_record: GetHarvestRecordUseCase::new(harvest_record_deps.clone()),
+        update_harvest_record: UpdateHarvestRecordUseCase::new(harvest_record_deps.clone()),
+        remove_harvest_record: RemoveHarvestRecordUseCase::new(harvest_record_deps.clone()),
+        purge_harvest_record: PurgeHarvestRecordUseCase::new(harvest_record_deps),
     };
 
     Router::new()
@@ -179,6 +221,18 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         .route("/field-applications/{id}", get(application::get))
         .route("/field-applications/{id}/resend", post(application::resend))
         .route("/field-applications/{id}/cancel", post(application::cancel))
+        .route(
+            "/harvest-records",
+            post(harvest_record::register).get(harvest_record::list),
+        )
+        .route(
+            "/harvest-records/{id}",
+            get(harvest_record::get)
+                .patch(harvest_record::update)
+                .delete(harvest_record::remove),
+        )
+        .route("/harvest-records/{id}/purge", post(harvest_record::purge))
+        .route("/farming/reports/harvest", get(costs::harvest_comparison))
         .with_state(Arc::new(usecases))
 }
 
@@ -209,6 +263,13 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         application::get,
         application::resend,
         application::cancel,
+        harvest_record::register,
+        harvest_record::list,
+        harvest_record::get,
+        harvest_record::update,
+        harvest_record::remove,
+        harvest_record::purge,
+        costs::harvest_comparison,
     ),
     components(schemas(
         property::RegisterPropertyBody,
@@ -229,6 +290,15 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         costs::PlantingExpenseData,
         costs::PlantingCostsData,
         costs::PlantingCostsBody,
+        costs::FiguresData,
+        costs::HarvestComparisonRowData,
+        costs::HarvestComparisonData,
+        costs::HarvestComparisonBody,
+        harvest_record::RegisterHarvestRecordBody,
+        harvest_record::UpdateHarvestRecordBody,
+        harvest_record::HarvestRecordData,
+        harvest_record::HarvestRecordBody,
+        harvest_record::HarvestRecordListBody,
         application::AreaUnitData,
         application::FieldOperationData,
         application::ApplicationStockStatusData,
@@ -240,7 +310,7 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         application::ApplicationListBody,
     )),
     modifiers(&ActiveCompanyHeader),
-    tags((name = "farming", description = "A farm's propriedades, talhões, plantios, applications, and costs"))
+    tags((name = "farming", description = "A farm's propriedades, talhões, plantios, applications, colheitas, costs, and the safra's comparison"))
 )]
 pub struct ApiDoc;
 

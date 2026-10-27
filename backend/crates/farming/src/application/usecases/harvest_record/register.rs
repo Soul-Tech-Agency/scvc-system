@@ -1,0 +1,277 @@
+use chrono::NaiveDate;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{HarvestRecordDeps, HarvestRecordDetails, record_action};
+use crate::application::usecases::application::brasilia_today;
+use crate::enterprise::entities::harvest_record::{HarvestRecord, NewHarvestRecord};
+
+pub struct RegisterHarvestRecordRequest {
+    pub planting_id: Uuid,
+    pub harvested_on: NaiveDate,
+    pub net_grams: i64,
+    pub final_grams: i64,
+    pub destination_id: Option<Uuid>,
+    pub ticket_code: Option<String>,
+    pub notes: Option<String>,
+}
+
+pub struct RegisterHarvestRecordResponse {
+    pub data: HarvestRecordDetails,
+}
+
+pub struct RegisterHarvestRecordUseCase {
+    deps: HarvestRecordDeps,
+}
+
+impl RegisterHarvestRecordUseCase {
+    pub fn new(deps: HarvestRecordDeps) -> Self {
+        Self { deps }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RegisterHarvestRecordRequest,
+    ) -> Result<RegisterHarvestRecordResponse, UseCaseError> {
+        actor.require("field_harvest:create")?;
+        let company_id = actor.company_id();
+
+        let planting = self
+            .deps
+            .plantings
+            .find(company_id, request.planting_id)
+            .await?
+            .filter(|planting| !planting.is_removed())
+            .ok_or(UseCaseError::NotFound("planting"))?;
+        let field = self
+            .deps
+            .fields
+            .find(company_id, planting.field_id())
+            .await?
+            .ok_or(UseCaseError::NotFound("field"))?;
+        let record = HarvestRecord::new(NewHarvestRecord {
+            planting: &planting,
+            field: &field,
+            today: brasilia_today(),
+            harvested_on: request.harvested_on,
+            net_grams: request.net_grams,
+            final_grams: request.final_grams,
+            destination_id: request.destination_id,
+            ticket_code: request.ticket_code.as_deref(),
+            notes: request.notes.as_deref(),
+        })?;
+        self.deps
+            .require_destination(company_id, record.destination_id())
+            .await?;
+
+        let action = record_action(actor, "register", None, Some(&record));
+        self.deps.harvest_records.register(&record, &action).await?;
+
+        Ok(RegisterHarvestRecordResponse {
+            data: self.deps.one(company_id, record).await?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+    use shared_kernel::events::ActionPerformed;
+
+    use super::*;
+    use crate::application::repositories::traits::field_repository::FieldRepository;
+    use crate::application::repositories::traits::planting_repository::PlantingRepository;
+    use crate::application::usecases::fixtures::World;
+
+    fn usecase(world: &World) -> RegisterHarvestRecordUseCase {
+        RegisterHarvestRecordUseCase::new(world.harvest_record_deps())
+    }
+
+    fn request(planting_id: Uuid) -> RegisterHarvestRecordRequest {
+        RegisterHarvestRecordRequest {
+            planting_id,
+            harvested_on: "2026-03-10".parse().unwrap(),
+            net_grams: 30_000_000,
+            final_grams: 28_500_000,
+            destination_id: None,
+            ticket_code: None,
+            notes: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn records_a_load_with_its_ticket_destination_and_names_and_audits_it() {
+        let world = World::new();
+        let parauna = world.property("Paraúna");
+        let field = world.field(Some(&parauna), "Talhão A", 2_420_000);
+        let planting = world.planting(&field, &world.soybean());
+        let cerealista = world.partners.add(world.company_id, "Cerealista Boa Safra");
+
+        let details = usecase(&world)
+            .handle(
+                &world.member(&["field_harvest:create"]),
+                RegisterHarvestRecordRequest {
+                    destination_id: Some(cerealista),
+                    ticket_code: Some(" 4521 ".to_string()),
+                    notes: Some("Chuva no fim".to_string()),
+                    ..request(planting.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(details.record.ticket_code(), Some("4521"));
+        assert_eq!(details.field_name.as_deref(), Some("Talhão A"));
+        assert_eq!(details.property_name.as_deref(), Some("Paraúna"));
+        assert_eq!(details.harvest_name.as_deref(), Some("Soja 2025/26"));
+        assert_eq!(
+            details.destination_name.as_deref(),
+            Some("Cerealista Boa Safra")
+        );
+        assert!(world.store.harvest_record(details.record.id()).is_some());
+        let action = &world.store.actions()[0];
+        assert_eq!(action.action, "farming.harvest_record.register");
+        assert_eq!(action.entity, "harvest_record");
+        assert_eq!(action.personal_fields, ["/notes"]);
+        assert_eq!(action.subject_ids, [cerealista]);
+        assert_eq!(action.after.as_ref().unwrap()["final_grams"], 28_500_000);
+        assert!(world.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_final_above_the_net_a_zero_weight_or_a_future_date_is_invalid() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 10_000);
+        let planting = world.planting(&field, &world.soybean());
+        let invalid = |result: Result<RegisterHarvestRecordResponse, UseCaseError>| match result {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => (field, message),
+            other => panic!("expected invalid, got {:?}", other.err()),
+        };
+
+        let above = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterHarvestRecordRequest {
+                    final_grams: 30_000_001,
+                    ..request(planting.id())
+                },
+            )
+            .await;
+        let zero = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterHarvestRecordRequest {
+                    net_grams: 0,
+                    ..request(planting.id())
+                },
+            )
+            .await;
+        let future = usecase(&world)
+            .handle(
+                &world.owner(),
+                RegisterHarvestRecordRequest {
+                    harvested_on: brasilia_today().succ_opt().unwrap(),
+                    ..request(planting.id())
+                },
+            )
+            .await;
+
+        assert_eq!(
+            invalid(above),
+            (
+                "final_grams",
+                "O peso final não pode passar do peso líquido.".to_string()
+            )
+        );
+        assert_eq!(invalid(zero), ("net_grams", "Informe o peso.".to_string()));
+        assert_eq!(
+            invalid(future),
+            ("harvested_on", "A data não pode ser no futuro.".to_string())
+        );
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removed_field_answers_field_removed_and_unknown_references_are_not_found() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 10_000);
+        let planting = world.planting(&field, &world.soybean());
+        let mut removed = field.clone();
+        removed.remove(chrono::Utc::now());
+        let action =
+            ActionPerformed::new(&world.owner(), "farming.field.remove", "field", field.id());
+        FieldRepository::save(world.store.as_ref(), &removed, &action)
+            .await
+            .unwrap();
+        let open = world.planting(&world.field(None, "Talhão B", 10_000), &world.soybean());
+        let mut removed_planting =
+            world.planting(&world.field(None, "Talhão C", 10_000), &world.soybean());
+        removed_planting.remove(chrono::Utc::now());
+        let action = ActionPerformed::new(
+            &world.owner(),
+            "farming.planting.remove",
+            "planting",
+            removed_planting.id(),
+        );
+        PlantingRepository::save(world.store.as_ref(), &removed_planting, &action)
+            .await
+            .unwrap();
+        let other = World::new();
+        let strangers_partner = other.partners.add(other.company_id, "Outra");
+        let actions = world.store.actions().len();
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(&world.owner(), request(planting.id()))
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "field_removed",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &world.owner(),
+                    RegisterHarvestRecordRequest {
+                        destination_id: Some(strangers_partner),
+                        ..request(open.id())
+                    }
+                )
+                .await,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(&world.owner(), request(removed_planting.id()))
+                .await,
+            Err(UseCaseError::NotFound("planting"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(&world.stranger(), request(open.id()))
+                .await,
+            Err(UseCaseError::NotFound("planting"))
+        ));
+        assert_eq!(world.store.actions().len(), actions);
+    }
+
+    #[tokio::test]
+    async fn needs_field_harvest_create() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 10_000);
+        let planting = world.planting(&field, &world.soybean());
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &world.member(&["field_harvest:read"]),
+                    request(planting.id())
+                )
+                .await,
+            Err(UseCaseError::Forbidden("field_harvest:create"))
+        ));
+    }
+}

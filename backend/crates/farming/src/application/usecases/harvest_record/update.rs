@@ -1,0 +1,204 @@
+use chrono::NaiveDate;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{HarvestRecordDeps, HarvestRecordDetails, record_action};
+use crate::application::usecases::application::brasilia_today;
+
+pub struct UpdateHarvestRecordRequest {
+    pub id: Uuid,
+    pub harvested_on: Option<NaiveDate>,
+    pub net_grams: Option<i64>,
+    pub final_grams: Option<i64>,
+    pub destination_id: Option<Option<Uuid>>,
+    pub ticket_code: Option<Option<String>>,
+    pub notes: Option<Option<String>>,
+}
+
+pub struct UpdateHarvestRecordResponse {
+    pub data: HarvestRecordDetails,
+}
+
+pub struct UpdateHarvestRecordUseCase {
+    deps: HarvestRecordDeps,
+}
+
+impl UpdateHarvestRecordUseCase {
+    pub fn new(deps: HarvestRecordDeps) -> Self {
+        Self { deps }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: UpdateHarvestRecordRequest,
+    ) -> Result<UpdateHarvestRecordResponse, UseCaseError> {
+        actor.require("field_harvest:update")?;
+
+        let before = self.deps.active(actor, request.id).await?;
+        let mut record = before.clone();
+        if let Some(harvested_on) = request.harvested_on {
+            record.change_harvested_on(brasilia_today(), harvested_on)?;
+        }
+        if request.net_grams.is_some() || request.final_grams.is_some() {
+            record.change_weights(
+                request.net_grams.unwrap_or(before.net_grams()),
+                request.final_grams.unwrap_or(before.final_grams()),
+            )?;
+        }
+        if let Some(destination_id) = request.destination_id {
+            record.change_destination(destination_id);
+        }
+        if let Some(ticket_code) = request.ticket_code {
+            record.change_ticket_code(ticket_code.as_deref())?;
+        }
+        if let Some(notes) = request.notes {
+            record.change_notes(notes.as_deref())?;
+        }
+
+        if record != before {
+            if record.destination_id() != before.destination_id() {
+                self.deps
+                    .require_destination(actor.company_id(), record.destination_id())
+                    .await?;
+            }
+            let action = record_action(actor, "update", Some(&before), Some(&record));
+            self.deps.harvest_records.save(&record, &action).await?;
+        }
+
+        Ok(UpdateHarvestRecordResponse {
+            data: self.deps.one(actor.company_id(), record).await?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::World;
+
+    fn request(id: Uuid) -> UpdateHarvestRecordRequest {
+        UpdateHarvestRecordRequest {
+            id,
+            harvested_on: None,
+            net_grams: None,
+            final_grams: None,
+            destination_id: None,
+            ticket_code: None,
+            notes: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn changes_the_weights_and_destination_and_audits_both_destinations() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 10_000);
+        let planting = world.planting(&field, &world.soybean());
+        let first = world.partners.add(world.company_id, "Cerealista A");
+        let second = world.partners.add(world.company_id, "Cerealista B");
+        let usecase = UpdateHarvestRecordUseCase::new(world.harvest_record_deps());
+        let record = world.harvest_record(&planting, 1_000, 900);
+        usecase
+            .handle(
+                &world.owner(),
+                UpdateHarvestRecordRequest {
+                    destination_id: Some(Some(first)),
+                    ..request(record.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let updated = usecase
+            .handle(
+                &world.member(&["field_harvest:update"]),
+                UpdateHarvestRecordRequest {
+                    final_grams: Some(1_000),
+                    destination_id: Some(Some(second)),
+                    notes: Some(Some("Úmida".to_string())),
+                    ..request(record.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(updated.record.final_grams(), 1_000);
+        assert_eq!(updated.record.net_grams(), 1_000);
+        assert_eq!(updated.destination_name.as_deref(), Some("Cerealista B"));
+        let stored = world.store.harvest_record(record.id()).unwrap();
+        assert_eq!(stored.version(), 2);
+        let action = &world.store.actions()[1];
+        assert_eq!(action.action, "farming.harvest_record.update");
+        let mut expected = vec![first, second];
+        expected.sort();
+        assert_eq!(action.subject_ids, expected);
+        assert_eq!(action.personal_fields, ["/notes"]);
+    }
+
+    #[tokio::test]
+    async fn the_same_rules_apply_and_nothing_changed_writes_nothing() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 10_000);
+        let planting = world.planting(&field, &world.soybean());
+        let record = world.harvest_record(&planting, 1_000, 900);
+        let usecase = UpdateHarvestRecordUseCase::new(world.harvest_record_deps());
+
+        let above = usecase
+            .handle(
+                &world.owner(),
+                UpdateHarvestRecordRequest {
+                    final_grams: Some(1_001),
+                    ..request(record.id())
+                },
+            )
+            .await;
+        let unknown_partner = usecase
+            .handle(
+                &world.owner(),
+                UpdateHarvestRecordRequest {
+                    destination_id: Some(Some(Uuid::now_v7())),
+                    ..request(record.id())
+                },
+            )
+            .await;
+        usecase
+            .handle(
+                &world.owner(),
+                UpdateHarvestRecordRequest {
+                    net_grams: Some(1_000),
+                    ticket_code: Some(None),
+                    ..request(record.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            above,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "final_grams",
+                ..
+            }))
+        ));
+        assert!(matches!(
+            unknown_partner,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+        assert!(world.store.actions().is_empty());
+        assert!(matches!(
+            usecase
+                .handle(&world.member(&["field_harvest:read"]), request(record.id()))
+                .await,
+            Err(UseCaseError::Forbidden("field_harvest:update"))
+        ));
+        assert!(matches!(
+            usecase
+                .handle(&world.stranger(), request(record.id()))
+                .await,
+            Err(UseCaseError::NotFound("harvest_record"))
+        ));
+    }
+}

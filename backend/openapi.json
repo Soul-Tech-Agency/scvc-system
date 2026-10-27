@@ -12123,6 +12123,111 @@
         ]
       }
     },
+    "/farming/reports/harvest": {
+      "get": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_harvest_comparison",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "harvest_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The safra's comparison: one row per plantio not removed, by the propriedade's name (none first) and the talhão's, with its area, cost, cost per area, sacas, sacas per area, and cost per saca (`null` without colheita), and the same figures over the safra's totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarvestComparisonBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or missing `harvest_id` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_cost:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such safra in the company, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A total that does not fit (`planting_cost_overflow`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/field-applications": {
       "get": {
         "tags": [
@@ -15981,6 +16086,744 @@
           },
           "422": {
             "description": "Already reopened (`harvest_closing_reopened`), its sobra is still waiting for the stock (`harvest_closing_surplus_pending`), or a reason outside 3 to 500 characters (`invalid`, field `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/harvest-records": {
+      "get": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_harvest_record_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "planting_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "field_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "harvest_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "property_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "destination_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ticket_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "4521"
+          },
+          {
+            "name": "harvested_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-01"
+          },
+          {
+            "name": "harvested_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-31"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's colheitas not removed, by `harvested_on` (newest first)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarvestRecordListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_harvest:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page, ticket code, or period (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_harvest_record_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterHarvestRecordBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The colheita (one load or one total) of the plantio, weights in grams; the stock doesn't change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarvestRecordBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_harvest:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such plantio or partner in the company, the plantio was removed, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The plantio changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/harvest-records/{id}": {
+      "get": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_harvest_record_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The colheita's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The colheita; a safra or partner the other module no longer finds has its name `null`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarvestRecordBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_harvest:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such colheita in the company, it was removed, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_harvest_record_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The colheita's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The colheita, removed: it no longer counts in the figures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarvestRecordBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_harvest:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such colheita in the company, it was removed, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_harvest_record_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The colheita's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Only the fields that change (`null` clears the destination, the ticket code, and the notes); the plantio cannot change, and any other field answers 400",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateHarvestRecordBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The colheita with the changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarvestRecordBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field such as `planting_id` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_harvest:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such colheita or partner in the company, the colheita was removed, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/harvest-records/{id}/purge": {
+      "post": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_harvest_record_purge",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The colheita's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The colheita as it was before it was erased for good",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarvestRecordBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the owner purges (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such colheita in the company, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was changed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24811,7 +25654,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The plantio's cost in its safra: its `Posted` applications (newest first, with dates, operation, products, doses, quantities, and costs), its `finance` expenses (by date), the totals, and the cost per ha, per alqueire paulista, and per alqueire mineiro in cents",
+            "description": "The plantio's cost in its safra: its `Posted` applications (newest first, with dates, operation, products, doses, quantities, and costs), its `finance` expenses (by date), the totals, the cost per ha, per alqueire paulista, and per alqueire mineiro in cents, the colheitas' weights in grams, the sacas and sacas per area in hundredths of a saca, and the cost per saca in cents (`null` without colheita)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45364,6 +46207,98 @@
           }
         }
       },
+      "HarvestComparisonBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HarvestComparisonData"
+          }
+        }
+      },
+      "HarvestComparisonData": {
+        "type": "object",
+        "required": [
+          "harvest_id",
+          "harvest_name",
+          "crop",
+          "season",
+          "rows",
+          "totals"
+        ],
+        "properties": {
+          "crop": {
+            "type": "string",
+            "example": "soybean"
+          },
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": "string",
+            "example": "Soja 2025/26"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HarvestComparisonRowData"
+            }
+          },
+          "season": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "second"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/FiguresData"
+          }
+        }
+      },
+      "HarvestComparisonRowData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FiguresData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "planting_id",
+              "field_id",
+              "field_name",
+              "property_name"
+            ],
+            "properties": {
+              "field_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "field_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Talhão A"
+              },
+              "planting_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "property_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Paraúna"
+              }
+            }
+          }
+        ]
+      },
       "HarvestCostItemData": {
         "type": "object",
         "required": [
@@ -45619,6 +46554,154 @@
           "sold": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "HarvestRecordBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HarvestRecordData"
+          }
+        }
+      },
+      "HarvestRecordData": {
+        "type": "object",
+        "required": [
+          "id",
+          "planting_id",
+          "field_id",
+          "field_name",
+          "property_name",
+          "harvest_id",
+          "harvest_name",
+          "harvested_on",
+          "net_grams",
+          "final_grams",
+          "destination_id",
+          "destination_name",
+          "ticket_code",
+          "notes",
+          "created_at",
+          "deleted_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "destination_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "destination_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Cerealista Boa Safra"
+          },
+          "field_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "field_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Talhão A"
+          },
+          "final_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 28500000
+          },
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "harvested_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-03-10"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "net_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30000000
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "planting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "property_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Paraúna"
+          },
+          "ticket_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "4521"
+          }
+        }
+      },
+      "HarvestRecordListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HarvestRecordData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
           }
         }
       },
@@ -48189,74 +49272,48 @@
         }
       },
       "PlantingCostsData": {
-        "type": "object",
-        "required": [
-          "planting",
-          "applications",
-          "expenses",
-          "applications_total",
-          "expenses_total",
-          "total",
-          "cost_per_hectare",
-          "cost_per_alqueire_paulista",
-          "cost_per_alqueire_mineiro"
-        ],
-        "properties": {
-          "applications": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ApplicationData"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FiguresData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "planting",
+              "applications",
+              "expenses",
+              "applications_total",
+              "expenses_total"
+            ],
+            "properties": {
+              "applications": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ApplicationData"
+                }
+              },
+              "applications_total": {
+                "type": "integer",
+                "format": "int64",
+                "example": 50000
+              },
+              "expenses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlantingExpenseData"
+                }
+              },
+              "expenses_total": {
+                "type": "integer",
+                "format": "int64",
+                "example": 1200000
+              },
+              "planting": {
+                "$ref": "#/components/schemas/PlantingData"
+              }
             }
-          },
-          "applications_total": {
-            "type": "integer",
-            "format": "int64",
-            "example": 50000
-          },
-          "cost_per_alqueire_mineiro": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "example": 25000
-          },
-          "cost_per_alqueire_paulista": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "example": 12500
-          },
-          "cost_per_hectare": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "example": 5165
-          },
-          "expenses": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlantingExpenseData"
-            }
-          },
-          "expenses_total": {
-            "type": "integer",
-            "format": "int64",
-            "example": 1200000
-          },
-          "planting": {
-            "$ref": "#/components/schemas/PlantingData"
-          },
-          "total": {
-            "type": "integer",
-            "format": "int64",
-            "example": 1250000
           }
-        }
+        ]
       },
       "PlantingData": {
         "type": "object",
@@ -51066,6 +52123,56 @@
             "type": "string",
             "format": "date",
             "example": "2025-09-01"
+          }
+        }
+      },
+      "RegisterHarvestRecordBody": {
+        "type": "object",
+        "required": [
+          "planting_id",
+          "harvested_on",
+          "net_grams",
+          "final_grams"
+        ],
+        "properties": {
+          "destination_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "final_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 28500000
+          },
+          "harvested_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-03-10"
+          },
+          "net_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30000000
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "planting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ticket_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "4521"
           }
         }
       },
@@ -56506,6 +57613,56 @@
         },
         "additionalProperties": false
       },
+      "UpdateHarvestRecordBody": {
+        "type": "object",
+        "properties": {
+          "destination_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "final_grams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 28500000
+          },
+          "harvested_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-03-10"
+          },
+          "net_grams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 30000000
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ticket_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "4521"
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateIntegrationKeyBody": {
         "type": "object",
         "properties": {
@@ -58364,7 +59521,7 @@
     },
     {
       "name": "farming",
-      "description": "A farm's propriedades, talhões, plantios, applications, and costs"
+      "description": "A farm's propriedades, talhões, plantios, applications, colheitas, costs, and the safra's comparison"
     },
     {
       "name": "data_export",

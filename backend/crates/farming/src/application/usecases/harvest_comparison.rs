@@ -1,0 +1,297 @@
+use std::collections::HashMap;
+
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::ports::harvest_catalog::CatalogHarvest;
+use crate::application::repositories::traits::harvest_record_repository::HarvestTotals;
+use crate::application::repositories::traits::planting_repository::PlantingFilter;
+use crate::application::usecases::figures::{Figures, checked};
+use crate::application::usecases::planting::PlantingDeps;
+use crate::application::usecases::{Lookups, PlantingDetails, planting_details};
+
+pub struct HarvestComparisonRequest {
+    pub harvest_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComparisonRow {
+    pub planting: PlantingDetails,
+    pub figures: Figures,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HarvestComparison {
+    pub harvest: CatalogHarvest,
+    pub rows: Vec<ComparisonRow>,
+    pub totals: Figures,
+}
+
+pub struct HarvestComparisonResponse {
+    pub data: HarvestComparison,
+}
+
+pub struct HarvestComparisonUseCase {
+    deps: PlantingDeps,
+}
+
+fn add(
+    totals: &mut HashMap<Uuid, i64>,
+    planting_id: Uuid,
+    amount: i64,
+) -> Result<(), UseCaseError> {
+    let total = totals.entry(planting_id).or_default();
+    *total = checked(total.checked_add(amount))?;
+    Ok(())
+}
+
+impl HarvestComparisonUseCase {
+    pub fn new(deps: PlantingDeps) -> Self {
+        Self { deps }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: HarvestComparisonRequest,
+    ) -> Result<HarvestComparisonResponse, UseCaseError> {
+        actor.require("field_cost:read")?;
+        let company_id = actor.company_id();
+
+        let harvest = self
+            .deps
+            .harvests
+            .find(company_id, &[request.harvest_id])
+            .await?
+            .pop()
+            .ok_or(UseCaseError::NotFound("harvest"))?;
+        let plantings = self
+            .deps
+            .plantings
+            .list(
+                company_id,
+                &PlantingFilter {
+                    harvest_id: Some(harvest.id),
+                    ..PlantingFilter::default()
+                },
+            )
+            .await?;
+        let ids: Vec<Uuid> = plantings.iter().map(|planting| planting.id()).collect();
+
+        let mut costs: HashMap<Uuid, i64> = HashMap::new();
+        for application in self.deps.applications.posted(company_id, &ids).await? {
+            add(&mut costs, application.planting_id(), application.cost()?)?;
+        }
+        for expense in self
+            .deps
+            .finance
+            .planting_expenses(company_id, &ids)
+            .await?
+        {
+            add(&mut costs, expense.planting_id, expense.amount)?;
+        }
+        let harvested = self.deps.harvest_records.totals(company_id, &ids).await?;
+
+        let mut details = planting_details(
+            Lookups {
+                properties: self.deps.properties.as_ref(),
+                fields: self.deps.fields.as_ref(),
+                harvests: self.deps.harvests.as_ref(),
+            },
+            company_id,
+            plantings,
+        )
+        .await?;
+        details.sort_by(|a, b| {
+            let key = |details: &PlantingDetails| {
+                (
+                    details.property_name.clone(),
+                    details.field_name.clone(),
+                    details.planting.id(),
+                )
+            };
+            key(a).cmp(&key(b))
+        });
+
+        let mut area = 0_i64;
+        let mut total = 0_i64;
+        let mut all = HarvestTotals::default();
+        let mut rows = Vec::with_capacity(details.len());
+        for planting in details {
+            let id = planting.planting.id();
+            let planted_area_m2 = planting.planting.planted_area_m2();
+            let cost = costs.get(&id).copied().unwrap_or_default();
+            let yielded = harvested.get(&id).copied().unwrap_or_default();
+            area = checked(area.checked_add(planted_area_m2))?;
+            total = checked(total.checked_add(cost))?;
+            all.net_grams = checked(all.net_grams.checked_add(yielded.net_grams))?;
+            all.final_grams = checked(all.final_grams.checked_add(yielded.final_grams))?;
+            rows.push(ComparisonRow {
+                figures: Figures::new(planted_area_m2, cost, yielded),
+                planting,
+            });
+        }
+
+        Ok(HarvestComparisonResponse {
+            data: HarvestComparison {
+                harvest,
+                rows,
+                totals: Figures::new(area, total, all),
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::events::ActionPerformed;
+
+    use super::*;
+    use crate::application::repositories::traits::application_repository::ApplicationRepository;
+    use crate::application::usecases::fixtures::World;
+    use crate::enterprise::entities::application::{
+        Application, NewApplication, NewItem, PostedItem,
+    };
+    use crate::enterprise::entities::field::Field;
+    use crate::enterprise::entities::planting::Planting;
+    use crate::enterprise::value_objects::area_unit::AreaUnit;
+
+    const ALQUEIRE: i64 = 24_200;
+
+    async fn posted(world: &World, field: &Field, planting: &Planting, cost: i64) {
+        let product_id = Uuid::now_v7();
+        let mut application = Application::new(NewApplication {
+            planting,
+            field,
+            today: "2025-12-31".parse().unwrap(),
+            started_on: "2025-11-10".parse().unwrap(),
+            ended_on: None,
+            applied_area_m2: None,
+            area_per_pump_m2: None,
+            operation: None,
+            notes: None,
+            items: &[NewItem {
+                product_id,
+                dose_per_area: 100,
+                dose_area_unit: AreaUnit::AlqueirePaulista,
+                quantity: 10_000,
+            }],
+        })
+        .unwrap();
+        let action = ActionPerformed::new(
+            &world.owner(),
+            "farming.application.register",
+            "application",
+            application.id(),
+        );
+        ApplicationRepository::register(world.store.as_ref(), &application, &action, &[])
+            .await
+            .unwrap();
+        assert!(application.posted(&[PostedItem {
+            product_id,
+            movement_id: Uuid::now_v7(),
+            cost,
+        }]));
+        world
+            .store
+            .apply(
+                &application,
+                &action,
+                &crate::application::usecases::fixtures::inbox("farming.test"),
+            )
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn compares_every_plantio_of_the_safra_by_propriedade_and_talhao_with_the_totals() {
+        let world = World::new();
+        let parauna = world.property("Paraúna");
+        let a = world.field(Some(&parauna), "Talhão A", 100 * ALQUEIRE);
+        let b = world.field(Some(&parauna), "Talhão B", 50 * ALQUEIRE);
+        let loose = world.field(None, "Talhão Solto", 10 * ALQUEIRE);
+        let soybean = world.soybean();
+        let talhao_a = world.planting(&a, &soybean);
+        let talhao_b = world.planting(&b, &soybean);
+        let solto = world.planting(&loose, &soybean);
+        world.planting(&a, &world.corn_second());
+        posted(&world, &a, &talhao_a, 53_340_000).await;
+        world
+            .finance
+            .add(world.company_id, talhao_a.id(), 12_000_000);
+        world
+            .finance
+            .add(world.company_id, talhao_b.id(), 1_000_000);
+        world.harvest_record(&talhao_a, 450_000_000, 435_600_000);
+        world.harvest_record(&talhao_a, 450_000_000, 435_600_000);
+
+        let comparison = HarvestComparisonUseCase::new(world.planting_deps())
+            .handle(
+                &world.member(&["field_cost:read"]),
+                HarvestComparisonRequest {
+                    harvest_id: soybean.id,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let order: Vec<Uuid> = comparison
+            .rows
+            .iter()
+            .map(|row| row.planting.planting.id())
+            .collect();
+        assert_eq!(order, [solto.id(), talhao_a.id(), talhao_b.id()]);
+        let a_row = &comparison.rows[1].figures;
+        assert_eq!(a_row.total, 65_340_000);
+        assert_eq!(a_row.cost_per_area.hectare, Some(270_000));
+        assert_eq!(a_row.cost_per_area.alqueire_paulista, Some(653_400));
+        assert_eq!(a_row.cost_per_area.alqueire_mineiro, Some(1_306_800));
+        assert_eq!(a_row.sacks, Some(1_452_000));
+        assert_eq!(a_row.sacks_per_area.hectare, Some(6_000));
+        assert_eq!(a_row.sacks_per_area.alqueire_paulista, Some(14_520));
+        assert_eq!(a_row.sacks_per_area.alqueire_mineiro, Some(29_040));
+        assert_eq!(a_row.cost_per_sack, Some(4_500));
+        let b_row = &comparison.rows[2].figures;
+        assert_eq!(b_row.total, 1_000_000);
+        assert_eq!(b_row.cost_per_area.alqueire_paulista, Some(20_000));
+        assert_eq!(b_row.sacks, None);
+        assert_eq!(b_row.sacks_per_area.hectare, None);
+        assert_eq!(b_row.cost_per_sack, None);
+        let totals = &comparison.totals;
+        assert_eq!(totals.planted_area_m2, 160 * ALQUEIRE);
+        assert_eq!(totals.total, 66_340_000);
+        assert_eq!(totals.final_grams, 871_200_000);
+        assert_eq!(totals.sacks, Some(1_452_000));
+        assert_eq!(totals.cost_per_sack, Some(4_569));
+        assert_eq!(totals.cost_per_area.alqueire_paulista, Some(414_625));
+    }
+
+    #[tokio::test]
+    async fn needs_field_cost_read_and_another_companys_safra_is_not_found() {
+        let world = World::new();
+        let soybean = world.soybean();
+        let usecase = HarvestComparisonUseCase::new(world.planting_deps());
+        let request = || HarvestComparisonRequest {
+            harvest_id: soybean.id,
+        };
+
+        assert!(matches!(
+            usecase
+                .handle(&world.member(&["field_harvest:read"]), request())
+                .await,
+            Err(UseCaseError::Forbidden("field_cost:read"))
+        ));
+        assert!(matches!(
+            usecase.handle(&world.stranger(), request()).await,
+            Err(UseCaseError::NotFound("harvest"))
+        ));
+        let empty = usecase
+            .handle(&world.owner(), request())
+            .await
+            .unwrap()
+            .data;
+        assert!(empty.rows.is_empty());
+        assert_eq!(empty.totals.cost_per_area.hectare, None);
+    }
+}
