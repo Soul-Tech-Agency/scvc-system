@@ -47,11 +47,12 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #58 slice 2 (frontend): the farm's read-only harvest position | — | blocked | — | #39 slice 4 (harvest records + GET /farming/reports/harvest) | frontend finance |
 | #46 slices 2+3 frontend: claim message on sign-up, remove too_many_sign_ups, schema.ts regen, profile 'Confirmar e-mail' (design 2c8db65c) | Vitral (next) | after the merge and the MCP screens | — | — | frontend party |
 | #46 slice 3: an e-mail logs in only once proven + M-1 fix (spec f12494b4) | DevOps Engate (merge 9e589dc5 into build/first-round); frontend by Vitral after the MCP screens | backend QA verified + security approved; design 2c8db65c | — | — | party, auth |
-| #39 slice 2: field application stock exits + shared_kernel events + app wiring | Backend Developer Lavra | in progress | `build/fields-stock` | — | farming, inventory, shared_kernel, app |
-| #39 slice 3: planting expenses in finance | integration by Lavra after slice 2 | QA verified (b2cb4b07) | `build/fields-finance` @ b2cb4b07 | — | finance (app adapter as shared change) |
 | #57 MCP slice 2 backend: preview + confirmation token, partners and manual titles | Backend Developer Selo | in progress | `build/mcp-slice2` | — | mcp, auth (app/party/finance as shared changes) |
 
-| #39 slices 2+3 backend + integration | QA [Backend] Trilha | implemented | `build/fields-stock` @ 7dc9b1e7 | — | farming, inventory, finance, app |
 | #45 slice 3 resend by event_id + drop old kg columns (approved) | Backend Developer Tara | in progress | `build/scale-event-id` | — | weighing |
 | #46 slices 2+3 frontend | Frontend Developer Vitral | in progress | `build/accounts-email-fe` | — | party, auth |
 | #57 MCP S5 frontend QA + e2e | — | implemented, uncommitted in main checkout; waits for a slot (swap high) | main checkout | — | auth, party, lib |
+
+| #39 screens: field applications, planting costs, plantio on titles/lançamentos (farms only) | — | ready (backend integrated) | — | — | frontend farming, finance |
+| Idea: a way out for a field application stuck in Requested (malformed stock answer) | PO | idea | — | — | farming |
+| #61 slice 1 backend: company links | Backend Developer Elo | in progress | `build/company-links` | — | party |
