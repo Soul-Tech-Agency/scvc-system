@@ -275,6 +275,6 @@ pub async fn remove(
         .handle(&actor, RemoveSettlementRequest { id })
         .await?;
     Ok(Json(SettlementBody {
-        data: SettlementData::new(&response.data, &Labels::default()),
+        data: SettlementData::new(&response.data, &response.labels),
     }))
 }

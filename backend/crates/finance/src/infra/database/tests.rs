@@ -6753,6 +6753,65 @@ mod barter {
         );
     }
 
+    const BARTER_VERSION: i64 = 20261027180000;
+
+    async fn settlement_rows(pool: &PgPool) -> Vec<(Uuid, String, i64, bool)> {
+        sqlx::query_as(
+            "SELECT id, kind, amount, deleted_at IS NULL FROM finance.settlements ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_barter_down_file_refuses_while_an_offset_exists_and_changes_nothing(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let delivered = sale(&pg, 600).await;
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+        let before = settlement_rows(&pool).await;
+        assert_eq!(before.len(), 2);
+
+        let refused = sqlx::migrate!().undo(&pool, BARTER_VERSION - 1).await;
+
+        assert!(refused.is_err());
+        assert_eq!(settlement_rows(&pool).await, before);
+        assert_eq!(live_offsets(&pool, barter.contract.id()).await, 7_200_000);
+        let applied: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance._sqlx_migrations WHERE version = $1 AND success",
+        )
+        .bind(BARTER_VERSION)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(applied, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_barter_down_file_reverts_when_there_is_no_offset(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        barter(&pg, &expense, 12_000_000).await;
+
+        sqlx::migrate!()
+            .undo(&pool, BARTER_VERSION - 1)
+            .await
+            .unwrap();
+
+        let offsets: Option<String> =
+            sqlx::query_scalar("SELECT to_regclass('finance.offsets')::text")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(offsets, None);
+        crate::migrate(&pool).await.unwrap();
+    }
+
     #[sqlx::test(migrations = false)]
     async fn deliveries_at_the_same_time_never_offset_more_than_the_barter(pool: PgPool) {
         let pg = Pg::new(&pool).await;

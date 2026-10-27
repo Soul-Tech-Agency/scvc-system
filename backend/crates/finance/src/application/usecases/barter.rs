@@ -995,15 +995,18 @@ mod tests {
             .unwrap();
         let version = kit.store.state().contracts[0].version();
 
-        let removed = RemoveSettlementUseCase::new(kit.repositories.clone())
+        let response = RemoveSettlementUseCase::new(kit.repositories.clone())
             .handle(
                 &kit.member(&["settlement:delete"]),
                 RemoveSettlementRequest { id: side.id() },
             )
             .await
-            .unwrap()
-            .data;
+            .unwrap();
+        let removed = response.data;
 
+        let offset = response.labels.offset(side.offset_id().unwrap()).unwrap();
+        assert_eq!(offset.contract_id(), contract.id());
+        assert_eq!(offset.sale_id(), sale.id());
         assert!(removed.is_removed());
         assert_eq!(removed.id(), side.id());
         assert_eq!(

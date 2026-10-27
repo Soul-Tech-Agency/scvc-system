@@ -1,6 +1,11 @@
 SET LOCAL lock_timeout = '5s';
 
-DELETE FROM finance.settlements WHERE kind = 'offset';
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM finance.offsets) THEN
+    RAISE EXCEPTION 'finance.offsets has offsets: the barter migration cannot be reverted';
+  END IF;
+END $$;
 
 DROP INDEX finance.settlements_offset_idx;
 
