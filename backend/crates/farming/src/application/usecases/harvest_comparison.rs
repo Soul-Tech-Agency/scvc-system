@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::application::ports::harvest_catalog::CatalogHarvest;
 use crate::application::repositories::traits::harvest_record_repository::HarvestTotals;
 use crate::application::repositories::traits::planting_repository::PlantingFilter;
-use crate::application::usecases::figures::{Figures, checked};
+use crate::application::usecases::figures::{Figures, checked, overflow};
 use crate::application::usecases::planting::PlantingDeps;
 use crate::application::usecases::{Lookups, PlantingDetails, planting_details};
 
@@ -124,10 +124,16 @@ impl HarvestComparisonUseCase {
             let yielded = harvested.get(&id).copied().unwrap_or_default();
             area = checked(area.checked_add(planted_area_m2))?;
             total = checked(total.checked_add(cost))?;
-            all.net_grams = checked(all.net_grams.checked_add(yielded.net_grams))?;
-            all.final_grams = checked(all.final_grams.checked_add(yielded.final_grams))?;
+            all.net_grams = all
+                .net_grams
+                .checked_add(yielded.net_grams)
+                .ok_or_else(overflow)?;
+            all.final_grams = all
+                .final_grams
+                .checked_add(yielded.final_grams)
+                .ok_or_else(overflow)?;
             rows.push(ComparisonRow {
-                figures: Figures::new(planted_area_m2, cost, yielded),
+                figures: Figures::new(planted_area_m2, cost, yielded)?,
                 planting,
             });
         }
@@ -136,7 +142,7 @@ impl HarvestComparisonUseCase {
             data: HarvestComparison {
                 harvest,
                 rows,
-                totals: Figures::new(area, total, all),
+                totals: Figures::new(area, total, all)?,
             },
         })
     }

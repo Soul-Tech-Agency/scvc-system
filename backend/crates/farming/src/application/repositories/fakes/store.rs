@@ -882,8 +882,8 @@ impl HarvestRecordRepository for FakeStore {
                 continue;
             }
             let total = totals.entry(record.planting_id()).or_default();
-            total.net_grams += record.net_grams();
-            total.final_grams += record.final_grams();
+            total.net_grams += i128::from(record.net_grams());
+            total.final_grams += i128::from(record.final_grams());
         }
         Ok(totals)
     }

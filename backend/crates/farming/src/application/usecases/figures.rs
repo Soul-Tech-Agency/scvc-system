@@ -52,31 +52,37 @@ pub fn checked(total: Option<i64>) -> Result<i64, DomainError> {
 }
 
 impl Figures {
-    pub fn new(planted_area_m2: i64, total: i64, harvested: HarvestTotals) -> Self {
+    pub fn new(
+        planted_area_m2: i64,
+        total: i64,
+        harvested: HarvestTotals,
+    ) -> Result<Self, DomainError> {
+        let net_grams = i64::try_from(harvested.net_grams).map_err(|_| overflow())?;
+        let final_grams = i64::try_from(harvested.final_grams).map_err(|_| overflow())?;
         let area = i128::from(planted_area_m2);
-        let final_grams = i128::from(harvested.final_grams);
-        let harvested_any = harvested.final_grams > 0;
+        let final_grams_wide = i128::from(final_grams);
+        let harvested_any = final_grams > 0;
         let none = PerArea {
             hectare: None,
             alqueire_paulista: None,
             alqueire_mineiro: None,
         };
-        Self {
+        Ok(Self {
             planted_area_m2,
             total,
             cost_per_area: per_area(i128::from(total), area),
-            net_grams: harvested.net_grams,
-            final_grams: harvested.final_grams,
+            net_grams,
+            final_grams,
             sacks: harvested_any
-                .then(|| ratio(final_grams * 100, SACK_GRAMS))
+                .then(|| ratio(final_grams_wide * 100, SACK_GRAMS))
                 .flatten(),
             sacks_per_area: if harvested_any {
-                per_area(final_grams * 100, SACK_GRAMS * area)
+                per_area(final_grams_wide * 100, SACK_GRAMS * area)
             } else {
                 none
             },
-            cost_per_sack: ratio(i128::from(total) * SACK_GRAMS, final_grams),
-        }
+            cost_per_sack: ratio(i128::from(total) * SACK_GRAMS, final_grams_wide),
+        })
     }
 }
 
@@ -93,7 +99,8 @@ mod tests {
                 net_grams: 900_000_000,
                 final_grams: 871_200_000,
             },
-        );
+        )
+        .unwrap();
 
         assert_eq!(figures.sacks, Some(1_452_000));
         assert_eq!(
@@ -111,12 +118,32 @@ mod tests {
 
     #[test]
     fn without_colheita_only_the_cost_figures_are_given() {
-        let figures = Figures::new(10_000, 100, HarvestTotals::default());
+        let figures = Figures::new(10_000, 100, HarvestTotals::default()).unwrap();
 
         assert_eq!(figures.cost_per_area.hectare, Some(100));
         assert_eq!(figures.sacks, None);
         assert_eq!(figures.sacks_per_area.hectare, None);
         assert_eq!(figures.cost_per_sack, None);
+    }
+
+    #[test]
+    fn harvested_weights_that_do_not_fit_are_refused() {
+        let result = Figures::new(
+            10_000,
+            100,
+            HarvestTotals {
+                net_grams: i128::from(i64::MAX) + 1,
+                final_grams: 0,
+            },
+        );
+
+        assert!(matches!(
+            result,
+            Err(DomainError::Rule {
+                code: "planting_cost_overflow",
+                ..
+            })
+        ));
     }
 
     #[test]

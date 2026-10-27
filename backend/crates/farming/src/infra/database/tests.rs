@@ -561,3 +561,131 @@ async fn a_planting_never_shows_another_companys_field_or_property_name(pool: Pg
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id(), s.planting.id());
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let page = shared_kernel::PageRequest::new(None, None).unwrap();
+    let on = |day: &str, code: &str| {
+        HarvestRecord::new(NewHarvestRecord {
+            planting: &s.planting,
+            field: &s.field,
+            today: "2026-04-30".parse().unwrap(),
+            harvested_on: day.parse().unwrap(),
+            net_grams: 2_000,
+            final_grams: 1_000,
+            destination_id: None,
+            ticket_code: Some(code),
+            notes: None,
+        })
+        .unwrap()
+    };
+    let exact = on("2026-03-10", "T-1");
+    for record in [
+        &exact,
+        &on("2026-03-11", "T-10"),
+        &on("2026-03-12", "t-1"),
+        &on("2026-03-13", "XT-1"),
+    ] {
+        records
+            .register(record, &action(s.company_id, record.id()))
+            .await
+            .unwrap();
+    }
+    let list = |filter: HarvestRecordFilter| {
+        let records = &records;
+        let page = &page;
+        let company_id = s.company_id;
+        async move { records.list(company_id, &filter, page).await.unwrap() }
+    };
+
+    let by_ticket = list(HarvestRecordFilter {
+        ticket_code: Some("T-1".to_string()),
+        ..HarvestRecordFilter::default()
+    })
+    .await;
+    let by_period = list(HarvestRecordFilter {
+        harvested_from: Some("2026-03-11".parse().unwrap()),
+        harvested_to: Some("2026-03-12".parse().unwrap()),
+        ..HarvestRecordFilter::default()
+    })
+    .await;
+    let wildcard = list(HarvestRecordFilter {
+        ticket_code: Some("T-%".to_string()),
+        ..HarvestRecordFilter::default()
+    })
+    .await;
+
+    assert_eq!(by_ticket.total, 1);
+    assert_eq!(by_ticket.items[0].id(), exact.id());
+    assert_eq!(by_period.total, 2);
+    assert_eq!(wildcard.total, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    for _ in 0..2 {
+        let record = harvest_record(&s, i64::MAX - 1, i64::MAX - 1);
+        records
+            .register(&record, &action(s.company_id, record.id()))
+            .await
+            .unwrap();
+    }
+
+    let totals = records.totals(s.company_id, &[s.planting.id()]).await;
+
+    assert!(
+        !matches!(totals, Err(RepositoryError::Unexpected(_))),
+        "{totals:?}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_colheitas_down_migration_refuses_while_rows_exist_and_drops_the_table_when_empty(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let record = harvest_record(&s, 1_000, 900);
+    records
+        .register(&record, &action(s.company_id, record.id()))
+        .await
+        .unwrap();
+    let down =
+        include_str!("../../../migrations/20261027180000_create_farming_harvest_records.down.sql");
+    let up =
+        include_str!("../../../migrations/20261027180000_create_farming_harvest_records.up.sql");
+    let table_exists = || async {
+        sqlx::query_scalar::<_, bool>("SELECT to_regclass('farming.harvest_records') IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+
+    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(down.to_string()))
+        .execute(&pool)
+        .await;
+    assert!(refused.is_err());
+    assert!(table_exists().await);
+
+    sqlx::query("DELETE FROM farming.harvest_records")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(down.to_string()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!table_exists().await);
+    sqlx::raw_sql(sqlx::AssertSqlSafe(up.to_string()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(table_exists().await);
+}

@@ -77,6 +77,11 @@ pub struct PgHarvestRecordRepository {
     pool: PgPool,
 }
 
+fn parse_sum(sum: &str) -> Result<i128, RepositoryError> {
+    sum.parse()
+        .map_err(|error| RepositoryError::Unexpected(Box::new(error)))
+}
+
 impl PgHarvestRecordRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -153,8 +158,8 @@ impl HarvestRecordRepository for PgHarvestRecordRepository {
         company_id: Uuid,
         planting_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, HarvestTotals>, RepositoryError> {
-        let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(
-            "SELECT planting_id, sum(net_grams)::bigint, sum(final_grams)::bigint
+        let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT planting_id, sum(net_grams)::numeric::text, sum(final_grams)::numeric::text
              FROM farming.harvest_records
              WHERE company_id = $1 AND planting_id = ANY($2) AND deleted_at IS NULL
              GROUP BY planting_id",
@@ -163,18 +168,17 @@ impl HarvestRecordRepository for PgHarvestRecordRepository {
         .bind(planting_ids)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(|(planting_id, net_grams, final_grams)| {
-                (
+                Ok((
                     planting_id,
                     HarvestTotals {
-                        net_grams,
-                        final_grams,
+                        net_grams: parse_sum(&net_grams)?,
+                        final_grams: parse_sum(&final_grams)?,
                     },
-                )
+                ))
             })
-            .collect())
+            .collect()
     }
 
     async fn in_use(&self, company_id: Uuid, planting_id: Uuid) -> Result<bool, RepositoryError> {

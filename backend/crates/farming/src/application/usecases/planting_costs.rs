@@ -108,7 +108,7 @@ impl PlantingCostsUseCase {
                 expenses,
                 applications_total,
                 expenses_total,
-                figures: Figures::new(planted_area_m2, total, harvested),
+                figures: Figures::new(planted_area_m2, total, harvested)?,
             },
         })
     }

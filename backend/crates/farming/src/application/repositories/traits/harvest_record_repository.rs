@@ -22,8 +22,8 @@ pub struct HarvestRecordFilter {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HarvestTotals {
-    pub net_grams: i64,
-    pub final_grams: i64,
+    pub net_grams: i128,
+    pub final_grams: i128,
 }
 
 #[async_trait]
