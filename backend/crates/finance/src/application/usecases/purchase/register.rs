@@ -1,6 +1,7 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, PurchaseRegistered};
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -12,7 +13,7 @@ use crate::application::usecases::brokerage::{
 };
 use crate::application::usecases::commercial::{price_purchase, purchase_title};
 use crate::application::usecases::contract::register::check_harvest;
-use crate::application::usecases::title::{InstallmentInput, drafts};
+use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
     added, choose_taxes, month_changes, months_json, name_paths, payees,
 };
@@ -60,6 +61,12 @@ impl RegisterPurchaseUseCase {
         request: RegisterPurchaseRequest,
     ) -> Result<RegisterPurchaseResponse, UseCaseError> {
         actor.require("purchase:create")?;
+        request
+            .spot_price
+            .and_then(|spot| spot.premium)
+            .map(|premium| capped_money("premium", premium))
+            .transpose()?;
+        capped_installments(request.installments.as_deref().unwrap_or_default())?;
 
         let mut purchase = Purchase::new(PurchaseDraft {
             company_id: actor.company_id(),

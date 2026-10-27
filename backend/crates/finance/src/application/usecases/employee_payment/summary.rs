@@ -123,6 +123,7 @@ mod tests {
     };
     use crate::application::usecases::employee_payment::tests::recorded;
     use crate::application::usecases::fixtures::{Kit, date};
+    use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentRecord};
 
     fn request(from: &str, to: &str) -> EmployeePaymentSummaryRequest {
         EmployeePaymentSummaryRequest {
@@ -191,13 +192,34 @@ mod tests {
         );
     }
 
+    fn at_largest(payment: &EmployeePayment) -> EmployeePayment {
+        EmployeePayment::restore(EmployeePaymentRecord {
+            id: payment.id(),
+            company_id: payment.company_id(),
+            employee_id: payment.employee_id(),
+            kind: payment.kind(),
+            reference_month: payment.reference_month(),
+            amount: i64::MAX - 1,
+            half_days: payment.days().map(|days| days.half_days()),
+            due_on: payment.due_on(),
+            category_id: payment.category_id(),
+            notes: payment.notes().map(str::to_string),
+            status: payment.status(),
+            version: payment.version(),
+            created_at: payment.created_at(),
+        })
+        .unwrap()
+    }
+
     #[tokio::test]
     async fn totals_that_overflow_are_an_internal_error_instead_of_a_panic() {
         let kit = Kit::new();
         let maria = kit.employee("Maria");
-        recorded(&kit, maria, "salary", "2026-09", i64::MAX - 1).await;
-        recorded(&kit, maria, "bonus", "2026-09", i64::MAX - 1).await;
-        recorded(&kit, maria, "salary", "2026-09", i64::MAX - 1).await;
+        let mut stored = Vec::new();
+        for kind in ["salary", "bonus", "salary"] {
+            stored.push(at_largest(&recorded(&kit, maria, kind, "2026-09", 1).await));
+        }
+        kit.store.seed(|state| state.employee_payments = stored);
 
         let result =
             EmployeePaymentSummaryUseCase::new(kit.repositories.clone(), kit.ports.clone())

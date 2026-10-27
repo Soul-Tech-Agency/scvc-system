@@ -1,5 +1,6 @@
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -47,6 +48,10 @@ impl RegisterFreightUseCase {
         request: RegisterFreightRequest,
     ) -> Result<RegisterFreightResponse, UseCaseError> {
         actor.require("freight:create")?;
+        request
+            .informed_value
+            .map(|value| capped_money("informed_value", value))
+            .transpose()?;
 
         let terms = request.terms.parse::<FreightTerms>()?;
         let ticket = match request.ticket_id {

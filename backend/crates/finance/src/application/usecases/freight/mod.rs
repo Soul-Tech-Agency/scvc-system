@@ -7,6 +7,7 @@ pub mod update;
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde_json::json;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -37,7 +38,12 @@ impl PaymentInput {
             }
             (_, measure, _) => measure,
         };
-        FreightPayment::new(method, self.rate, measure, self.due_on)
+        FreightPayment::new(
+            method,
+            capped_money("payment.rate", self.rate)?,
+            measure,
+            self.due_on,
+        )
     }
 }
 

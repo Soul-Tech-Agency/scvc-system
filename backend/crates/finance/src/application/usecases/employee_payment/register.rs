@@ -3,6 +3,7 @@ use rust_decimal::Decimal;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::PartnerType;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -56,6 +57,7 @@ impl RegisterEmployeePaymentUseCase {
         request: RegisterEmployeePaymentRequest,
     ) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
         actor.require("employee_payment:create")?;
+        capped_money("amount", request.amount)?;
 
         let kind: EmployeePaymentKind = request
             .kind

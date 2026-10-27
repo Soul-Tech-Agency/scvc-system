@@ -422,6 +422,34 @@ async fn accounts_transactions_and_transfers_keep_the_balance(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn money_inputs_take_up_to_one_hundred_billion_reais(pool: PgPool) {
+    let api = api(&pool).await;
+    let cap: i64 = 10_000_000_000_000;
+    let account = |opening_balance: i64| json!({ "name": "Caixa", "kind": "cash", "opening_balance": opening_balance, "opening_on": "2026-01-01" });
+
+    let (status, body) = api
+        .owner(Method::POST, "/accounts", Some(account(cap + 1)))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body["error"],
+        json!({ "code": "invalid", "message": "Informe um valor de até R$ 100.000.000.000,00.", "field": "opening_balance" })
+    );
+    let cash = api.created("/accounts", account(cap)).await;
+    assert_eq!(cash["opening_balance"], cap);
+
+    let energy = api.category("Energia").await;
+    let transaction = |amount: i64| json!({ "account_id": cash["id"], "direction": "out", "amount": amount, "occurred_on": "2026-03-10", "description": "Luz", "category_id": energy });
+    let (status, body) = api
+        .owner(Method::POST, "/transactions", Some(transaction(cap + 1)))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "amount");
+    let light = api.created("/transactions", transaction(cap)).await;
+    assert_eq!(light["amount"], cap);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_title_is_settled_listed_with_totals_and_its_estorno_reopens_it(pool: PgPool) {
     let api = api(&pool).await;
     let cash = api
@@ -3152,13 +3180,18 @@ async fn a_contract_patch_changes_only_what_it_names_and_null_clears_the_optiona
 async fn extreme_amounts_are_answered_never_with_a_server_error(pool: PgPool) {
     let api = api(&pool).await;
     let energy = api.category("Energia").await;
-    let largest = i64::MAX;
     let cash = api
         .created(
             "/accounts",
-            json!({ "name": "Caixa", "kind": "cash", "opening_balance": largest, "opening_on": "2026-01-01" }),
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
         )
         .await;
+    sqlx::query("UPDATE finance.accounts SET opening_balance = $1 WHERE id = $2")
+        .bind(i64::MAX)
+        .bind(Uuid::parse_str(cash["id"].as_str().unwrap()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
     let (status, body) = api
         .owner(
             Method::POST,

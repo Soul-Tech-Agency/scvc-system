@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -37,6 +38,10 @@ impl UpdateAccountUseCase {
         request: UpdateAccountRequest,
     ) -> Result<UpdateAccountResponse, UseCaseError> {
         actor.require("account:update")?;
+        request
+            .opening_balance
+            .map(|balance| capped_money("opening_balance", balance))
+            .transpose()?;
 
         let view = self
             .repositories

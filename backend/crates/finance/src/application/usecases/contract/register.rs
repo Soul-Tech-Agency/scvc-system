@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -172,6 +173,14 @@ impl RegisterContractUseCase {
         request: RegisterContractRequest,
     ) -> Result<RegisterContractResponse, UseCaseError> {
         actor.require("contract:create")?;
+        request
+            .price_per_sack
+            .map(|price| capped_money("price_per_sack", price))
+            .transpose()?;
+        request
+            .premium
+            .map(|premium| capped_money("premium", premium))
+            .transpose()?;
 
         let harvest_id = request
             .harvest_id

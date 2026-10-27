@@ -1,5 +1,6 @@
 use chrono::Utc;
 use shared_kernel::events::{EventEnvelope, PurchaseApprovalRequested};
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -85,6 +86,10 @@ impl ChoosePurchaseRequestUseCase {
         request: ChoosePurchaseRequestRequest,
     ) -> Result<ChoosePurchaseRequestResponse, UseCaseError> {
         actor.require("quote:update")?;
+        request
+            .amount
+            .map(|amount| capped_money("amount", amount))
+            .transpose()?;
 
         let mut purchase_request =
             find_for_change(&self.repositories, actor, request.id, request.version).await?;

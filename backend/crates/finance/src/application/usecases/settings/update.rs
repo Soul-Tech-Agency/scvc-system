@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -47,6 +48,14 @@ impl UpdateSettingsUseCase {
         request: UpdateSettingsRequest,
     ) -> Result<UpdateSettingsResponse, UseCaseError> {
         actor.require_owner()?;
+        request
+            .withdrawal_markup_per_sack
+            .map(|markup| capped_money("withdrawal_markup_per_sack", markup))
+            .transpose()?;
+        request
+            .drying_cleaning_fee_per_sack
+            .map(|fee| capped_money("drying_cleaning_fee_per_sack", fee))
+            .transpose()?;
 
         let stored = self.repositories.settings.get(actor.company_id()).await?;
         let mut settings = stored.clone();

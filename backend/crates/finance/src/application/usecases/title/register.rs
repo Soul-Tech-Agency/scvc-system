@@ -2,7 +2,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{InstallmentInput, TitleView, drafts, label_ids, title_json};
+use super::{InstallmentInput, TitleView, capped_installments, drafts, label_ids, title_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{
     Labels, Ports, Repositories, load_labels, require_partner, require_planting,
@@ -44,6 +44,7 @@ impl RegisterTitleUseCase {
         request: RegisterTitleRequest,
     ) -> Result<RegisterTitleResponse, UseCaseError> {
         actor.require("title:create")?;
+        capped_installments(&request.installments)?;
 
         let kind = request.kind.parse::<TitleKind>()?;
         let mut title = Title::new(TitleDraft {

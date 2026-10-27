@@ -1,6 +1,7 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -47,6 +48,9 @@ impl RegisterSettlementUseCase {
         request: RegisterSettlementRequest,
     ) -> Result<RegisterSettlementResponse, UseCaseError> {
         actor.require("settlement:create")?;
+        capped_money("amount", request.amount)?;
+        capped_money("interest", request.interest)?;
+        capped_money("discount", request.discount)?;
 
         let mut title = self
             .repositories

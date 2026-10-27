@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::value_objects::Document;
+use shared_kernel::value_objects::{Document, capped_money};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -287,7 +287,14 @@ impl AttachInvoiceUseCase {
             None if files.is_empty() => {
                 return Err(invalid("xml", "Envie o XML, o PDF ou os dois."));
             }
-            None => typed_data(request.fields)?,
+            None => {
+                request
+                    .fields
+                    .total
+                    .map(|total| capped_money("total", total))
+                    .transpose()?;
+                typed_data(request.fields)?
+            }
         };
         let operation = checked_operation(
             self.finance.as_ref(),
@@ -489,6 +496,40 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_typed_total_takes_up_to_one_hundred_billion_reais() {
+        let setup = setup();
+        let cap = shared_kernel::value_objects::MONEY_CAP_CENTS;
+        let attach = |total: i64| AttachInvoiceRequest {
+            pdf: Some(b"%PDF-1.4".to_vec()),
+            fields: TypedFields {
+                total: Some(total),
+                ..typed()
+            },
+            ..AttachInvoiceRequest::default()
+        };
+
+        let above = setup
+            .usecase
+            .handle(&actor(setup.company_id), attach(cap + 1))
+            .await;
+        let invoice = setup
+            .usecase
+            .handle(&actor(setup.company_id), attach(cap))
+            .await
+            .unwrap()
+            .data;
+
+        assert!(matches!(
+            above,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "total",
+                ..
+            }))
+        ));
+        assert_eq!(invoice.total(), cap);
     }
 
     #[tokio::test]

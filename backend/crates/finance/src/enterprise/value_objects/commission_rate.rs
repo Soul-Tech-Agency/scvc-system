@@ -1,4 +1,5 @@
 use shared_kernel::DomainError;
+use shared_kernel::value_objects::capped_money;
 
 use super::money::{GRAMS_PER_SACK, cents, round_div, value_of};
 use super::withholding_rate::{FULL_RATE, WithholdingRate};
@@ -74,7 +75,7 @@ impl CommissionRate {
             (CommissionRateKind::Percentage, RateValue::Cents(_)) => Err(invalid(
                 "Informe o percentual da comissão como texto decimal, por exemplo \"0.50\".",
             )),
-            (kind, RateValue::Cents(cents)) => Self::new(kind, cents),
+            (kind, RateValue::Cents(cents)) => Self::new(kind, capped_money("rate", cents)?),
             (_, RateValue::Text(_)) => Err(invalid("Informe a comissão em centavos.")),
         }
     }
@@ -173,6 +174,23 @@ mod tests {
     use super::*;
 
     text_enum_tests!(CommissionRateKind);
+
+    #[test]
+    fn a_commission_in_cents_takes_up_to_one_hundred_billion_reais() {
+        let cap = shared_kernel::value_objects::MONEY_CAP_CENTS;
+        for kind in ["per_sack", "fixed"] {
+            assert_eq!(
+                CommissionRate::parse(kind, Some(RateValue::Cents(cap)))
+                    .unwrap()
+                    .stored_value(),
+                cap
+            );
+            assert_eq!(
+                field_of(CommissionRate::parse(kind, Some(RateValue::Cents(cap + 1)))),
+                "rate"
+            );
+        }
+    }
 
     fn field_of(result: Result<CommissionRate, DomainError>) -> &'static str {
         match result {

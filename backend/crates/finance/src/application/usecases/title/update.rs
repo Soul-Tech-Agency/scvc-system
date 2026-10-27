@@ -2,7 +2,9 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{InstallmentInput, TitleView, check_version, drafts, label_ids, title_json};
+use super::{
+    InstallmentInput, TitleView, capped_installments, check_version, drafts, label_ids, title_json,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_planting,
@@ -57,6 +59,7 @@ impl UpdateTitleUseCase {
         request: UpdateTitleRequest,
     ) -> Result<UpdateTitleResponse, UseCaseError> {
         actor.require("title:update")?;
+        capped_installments(request.installments.as_deref().unwrap_or_default())?;
 
         let stored = self
             .repositories

@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -45,6 +46,7 @@ impl RegisterTransactionUseCase {
         request: RegisterTransactionRequest,
     ) -> Result<RegisterTransactionResponse, UseCaseError> {
         actor.require("transaction:create")?;
+        capped_money("amount", request.amount)?;
 
         let direction = request.direction.parse::<CashDirection>()?;
         let account = self

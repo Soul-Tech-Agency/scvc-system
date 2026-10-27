@@ -1,5 +1,6 @@
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -53,6 +54,10 @@ impl UpdateSaleUseCase {
         request: UpdateSaleRequest,
     ) -> Result<UpdateSaleResponse, UseCaseError> {
         actor.require("sale:update")?;
+        request
+            .price_per_sack
+            .map(|price| capped_money("price_per_sack", price))
+            .transpose()?;
 
         let stored = self
             .repositories

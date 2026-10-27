@@ -1,5 +1,6 @@
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -64,6 +65,16 @@ impl UpdateContractUseCase {
         request: UpdateContractRequest,
     ) -> Result<UpdateContractResponse, UseCaseError> {
         actor.require("contract:update")?;
+        request
+            .price_per_sack
+            .flatten()
+            .map(|price| capped_money("price_per_sack", price))
+            .transpose()?;
+        request
+            .premium
+            .flatten()
+            .map(|premium| capped_money("premium", premium))
+            .transpose()?;
 
         let stored = self
             .repositories

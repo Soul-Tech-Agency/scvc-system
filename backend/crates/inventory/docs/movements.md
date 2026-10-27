@@ -29,7 +29,7 @@ One balance a movement changes. Exists only inside a `Movement`.
 | owner_id | `Option<Uuid>` | whose stock it is; `None` = the company's own stock; a partner must exist in the line's company (`PartnerDirectory`) |
 | harvest_id | `Option<Uuid>` | for a `Grain` product: the balance's harvest, a harvest of the line's company of the product's crop, or `None` (sem safra); always `None` for other products (see Harvests in `docs/products-and-harvests.md`) |
 | quantity | `i64` | never 0; positive adds to the balance, negative takes out |
-| cost | `i64` | for a product outside `Grain`: the value in cents it adds to or takes out of the balance, with the sign of `quantity` (see Average cost in `docs/stock-balances.md`); 0 for grain |
+| cost | `i64` | for a product outside `Grain`: the value in cents it adds to or takes out of the balance, with the sign of `quantity` (see Average cost in `docs/stock-balances.md`); 0 for grain; a typed `cost` is capped at R$ 100 bilhões (see Money in `backend/docs/http.md`), on `lines.0.cost` |
 
 The lines of each kind:
 
