@@ -331,7 +331,7 @@ fn router_with(pool: PgPool, ports: FiscalPorts, engines: Engines) -> Router {
         invoice::CancelInvoiceBody,
         invoice::UpdateInvoiceBody,
         invoice::SefazAnswerData,
-        invoice::CancellationData,
+        invoice::InvoiceCancellationData,
         invoice::IssueData,
         invoice::InvoiceFileData,
         invoice::InvoiceData,

@@ -40260,7 +40260,7 @@
             "example": "insufficient_stock"
           },
           "stock_status": {
-            "$ref": "#/components/schemas/StockStatusData"
+            "$ref": "#/components/schemas/ApplicationStockStatusData"
           }
         }
       },
@@ -40394,6 +40394,16 @@
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "ApplicationStockStatusData": {
+        "type": "string",
+        "enum": [
+          "requested",
+          "posted",
+          "rejected",
+          "reversal_requested",
+          "canceled"
+        ]
       },
       "ApprovalData": {
         "type": "object",
@@ -41144,7 +41154,6 @@
         "type": "object",
         "required": [
           "reason",
-          "protocol",
           "canceled_at"
         ],
         "properties": {
@@ -41152,11 +41161,9 @@
             "type": "string",
             "format": "date-time"
           },
-          "protocol": {
-            "type": "string"
-          },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "example": "Não precisa mais"
           }
         }
       },
@@ -46020,6 +46027,26 @@
           }
         }
       },
+      "InvoiceCancellationData": {
+        "type": "object",
+        "required": [
+          "reason",
+          "protocol",
+          "canceled_at"
+        ],
+        "properties": {
+          "canceled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "InvoiceData": {
         "type": "object",
         "required": [
@@ -46221,7 +46248,7 @@
           "cancellation": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/CancellationData"
+                "$ref": "#/components/schemas/InvoiceCancellationData"
               },
               {
                 "type": "null"

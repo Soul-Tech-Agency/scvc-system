@@ -84,7 +84,7 @@ impl From<FieldOperation> for FieldOperationData {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum StockStatusData {
+pub enum ApplicationStockStatusData {
     Requested,
     Posted,
     Rejected,
@@ -92,26 +92,26 @@ pub enum StockStatusData {
     Canceled,
 }
 
-impl From<StockStatusData> for StockStatus {
-    fn from(status: StockStatusData) -> Self {
+impl From<ApplicationStockStatusData> for StockStatus {
+    fn from(status: ApplicationStockStatusData) -> Self {
         match status {
-            StockStatusData::Requested => StockStatus::Requested,
-            StockStatusData::Posted => StockStatus::Posted,
-            StockStatusData::Rejected => StockStatus::Rejected,
-            StockStatusData::ReversalRequested => StockStatus::ReversalRequested,
-            StockStatusData::Canceled => StockStatus::Canceled,
+            ApplicationStockStatusData::Requested => StockStatus::Requested,
+            ApplicationStockStatusData::Posted => StockStatus::Posted,
+            ApplicationStockStatusData::Rejected => StockStatus::Rejected,
+            ApplicationStockStatusData::ReversalRequested => StockStatus::ReversalRequested,
+            ApplicationStockStatusData::Canceled => StockStatus::Canceled,
         }
     }
 }
 
-impl From<StockStatus> for StockStatusData {
+impl From<StockStatus> for ApplicationStockStatusData {
     fn from(status: StockStatus) -> Self {
         match status {
-            StockStatus::Requested => StockStatusData::Requested,
-            StockStatus::Posted => StockStatusData::Posted,
-            StockStatus::Rejected => StockStatusData::Rejected,
-            StockStatus::ReversalRequested => StockStatusData::ReversalRequested,
-            StockStatus::Canceled => StockStatusData::Canceled,
+            StockStatus::Requested => ApplicationStockStatusData::Requested,
+            StockStatus::Posted => ApplicationStockStatusData::Posted,
+            StockStatus::Rejected => ApplicationStockStatusData::Rejected,
+            StockStatus::ReversalRequested => ApplicationStockStatusData::ReversalRequested,
+            StockStatus::Canceled => ApplicationStockStatusData::Canceled,
         }
     }
 }
@@ -198,7 +198,7 @@ pub struct ApplicationData {
     items: Vec<ApplicationItemData>,
     #[schema(example = 50_000)]
     cost: i64,
-    stock_status: StockStatusData,
+    stock_status: ApplicationStockStatusData,
     #[schema(required = true, example = "insufficient_stock")]
     stock_rejection: Option<String>,
     #[schema(required = true)]
@@ -295,7 +295,7 @@ pub struct ApplicationListQuery {
     property_id: Option<Uuid>,
     product_id: Option<Uuid>,
     #[param(inline)]
-    stock_status: Option<StockStatusData>,
+    stock_status: Option<ApplicationStockStatusData>,
     #[param(example = "2025-11-01")]
     started_from: Option<NaiveDate>,
     #[param(example = "2025-11-30")]
