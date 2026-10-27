@@ -124,7 +124,7 @@ function LinkFarmForm({
   onCancel: () => void;
   onLinked: (linkId: string) => void;
 }) {
-  const register = useRegisterCompanyLink();
+  const register = useRegisterCompanyLink(companyId);
   const queryClient = useQueryClient();
   const form = useForm<CompanyLinkInput, unknown, CompanyLinkValues>({
     resolver: zodResolver(companyLinkSchema),

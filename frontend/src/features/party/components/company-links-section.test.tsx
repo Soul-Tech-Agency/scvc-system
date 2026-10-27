@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Company } from "@/lib/account/queries";
+import { setActiveCompanyId } from "@/lib/active-company";
 import type { components } from "@/lib/api/schema";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
@@ -42,20 +43,30 @@ function serve({
   companies = [merchant, farm],
   partners = [partner],
 }: { links?: CompanyLink[]; companies?: Company[]; partners?: ReturnType<typeof aPartner>[] } = {}) {
-  const state = { links: [...links], posted: [] as unknown[], deleted: [] as string[] };
+  const state = {
+    links: [...links],
+    posted: [] as unknown[],
+    deleted: [] as string[],
+    companyHeaders: [] as (string | null)[],
+  };
   server.use(
-    http.get("/company-links", ({ response }) => response(200).json(pageOf(state.links))),
+    http.get("/company-links", ({ request, response }) => {
+      state.companyHeaders.push(request.headers.get("X-Company-Id"));
+      return response(200).json(pageOf(state.links));
+    }),
     http.get("/companies", ({ response }) => response(200).json(pageOf(companies))),
     http.get("/partners", ({ response }) => response(200).json(pageOf(partners))),
     http.post("/company-links", async ({ request, response }) => {
       const body = await request.json();
       state.posted.push(body);
+      state.companyHeaders.push(request.headers.get("X-Company-Id"));
       const created = aLink({ id: "01960000-0000-7000-8000-0000000000d2" });
       state.links = [created];
       return response(201).json({ data: created });
     }),
-    http.delete("/company-links/{id}", ({ params, response }) => {
+    http.delete("/company-links/{id}", ({ params, request, response }) => {
       state.deleted.push(String(params.id));
+      state.companyHeaders.push(request.headers.get("X-Company-Id"));
       const removed = state.links.find((link) => link.id === params.id);
       state.links = state.links.filter((link) => link.id !== params.id);
       return response(200).json({ data: removed ?? aLink() });
@@ -253,6 +264,24 @@ describe("CompanyLinksSection", { timeout: 20_000 }, () => {
     expect(success).toHaveBeenCalledWith("Vínculo desfeito.");
     expect(await screen.findByText("Nenhuma fazenda vinculada.")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("heading", { name: "Fazendas vinculadas" })).toHaveFocus());
+  });
+
+  it("sends the page's company on every request after another tab switched the company", async () => {
+    vi.spyOn(notify, "success").mockReturnValue("t");
+    setActiveCompanyId(farm.id);
+    const state = serve({ links: [] });
+    renderSection();
+    await screen.findByText("Nenhuma fazenda vinculada.");
+    await userEvent.click(screen.getByRole("button", { name: "Vincular fazenda" }));
+    const dialog = screen.getByRole("dialog", { name: "Vincular fazenda" });
+    await within(dialog).findByText(foundByDocumentText(partner.name));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Vincular fazenda" }));
+    await userEvent.click(await screen.findByRole("button", { name: `Desfazer o vínculo com ${farm.name}` }));
+    await userEvent.click(screen.getByRole("button", { name: "Desfazer vínculo" }));
+    await screen.findByText("Nenhuma fazenda vinculada.");
+    expect(state.posted).toHaveLength(1);
+    expect(state.deleted).toHaveLength(1);
+    expect(new Set(state.companyHeaders)).toEqual(new Set([merchant.id]));
   });
 
   it("closes the confirmation when the other side removed the link first", async () => {

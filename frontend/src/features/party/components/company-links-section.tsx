@@ -125,7 +125,7 @@ export function CompanyLinksSection({
   const showPartner = onMerchant && canReadPartners;
   const canLink = onMerchant && isOwner;
   const query = useCompanyLinks(company.id);
-  const remove = useRemoveCompanyLink();
+  const remove = useRemoveCompanyLink(company.id);
   const heading = useRef<HTMLHeadingElement>(null);
   const removedRef = useRef(false);
   const [linking, setLinking] = useState(false);
@@ -272,6 +272,7 @@ export function CompanyLinksSection({
       {body}
       {canLink ? (
         <LinkFarmDialog
+          key={company.id}
           companyId={company.id}
           linkedFarmIds={linkedFarmIds}
           open={linking}

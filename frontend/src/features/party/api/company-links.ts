@@ -2,6 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { companyHeader } from "@/lib/records/scope";
 
 export type CompanyLink = components["schemas"]["CompanyLinkData"];
 export type CompanyLinkPage = components["schemas"]["CompanyLinkListBody"];
@@ -14,27 +15,42 @@ export const companyLinkKeys = {
   list: (companyId: string) => [...companyLinkKeys.all, "list", companyId] as const,
 };
 
-export async function fetchCompanyLinks(signal?: AbortSignal): Promise<CompanyLinkPage> {
+export async function fetchCompanyLinks(
+  companyId: string,
+  signal?: AbortSignal,
+): Promise<CompanyLinkPage> {
   return dataOf(
     await api.GET("/company-links", {
-      params: { query: { page: 1, per_page: COMPANY_LINKS_PAGE_SIZE } },
+      params: {
+        query: { page: 1, per_page: COMPANY_LINKS_PAGE_SIZE },
+        header: companyHeader({ companyId }),
+      },
       signal,
     }),
   );
 }
 
-export async function registerCompanyLink(body: RegisterCompanyLinkBody): Promise<CompanyLink> {
-  return dataOf(await api.POST("/company-links", { body })).data;
+export async function registerCompanyLink(
+  companyId: string,
+  body: RegisterCompanyLinkBody,
+): Promise<CompanyLink> {
+  return dataOf(
+    await api.POST("/company-links", { params: { header: companyHeader({ companyId }) }, body }),
+  ).data;
 }
 
-export async function removeCompanyLink(id: string): Promise<CompanyLink> {
-  return dataOf(await api.DELETE("/company-links/{id}", { params: { path: { id } } })).data;
+export async function removeCompanyLink(companyId: string, id: string): Promise<CompanyLink> {
+  return dataOf(
+    await api.DELETE("/company-links/{id}", {
+      params: { path: { id }, header: companyHeader({ companyId }) },
+    }),
+  ).data;
 }
 
 export function companyLinksQueryOptions(companyId: string) {
   return queryOptions({
     queryKey: companyLinkKeys.list(companyId),
-    queryFn: ({ signal }) => fetchCompanyLinks(signal),
+    queryFn: ({ signal }) => fetchCompanyLinks(companyId, signal),
   });
 }
 
@@ -42,18 +58,18 @@ export function useCompanyLinks(companyId: string) {
   return useQuery(companyLinksQueryOptions(companyId));
 }
 
-export function useRegisterCompanyLink() {
+export function useRegisterCompanyLink(companyId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: registerCompanyLink,
+    mutationFn: (body: RegisterCompanyLinkBody) => registerCompanyLink(companyId, body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: companyLinkKeys.all }),
   });
 }
 
-export function useRemoveCompanyLink() {
+export function useRemoveCompanyLink(companyId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: removeCompanyLink,
+    mutationFn: (id: string) => removeCompanyLink(companyId, id),
     onSettled: () => queryClient.invalidateQueries({ queryKey: companyLinkKeys.all }),
   });
 }
