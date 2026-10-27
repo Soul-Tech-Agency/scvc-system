@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BadgeDollarSign,
   BadgePercent,
+  Bot,
   BookText,
   Boxes,
   Building2,
@@ -478,6 +479,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: KeyRound,
     kinds: EVERY_KIND,
     requires: "integration_key:read",
+  },
+  {
+    group: "company",
+    label: "Assistentes conectados",
+    href: "/assistentes",
+    icon: Bot,
+    kinds: EVERY_KIND,
   },
   {
     group: "audit",

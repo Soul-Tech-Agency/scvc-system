@@ -63,7 +63,7 @@ export function AppSidebar({
             nameClassName="group-data-[collapsible=icon]:hidden"
           />
         </SidebarHeader>
-        <SidebarContent>
+        <SidebarContent className="gap-0">
           {sections.map((section) => {
             const labelId = `menu-${section.id}`;
             return (
