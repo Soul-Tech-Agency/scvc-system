@@ -48,6 +48,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      rustfs:
+        condition: service_healthy
+        required: false
     environment:
       DATABASE_URL: postgres://scvc:${POSTGRES_PASSWORD}@postgres:5432/scvc
       DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-20}
@@ -140,48 +143,44 @@ services:
       start_period: 20s
     stop_grace_period: 15s
 
-  minio:
+  rustfs:
     <<: [*restart, *hardening]
-    profiles: ["minio"]
-    # pin a release tag after the first successful pull
-    image: minio/minio:latest
-    command: ["server", "/data", "--address", ":9000", "--console-address", "127.0.0.1:9001"]
+    profiles: ["rustfs"]
+    image: rustfs/rustfs:1.0.1
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY (openssl rand -hex 16)}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY (openssl rand -hex 32)}
+      RUSTFS_OBS_LOGGER_LEVEL: info
     volumes:
-      - miniodata:/data
+      - rustfsdata:/data
     expose:
       - "9000"
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    stop_grace_period: 30s
 
-  minio-setup:
-    profiles: ["minio"]
-    image: minio/mc:latest
+  rustfs-setup:
+    profiles: ["rustfs"]
+    image: rclone/rclone:1.75.2
     restart: "no"
     depends_on:
-      minio:
+      rustfs:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        set -e
-        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
-        mc mb --ignore-existing "local/$$S3_BUCKET"
-        mc admin user add local "$$S3_ACCESS_KEY_ID" "$$S3_SECRET_ACCESS_KEY" || true
-        mc admin policy attach local readwrite --user "$$S3_ACCESS_KEY_ID" || true
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
-      S3_BUCKET: ${S3_BUCKET}
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      RCLONE_CONFIG_LOCAL_TYPE: s3
+      RCLONE_CONFIG_LOCAL_PROVIDER: Other
+      RCLONE_CONFIG_LOCAL_ENDPOINT: http://rustfs:9000
+      RCLONE_CONFIG_LOCAL_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY (openssl rand -hex 16)}
+      RCLONE_CONFIG_LOCAL_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY (openssl rand -hex 32)}
+    command: ["mkdir", "local:${S3_BUCKET}"]
 
 volumes:
   pgdata:
-  miniodata:
+  rustfsdata:
