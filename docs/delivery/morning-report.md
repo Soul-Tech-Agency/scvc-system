@@ -53,5 +53,6 @@ Registro de cada entrega em `docs/delivery/log/2026-10-27-*.md`.
 - 05:06: carga 14 em 10 núcleos; 49% da memória livre; disco 24 GB livres; 5 terminais.
 
 ## Rodando agora / próximo
-- Selo (MCP fatia 2, correções de segurança), Peneira (reconferência da pesagem), Malha (reconferência do #61), Troca (barter), Pente (checagem completa das telas com e2e no `build/first-round`).
+- Checagem completa das telas no `build/first-round` depois dos merges (05:20): tipos, lint, 6363 testes, build e e2e (5840 passaram, 1 instável em finanças que passa sozinho 3/3). `schema.ts` em dia com a API.
+- Selo (MCP fatia 2, correções de segurança), Peneira (reconferência da pesagem), Malha (reconferência do #61), Troca (barter).
 - Próximo: merges locais do que for aprovado; telas do #61 e da fatia 2 do MCP; telas do #39; push quando você autorizar.

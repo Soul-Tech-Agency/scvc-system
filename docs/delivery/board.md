@@ -55,4 +55,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 
 
 | Follow-up: consent page scheme-checks redirect_to before leaving (security L-1, defense in depth) | frontend auth | idea | — | — | auth |
-| Integration check: full vitest + full pnpm e2e on build/first-round after tonight's merges | frontend QA (no owner) | ready | build/first-round | — | all |
+
+| Flaky e2e: finance-commerce-keyboard.spec.ts:76 price dialog on desktop-dark under full-suite load (3/3 alone) | frontend QA finance | idea | — | — | finance |
