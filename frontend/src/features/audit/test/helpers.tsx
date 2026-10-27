@@ -42,6 +42,7 @@ export function aChangeRecord(
     entity_id: "p1",
     occurred_at: "2026-10-14T17:30:07Z",
     anonymized_at: null,
+    assistant_connection_id: null,
     ...rest,
     before: savedState(before),
     after: savedState(after === undefined ? { name: "João da Silva", phone: "+5514999992222" } : after),
@@ -61,6 +62,7 @@ export function aRequestRecordSummary(overrides: Partial<RequestRecordSummary> =
     duration_ms: 42,
     occurred_at: "2026-10-14T17:31:02Z",
     anonymized_at: null,
+    assistant_connection_id: null,
     ...overrides,
   };
 }

@@ -4,7 +4,7 @@ import { aCompany, aSession, aUser, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { farm, mockApi, owner, signedIn, signedOut, storeActiveCompany } from "./support/mock-api";
+import { farm, mockApi, owner, signedIn, signedOut, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const WRONG = "Código incorreto ou vencido. Confira os números ou peça um novo código.";
 
@@ -12,7 +12,7 @@ async function clean(page: Page) {
   expect(await wcagViolations(page)).toEqual([]);
 }
 
-async function signUpUntilTheCode(page: Page, handlers = {}) {
+async function signUpUntilTheCode(page: Page, handlers: Handlers = {}) {
   await mockApi(page, {
     ...signedOut,
     "POST /users": () => ({ status: 201, body: { data: aUser({ confirmed_at: null }) } }),
@@ -44,18 +44,27 @@ test.describe("Accessibility of the public screens in every state", () => {
     );
     await clean(page);
 
-    await expect(page.getByRole("button", { name: "Receber por e-mail" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Receber por/ })).toHaveCount(0);
   });
 
-  test("the sign-up code step offers the other contact and says the code may take a moment, with no WCAG violations", async ({ page }) => {
-    await signUpUntilTheCode(page);
-    await expect(page.getByText(/Pedir novo código em \d:\d\d/).first()).toBeVisible();
-    await page.getByRole("button", { name: "Receber por e-mail" }).click();
+  test("the sign-up code step asks a new code only at the chosen contact and says it may take a moment, with no WCAG violations", async ({ page }) => {
+    const asked: unknown[] = [];
+    await page.clock.install();
+    await signUpUntilTheCode(page, {
+      "POST /auth/codes": (request) => {
+        asked.push(request.postDataJSON());
+        return { status: 202, body: { data: { status: "accepted" } } };
+      },
+    });
+    await expect(page.getByRole("button", { name: /Receber por/ })).toHaveCount(0);
+    await page.clock.fastForward(61_000);
+    await page.getByRole("button", { name: "Pedir novo código" }).click();
 
     await expect(page.getByText("Pedimos um novo código. Ele pode levar alguns instantes para chegar.")).toBeVisible();
     await expect(
-      page.getByText("Enviamos um código de 6 dígitos para ana@fazenda.com.br. O código vale por 10 minutos."),
+      page.getByText("Enviamos um código de 6 dígitos por WhatsApp para (14) 99999-1111. O código vale por 10 minutos."),
     ).toBeVisible();
+    expect(asked).toEqual([{ contact: "+5514999991111" }]);
     await clean(page);
   });
 

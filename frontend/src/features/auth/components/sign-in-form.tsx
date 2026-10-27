@@ -83,7 +83,6 @@ export function SignInForm({
     setFlow({
       contact: values.contact,
       purpose: "login",
-      alternate: null,
       codeRequestedAt: Date.now(),
     });
     router.push(withReturnPath(CONFIRM_PATH, returnPath));

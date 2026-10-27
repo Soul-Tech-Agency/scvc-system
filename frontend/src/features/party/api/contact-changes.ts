@@ -67,3 +67,12 @@ export async function hasContact(
     return false;
   }
 }
+
+export async function hasProvenEmail(queryClient: QueryClient): Promise<boolean> {
+  try {
+    const me = await queryClient.fetchQuery({ ...meQueryOptions(), staleTime: 0 });
+    return me.email_proven;
+  } catch {
+    return false;
+  }
+}
