@@ -363,3 +363,83 @@ async fn colheitas_need_field_harvest_permissions_and_stay_in_their_company(pool
         ]
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_load_over_100_tonnes_answers_422_on_register_and_update_and_exactly_100_is_accepted(
+    pool: PgPool,
+) {
+    let farm = Farm::new(&pool).await;
+    let message = "O peso não pode passar de 100 toneladas.";
+
+    let (over, over_body) = farm
+        .api
+        .owner(
+            Method::POST,
+            "/harvest-records",
+            Some(farm.load("1", 100_000_001, 100_000_000)),
+        )
+        .await;
+    let limit = farm
+        .api
+        .created("/harvest-records", farm.load("2", 100_000_000, 100_000_000))
+        .await;
+    let uri = format!("/harvest-records/{}", limit["id"].as_str().unwrap());
+    let (patched, patched_body) = farm
+        .api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "net_grams": 100_000_001 })),
+        )
+        .await;
+    let kept = farm.get(&uri).await;
+
+    assert_eq!(over, StatusCode::UNPROCESSABLE_ENTITY, "{over_body}");
+    assert_eq!(over_body["error"]["code"], "invalid");
+    assert_eq!(over_body["error"]["field"], "net_grams");
+    assert_eq!(over_body["error"]["message"], message);
+    assert_eq!(patched, StatusCode::UNPROCESSABLE_ENTITY, "{patched_body}");
+    assert_eq!(patched_body["error"]["field"], "net_grams");
+    assert_eq!(patched_body["error"]["message"], message);
+    assert_eq!(kept["net_grams"], 100_000_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn totals_that_do_not_fit_answer_422_planting_cost_overflow_on_both_reports(pool: PgPool) {
+    let farm = Farm::new(&pool).await;
+    for _ in 0..2 {
+        sqlx::query(
+            "INSERT INTO farming.harvest_records
+               (id, company_id, planting_id, harvested_on, net_grams, final_grams, created_at)
+             VALUES (gen_random_uuid(), $1, $2::uuid, '2026-03-10', $3, $3, now())",
+        )
+        .bind(farm.api.company_id)
+        .bind(&farm.planting_id)
+        .bind(i64::MAX - 1)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let (costs, costs_body) = farm
+        .api
+        .owner(
+            Method::GET,
+            &format!("/plantings/{}/costs", farm.planting_id),
+            None,
+        )
+        .await;
+    let (report, report_body) = farm
+        .api
+        .owner(
+            Method::GET,
+            &format!("/farming/reports/harvest?harvest_id={}", farm.harvest_id),
+            None,
+        )
+        .await;
+
+    for (status, body) in [(costs, costs_body), (report, report_body)] {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "planting_cost_overflow");
+    }
+}
