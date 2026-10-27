@@ -147,6 +147,8 @@ A new contract of sale a fixar, desktop:
 - **The broker group** is all or nothing. With no broker chosen the group sends nothing and its other fields are not asked. Choosing a broker asks for the commission; a commission with no broker is not possible. Clearing the broker clears the group.
 - **The commission is told in a sentence** under the group (below), so the person checks it against what was agreed.
 
+**Troca por insumos (barter, #60 slice 1):** the section "Troca por insumos" (between "Pagamento" and "Entrega"), its fields, the payment sentence's prefix, and its row in "Editing a contract" is specified in `contract-barter.md`.
+
 ## The number on the form
 
 The number is the contract's name in the office (`004/2026`; `contract.md`, "How a contract is named"), so it sits right after the kind, before the partner. The sequence is **per kind and per year** (a company's purchase `004/2026` and sale `004/2026` are two contracts), which is why the suggestion waits for the kind.

@@ -55,6 +55,8 @@ The two marks of a ticket are `outline` neutral badges that sit beside the situa
 
 The mark **Vencida** (`destructive`, `CalendarX2`) sits beside the situation when a parcela that is not settled has a due date before today (Brasília time). It never replaces the situation, the same way "Corrigido" never replaces a ticket's. The API gives it as `overdue` (on the conta and on each parcela). A conta whose operation was undone but which kept a baixa (`origin_status` is `reverted`) carries the badge **Desfeita** (`secondary`, `Undo2`) beside its situation in the lists of contas, as the operations do.
 
+A baixa of kind `offset` (barter) carries **Compensado na troca** (`secondary`, `ArrowLeftRight`) in place of the account's name. A sale contract's troca shows **Faltam {x} sc** (`warning`, `Clock`) while sacas of it are not offset, and **Troca quitada** (`success`, `CheckCircle2`) when none is left (`screens/finance/contract-barter.md`).
+
 *Situation of a purchase, a sale, or a withdrawal* (`CommercialStatus`). The word of "pending" and "priced" follows the record, because what is missing is different in each:
 
 | API value | Compra | Venda | Retirada | Variant | Icon |

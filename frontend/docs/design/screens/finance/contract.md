@@ -116,6 +116,8 @@ The numbers in the wireframe follow the feature's examples (AC-9, AC-12): the sa
 
 Phone (360 px): the pairs stack; the title area is two lines (the kind and the partner, then the badges); the primary button goes under it, full width, with "Editar" and the menu side by side below it; each table becomes blocks, one per row.
 
+**Troca por insumos (barter, #60 slice 1):** the section "Troca por insumos" (after "O contrato") and the payment line's prefix is specified in `contract-barter.md`.
+
 ## Components
 
 `PageHeader` with `Breadcrumb`, `Badge` (6.9), `Alert`, `LabeledValue` (`dl`), `Progress`, `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (fixation, link), `ConfirmDialog` (`simple`: encerrar, remover a fixação, remover a ligação, remover o contrato), `Empty`, `Skeleton`, `RequirePermission`.

@@ -168,3 +168,5 @@ None (no feature spec). Derived from `InputPurchase` and the stock: the purchase
 
 - The embedded names and the conta (Q34) are answered by the API as built. A conta kept by an undone purchase (Q38) is open in `design-system.md`, 14.2; the module's docs add that an already paid purchase is undone by estornar the baixa first, which "Como corrigir" says.
 - The nota's XML or PDF is attached in `fiscal` (#11): the block "Notas fiscais" above lists them and opens the attach form. The "Nota" row of "A compra" is still the number typed in the purchase (`invoice_number`).
+
+**Troca por insumos (barter, #60 slice 1):** the line "Troca" (the contract that pays this purchase in sacas) is specified in `contract-barter.md`.

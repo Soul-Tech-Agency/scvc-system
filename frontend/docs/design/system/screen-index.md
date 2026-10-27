@@ -12,6 +12,7 @@ Foundation (backlog #0). Specs in `screens/<module>/`.
 | Escolher a companhia | `/companhias` | `screens/party/company-picker.md` |
 | Criar companhia | `/companhias/nova` | `screens/party/company-create.md` |
 | Dados da companhia | `/companhia` | `screens/party/company-settings.md` |
+| Vínculos entre companhias (fazenda ↔ cerealista; a section of Dados da companhia) | `/companhia` | `screens/party/company-links.md` |
 | Membros | `/membros` | `screens/party/members.md` |
 | Adicionar ou editar membro | `/membros/novo`, `/membros/{id}` | `screens/party/member-form.md` |
 | Parceiros | `/parceiros` | `screens/party/partners.md` |
@@ -67,6 +68,7 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Contratos | `/comercial/contratos` | `screens/finance/contracts.md` |
 | Um contrato (entregas, fixações, ligações e margem) | `/comercial/contratos/{id}` | `screens/finance/contract.md` |
 | Cadastrar ou editar contrato | `/comercial/contratos/novo`, `/comercial/contratos/{id}/editar` | `screens/finance/contract-form.md` |
+| Troca por insumos no contrato de venda, e "Compensado na troca" nas contas (changes to the contract form and page, the conta, and the input purchase) | `/comercial/contratos/…`, `/financeiro/{tipo}/{id}` | `screens/finance/contract-barter.md` |
 | Registrar fixação (a dialog opened from a sale contract) | none | `screens/finance/fixation-dialog.md` |
 | Ligar contratos (a dialog opened from a contract) | none | `screens/finance/contract-link-dialog.md` |
 | Lousa (with the dialog to post a price) | `/comercial/lousa` | `screens/finance/board-prices.md` |

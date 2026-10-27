@@ -111,6 +111,8 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 - **Error:** a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta; a 409 `conflict` (the conta changed at the same time) is an `Alert` inside the dialog with the API's message and "Atualizar"; any other error is a toast with the API's message, and the dialog stays open (section 9). A baixa that came from a conta can be estornada only from the conta: the lançamento it made cannot be removed on its own (`transaction_from_settlement`, `transactions.md`).
 - A reason is not asked, because the API takes none (Q39).
 
+**Troca por insumos (barter, #60 slice 1):** the estorno of a baixa "Compensado na troca" ("Estornar a compensação") is specified in `contract-barter.md`.
+
 ## States and texts
 
 | State | What the user sees |

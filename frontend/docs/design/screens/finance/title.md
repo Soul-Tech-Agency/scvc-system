@@ -158,6 +158,8 @@ One row per baixa not removed, in the order the API sends (`settlements` of `GET
 
 Under the table: "O que sai da conta é o valor, mais juros e multa, menos o desconto." (a receber: "O que entra na conta…").
 
+**Troca por insumos (barter, #60 slice 1):** a baixa of kind "Compensado na troca" in this table, and its estorno is specified in `contract-barter.md`.
+
 ### Ver o histórico desta conta
 
 A link, for an owner or `change_record:read`, to `/auditoria/alteracoes?entidade=title&registro={id}`.
