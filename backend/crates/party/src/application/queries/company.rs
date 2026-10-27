@@ -16,3 +16,12 @@ pub struct AssistantCompany {
     pub owner: bool,
     pub assistant_enabled: bool,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanyLinkSummary {
+    pub link_id: Uuid,
+    pub grain_merchant_company_id: Uuid,
+    pub grain_merchant_name: String,
+    pub partner_id: Uuid,
+    pub partner_removed: bool,
+}

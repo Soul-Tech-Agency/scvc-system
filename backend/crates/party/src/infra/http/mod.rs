@@ -1,5 +1,6 @@
 mod common;
 mod company;
+mod company_link;
 mod member;
 mod partner;
 mod payment_account;
@@ -8,11 +9,12 @@ mod user;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
+use crate::application::repositories::traits::company_link_repository::CompanyLinkRepository;
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::contact_change_repository::ContactChangeRepository;
 use crate::application::repositories::traits::member_repository::MemberRepository;
@@ -27,6 +29,9 @@ use crate::application::usecases::company::remove::RemoveCompanyUseCase;
 use crate::application::usecases::company::request_purge::RequestCompanyPurgeUseCase;
 use crate::application::usecases::company::update::UpdateCompanyUseCase;
 use crate::application::usecases::company::update_assistant::UpdateCompanyAssistantUseCase;
+use crate::application::usecases::company_link::list::ListCompanyLinksUseCase;
+use crate::application::usecases::company_link::register::RegisterCompanyLinkUseCase;
+use crate::application::usecases::company_link::remove::RemoveCompanyLinkUseCase;
 use crate::application::usecases::member::get::GetMemberUseCase;
 use crate::application::usecases::member::list::ListMembersUseCase;
 use crate::application::usecases::member::purge::PurgeMemberUseCase;
@@ -50,6 +55,7 @@ use crate::application::usecases::user::register::RegisterUserUseCase;
 use crate::application::usecases::user::remove::RemoveUserUseCase;
 use crate::application::usecases::user::request_contact_change::RequestContactChangeUseCase;
 use crate::application::usecases::user::update::UpdateUserUseCase;
+use crate::infra::database::company_link_repository::PgCompanyLinkRepository;
 use crate::infra::database::company_repository::PgCompanyRepository;
 use crate::infra::database::contact_change_repository::PgContactChangeRepository;
 use crate::infra::database::member_repository::PgMemberRepository;
@@ -72,6 +78,9 @@ struct UseCases {
     remove_company: RemoveCompanyUseCase,
     request_company_purge: RequestCompanyPurgeUseCase,
     cancel_company_purge: CancelCompanyPurgeUseCase,
+    register_company_link: RegisterCompanyLinkUseCase,
+    list_company_links: ListCompanyLinksUseCase,
+    remove_company_link: RemoveCompanyLinkUseCase,
     register_member: RegisterMemberUseCase,
     list_members: ListMembersUseCase,
     get_member: GetMemberUseCase,
@@ -100,6 +109,8 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         Arc::new(PgContactChangeRepository::new(pool.clone()));
     let members: Arc<dyn MemberRepository> = Arc::new(PgMemberRepository::new(pool.clone()));
     let partners: Arc<dyn PartnerRepository> = Arc::new(PgPartnerRepository::new(pool.clone()));
+    let company_links: Arc<dyn CompanyLinkRepository> =
+        Arc::new(PgCompanyLinkRepository::new(pool.clone()));
     let payment_accounts: Arc<dyn PaymentAccountRepository> =
         Arc::new(PgPaymentAccountRepository::new(pool));
 
@@ -118,6 +129,13 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         remove_company: RemoveCompanyUseCase::new(companies.clone()),
         request_company_purge: RequestCompanyPurgeUseCase::new(users.clone(), companies.clone()),
         cancel_company_purge: CancelCompanyPurgeUseCase::new(companies.clone()),
+        register_company_link: RegisterCompanyLinkUseCase::new(
+            company_links.clone(),
+            companies.clone(),
+            partners.clone(),
+        ),
+        list_company_links: ListCompanyLinksUseCase::new(company_links.clone()),
+        remove_company_link: RemoveCompanyLinkUseCase::new(company_links),
         register_member: RegisterMemberUseCase::new(
             users,
             companies.clone(),
@@ -181,6 +199,11 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         .route("/company/assistant", put(company::update_assistant))
         .route("/company/purge", post(company::request_purge))
         .route("/company/purge/cancel", post(company::cancel_purge))
+        .route(
+            "/company-links",
+            post(company_link::register).get(company_link::list),
+        )
+        .route("/company-links/{id}", delete(company_link::remove))
         .route("/members", post(member::register).get(member::list))
         .route(
             "/members/{id}",
@@ -229,6 +252,9 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         company::cancel_purge,
         company::request_removed_purge,
         company::cancel_removed_purge,
+        company_link::register,
+        company_link::list,
+        company_link::remove,
         member::register,
         member::list,
         member::get,
@@ -273,6 +299,11 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         company::RequestCompanyPurgeBody,
         company::CompanyPurgeRequestData,
         company::CompanyPurgeRequestBody,
+        company_link::RegisterCompanyLinkBody,
+        company_link::CompanyLinkSideData,
+        company_link::CompanyLinkData,
+        company_link::CompanyLinkBody,
+        company_link::CompanyLinkListBody,
         member::RegisterMemberBody,
         member::UpdateMemberBody,
         member::MemberData,
@@ -309,8 +340,10 @@ pub struct ApiDoc;
 
 const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
 
-const COMPANY_PATHS: [&str; 12] = [
+const COMPANY_PATHS: [&str; 14] = [
     "/company",
+    "/company-links",
+    "/company-links/{id}",
     "/company/assistant",
     "/company/purge",
     "/company/purge/cancel",
@@ -724,6 +757,120 @@ mod tests {
         assert_eq!(list["data"][0]["name"], "Ana");
         assert_eq!(list["data"][0]["email"], "ana@example.com");
         assert_eq!(list["data"][0]["phone"], "+5514999999999");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn ac1_ac6_ac8_company_links_are_created_listed_from_both_sides_and_removed(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, _, merchant) = seed(&pool).await;
+        let farm = Company::new(
+            "Fazenda Boa Vista",
+            shared_kernel::value_objects::Document::new("52998224725").unwrap(),
+            shared_kernel::value_objects::CompanyKind::Farm,
+            owner.id(),
+        )
+        .unwrap();
+        PgCompanyRepository::new(pool.clone())
+            .register(
+                &farm,
+                &ActionPerformed::new(&anonymous(), "test", "company", farm.id()),
+            )
+            .await
+            .unwrap();
+        let record = crate::application::usecases::fixtures::partner(
+            merchant.id(),
+            "Fazenda",
+            "52998224725",
+        );
+        PgPartnerRepository::new(pool.clone())
+            .register(
+                &record,
+                &ActionPerformed::new(&anonymous(), "test", "partner", record.id()),
+            )
+            .await
+            .unwrap();
+        let body = json!({ "farm_company_id": farm.id(), "partner_id": record.id() });
+
+        let (forbidden, _) = send(
+            &pool,
+            As::Key(Uuid::now_v7(), merchant.id(), &[]),
+            Method::POST,
+            "/company-links",
+            Some(body.clone()),
+        )
+        .await;
+        let (created, link) = send(
+            &pool,
+            As::Owner(owner.id(), merchant.id()),
+            Method::POST,
+            "/company-links",
+            Some(body.clone()),
+        )
+        .await;
+        let (twice, again) = send(
+            &pool,
+            As::Owner(owner.id(), merchant.id()),
+            Method::POST,
+            "/company-links",
+            Some(body),
+        )
+        .await;
+        let (_, from_farm) = send(
+            &pool,
+            As::Member(Uuid::now_v7(), farm.id(), &[]),
+            Method::GET,
+            "/company-links",
+            None,
+        )
+        .await;
+        let (_, from_merchant) = send(
+            &pool,
+            As::Owner(owner.id(), merchant.id()),
+            Method::GET,
+            "/company-links",
+            None,
+        )
+        .await;
+        let id = link["data"]["id"].as_str().unwrap().to_string();
+        let (removed, _) = send(
+            &pool,
+            As::Owner(owner.id(), farm.id()),
+            Method::DELETE,
+            &format!("/company-links/{id}"),
+            None,
+        )
+        .await;
+        let (_, after) = send(
+            &pool,
+            As::Owner(owner.id(), merchant.id()),
+            Method::GET,
+            "/company-links",
+            None,
+        )
+        .await;
+
+        assert_eq!(forbidden, StatusCode::FORBIDDEN);
+        assert_eq!(created, StatusCode::CREATED);
+        assert_eq!(link["data"]["farm"]["name"], "Fazenda Boa Vista");
+        assert_eq!(
+            link["data"]["grain_merchant"]["name"],
+            "Cerealista Boa Safra"
+        );
+        assert_eq!(link["data"]["partner"]["id"], json!(record.id()));
+        assert_eq!(link["data"]["partner_removed"], false);
+        assert_eq!(twice, StatusCode::CONFLICT);
+        assert_eq!(again["error"]["code"], "company_link_exists");
+        assert_eq!(from_farm["meta"]["total"], 1);
+        assert_eq!(
+            from_farm["data"][0]["grain_merchant"]["name"],
+            "Cerealista Boa Safra"
+        );
+        assert!(from_farm["data"][0]["partner"].is_null());
+        assert_eq!(from_merchant["data"][0]["partner"]["name"], "Fazenda");
+        assert_eq!(removed, StatusCode::OK);
+        assert_eq!(after["meta"]["total"], 0);
     }
 
     #[sqlx::test(migrations = false)]
@@ -2221,7 +2368,7 @@ mod tests {
     async fn every_documented_operation_is_routed() {
         let operations = documented_operations();
 
-        assert_eq!(operations.len(), 33);
+        assert_eq!(operations.len(), 36);
         for (method, path) in operations {
             let status = status_without_credentials(&method, &path).await;
             assert!(

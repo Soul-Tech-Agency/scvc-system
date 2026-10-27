@@ -15,6 +15,7 @@ const COMPANY: &str = "companhia/companhia.csv";
 const MEMBERS: &str = "companhia/membros.csv";
 const PARTNERS: &str = "companhia/parceiros.csv";
 const PAYMENT_ACCOUNTS: &str = "companhia/contas_de_pagamento_dos_parceiros.csv";
+const COMPANY_LINKS: &str = "companhia/vinculos_entre_companhias.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -29,6 +30,7 @@ pub async fn export_company(
         members(&mut tx, company_id).await?,
         partners(&mut tx, company_id).await?,
         payment_accounts(&mut tx, company_id).await?,
+        company_links(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -289,6 +291,56 @@ async fn payment_accounts(
         ]);
     }
     csv.finish(PAYMENT_ACCOUNTS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct CompanyLinkRow {
+    id: Uuid,
+    farm_company_id: Uuid,
+    grain_merchant_company_id: Uuid,
+    other_name: String,
+    partner_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+}
+
+async fn company_links(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<CompanyLinkRow> = sqlx::query_as(
+        "SELECT l.id, l.farm_company_id, l.grain_merchant_company_id, o.name AS other_name,
+                CASE WHEN l.grain_merchant_company_id = $1 THEN l.partner_id END AS partner_id,
+                l.created_at
+         FROM party.company_links l
+         JOIN party.companies o ON o.id = CASE WHEN l.farm_company_id = $1
+                                               THEN l.grain_merchant_company_id
+                                               ELSE l.farm_company_id END
+         WHERE l.farm_company_id = $1 OR l.grain_merchant_company_id = $1
+         ORDER BY l.created_at, l.id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id da fazenda",
+        "Id da cerealista",
+        "Nome da outra companhia",
+        "Id do parceiro",
+        "Criado em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.farm_company_id),
+            CsvField::uuid(row.grain_merchant_company_id),
+            CsvField::text(row.other_name),
+            row.partner_id.map(CsvField::uuid).unwrap_or_default(),
+            CsvField::date_time(row.created_at),
+        ]);
+    }
+    csv.finish(COMPANY_LINKS).map_err(corrupt)
 }
 
 #[cfg(test)]
@@ -921,6 +973,10 @@ mod tests {
                 (
                     "companhia/contas_de_pagamento_dos_parceiros.csv",
                     PAYMENT_ACCOUNTS_HEADER,
+                ),
+                (
+                    "companhia/vinculos_entre_companhias.csv",
+                    "Id;Id da fazenda;Id da cerealista;Nome da outra companhia;Id do parceiro;Criado em",
                 ),
             ]
             .map(|(path, header)| (path.to_string(), csv(&[header.to_string()])))

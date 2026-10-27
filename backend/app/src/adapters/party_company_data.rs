@@ -53,7 +53,8 @@ mod tests {
                 "companhia/companhia.csv",
                 "companhia/membros.csv",
                 "companhia/parceiros.csv",
-                "companhia/contas_de_pagamento_dos_parceiros.csv"
+                "companhia/contas_de_pagamento_dos_parceiros.csv",
+                "companhia/vinculos_entre_companhias.csv"
             ]
         );
         assert!(second.entries.is_empty() && !second.has_more);

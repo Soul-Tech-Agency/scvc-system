@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::partner_repository::{AddressRow, partner_types};
 use super::payment_account_repository::AccountRow;
 use super::{corrupt, stored_email};
-use crate::application::queries::company::{AssistantCompany, CompanySummary};
+use crate::application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
 use crate::application::queries::member::{MemberContact, MembershipSummary};
 use crate::application::queries::partner::{EmployeePartner, PartnerDetails, PartnerSummary};
 use crate::application::queries::payment_account::PaymentAccountSummary;
@@ -265,6 +265,45 @@ pub async fn find_companies(
             })
         })
         .collect()
+}
+
+pub async fn find_company_links_of_farm(
+    pool: &PgPool,
+    farm_company_id: Uuid,
+) -> Result<Vec<CompanyLinkSummary>, RepositoryError> {
+    let rows: Vec<(Uuid, Uuid, String, Uuid, bool)> = sqlx::query_as(
+        "SELECT l.id, g.id, g.name, l.partner_id, p.deleted_at IS NOT NULL
+         FROM party.company_links l
+         JOIN party.companies f ON f.id = l.farm_company_id
+         JOIN party.companies g ON g.id = l.grain_merchant_company_id
+         JOIN party.partners p ON p.id = l.partner_id
+         WHERE l.farm_company_id = $1 AND f.deleted_at IS NULL AND g.deleted_at IS NULL
+         ORDER BY l.created_at, l.id",
+    )
+    .bind(farm_company_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(
+            |(
+                link_id,
+                grain_merchant_company_id,
+                grain_merchant_name,
+                partner_id,
+                partner_removed,
+            )| {
+                CompanyLinkSummary {
+                    link_id,
+                    grain_merchant_company_id,
+                    grain_merchant_name,
+                    partner_id,
+                    partner_removed,
+                }
+            },
+        )
+        .collect())
 }
 
 pub async fn find_company_document(
