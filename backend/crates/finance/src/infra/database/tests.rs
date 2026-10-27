@@ -6898,6 +6898,28 @@ mod barter {
         .await
         .unwrap();
         assert_eq!(left, (0, 0, 0));
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT table_name::text FROM information_schema.columns
+             WHERE table_schema = 'finance' AND column_name = 'company_id'
+               AND table_name NOT IN ('inbox', 'outbox', 'audit_log')",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert!(
+            tables.contains(&"offsets".to_string())
+                && tables.contains(&"barter_purchases".to_string())
+        );
+        for table in tables {
+            let rows: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT count(*) FROM finance.{table} WHERE company_id = $1"
+            )))
+            .bind(pg.company_id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(rows, 0, "finance.{table} kept rows of the purged company");
+        }
     }
 
     #[sqlx::test(migrations = false)]
