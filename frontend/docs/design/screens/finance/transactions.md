@@ -60,6 +60,8 @@ The default view is the current month, all accounts, newest first (the API's ord
 | Período | "Período: Este mês" | the presets of 6.2 plus "Todo o período"; default Este mês; on `occurred_on` | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`, both included), not times |
 | Sentido | "Sentido: Todos" | Todos; Entradas (`in`); Saídas (`out`) | `sentido` | `direction` |
 | Categoria | "Categoria: Todas" | `CategorySelect` with both kinds, grouped as Despesas and Receitas, first option "Todas as categorias" | `categoria` (the id) | `category_id` |
+| Talhão | "Safra: {safra}" and "Talhão: Todos" | `PlantingPicker` (6.12): a `HarvestSelect` "Safra" (default the safra in progress; its clear option "Limpar safra"; changing or clearing it clears the talhão, with the polite status of 6.12) then the talhão combobox, first option "Todos"; a farm company and a member with `field:read` | `plantio` (the id) | `planting_id` |
+| (chip) Um talhão | "Só deste talhão" with an `X` (`aria-hidden`); one `secondary` button named "Só deste talhão (remover filtro)" (6.2); when the page is opened with `plantio` from a link (a plantio's "Despesas") | none | `plantio` | `planting_id` |
 
 A change in any filter goes back to page 1. "Limpar filtros" clears them and puts the period back to Este mês. With one account in the company the "Conta" filter is not drawn.
 

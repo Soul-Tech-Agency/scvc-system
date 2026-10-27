@@ -186,7 +186,7 @@ A member without `field_cost:read` sees the header, a line "Você pode ver o pla
 
 ## Later: the field "Talhão" in finance (slice 3 of the fields feature)
 
-Not designed in the finance specs yet, because `finance` adds it in slice 3. When it is built:
+Built in slice 3; the fields and filters are in `screens/finance/title-form.md`, `transaction-form.md`, `titles.md`, and `transactions.md` (texts "Limpar safra" and "Só deste talhão (remover filtro)" confirmed by the designer on 2026-10-27). The rules:
 
 - **Where.** `screens/finance/title-form.md`, **manual conta a pagar only** (never a conta a receber or a generated conta): "Talhão (opcional)" in step 1 "A conta". `transaction-form.md`, **manual lançamento de saída only**: put it inside "Mais detalhes (opcional)", because step 2 already has 4 questions and the picker counts 2. Both use `PlantingPicker` (6.12) and send `planting_id`. Shown to a farm company and to a member with `field:read`; never to a grain merchant (any id answers 404 there).
 - **Helper text:** "Escolha o talhão se esta despesa é só dele (pulverização aérea, colheita terceirizada). Ela entra no custo do talhão pelo valor total, paga ou não."

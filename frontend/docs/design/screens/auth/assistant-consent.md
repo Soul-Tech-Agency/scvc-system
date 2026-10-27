@@ -31,7 +31,7 @@ The login is the normal one (`screens/auth/sign-in.md`), reached with `retorno` 
 ```
 +------------------------------------------+
 |                 [marca]                  |
-|  Conectar o Claude ao Marco              |
+|  Conectar o Claude ao Management         |
 |  Entrou como Ana Souza · Não é você?     |
 |                                          |
 |  Em qual companhia o assistente vai      |
@@ -51,11 +51,15 @@ The login is the normal one (`screens/auth/sign-in.md`), reached with `retorno` 
 |  · Funcionários e ponto                  |
 |  · Chaves de integração, arquivos,       |
 |    contas de pagamento e sessões         |
+|  · Auditoria                             |
 |  · Ações só do dono                      |
 |                                          |
 |  (i) O que o assistente lê é enviado ao  |
 |  provedor de IA que você usa com o       |
-|  Claude. Peça só o que precisa.          |
+|  Claude, incluindo dados pessoais de     |
+|  parceiros. Funcionários e ponto nunca   |
+|  são compartilhados. Peça só o que       |
+|  precisa.                                |
 |                                          |
 |  Pedido de claude.ai                     |
 |  Você volta para claude.ai ao confirmar. |
@@ -86,6 +90,10 @@ Scope options by slice (never show a scope the system does not serve yet):
 | Funcionários e ponto | not shown | 4, after the legal item |
 
 "Fica de fora" lists only what the chosen scope never does; it is a fixed list in slice 1 (HR and time clock, integration keys, files, payment accounts, sessions, the audit, owner-only actions). When a scope that writes appears, the line "Não altera nada" leaves with it and "Nunca remove nem faz baixa" comes in.
+
+Heading: "Conectar o {cliente} ao {APP_NAME}". The product name always comes from `APP_NAME` (today "Management"), never a hard-coded brand; the user decides the brand.
+
+Data notice (`Alert` `info`, approved by the user on 2026-10-27, exact text): "O que o assistente lê é enviado ao provedor de IA que você usa com o Claude, incluindo dados pessoais de parceiros. Funcionários e ponto nunca são compartilhados. Peça só o que precisa." Naming the AI provider and the international transfer wait for the lawyer (A5); until then the text does not change.
 
 Identity lines, read from the request: **client name** (the registered name, e.g. "Claude") in the heading and **redirect host** under it ("Pedido de claude.ai"). The host is the one that receives the person after the decision; the backend only registers hosts on `ASSISTANT_REDIRECT_HOSTS`, the screen shows it so a look-alike client is visible.
 
@@ -125,7 +133,7 @@ Described under Layout. Radio rows are 44 px high minimum with the whole row cli
 
 ## Accessibility
 
-- `h1` "Conectar o Claude ao Marco" (`<title>` "Conectar o assistente · {APP_NAME}"); focus on load goes to the `h1` (`tabIndex=-1`), so a screen reader starts from the question.
+- `h1` "Conectar o {cliente} ao {APP_NAME}" ("Conectar o Claude ao Management" today; `<title>` "Conectar o assistente · {APP_NAME}"); focus on load goes to the `h1` (`tabIndex=-1`), so a screen reader starts from the question.
 - `RadioGroup` has `aria-labelledby` pointing to "Em qual companhia o assistente vai trabalhar?"; a disabled item's hint is tied by `aria-describedby`, so the reason is read, and "Não ativado" is text, not only color.
 - The scope block is read as one unit: "O que o assistente pode fazer: Somente consultar. Ver os dados…"; "Fica de fora" is a real list.
 - Invalid choice: `aria-invalid` and `aria-describedby` on the group, error in `role="alert"`; focus moves to the first enabled radio.
