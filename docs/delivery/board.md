@@ -72,3 +72,7 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Follow-up: move PlantingDialog to components/shared so finance's planting picker offers 'Adicionar plantio' | frontend Integration | idea | — | — | farming, finance |
 
 | PO: close Q-12 in mcp-assistant.md (user kept 'always allow', 2026-10-27) | PO | ready | — | — | docs |
+
+| #60 slice 1 screens (barter on the contract, offset badge) | Frontend Developer Ponte | in progress | `build/barter-fe` | — | finance |
+| #39 slice 4 backend: harvest records, yields, cost per saca, harvest comparison | Backend Developer Lavra | in progress | `build/harvest-records` | — | farming |
+| Money cap R$ 100 bi on every money input | Backend Developer Teto | in progress | `build/money-cap` | — | shared_kernel + modules |
