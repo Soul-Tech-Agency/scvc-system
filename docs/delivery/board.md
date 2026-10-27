@@ -27,7 +27,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Code review of every night delivery | — | done: every Changes Required item fixed and QA-approved | build/first-round | — | — |
 | e2e of every night delivery | — | done: every area passes (real-backend specs not run; procurement approval/quote/choice flows vitest only) | build/first-round | — | — |
 | PO: #46 reopen (24 h expiry + owner retakes CPF by WhatsApp), national holidays in payment terms, sócios names L-2, #39 planting soft delete, money cap R$ 100 bi | Product Owner Safra | in progress | — | — | devs |
-| #45 scale resend by event id | — | waiting for the user | — | can the scale automation send an event_id? | PO spec |
 | Review #35 attachments M1 (MEDIUM): 16 KB/s floor vs 10 min timeout lets slow 60 MB videos be cut; a dropped upload leaves an open S3 multipart / .partial / object without row (abort-on-drop guard in both puts, consistent floor or timeout, S3 lifecycle rule doc); M2: removal deletes objects before marking removed, a half-done removal fails every company export (mark first, or export skips missing files); L1 purge note; L2 preview message mentions WebP | — | ready | — | terminal slot | backend tasks + Integration (S3/local put) |
 | Review #32 Q1/Q2 for PO: a refused ticket corrected after the closing changes the repost; the sobra enters the stock at cost 0 while finance values it at the price | — | waiting | — | — | Product Owner |
 | Money cap R$ 100 bi on every typed money input | — | ready after review fixes | — | — | backend every module + Integration |
@@ -47,7 +46,6 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | #58 slice 2 (frontend): the farm's read-only harvest position | — | blocked | — | #39 slice 4 (harvest records + GET /farming/reports/harvest) | frontend finance |
 | #57 MCP slice 2 backend: preview + confirmation token, partners and manual titles | Backend Developer Selo | in progress | `build/mcp-slice2` | — | mcp, auth (app/party/finance as shared changes) |
 
-| #45 slice 3 resend by event_id + drop old kg columns (approved) | Backend Developer Tara | in progress | `build/scale-event-id` | — | weighing |
 
 | #39 screens: field applications, planting costs, plantio on titles/lançamentos (farms only) | — | ready (backend integrated) | — | — | frontend farming, finance |
 | Idea: a way out for a field application stuck in Requested (malformed stock answer) | PO | idea | — | — | farming |
