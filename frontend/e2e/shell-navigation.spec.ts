@@ -97,15 +97,16 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("hides the weighing group from a farm, starts at the balances, and keeps the other modules", async ({
+  test("hides the weighing group from a farm, starts at the applications, and keeps the other modules", async ({
     page,
   }) => {
     await enter(page, farmOwner, "/");
-    await expect(page).toHaveURL(/\/estoque\/saldos$/);
+    await expect(page).toHaveURL(/\/lavoura\/aplicacoes$/);
 
     await openMenu(page);
     const groups = await groupsOf(page);
     expect(names(groups)).toEqual([
+      "Lavoura",
       "Estoque",
       "Comercial",
       "Financeiro",
@@ -136,7 +137,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     await expect(page.getByRole("button", { name: "Cadastrar balança" })).toHaveCount(0);
 
     await page.getByRole("link", { name: "Voltar ao início" }).click();
-    await expect(page).toHaveURL(/\/estoque\/saldos$/);
+    await expect(page).toHaveURL(/\/lavoura\/aplicacoes$/);
   });
 
   test("changes the menu and the page when the person switches from a grain merchant to a farm", async ({
