@@ -194,3 +194,9 @@ Order in slice 1: S1 first (small, unblocks the rest), then S2, S4, and S6 in pa
 - **Legal blocker** (Decision 7): the art. 33 basis for employees' data. Blocks any `staff` scope or tool.
 - **Slice 2's modules and tasks:** the user's answer to PO Q-11 (recommended: `party` partners, not Funcionário, and `finance` manual payables/receivables, creations and edits); S8 waits for it.
 - **Employees' data outside `staff`:** `PartnerType::Employee` partners and `EmployeePayment` are out, aligned with PO AC-8a; any other place the PO finds is added to S9.
+
+## Amendment (2026-10-27, slice 2 build)
+
+- The confirmations live in `auth` (`auth.assistant_confirmations`, `auth.assistant_confirmation_items`), not in `app`; `app`'s middleware calls `auth::claim_confirmed_item` and `auth::finish_confirmed_item`. Rules: `backend/crates/auth/docs/assistant-confirmations.md`.
+- An item is `{ method, path (with its query), body }`, not `operation_id` and path parameters: the middleware knows the method and the URI. `item_sha256` hashes its canonical JSON; `batch_sha256` hashes the array of item hashes; every write carries `Assistant-Confirmation: <token>; item=<index>; batch=<batch_sha256>`.
+- Slice 2's write scope is `partners_titles` ("Consultar e cadastrar parceiros e contas"); the tools are `party_preview_partners`, `finance_preview_titles`, and `apply_confirmed`.

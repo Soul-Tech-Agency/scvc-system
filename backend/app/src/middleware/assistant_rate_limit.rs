@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::Actor;
@@ -14,12 +14,16 @@ use crate::middleware::rate_limit::RateLimiter;
 pub const TOO_MANY: &str = "Muitas solicitações do assistente. Tente novamente em instantes.";
 const LIMIT: usize = 60;
 const WINDOW: Duration = Duration::from_secs(60);
+const WRITE_LIMIT: usize = 300;
+const WRITE_WINDOW: Duration = Duration::from_secs(3600);
 pub const EMPLOYEES_PATH: &str = "/assistant/employees";
 
 #[derive(Clone)]
 pub struct AssistantRateLimit {
     members: Arc<RateLimiter<(Uuid, Uuid)>>,
     companies: Arc<RateLimiter<Uuid>>,
+    member_writes: Arc<RateLimiter<(Uuid, Uuid)>>,
+    company_writes: Arc<RateLimiter<Uuid>>,
 }
 
 impl AssistantRateLimit {
@@ -27,6 +31,8 @@ impl AssistantRateLimit {
         Self {
             members: RateLimiter::shared(LIMIT, WINDOW),
             companies: RateLimiter::shared(LIMIT, WINDOW),
+            member_writes: RateLimiter::shared(WRITE_LIMIT, WRITE_WINDOW),
+            company_writes: RateLimiter::shared(WRITE_LIMIT, WRITE_WINDOW),
         }
     }
 }
@@ -45,8 +51,13 @@ pub async fn limit(
     let allowed = match assistant_of(&request) {
         Some((company_id, user_id)) if request.uri().path() != EMPLOYEES_PATH => {
             let now = Instant::now();
+            let writes = !matches!(*request.method(), Method::GET | Method::HEAD)
+                && request.uri().path() != auth::CONFIRMATIONS_PATH;
             rate_limit.members.allow((company_id, user_id), now)
                 && rate_limit.companies.allow(company_id, now)
+                && (!writes
+                    || (rate_limit.member_writes.allow((company_id, user_id), now)
+                        && rate_limit.company_writes.allow(company_id, now)))
         }
         _ => true,
     };
@@ -64,14 +75,14 @@ mod tests {
 
     use axum::Router;
     use axum::body::Body;
-    use axum::routing::get;
+    use axum::routing::{get, post};
     use tower::ServiceExt;
 
     use super::*;
 
     fn router() -> Router {
         Router::new()
-            .route("/things", get(|| async { "ok" }))
+            .route("/things", get(|| async { "ok" }).post(|| async { "ok" }))
             .route(EMPLOYEES_PATH, get(|| async { "ok" }))
             .layer(axum::middleware::from_fn_with_state(
                 AssistantRateLimit::new(),
@@ -155,5 +166,60 @@ mod tests {
         for statuses in [screens, employees, calls] {
             assert!(statuses.iter().all(|status| *status == StatusCode::OK));
         }
+    }
+
+    #[tokio::test]
+    async fn writes_have_their_own_hourly_budget_per_member_and_per_company() {
+        let mut rate_limit = AssistantRateLimit::new();
+        rate_limit.member_writes = RateLimiter::shared(2, WRITE_WINDOW);
+        rate_limit.company_writes = RateLimiter::shared(3, WRITE_WINDOW);
+        let router = Router::new()
+            .route("/things", get(|| async { "ok" }).post(|| async { "ok" }))
+            .route(auth::CONFIRMATIONS_PATH, post(|| async { "ok" }))
+            .layer(axum::middleware::from_fn_with_state(rate_limit, limit));
+        let company_id = Uuid::now_v7();
+        let ana = actor(company_id, Uuid::now_v7(), true);
+        let bruno = actor(company_id, Uuid::now_v7(), true);
+        let send = |method: &'static str, path: &'static str, actor: Actor| {
+            let router = router.clone();
+            async move {
+                router
+                    .oneshot(
+                        Request::builder()
+                            .method(method)
+                            .uri(path)
+                            .extension(actor)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+
+        let mut ana_writes = Vec::new();
+        for _ in 0..3 {
+            ana_writes.push(send("POST", "/things", ana.clone()).await);
+        }
+
+        assert_eq!(
+            ana_writes,
+            [
+                StatusCode::OK,
+                StatusCode::OK,
+                StatusCode::TOO_MANY_REQUESTS
+            ]
+        );
+        assert_eq!(send("GET", "/things", ana.clone()).await, StatusCode::OK);
+        assert_eq!(
+            send("POST", auth::CONFIRMATIONS_PATH, ana.clone()).await,
+            StatusCode::OK
+        );
+        assert_eq!(send("POST", "/things", bruno.clone()).await, StatusCode::OK);
+        assert_eq!(
+            send("POST", "/things", bruno).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
     }
 }
