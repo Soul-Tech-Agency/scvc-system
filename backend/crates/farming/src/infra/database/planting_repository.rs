@@ -53,7 +53,8 @@ async fn lock_unused(
         .execute(&mut *tx)
         .await?;
     let used: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM farming.applications WHERE planting_id = $1)",
+        "SELECT EXISTS (SELECT 1 FROM farming.applications WHERE planting_id = $1)
+             OR EXISTS (SELECT 1 FROM farming.harvest_records WHERE planting_id = $1)",
     )
     .bind(planting.id())
     .fetch_one(&mut *tx)

@@ -1,0 +1,371 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::{FarmingState, present};
+use crate::application::usecases::harvest_record::HarvestRecordDetails;
+use crate::application::usecases::harvest_record::get::GetHarvestRecordRequest;
+use crate::application::usecases::harvest_record::list::ListHarvestRecordsRequest;
+use crate::application::usecases::harvest_record::purge::PurgeHarvestRecordRequest;
+use crate::application::usecases::harvest_record::register::RegisterHarvestRecordRequest;
+use crate::application::usecases::harvest_record::remove::RemoveHarvestRecordRequest;
+use crate::application::usecases::harvest_record::update::UpdateHarvestRecordRequest;
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterHarvestRecordBody {
+    planting_id: Uuid,
+    #[schema(example = "2026-03-10")]
+    harvested_on: NaiveDate,
+    #[schema(example = 30_000_000)]
+    net_grams: i64,
+    #[schema(example = 28_500_000)]
+    final_grams: i64,
+    destination_id: Option<Uuid>,
+    #[schema(example = "4521")]
+    ticket_code: Option<String>,
+    notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateHarvestRecordBody {
+    #[schema(example = "2026-03-10")]
+    harvested_on: Option<NaiveDate>,
+    #[schema(example = 30_000_000)]
+    net_grams: Option<i64>,
+    #[schema(example = 28_500_000)]
+    final_grams: Option<i64>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    destination_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>, example = "4521")]
+    ticket_code: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    notes: Option<Option<String>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestRecordData {
+    id: Uuid,
+    planting_id: Uuid,
+    #[schema(required = true)]
+    field_id: Option<Uuid>,
+    #[schema(required = true, example = "Talhão A")]
+    field_name: Option<String>,
+    #[schema(required = true, example = "Paraúna")]
+    property_name: Option<String>,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(required = true, example = "Soja 2025/26")]
+    harvest_name: Option<String>,
+    #[schema(example = "2026-03-10")]
+    harvested_on: NaiveDate,
+    #[schema(example = 30_000_000)]
+    net_grams: i64,
+    #[schema(example = 28_500_000)]
+    final_grams: i64,
+    #[schema(required = true)]
+    destination_id: Option<Uuid>,
+    #[schema(required = true, example = "Cerealista Boa Safra")]
+    destination_name: Option<String>,
+    #[schema(required = true, example = "4521")]
+    ticket_code: Option<String>,
+    #[schema(required = true)]
+    notes: Option<String>,
+    created_at: DateTime<Utc>,
+    #[schema(required = true)]
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+impl From<&HarvestRecordDetails> for HarvestRecordData {
+    fn from(details: &HarvestRecordDetails) -> Self {
+        let record = &details.record;
+        Self {
+            id: record.id(),
+            planting_id: record.planting_id(),
+            field_id: details.field_id,
+            field_name: details.field_name.clone(),
+            property_name: details.property_name.clone(),
+            harvest_id: details.harvest_id,
+            harvest_name: details.harvest_name.clone(),
+            harvested_on: record.harvested_on(),
+            net_grams: record.net_grams(),
+            final_grams: record.final_grams(),
+            destination_id: record.destination_id(),
+            destination_name: details.destination_name.clone(),
+            ticket_code: record.ticket_code().map(str::to_string),
+            notes: record.notes().map(str::to_string),
+            created_at: record.created_at(),
+            deleted_at: record.deleted_at(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestRecordBody {
+    data: HarvestRecordData,
+}
+
+impl HarvestRecordBody {
+    fn new(details: &HarvestRecordDetails) -> Self {
+        Self {
+            data: details.into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HarvestRecordListBody {
+    data: Vec<HarvestRecordData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HarvestRecordListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    planting_id: Option<Uuid>,
+    field_id: Option<Uuid>,
+    harvest_id: Option<Uuid>,
+    property_id: Option<Uuid>,
+    destination_id: Option<Uuid>,
+    #[param(example = "4521")]
+    ticket_code: Option<String>,
+    #[param(example = "2026-03-01")]
+    harvested_from: Option<NaiveDate>,
+    #[param(example = "2026-03-31")]
+    harvested_to: Option<NaiveDate>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/harvest-records",
+    operation_id = "farming_harvest_record_register",
+    tag = "farming",
+    security(("session" = []), ("integration_key" = [])),
+    request_body = RegisterHarvestRecordBody,
+    responses(
+        (status = 201, description = "The colheita (one load or one total) of the plantio, weights in grams; the stock doesn't change", body = HarvestRecordBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `field_harvest:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such plantio or partner in the company, the plantio was removed, or the company is not a farm (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The plantio changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(usecases): FarmingState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterHarvestRecordBody>,
+) -> Result<(StatusCode, Json<HarvestRecordBody>), UseCaseError> {
+    let response = usecases
+        .register_harvest_record
+        .handle(
+            &actor,
+            RegisterHarvestRecordRequest {
+                planting_id: body.planting_id,
+                harvested_on: body.harvested_on,
+                net_grams: body.net_grams,
+                final_grams: body.final_grams,
+                destination_id: body.destination_id,
+                ticket_code: body.ticket_code,
+                notes: body.notes,
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(HarvestRecordBody::new(&response.data)),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/harvest-records",
+    operation_id = "farming_harvest_record_list",
+    tag = "farming",
+    security(("session" = []), ("integration_key" = [])),
+    params(HarvestRecordListQuery),
+    responses(
+        (status = 200, description = "The company's colheitas not removed, by `harvested_on` (newest first)", body = HarvestRecordListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `field_harvest:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company is not a farm (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, ticket code, or period (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(usecases): FarmingState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<HarvestRecordListQuery>,
+) -> Result<Json<HarvestRecordListBody>, UseCaseError> {
+    let response = usecases
+        .list_harvest_records
+        .handle(
+            &actor,
+            ListHarvestRecordsRequest {
+                page: query.page,
+                per_page: query.per_page,
+                planting_id: query.planting_id,
+                field_id: query.field_id,
+                harvest_id: query.harvest_id,
+                property_id: query.property_id,
+                destination_id: query.destination_id,
+                ticket_code: query.ticket_code,
+                harvested_from: query.harvested_from,
+                harvested_to: query.harvested_to,
+            },
+        )
+        .await?;
+    Ok(Json(HarvestRecordListBody {
+        data: response.data.iter().map(HarvestRecordData::from).collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/harvest-records/{id}",
+    operation_id = "farming_harvest_record_get",
+    tag = "farming",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The colheita's id")),
+    responses(
+        (status = 200, description = "The colheita; a safra or partner the other module no longer finds has its name `null`", body = HarvestRecordBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `field_harvest:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such colheita in the company, it was removed, or the company is not a farm (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(usecases): FarmingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<HarvestRecordBody>, UseCaseError> {
+    let response = usecases
+        .get_harvest_record
+        .handle(&actor, GetHarvestRecordRequest { id })
+        .await?;
+    Ok(Json(HarvestRecordBody::new(&response.data)))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/harvest-records/{id}",
+    operation_id = "farming_harvest_record_update",
+    tag = "farming",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The colheita's id")),
+    request_body(
+        content = UpdateHarvestRecordBody,
+        description = "Only the fields that change (`null` clears the destination, the ticket code, and the notes); the plantio cannot change, and any other field answers 400"
+    ),
+    responses(
+        (status = 200, description = "The colheita with the changes", body = HarvestRecordBody),
+        (status = 400, description = "Malformed request or an unknown field such as `planting_id` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `field_harvest:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such colheita or partner in the company, the colheita was removed, or the company is not a farm (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(usecases): FarmingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateHarvestRecordBody>,
+) -> Result<Json<HarvestRecordBody>, UseCaseError> {
+    let response = usecases
+        .update_harvest_record
+        .handle(
+            &actor,
+            UpdateHarvestRecordRequest {
+                id,
+                harvested_on: body.harvested_on,
+                net_grams: body.net_grams,
+                final_grams: body.final_grams,
+                destination_id: body.destination_id,
+                ticket_code: body.ticket_code,
+                notes: body.notes,
+            },
+        )
+        .await?;
+    Ok(Json(HarvestRecordBody::new(&response.data)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/harvest-records/{id}",
+    operation_id = "farming_harvest_record_remove",
+    tag = "farming",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The colheita's id")),
+    responses(
+        (status = 200, description = "The colheita, removed: it no longer counts in the figures", body = HarvestRecordBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `field_harvest:delete` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such colheita in the company, it was removed, or the company is not a farm (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(usecases): FarmingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<HarvestRecordBody>, UseCaseError> {
+    let response = usecases
+        .remove_harvest_record
+        .handle(&actor, RemoveHarvestRecordRequest { id })
+        .await?;
+    Ok(Json(HarvestRecordBody::new(&response.data)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/harvest-records/{id}/purge",
+    operation_id = "farming_harvest_record_purge",
+    tag = "farming",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The colheita's id")),
+    responses(
+        (status = 200, description = "The colheita as it was before it was erased for good", body = HarvestRecordBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only the owner purges (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such colheita in the company, or the company is not a farm (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn purge(
+    State(usecases): FarmingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<HarvestRecordBody>, UseCaseError> {
+    let response = usecases
+        .purge_harvest_record
+        .handle(&actor, PurgeHarvestRecordRequest { id })
+        .await?;
+    Ok(Json(HarvestRecordBody::new(&response.data)))
+}

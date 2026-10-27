@@ -15,7 +15,7 @@ The grain harvested from a plantio, typed in the farm from the cerealista's tick
 | company_id | `Uuid` | |
 | planting_id | `Uuid` | a plantio of the company, not removed, whose talhão isn't removed (`field_removed`); cannot change |
 | harvested_on | `NaiveDate` | required; not in the future (Brasília's today) |
-| net_grams | `i64` | the peso líquido, greater than 0 |
+| net_grams | `i64` | the peso líquido, greater than 0 and at most 100.000 kg (100 t, 100.000.000 g); above it, `invalid` on the weight |
 | final_grams | `i64` | the peso final, after the discounts; greater than 0 and at most `net_grams` |
 | destination_id | `Option<Uuid>` | where the grain went (the cerealista): a partner of the company (`PartnerDirectory`) |
 | ticket_code | `Option<String>` | the ticket's code at the destination, as typed |
@@ -29,8 +29,8 @@ The grain harvested from a plantio, typed in the farm from the cerealista's tick
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `field_harvest:create` | see HarvestRecord |
-| get / list | owner or `field_harvest:read` | `list` ordered by `harvested_on DESC, created_at DESC, id DESC`; filters: `planting_id`, `field_id`, `harvest_id`, `property_id`, `destination_id`, `ticket_code`, and a period by `harvested_on` |
-| update | owner or `field_harvest:update` | every field but `planting_id`, with the same rules |
+| get / list | owner or `field_harvest:read` | `list` ordered by `harvested_on DESC, created_at DESC, id DESC`; filters: `planting_id`, `field_id`, `harvest_id`, `property_id`, `destination_id`, `ticket_code` (exact match), and a period by `harvested_on` |
+| update | owner or `field_harvest:update` | every field but `planting_id`, with the same rules; a removed talhão doesn't block it (only `register` checks it) |
 | remove | owner or `field_harvest:delete` | it no longer counts |
 | purge | owner only | |
 
@@ -41,7 +41,7 @@ The grain harvested from a plantio, typed in the farm from the cerealista's tick
 
 ## Errors
 
-`invalid` messages: a weight of 0 or below "Informe o peso."; a peso final above the peso líquido "O peso final não pode passar do peso líquido."; a date in the future "A data não pode ser no futuro.". A removed talhão answers `field_removed` (see `docs/fields-and-plantings.md`).
+`invalid` messages: a weight of 0 or below "Informe o peso."; a peso líquido above 100 t "O peso não pode passar de 100 toneladas."; a peso final above the peso líquido "O peso final não pode passar do peso líquido."; a date in the future "A data não pode ser no futuro.". A removed talhão answers `field_removed` (see `docs/fields-and-plantings.md`).
 
 ## Tables
 

@@ -15,6 +15,7 @@ use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::repositories::traits::application_repository::ApplicationRepository;
 use crate::application::repositories::traits::field_repository::FieldRepository;
+use crate::application::repositories::traits::harvest_record_repository::HarvestRecordRepository;
 use crate::application::repositories::traits::planting_repository::PlantingRepository;
 use crate::application::repositories::traits::property_repository::PropertyRepository;
 use crate::application::usecases::{Lookups, PlantingDetails, planting_details};
@@ -26,6 +27,7 @@ pub struct PlantingDeps {
     pub fields: Arc<dyn FieldRepository>,
     pub plantings: Arc<dyn PlantingRepository>,
     pub applications: Arc<dyn ApplicationRepository>,
+    pub harvest_records: Arc<dyn HarvestRecordRepository>,
     pub harvests: Arc<dyn HarvestCatalog>,
     pub finance: Arc<dyn FinanceDirectory>,
 }
@@ -62,6 +64,10 @@ impl PlantingDeps {
             .applications
             .in_use(planting.company_id(), planting.id())
             .await?
+            || self
+                .harvest_records
+                .in_use(planting.company_id(), planting.id())
+                .await?
         {
             return Err(Planting::in_use_error().into());
         }

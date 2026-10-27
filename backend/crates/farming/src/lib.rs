@@ -7,6 +7,7 @@ use sqlx::{Acquire, Postgres};
 
 pub use application::ports::finance_directory::{FinanceDirectory, PlantingExpense};
 pub use application::ports::harvest_catalog::{CatalogHarvest, HarvestCatalog};
+pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
 pub use application::ports::stock_directory::StockDirectory;
 pub use application::queries::planting::PlantingSummary;

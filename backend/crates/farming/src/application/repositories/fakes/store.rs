@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
@@ -13,12 +13,16 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataCounts, CompanyDataRepository,
 };
 use crate::application::repositories::traits::field_repository::{FieldFilter, FieldRepository};
+use crate::application::repositories::traits::harvest_record_repository::{
+    HarvestRecordFilter, HarvestRecordRepository, HarvestTotals,
+};
 use crate::application::repositories::traits::planting_repository::{
     PlantingFilter, PlantingRepository,
 };
 use crate::application::repositories::traits::property_repository::PropertyRepository;
 use crate::enterprise::entities::application::Application;
 use crate::enterprise::entities::field::Field;
+use crate::enterprise::entities::harvest_record::HarvestRecord;
 use crate::enterprise::entities::planting::Planting;
 use crate::enterprise::entities::property::Property;
 
@@ -28,6 +32,7 @@ pub struct FakeStore {
     fields: Mutex<Vec<Field>>,
     plantings: Mutex<Vec<Planting>>,
     applications: Mutex<Vec<Application>>,
+    harvest_records: Mutex<Vec<HarvestRecord>>,
     events: Mutex<Vec<EventEnvelope>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
@@ -99,6 +104,27 @@ impl FakeStore {
             .unwrap()
             .iter()
             .find(|application| application.id() == id)
+            .cloned()
+    }
+
+    pub fn add_harvest_record(&self, record: HarvestRecord) {
+        self.harvest_records.lock().unwrap().push(record);
+    }
+
+    pub fn replace_harvest_record(&self, record: &HarvestRecord) {
+        replace(
+            &mut self.harvest_records.lock().unwrap(),
+            record,
+            |stored| stored.id() == record.id(),
+        );
+    }
+
+    pub fn harvest_record(&self, id: Uuid) -> Option<HarvestRecord> {
+        self.harvest_records
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|record| record.id() == id)
             .cloned()
     }
 
@@ -535,6 +561,13 @@ impl CompanyDataRepository for FakeStore {
                 .iter()
                 .filter(|application| application.company_id() == company_id)
                 .count() as i64,
+            harvest_records: self
+                .harvest_records
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|record| record.company_id() == company_id)
+                .count() as i64,
         })
     }
 
@@ -552,6 +585,10 @@ impl CompanyDataRepository for FakeStore {
         {
             return Ok(false);
         }
+        self.harvest_records
+            .lock()
+            .unwrap()
+            .retain(|record| record.company_id() != company_id);
         self.applications
             .lock()
             .unwrap()
@@ -667,10 +704,9 @@ impl ApplicationRepository for FakeStore {
     async fn posted(
         &self,
         company_id: Uuid,
-        planting_id: Uuid,
+        planting_ids: &[Uuid],
     ) -> Result<Vec<Application>, RepositoryError> {
         let filter = ApplicationFilter {
-            planting_id: Some(planting_id),
             stock_status: Some(crate::enterprise::value_objects::stock_status::StockStatus::Posted),
             ..ApplicationFilter::default()
         };
@@ -682,7 +718,9 @@ impl ApplicationRepository for FakeStore {
             .filter(|application| application.company_id() == company_id)
             .cloned()
             .collect();
-        found.retain(|application| self.matches(application, &filter));
+        found.retain(|application| {
+            planting_ids.contains(&application.planting_id()) && self.matches(application, &filter)
+        });
         found.sort_by(|a, b| {
             (b.started_on(), b.created_at(), b.id()).cmp(&(a.started_on(), a.created_at(), a.id()))
         });
@@ -756,5 +794,153 @@ impl ApplicationRepository for FakeStore {
             .lock()
             .unwrap()
             .insert((inbox.event_id, inbox.subscriber)))
+    }
+}
+
+impl FakeStore {
+    fn matches_record(&self, record: &HarvestRecord, filter: &HarvestRecordFilter) -> bool {
+        let planting = self.planting(record.planting_id());
+        let field = planting
+            .as_ref()
+            .and_then(|planting| self.field(planting.field_id()));
+        filter
+            .planting_id
+            .is_none_or(|id| record.planting_id() == id)
+            && filter
+                .field_id
+                .is_none_or(|id| planting.as_ref().is_some_and(|p| p.field_id() == id))
+            && filter
+                .harvest_id
+                .is_none_or(|id| planting.as_ref().is_some_and(|p| p.harvest_id() == id))
+            && filter
+                .property_id
+                .is_none_or(|id| field.as_ref().is_some_and(|f| f.property_id() == Some(id)))
+            && filter
+                .destination_id
+                .is_none_or(|id| record.destination_id() == Some(id))
+            && filter
+                .ticket_code
+                .as_deref()
+                .is_none_or(|code| record.ticket_code() == Some(code))
+            && filter
+                .harvested_from
+                .is_none_or(|from| record.harvested_on() >= from)
+            && filter
+                .harvested_to
+                .is_none_or(|to| record.harvested_on() <= to)
+    }
+
+    fn records_of(&self, company_id: Uuid) -> Vec<HarvestRecord> {
+        self.harvest_records
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|record| record.company_id() == company_id)
+            .cloned()
+            .collect()
+    }
+}
+
+#[async_trait]
+impl HarvestRecordRepository for FakeStore {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<HarvestRecord>, RepositoryError> {
+        Ok(self
+            .harvest_record(id)
+            .filter(|record| record.company_id() == company_id))
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &HarvestRecordFilter,
+        page: &PageRequest,
+    ) -> Result<Page<HarvestRecord>, RepositoryError> {
+        let mut found = self.records_of(company_id);
+        found.retain(|record| !record.is_removed() && self.matches_record(record, filter));
+        found.sort_by(|a, b| {
+            (b.harvested_on(), b.created_at(), b.id()).cmp(&(
+                a.harvested_on(),
+                a.created_at(),
+                a.id(),
+            ))
+        });
+        Ok(page_of(found, page))
+    }
+
+    async fn totals(
+        &self,
+        company_id: Uuid,
+        planting_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, HarvestTotals>, RepositoryError> {
+        let mut totals: HashMap<Uuid, HarvestTotals> = HashMap::new();
+        for record in self.records_of(company_id) {
+            if record.is_removed() || !planting_ids.contains(&record.planting_id()) {
+                continue;
+            }
+            let total = totals.entry(record.planting_id()).or_default();
+            total.net_grams += i128::from(record.net_grams());
+            total.final_grams += i128::from(record.final_grams());
+        }
+        Ok(totals)
+    }
+
+    async fn in_use(&self, company_id: Uuid, planting_id: Uuid) -> Result<bool, RepositoryError> {
+        Ok(self
+            .records_of(company_id)
+            .iter()
+            .any(|record| record.planting_id() == planting_id))
+    }
+
+    async fn register(
+        &self,
+        record: &HarvestRecord,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let active = self
+            .planting(record.planting_id())
+            .filter(|planting| !planting.is_removed())
+            .and_then(|planting| self.field(planting.field_id()))
+            .is_some_and(|field| !field.is_removed());
+        if !active {
+            return Err(conflict("plantings_active"));
+        }
+        self.harvest_records.lock().unwrap().push(record.clone());
+        self.record(action);
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        record: &HarvestRecord,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut records = self.harvest_records.lock().unwrap();
+        let stored = records
+            .iter_mut()
+            .find(|stored| stored.id() == record.id() && stored.version() == record.version())
+            .ok_or_else(|| conflict("harvest_records"))?;
+        let mut next = record.clone();
+        next.bump_version();
+        *stored = next;
+        drop(records);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn purge(
+        &self,
+        record: &HarvestRecord,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.harvest_records
+            .lock()
+            .unwrap()
+            .retain(|stored| stored.id() != record.id());
+        self.record(action);
+        Ok(())
     }
 }

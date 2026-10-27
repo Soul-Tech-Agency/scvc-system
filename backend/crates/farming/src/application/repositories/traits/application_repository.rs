@@ -37,7 +37,7 @@ pub trait ApplicationRepository: Send + Sync {
     async fn posted(
         &self,
         company_id: Uuid,
-        planting_id: Uuid,
+        planting_ids: &[Uuid],
     ) -> Result<Vec<Application>, RepositoryError>;
 
     async fn in_use(&self, company_id: Uuid, planting_id: Uuid) -> Result<bool, RepositoryError>;

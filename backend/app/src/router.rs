@@ -258,6 +258,7 @@ fn api_routes(
                     finance: Arc::new(FinancePlantingExpenses::new(pool.clone())),
                     products: Arc::new(InventoryProductCatalog::new(pool.clone())),
                     stock: Arc::new(InventoryStockDirectory::new(pool.clone())),
+                    partners: partners.clone(),
                 },
             ),
             farming::COMPANY_KINDS,

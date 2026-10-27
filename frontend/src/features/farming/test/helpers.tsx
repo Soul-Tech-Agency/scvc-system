@@ -125,6 +125,14 @@ export function somePlantingCosts(overrides: Partial<PlantingCostsData> = {}): P
     cost_per_hectare: 5_165,
     cost_per_alqueire_paulista: 12_500,
     cost_per_alqueire_mineiro: 25_000,
+    final_grams: 0,
+    net_grams: 0,
+    planted_area_m2: 2_420_000,
+    sacks: null,
+    cost_per_sack: null,
+    sacks_per_hectare: null,
+    sacks_per_alqueire_paulista: null,
+    sacks_per_alqueire_mineiro: null,
     ...overrides,
   };
 }

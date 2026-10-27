@@ -49,6 +49,21 @@ impl inventory::PartnerDirectory for PartyPartnerDirectory {
 }
 
 #[async_trait]
+impl farming::PartnerDirectory for PartyPartnerDirectory {
+    async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError> {
+        self.exists_in(company_id, partner_id).await
+    }
+
+    async fn names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        self.names_in(company_id, ids).await
+    }
+}
+
+#[async_trait]
 impl weighing::PartnerDirectory for PartyPartnerDirectory {
     async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError> {
         self.exists_in(company_id, partner_id).await
@@ -198,7 +213,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn weighing_and_finance_get_the_same_partners(pool: PgPool) {
+    async fn weighing_finance_and_farming_get_the_same_partners(pool: PgPool) {
         party::migrate(&pool).await.unwrap();
         let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
         let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
@@ -221,6 +236,17 @@ mod tests {
         assert_eq!(names[&joao], "João da Silva");
         assert!(
             weighing::PartnerDirectory::names(&directory, Uuid::now_v7(), &[joao])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            farming::PartnerDirectory::exists(&directory, company_id, joao)
+                .await
+                .unwrap()
+        );
+        assert!(
+            farming::PartnerDirectory::names(&directory, Uuid::now_v7(), &[joao])
                 .await
                 .unwrap()
                 .is_empty()

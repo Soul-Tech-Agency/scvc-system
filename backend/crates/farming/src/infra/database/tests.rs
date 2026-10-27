@@ -3,14 +3,23 @@ use shared_kernel::{Actor, RepositoryError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::company_data_repository::PgCompanyDataRepository;
 use super::field_repository::PgFieldRepository;
+use super::harvest_record_repository::PgHarvestRecordRepository;
 use super::planting_repository::PgPlantingRepository;
 use super::property_repository::PgPropertyRepository;
 use super::testing::migrate;
+use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::field_repository::FieldRepository;
+use crate::application::repositories::traits::harvest_record_repository::{
+    HarvestRecordFilter, HarvestRecordRepository, HarvestTotals,
+};
 use crate::application::repositories::traits::planting_repository::PlantingRepository;
 use crate::application::repositories::traits::property_repository::PropertyRepository;
 use crate::enterprise::entities::field::Field;
+use crate::enterprise::entities::harvest_record::{
+    HarvestRecord, NewHarvestRecord, StoredHarvestRecord,
+};
 use crate::enterprise::entities::planting::{NewPlanting, Planting};
 use crate::enterprise::entities::property::Property;
 use crate::infra::database::export::export_company;
@@ -131,6 +140,26 @@ async fn the_schema_refuses_what_the_entities_refuse(pool: PgPool) {
                 Uuid::now_v7()
             ),
             "plantings_planted_area_m2_check",
+        ),
+        (
+            format!(
+                "INSERT INTO farming.harvest_records
+                   (id, company_id, planting_id, harvested_on, net_grams, final_grams, created_at)
+                 VALUES ('{}', '{company}', '{}', '2026-03-10', 10, 11, now())",
+                Uuid::now_v7(),
+                s.planting.id()
+            ),
+            "harvest_records_weights_check",
+        ),
+        (
+            format!(
+                "INSERT INTO farming.harvest_records
+                   (id, company_id, planting_id, harvested_on, net_grams, final_grams, created_at)
+                 VALUES ('{}', '{company}', '{}', '2026-03-10', 10, 0, now())",
+                Uuid::now_v7(),
+                s.planting.id()
+            ),
+            "harvest_records_weights_check",
         ),
     ];
     let mut found = Vec::new();
@@ -267,6 +296,11 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
     .execute(&pool)
     .await
     .unwrap();
+    let record = harvest_record(&s, 30_000_500, 28_500_000);
+    PgHarvestRecordRepository::new(pool.clone())
+        .register(&record, &action(s.company_id, record.id()))
+        .await
+        .unwrap();
 
     let files = export_company(&pool, s.company_id).await.unwrap();
     let none = export_company(&pool, Uuid::now_v7()).await.unwrap();
@@ -279,7 +313,8 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
             "lavoura/talhoes.csv",
             "lavoura/plantios.csv",
             "lavoura/aplicacoes.csv",
-            "lavoura/itens_das_aplicacoes.csv"
+            "lavoura/itens_das_aplicacoes.csv",
+            "lavoura/colheitas.csv"
         ]
     );
     let text = |index: usize| String::from_utf8_lossy(files[index].bytes()).to_string();
@@ -304,7 +339,180 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
     assert!(text(4).contains(&format!(
         "{application};{product};100;alq. paulista;10000;{movement};500,00"
     )));
+    assert!(text(5).contains(
+        "Id;Id do plantio;Data da colheita;Peso líquido (kg);Peso final (kg);Id do destino;\
+         Código do ticket;Observação;Criada em;Removida em"
+    ));
+    assert!(text(5).contains(&format!(
+        "{};{};10/03/2026;30000,5;28500;;T-1;Úmida;",
+        record.id(),
+        s.planting.id()
+    )));
     assert!(none.is_empty());
+}
+
+fn harvest_record(s: &Seed, net_grams: i64, final_grams: i64) -> HarvestRecord {
+    HarvestRecord::new(NewHarvestRecord {
+        planting: &s.planting,
+        field: &s.field,
+        today: "2026-04-30".parse().unwrap(),
+        harvested_on: "2026-03-10".parse().unwrap(),
+        net_grams,
+        final_grams,
+        destination_id: None,
+        ticket_code: Some("T-1"),
+        notes: Some("Úmida"),
+    })
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn colheitas_are_listed_summed_versioned_purged_and_keep_their_plantio_in_use(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let plantings = PgPlantingRepository::new(pool.clone());
+    let first = harvest_record(&s, 90_000_000, 87_120_000);
+    let second = harvest_record(&s, 90_000_000, 87_120_000);
+    let mut removed = harvest_record(&s, 1_000, 1_000);
+    for record in [&first, &second, &removed] {
+        records
+            .register(record, &action(s.company_id, record.id()))
+            .await
+            .unwrap();
+    }
+    removed.remove(chrono::Utc::now());
+    records
+        .save(&removed, &action(s.company_id, removed.id()))
+        .await
+        .unwrap();
+    let page = shared_kernel::PageRequest::new(None, None).unwrap();
+
+    let all = records
+        .list(s.company_id, &HarvestRecordFilter::default(), &page)
+        .await
+        .unwrap();
+    let by_ticket = records
+        .list(
+            s.company_id,
+            &HarvestRecordFilter {
+                ticket_code: Some("T-1".to_string()),
+                property_id: Some(s.property.id()),
+                harvest_id: Some(s.planting.harvest_id()),
+                ..HarvestRecordFilter::default()
+            },
+            &page,
+        )
+        .await
+        .unwrap();
+    let elsewhere = records
+        .list(Uuid::now_v7(), &HarvestRecordFilter::default(), &page)
+        .await
+        .unwrap();
+    let totals = records
+        .totals(s.company_id, &[s.planting.id()])
+        .await
+        .unwrap();
+    let foreign = records
+        .totals(Uuid::now_v7(), &[s.planting.id()])
+        .await
+        .unwrap();
+
+    assert_eq!(all.total, 2);
+    assert_eq!(
+        all.items.iter().map(HarvestRecord::id).collect::<Vec<_>>(),
+        [second.id(), first.id()]
+    );
+    assert_eq!(by_ticket.total, 2);
+    assert!(elsewhere.items.is_empty());
+    assert_eq!(
+        totals.get(&s.planting.id()),
+        Some(&HarvestTotals {
+            net_grams: 180_000_000,
+            final_grams: 174_240_000,
+        })
+    );
+    assert!(foreign.is_empty());
+    assert!(
+        records
+            .find(Uuid::now_v7(), first.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    assert!(matches!(
+        records
+            .save(&removed, &action(s.company_id, removed.id()))
+            .await,
+        Err(RepositoryError::Conflict(_))
+    ));
+    let mut gone = s.planting.clone();
+    gone.remove(chrono::Utc::now());
+    assert!(matches!(
+        plantings
+            .save(&gone, &action(s.company_id, gone.id()))
+            .await,
+        Err(RepositoryError::Conflict(_))
+    ));
+    records
+        .purge(&first, &action(s.company_id, first.id()))
+        .await
+        .unwrap();
+    assert!(
+        records
+            .find(s.company_id, first.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_colheita_on_a_plantio_removed_meanwhile_is_a_conflict_and_the_company_purge_deletes_it(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let kept = harvest_record(&s, 1_000, 900);
+    records
+        .register(&kept, &action(s.company_id, kept.id()))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE farming.plantings SET deleted_at = now() WHERE id = $1")
+        .bind(s.planting.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let late = harvest_record(&s, 1_000, 900);
+
+    assert!(matches!(
+        records
+            .register(&late, &action(s.company_id, late.id()))
+            .await,
+        Err(RepositoryError::Conflict(what)) if what == "plantings_active"
+    ));
+    let companies = PgCompanyDataRepository::new(pool.clone());
+    assert_eq!(
+        companies.count(s.company_id).await.unwrap().harvest_records,
+        1
+    );
+    let entry = shared_kernel::events::InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "farming.CompanyPurged",
+    };
+    assert!(
+        companies
+            .purge(s.company_id, &action(s.company_id, s.company_id), &entry)
+            .await
+            .unwrap()
+    );
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM farming.harvest_records")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }
 
 #[sqlx::test(migrations = false)]
@@ -354,4 +562,146 @@ async fn a_planting_never_shows_another_companys_field_or_property_name(pool: Pg
     assert!(theirs.is_empty());
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id(), s.planting.id());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_ticket_code_filter_matches_exactly_and_the_period_is_inclusive(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let page = shared_kernel::PageRequest::new(None, None).unwrap();
+    let on = |day: &str, code: &str| {
+        HarvestRecord::new(NewHarvestRecord {
+            planting: &s.planting,
+            field: &s.field,
+            today: "2026-04-30".parse().unwrap(),
+            harvested_on: day.parse().unwrap(),
+            net_grams: 2_000,
+            final_grams: 1_000,
+            destination_id: None,
+            ticket_code: Some(code),
+            notes: None,
+        })
+        .unwrap()
+    };
+    let exact = on("2026-03-10", "T-1");
+    for record in [
+        &exact,
+        &on("2026-03-11", "T-10"),
+        &on("2026-03-12", "t-1"),
+        &on("2026-03-13", "XT-1"),
+    ] {
+        records
+            .register(record, &action(s.company_id, record.id()))
+            .await
+            .unwrap();
+    }
+    let list = |filter: HarvestRecordFilter| {
+        let records = &records;
+        let page = &page;
+        let company_id = s.company_id;
+        async move { records.list(company_id, &filter, page).await.unwrap() }
+    };
+
+    let by_ticket = list(HarvestRecordFilter {
+        ticket_code: Some("T-1".to_string()),
+        ..HarvestRecordFilter::default()
+    })
+    .await;
+    let by_period = list(HarvestRecordFilter {
+        harvested_from: Some("2026-03-11".parse().unwrap()),
+        harvested_to: Some("2026-03-12".parse().unwrap()),
+        ..HarvestRecordFilter::default()
+    })
+    .await;
+    let wildcard = list(HarvestRecordFilter {
+        ticket_code: Some("T-%".to_string()),
+        ..HarvestRecordFilter::default()
+    })
+    .await;
+
+    assert_eq!(by_ticket.total, 1);
+    assert_eq!(by_ticket.items[0].id(), exact.id());
+    assert_eq!(by_period.total, 2);
+    assert_eq!(wildcard.total, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    for _ in 0..2 {
+        let record = HarvestRecord::restore(StoredHarvestRecord {
+            id: Uuid::now_v7(),
+            company_id: s.company_id,
+            planting_id: s.planting.id(),
+            harvested_on: "2026-03-10".parse().unwrap(),
+            net_grams: i64::MAX - 1,
+            final_grams: i64::MAX - 1,
+            destination_id: None,
+            ticket_code: None,
+            notes: None,
+            version: 0,
+            created_at: chrono::Utc::now(),
+            deleted_at: None,
+        })
+        .unwrap();
+        records
+            .register(&record, &action(s.company_id, record.id()))
+            .await
+            .unwrap();
+    }
+
+    let totals = records.totals(s.company_id, &[s.planting.id()]).await;
+
+    assert!(
+        !matches!(totals, Err(RepositoryError::Unexpected(_))),
+        "{totals:?}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_colheitas_down_migration_refuses_while_rows_exist_and_drops_the_table_when_empty(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let record = harvest_record(&s, 1_000, 900);
+    records
+        .register(&record, &action(s.company_id, record.id()))
+        .await
+        .unwrap();
+    let down =
+        include_str!("../../../migrations/20261027180000_create_farming_harvest_records.down.sql");
+    let up =
+        include_str!("../../../migrations/20261027180000_create_farming_harvest_records.up.sql");
+    let table_exists = || async {
+        sqlx::query_scalar::<_, bool>("SELECT to_regclass('farming.harvest_records') IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+
+    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(down.to_string()))
+        .execute(&pool)
+        .await;
+    assert!(refused.is_err());
+    assert!(table_exists().await);
+
+    sqlx::query("DELETE FROM farming.harvest_records")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(down.to_string()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!table_exists().await);
+    sqlx::raw_sql(sqlx::AssertSqlSafe(up.to_string()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(table_exists().await);
 }

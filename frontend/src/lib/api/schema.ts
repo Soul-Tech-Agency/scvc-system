@@ -1156,6 +1156,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/farming/reports/harvest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["farming_harvest_comparison"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/field-applications": {
         parameters: {
             query?: never;
@@ -1502,6 +1518,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["finance_harvest_closing_reopen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/harvest-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["farming_harvest_record_list"];
+        put?: never;
+        post: operations["farming_harvest_record_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/harvest-records/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["farming_harvest_record_get"];
+        put?: never;
+        post?: never;
+        delete: operations["farming_harvest_record_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["farming_harvest_record_update"];
+        trace?: never;
+    };
+    "/harvest-records/{id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["farming_harvest_record_purge"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5351,6 +5415,31 @@ export interface components {
             total_result: number | null;
             totals: components["schemas"]["ClosingTotals"];
         };
+        HarvestComparisonBody: {
+            data: components["schemas"]["HarvestComparisonData"];
+        };
+        HarvestComparisonData: {
+            /** @example soybean */
+            crop: string;
+            /** Format: uuid */
+            harvest_id: string;
+            /** @example Soja 2025/26 */
+            harvest_name: string;
+            rows: components["schemas"]["HarvestComparisonRowData"][];
+            /** @example second */
+            season: string | null;
+            totals: components["schemas"]["PlantingFiguresData"];
+        };
+        HarvestComparisonRowData: components["schemas"]["PlantingFiguresData"] & {
+            /** Format: uuid */
+            field_id: string;
+            /** @example Talhão A */
+            field_name: string | null;
+            /** Format: uuid */
+            planting_id: string;
+            /** @example Paraúna */
+            property_name: string | null;
+        };
         HarvestCostItemData: {
             /** @example fuel */
             category: string | null;
@@ -5433,6 +5522,55 @@ export interface components {
             silo_total: number | null;
             /** Format: int64 */
             sold: number;
+        };
+        HarvestRecordBody: {
+            data: components["schemas"]["HarvestRecordData"];
+        };
+        HarvestRecordData: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /** Format: uuid */
+            destination_id: string | null;
+            /** @example Cerealista Boa Safra */
+            destination_name: string | null;
+            /** Format: uuid */
+            field_id: string | null;
+            /** @example Talhão A */
+            field_name: string | null;
+            /**
+             * Format: int64
+             * @example 28500000
+             */
+            final_grams: number;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+            /**
+             * Format: date
+             * @example 2026-03-10
+             */
+            harvested_on: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            net_grams: number;
+            notes: string | null;
+            /** Format: uuid */
+            planting_id: string;
+            /** @example Paraúna */
+            property_name: string | null;
+            /** @example 4521 */
+            ticket_code: string | null;
+        };
+        HarvestRecordListBody: {
+            data: components["schemas"]["HarvestRecordData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         HealthBody: {
             data: components["schemas"]["HealthData"];
@@ -6194,28 +6332,13 @@ export interface components {
         PlantingCostsBody: {
             data: components["schemas"]["PlantingCostsData"];
         };
-        PlantingCostsData: {
+        PlantingCostsData: components["schemas"]["PlantingFiguresData"] & {
             applications: components["schemas"]["ApplicationData"][];
             /**
              * Format: int64
              * @example 50000
              */
             applications_total: number;
-            /**
-             * Format: int64
-             * @example 25000
-             */
-            cost_per_alqueire_mineiro: number | null;
-            /**
-             * Format: int64
-             * @example 12500
-             */
-            cost_per_alqueire_paulista: number | null;
-            /**
-             * Format: int64
-             * @example 5165
-             */
-            cost_per_hectare: number | null;
             expenses: components["schemas"]["PlantingExpenseData"][];
             /**
              * Format: int64
@@ -6223,11 +6346,6 @@ export interface components {
              */
             expenses_total: number;
             planting: components["schemas"]["PlantingData"];
-            /**
-             * Format: int64
-             * @example 1250000
-             */
-            total: number;
         };
         PlantingData: {
             /** Format: date-time */
@@ -6289,6 +6407,68 @@ export interface components {
             id: string;
             /** @example title */
             kind: string;
+        };
+        PlantingFiguresData: {
+            /**
+             * Format: int64
+             * @example 1306800
+             */
+            cost_per_alqueire_mineiro: number | null;
+            /**
+             * Format: int64
+             * @example 653400
+             */
+            cost_per_alqueire_paulista: number | null;
+            /**
+             * Format: int64
+             * @example 270000
+             */
+            cost_per_hectare: number | null;
+            /**
+             * Format: int64
+             * @example 4500
+             */
+            cost_per_sack: number | null;
+            /**
+             * Format: int64
+             * @example 871200000
+             */
+            final_grams: number;
+            /**
+             * Format: int64
+             * @example 900000000
+             */
+            net_grams: number;
+            /**
+             * Format: int64
+             * @example 2420000
+             */
+            planted_area_m2: number;
+            /**
+             * Format: int64
+             * @example 1452000
+             */
+            sacks: number | null;
+            /**
+             * Format: int64
+             * @example 29040
+             */
+            sacks_per_alqueire_mineiro: number | null;
+            /**
+             * Format: int64
+             * @example 14520
+             */
+            sacks_per_alqueire_paulista: number | null;
+            /**
+             * Format: int64
+             * @example 6000
+             */
+            sacks_per_hectare: number | null;
+            /**
+             * Format: int64
+             * @example 65340000
+             */
+            total: number;
         };
         PlantingListBody: {
             data: components["schemas"]["PlantingData"][];
@@ -7172,6 +7352,30 @@ export interface components {
              * @example 2025-09-01
              */
             starts_on: string;
+        };
+        RegisterHarvestRecordBody: {
+            /** Format: uuid */
+            destination_id?: string | null;
+            /**
+             * Format: int64
+             * @example 28500000
+             */
+            final_grams: number;
+            /**
+             * Format: date
+             * @example 2026-03-10
+             */
+            harvested_on: string;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            net_grams: number;
+            notes?: string | null;
+            /** Format: uuid */
+            planting_id: string;
+            /** @example 4521 */
+            ticket_code?: string | null;
         };
         RegisterInputPurchaseBody: {
             /** Format: uuid */
@@ -8837,6 +9041,28 @@ export interface components {
             season?: string | null;
             /** Format: date */
             starts_on?: string | null;
+        };
+        UpdateHarvestRecordBody: {
+            /** Format: uuid */
+            destination_id?: string | null;
+            /**
+             * Format: int64
+             * @example 28500000
+             */
+            final_grams?: number | null;
+            /**
+             * Format: date
+             * @example 2026-03-10
+             */
+            harvested_on?: string | null;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            net_grams?: number | null;
+            notes?: string | null;
+            /** @example 4521 */
+            ticket_code?: string | null;
         };
         UpdateIntegrationKeyBody: {
             name?: string | null;
@@ -18277,6 +18503,86 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    farming_harvest_comparison: {
+        parameters: {
+            query: {
+                harvest_id: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The safra's comparison: one row per plantio not removed, by the propriedade's name (none first) and the talhão's, with its area, cost, cost per area, sacas, sacas per area, and cost per saca (`null` without colheita), and the same figures over the safra's totals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestComparisonBody"];
+                };
+            };
+            /** @description Malformed or missing `harvest_id` (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_cost:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such safra in the company, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A total that does not fit (`planting_cost_overflow`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     farming_application_list: {
         parameters: {
             query?: {
@@ -21126,6 +21432,520 @@ export interface operations {
             };
             /** @description Already reopened (`harvest_closing_reopened`), its sobra is still waiting for the stock (`harvest_closing_surplus_pending`), or a reason outside 3 to 500 characters (`invalid`, field `reason`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_harvest_record_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                planting_id?: string;
+                field_id?: string;
+                harvest_id?: string;
+                property_id?: string;
+                destination_id?: string;
+                /** @example 4521 */
+                ticket_code?: string;
+                /** @example 2026-03-01 */
+                harvested_from?: string;
+                /** @example 2026-03-31 */
+                harvested_to?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's colheitas not removed, by `harvested_on` (newest first) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestRecordListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_harvest:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page, ticket code, or period (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_harvest_record_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterHarvestRecordBody"];
+            };
+        };
+        responses: {
+            /** @description The colheita (one load or one total) of the plantio, weights in grams; the stock doesn't change */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestRecordBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_harvest:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such plantio or partner in the company, the plantio was removed, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The plantio changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The talhão was removed (`field_removed`), or invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_harvest_record_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The colheita's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The colheita; a safra or partner the other module no longer finds has its name `null` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestRecordBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_harvest:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such colheita in the company, it was removed, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_harvest_record_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The colheita's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The colheita, removed: it no longer counts in the figures */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestRecordBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_harvest:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such colheita in the company, it was removed, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_harvest_record_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The colheita's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change (`null` clears the destination, the ticket code, and the notes); the plantio cannot change, and any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateHarvestRecordBody"];
+            };
+        };
+        responses: {
+            /** @description The colheita with the changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestRecordBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field such as `planting_id` (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_harvest:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such colheita or partner in the company, the colheita was removed, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`: a weight of 0 or below, a peso final above the peso líquido, a date in the future) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_harvest_record_purge: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The colheita's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The colheita as it was before it was erased for good */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarvestRecordBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the owner purges (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such colheita in the company, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It was changed at the same time (`conflict`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -27541,7 +28361,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The plantio's cost in its safra: its `Posted` applications (newest first, with dates, operation, products, doses, quantities, and costs), its `finance` expenses (by date), the totals, and the cost per ha, per alqueire paulista, and per alqueire mineiro in cents */
+            /** @description The plantio's cost in its safra: its `Posted` applications (newest first, with dates, operation, products, doses, quantities, and costs), its `finance` expenses (by date), the totals, the cost per ha, per alqueire paulista, and per alqueire mineiro in cents, the colheitas' weights in grams, the sacas and sacas per area in hundredths of a saca, and the cost per saca in cents (`null` without colheita) */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -37,6 +37,13 @@ pub const NOTES: TextRules = TextRules {
     too_long: "A observação deve ter no máximo 200 caracteres.",
 };
 
+pub const TICKET_CODE: TextRules = TextRules {
+    field: "ticket_code",
+    missing: "Informe o código do ticket.",
+    invalid: "O código do ticket tem caracteres inválidos.",
+    too_long: "O código do ticket deve ter no máximo 200 caracteres.",
+};
+
 pub const SEARCH: TextRules = TextRules {
     field: "search",
     missing: "Informe o que buscar.",

@@ -75,7 +75,7 @@ A plantio: one talhão in one safra (an `inventory` `Harvest`, which gives the c
 | planting register | owner or `field:create` | see Planting; `planted_area_m2` defaults to the talhão's area |
 | planting get / list | owner or `field:read` | `list` ordered by the safra's `starts_on` (newest first), then the talhão's name; filters: `field_id`, `harvest_id`, `property_id` |
 | planting update | owner or `field:update` | `planted_area_m2`, `planted_on`, `cultivar`; the area at most the talhão's |
-| planting remove / purge | owner or `field:delete` / owner only | only for a plantio without applications (canceled included), colheitas, or `finance` expenses (`FinanceDirectory.planting_expenses`); `planting_in_use` otherwise |
+| planting remove / purge | owner or `field:delete` / owner only | only for a plantio without applications (canceled included), colheitas (removed ones included), or `finance` expenses (`FinanceDirectory.planting_expenses`); `planting_in_use` otherwise |
 
 - **A plantio's purge is a soft delete** (decided by the user, 2026-10-26, for #39): it sets `deleted_at`, as `remove` does, instead of deleting the row, so a `finance` expense that was removed keeps pointing at a plantio that still exists (its `planting_name` still reads). It records `farming.planting.purge` with the plantio as it was before, as every purge does (see Audit in `docs/integration.md`); a plantio already removed can be purged, keeping its `deleted_at`. The plantio leaves every list and can't be read by its id afterwards, as a removed one. This is an exception to "`purge` is a hard `DELETE`" (`backend/docs/usecases.md`). The company purge still deletes it.
 - A purged plantio keeps its talhão in use: the talhão's purge still answers `field_in_use`.
@@ -99,7 +99,7 @@ A plantio: one talhão in one safra (an `inventory` `Harvest`, which gives the c
 
 A planting `register` on a removed talhão answers 422 `field_removed`. `GET /plantings` keeps listing the plantios of a removed talhão (history stays).
 
-In slice 1 `planting_in_use` looks only at `finance`'s expenses (`FinanceDirectory.planting_expenses`); applications and colheitas join it in slices 2 and 4. A plantio whose only expense was removed can be purged; the purge is soft (see Usecases), so that removed title or transaction keeps pointing at it.
+`planting_in_use` looks at the plantio's applications (canceled included), its colheitas (removed ones included), and `finance`'s expenses (`FinanceDirectory.planting_expenses`). A plantio whose only expense was removed can be purged; the purge is soft (see Usecases), so that removed title or transaction keeps pointing at it.
 
 An area of 0 or below is `invalid` on `area_m2` ("A área deve ser maior que zero."), and a missing one reads "Informe a área do talhão."; a planted area above the talhão's is `invalid` on `planted_area_m2` ("A área plantada não pode passar da área do talhão."). A talhão name past 200 characters is `invalid` on `name` ("O nome deve ter no máximo 200 caracteres.").
 

@@ -1,8 +1,11 @@
 pub mod application;
 pub mod company_data;
 pub mod field;
+pub mod figures;
 #[cfg(test)]
 pub mod fixtures;
+pub mod harvest_comparison;
+pub mod harvest_record;
 pub mod planting;
 pub mod planting_costs;
 pub mod property;

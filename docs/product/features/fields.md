@@ -103,9 +103,9 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 
 - **AC-24** Given the plantio Talhão A · Soja 2025/26 with 242,00 ha planted, when the manager records its loads (date, the cerealista's ticket code, peso líquido and peso final, the destination) totalling 871.200 kg of peso final, then Talhão A shows 14.520,00 sacas, 60,00 sc/ha, 145,20 sc/alq. paulista, and 290,40 sc/alq. mineiro ([The figures](../../../backend/crates/farming/docs/costs-and-yield.md#the-figures)).
 - **AC-25** Given that colheita and Talhão A's cost of R$ 653.400,00, then the cost per saca is R$ 45,00 and the cost per ha R$ 2.700,00.
-- **AC-26** Given a peso final above the peso líquido, a weight of zero or below, or a date in the future, then 422 `invalid` ([HarvestRecord](../../../backend/crates/farming/docs/harvest-records.md#harvestrecord)).
+- **AC-26** Given a peso final above the peso líquido, a weight of zero or below, or a date in the future, then 422 `invalid` ([HarvestRecord](../../../backend/crates/farming/docs/harvest-records.md#harvestrecord)). Given a peso líquido above 100 t (100.000 kg), then 422 `invalid` on the weight ("O peso não pode passar de 100 toneladas.").
 - **AC-27** Given a colheita recorded, then the stock doesn't change.
-- **AC-28** Given the safra Soja 2025/26, then the comparison lists every plantio with its area, cost, cost per ha, per alq. paulista, and per alq. mineiro, sacas, sc/ha, sc/alq., and cost per saca, ordered by propriedade and talhão, with the safra's totals; a plantio without colheita shows its cost and "—" for the rest ([costs and yield, Usecases](../../../backend/crates/farming/docs/costs-and-yield.md#usecases)).
+- **AC-28** Given the safra Soja 2025/26, then the comparison lists every plantio with its area, cost, cost per ha, per alq. paulista, and per alq. mineiro, sacas, sc/ha, sc/alq., and cost per saca, ordered by propriedade and talhão, with the safra's totals; the safra's totals' cost per saca divides only the cost of the plantios with a colheita by the total peso final, while its cost per area keeps every plantio; a plantio without colheita shows its cost and "—" for the rest ([costs and yield, Usecases](../../../backend/crates/farming/docs/costs-and-yield.md#usecases)).
 
 ### Every slice
 
@@ -128,7 +128,7 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 
 ## Open questions
 
-1. **#39, scope of the soft purge.** The user decided the case of a plantio whose only expense was removed. The docs make every plantio purge a soft delete (PO recommendation): `farming` can't see removed expenses (`find_planting_expenses` reads only those not removed), so telling the two cases apart needs a new `finance` query for no gain, and a soft delete never loses data. Alternative: soft only when a removed expense points at it, hard otherwise (a new query). Waiting for the user's confirmation; the slice is ready under the recommendation.
+None (the plantio purge is a soft delete, decided by the user 2026-10-26).
 
 ## Notes for the team
 

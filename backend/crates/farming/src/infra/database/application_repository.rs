@@ -234,17 +234,17 @@ impl ApplicationRepository for PgApplicationRepository {
     async fn posted(
         &self,
         company_id: Uuid,
-        planting_id: Uuid,
+        planting_ids: &[Uuid],
     ) -> Result<Vec<Application>, RepositoryError> {
         let rows: Vec<ApplicationRow> = sqlx::query_as(concat!(
             "SELECT ",
             columns!(),
             " FROM farming.applications a
-             WHERE a.company_id = $1 AND a.planting_id = $2 AND a.stock_status = 'posted'
+             WHERE a.company_id = $1 AND a.planting_id = ANY($2) AND a.stock_status = 'posted'
              ORDER BY a.started_on DESC, a.created_at DESC, a.id DESC"
         ))
         .bind(company_id)
-        .bind(planting_id)
+        .bind(planting_ids)
         .fetch_all(&self.pool)
         .await?;
         self.assemble(rows).await

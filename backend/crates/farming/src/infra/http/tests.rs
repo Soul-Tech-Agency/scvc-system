@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::*;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::infra::database::testing::{actions, migrate};
@@ -27,6 +28,7 @@ pub(super) struct Api {
     pub(super) finance: Arc<FakeFinanceDirectory>,
     pub(super) products: Arc<FakeProductCatalog>,
     pub(super) stock: Arc<FakeStockDirectory>,
+    pub(super) partners: Arc<FakePartnerDirectory>,
 }
 
 impl Api {
@@ -36,6 +38,7 @@ impl Api {
         let finance = Arc::new(FakeFinanceDirectory::default());
         let products = Arc::new(FakeProductCatalog::default());
         let stock = Arc::new(FakeStockDirectory::default());
+        let partners = Arc::new(FakePartnerDirectory::default());
         Self {
             router: router(
                 pool.clone(),
@@ -44,6 +47,7 @@ impl Api {
                     finance: finance.clone(),
                     products: products.clone(),
                     stock: stock.clone(),
+                    partners: partners.clone(),
                 },
             ),
             company_id: Uuid::now_v7(),
@@ -51,6 +55,7 @@ impl Api {
             finance,
             products,
             stock,
+            partners,
         }
     }
 
@@ -565,7 +570,7 @@ fn every_operation_has_its_own_id_and_the_farming_tag() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), count);
-    assert_eq!(count, 24);
+    assert_eq!(count, 31);
 }
 
 #[sqlx::test(migrations = false)]
