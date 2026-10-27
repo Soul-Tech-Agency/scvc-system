@@ -70,3 +70,5 @@ Current state only. Branch `build/first-round` (pushed at 6d408a0 on 2026-10-25;
 | Follow-up: DELETE /settlements on a payment answers account_name null (Labels::default in remove usecase, pre-existing) | backend finance | idea | — | — | finance |
 
 | Designer: write the MCP slice 2 scope texts into assistant-consent.md and assistant-connections.md | Product Designer | ready | — | — | docs |
+
+| Flaky backend test: app dispatcher::tests::delivers_events_in_the_order_they_were_published (failed once under load) | backend QA app | idea | — | — | app |
