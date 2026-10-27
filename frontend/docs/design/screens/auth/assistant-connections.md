@@ -29,7 +29,7 @@ Owner, desktop:
 +------------------------------------------------------------------------------+
 ```
 
-A member without the owner role has no tabs and no "Membro" column: the list is his own. Phone (360 px): each connection is a list item: "Claude" and the badge "Somente consultar" on the first line, "Ana Souza" (owner view), "Conectado em 10/10/2026" and "Último uso: hoje, 08:12" below in `text-muted-foreground`, and `Revogar` (`outline`, `sm`, 44 px) at the end of the item.
+A member without the owner role has no tabs and no "Membro" column: the list is his own. Phone (360 px): each connection is a list item: "Claude" and the scope badge ("Somente consultar" or "Consultar e cadastrar parceiros e contas") on the first line, "Ana Souza" (owner view), "Conectado em 10/10/2026" and "Último uso: hoje, 08:12" below in `text-muted-foreground`, and `Revogar` (`outline`, `sm`, 44 px) at the end of the item.
 
 When the assistant is off for the company, the page shows an `Alert` `info` above the list: "O assistente está desativado nesta companhia. Nenhuma conexão funciona." with, for the owner, a link "Ativar em Dados da companhia".
 
@@ -43,7 +43,7 @@ When the assistant is off for the company, the page shows an `Alert` `info` abov
 |---|---|---|---|
 | Assistente | the client's name ("Claude") | left | `client_name` |
 | Membro | the member's name; owner's "Da companhia" view only; the member's own row says "Você" | left | `user_name` (or the name from `GET /members`; see Open points) |
-| Pode | `Badge` `outline` with the scope: "Somente consultar" | left | `scope` |
+| Pode | `Badge` `outline` with the scope's label, the same as on the consent: `read` → "Somente consultar", `partners_titles` → "Consultar e cadastrar parceiros e contas" (PROVISÓRIA, decisions 2026-10-27); an unknown value shows as it comes | left | `scope` |
 | Conectado em | `DateTime` (date) | right | `created_at` |
 | Último uso | "Hoje, 08:12", "Ontem, 17:40", or the date and time; "Nunca usado" in `text-muted-foreground` when there is none | right | `last_used_at` |
 | (Ações) | `Revogar` | right | — |
