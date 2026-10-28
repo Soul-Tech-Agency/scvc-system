@@ -301,17 +301,20 @@ mod tests {
 
     #[test]
     fn the_deny_list_matches_the_api_classification_of_every_read() {
-        let classified: BTreeMap<&str, &str> = include_str!("../../assistant-reads.txt")
+        let classified: BTreeMap<&str, &str> = include_str!("../../assistant-operations.txt")
             .lines()
-            .filter_map(|line| line.split_once(' '))
-            .map(|(id, class)| (id, class.trim()))
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| {
+                let mut columns = line.split_whitespace();
+                Some((columns.next()?, columns.next()?))
+            })
             .collect();
         let catalog = catalog();
         for (path, id) in openapi_gets() {
             let closed = match classified.get(id.as_str()) {
-                Some(&"open") => false,
-                Some(&"closed") => true,
-                other => panic!("{id} is not classified in assistant-reads.txt: {other:?}"),
+                Some(&"read") => false,
+                Some(_) => true,
+                None => panic!("{id} is not classified in assistant-operations.txt"),
             };
             if id == "party_user_get" {
                 assert!(is_denied(&id, &path), "whoami reads {id}, it is not a tool");
