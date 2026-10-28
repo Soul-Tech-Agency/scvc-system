@@ -31,6 +31,7 @@ use crate::application::usecases::assistant::decide::DecideAuthorizationUseCase;
 use crate::application::usecases::assistant::get_authorization::GetAuthorizationUseCase;
 use crate::application::usecases::assistant::issue_confirmation::IssueConfirmationUseCase;
 use crate::application::usecases::assistant::list_connections::ListConnectionsUseCase;
+use crate::application::usecases::assistant::remove_company::RemoveCompanyUseCase;
 use crate::application::usecases::assistant::remove_connection::RemoveConnectionUseCase;
 use crate::application::usecases::assistant::revoke_token::RevokeTokenUseCase;
 use crate::application::usecases::assistant::start_authorization::StartAuthorizationUseCase;
@@ -188,6 +189,7 @@ pub fn assistant_router(
         app_url: settings.app_url.trim_end_matches('/').to_string(),
         resource: settings.resource,
         redirects: RedirectAllowList::new(&settings.redirect_uris)?,
+        multi_company: settings.multi_company,
     };
     let repository: Arc<dyn AssistantRepository> =
         Arc::new(PgAssistantRepository::new(pool.clone()));
@@ -200,16 +202,21 @@ pub fn assistant_router(
             client_metadata,
             policy.clone(),
         ),
-        get_authorization: GetAuthorizationUseCase::new(repository.clone(), companies.clone()),
+        get_authorization: GetAuthorizationUseCase::new(
+            repository.clone(),
+            companies.clone(),
+            settings.multi_company,
+        ),
         decide_authorization: DecideAuthorizationUseCase::new(
             repository.clone(),
             companies.clone(),
             policy.clone(),
         ),
-        token: TokenUseCase::new(repository.clone(), companies),
+        token: TokenUseCase::new(repository.clone(), companies.clone()),
         revoke_token: RevokeTokenUseCase::new(repository.clone()),
-        list_connections: ListConnectionsUseCase::new(repository.clone()),
-        remove_connection: RemoveConnectionUseCase::new(repository),
+        list_connections: ListConnectionsUseCase::new(repository.clone(), companies.clone()),
+        remove_connection: RemoveConnectionUseCase::new(repository.clone(), companies.clone()),
+        remove_company: RemoveCompanyUseCase::new(repository, companies),
         issue_confirmation: IssueConfirmationUseCase::new(Arc::new(
             PgAssistantConfirmationRepository::new(pool.clone()),
         )),
@@ -241,6 +248,10 @@ pub fn assistant_router(
         .route(
             "/assistant-connections/{id}",
             delete(assistant::remove_connection),
+        )
+        .route(
+            "/assistant-connections/{id}/companies/{row_id}",
+            delete(assistant::remove_company),
         )
         .route(
             "/assistant/confirmations",
@@ -275,6 +286,7 @@ pub fn assistant_router(
         assistant::deny,
         assistant::list_connections,
         assistant::remove_connection,
+        assistant::remove_company,
         assistant_confirmation::register,
     ),
     components(schemas(
@@ -313,14 +325,20 @@ pub fn assistant_router(
         assistant::RevokeForm,
         assistant::IntrospectForm,
         assistant::IntrospectionBody,
+        assistant::IntrospectionCompany,
         assistant::AuthorizationClient,
         assistant::AuthorizationCompany,
         assistant::AuthorizationData,
         assistant::AuthorizationBody,
+        assistant::ReplacedCompany,
+        assistant::ReplacedConnection,
         assistant::ConsentBody,
+        assistant::ConsentCompany,
+        assistant::ConsentCompanies,
         assistant::RedirectData,
         assistant::RedirectBody,
         assistant::ConnectionData,
+        assistant::ConnectionCompanyData,
         assistant::ConnectionListBody,
         assistant::ConnectionBody,
     )),

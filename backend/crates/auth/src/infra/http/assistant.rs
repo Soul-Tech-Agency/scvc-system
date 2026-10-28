@@ -23,7 +23,10 @@ use crate::application::usecases::assistant::get_authorization::{
 };
 use crate::application::usecases::assistant::issue_confirmation::IssueConfirmationUseCase;
 use crate::application::usecases::assistant::list_connections::{
-    ConnectionView, ListConnectionsRequest, ListConnectionsUseCase,
+    CompanyNames, ConnectionEntry, ConnectionView, ListConnectionsRequest, ListConnectionsUseCase,
+};
+use crate::application::usecases::assistant::remove_company::{
+    RemoveCompanyRequest, RemoveCompanyUseCase,
 };
 use crate::application::usecases::assistant::remove_connection::{
     RemoveConnectionRequest, RemoveConnectionUseCase,
@@ -35,7 +38,7 @@ use crate::application::usecases::assistant::start_authorization::{
     StartAuthorizationRequest, StartAuthorizationUseCase,
 };
 use crate::application::usecases::assistant::token::{TokenRequest, TokenUseCase};
-use crate::enterprise::entities::assistant_connection::AssistantConnection;
+use crate::enterprise::entities::assistant_connection::{AssistantConnection, ConnectionCompany};
 use crate::enterprise::value_objects::assistant_scope::AssistantScope;
 use crate::enterprise::value_objects::secret::{SecretHash, same};
 use crate::infra::database::queries::authenticate_assistant_token;
@@ -51,6 +54,7 @@ pub struct AssistantUseCases {
     pub revoke_token: RevokeTokenUseCase,
     pub list_connections: ListConnectionsUseCase,
     pub remove_connection: RemoveConnectionUseCase,
+    pub remove_company: RemoveCompanyUseCase,
     pub issue_confirmation: IssueConfirmationUseCase,
 }
 
@@ -225,8 +229,8 @@ pub struct TokenBody {
     expires_in: i64,
     #[schema(example = "scr_c2VjcmV0LW9mLTMyLWJ5dGVz")]
     refresh_token: String,
-    #[schema(example = "read")]
-    scope: &'static str,
+    #[schema(example = "read full")]
+    scope: String,
 }
 
 #[utoipa::path(
@@ -273,7 +277,7 @@ pub async fn token(
                 token_type: "Bearer",
                 expires_in: response.data.expires_in,
                 refresh_token: response.data.refresh_token,
-                scope: response.data.scope.as_str(),
+                scope: response.data.scope,
             }),
         )
             .into_response(),
@@ -337,6 +341,13 @@ pub struct IntrospectForm {
     token: Option<String>,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IntrospectionCompany {
+    company_id: Uuid,
+    #[schema(example = "read")]
+    scope: String,
+}
+
 #[derive(Debug, Default, Serialize, ToSchema)]
 pub struct IntrospectionBody {
     active: bool,
@@ -344,9 +355,11 @@ pub struct IntrospectionBody {
     #[schema(value_type = Option<Uuid>)]
     sub: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    company_id: Option<Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     connection_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    companies: Option<Vec<IntrospectionCompany>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    company_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "read")]
     scope: Option<String>,
@@ -377,7 +390,7 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     request_body(content = IntrospectForm, content_type = "application/x-www-form-urlencoded"),
     params(("Authorization" = String, Header, description = "`Bearer <MCP introspection secret>`: only the MCP server may introspect")),
     responses(
-        (status = 200, description = "RFC 7662: `active` with the member (`sub`), company, connection, scope, and audience (`aud`, the MCP server's URL) of a live access token; only `active: false` otherwise. Each call counts as the connection's last use (written at most once a minute)", body = IntrospectionBody,
+        (status = 200, description = "RFC 7662: `active` with the member (`sub`), the connection, its active companies with the scope of each (`companies`), and the audience (`aud`, the MCP server's URL) of a live access token; `company_id` and `scope` at the top only when the connection has exactly one active company; only `active: false` otherwise, also for a connection with no active company. Each call counts as the connection's last use (written at most once a minute)", body = IntrospectionBody,
             headers(("Cache-Control" = String, description = "`no-store`"))),
         (status = 401, description = "Missing or wrong introspection secret (`unauthenticated`)", body = ErrorBody),
         (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
@@ -403,17 +416,33 @@ pub async fn introspect(
         .and_then(|Form(form)| form.token)
         .unwrap_or_default();
     let body = match authenticate_assistant_token(&usecases.pool, &token).await? {
-        Some(identity) => IntrospectionBody {
-            active: true,
-            sub: Some(identity.user_id),
-            company_id: Some(identity.company_id),
-            connection_id: Some(identity.connection_id),
-            scope: Some(identity.scope),
-            aud: Some(identity.resource),
-            client_id: Some(identity.client_id),
-            exp: Some(identity.expires_at.timestamp()),
-            token_type: Some("Bearer"),
-        },
+        Some(identity) => {
+            let only = match identity.companies.as_slice() {
+                [only] => Some((only.company_id, only.scope.clone())),
+                _ => None,
+            };
+            IntrospectionBody {
+                active: true,
+                sub: Some(identity.user_id),
+                connection_id: Some(identity.connection_id),
+                companies: Some(
+                    identity
+                        .companies
+                        .into_iter()
+                        .map(|company| IntrospectionCompany {
+                            company_id: company.company_id,
+                            scope: company.scope,
+                        })
+                        .collect(),
+                ),
+                company_id: only.as_ref().map(|(company_id, _)| *company_id),
+                scope: only.map(|(_, scope)| scope),
+                aud: Some(identity.resource),
+                client_id: Some(identity.client_id),
+                exp: Some(identity.expires_at.timestamp()),
+                token_type: Some("Bearer"),
+            }
+        }
         None => IntrospectionBody::default(),
     };
     Ok((NO_STORE, Json(body)).into_response())
@@ -439,6 +468,20 @@ pub struct AuthorizationCompany {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct ReplacedCompany {
+    company_id: Uuid,
+    #[schema(example = "Cerealista Boa Safra")]
+    company_name: Option<String>,
+    #[schema(example = "read")]
+    scope: &'static str,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReplacedConnection {
+    companies: Vec<ReplacedCompany>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct AuthorizationData {
     id: Uuid,
     client: AuthorizationClient,
@@ -446,6 +489,9 @@ pub struct AuthorizationData {
     #[schema(example = json!(["read"]))]
     scopes: Vec<&'static str>,
     expires_at: DateTime<Utc>,
+    multi_company: bool,
+    #[schema(required = true)]
+    replaces_connection: Option<ReplacedConnection>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -470,7 +516,7 @@ fn redirect_host(uri: &str) -> String {
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The request id from `/conectar-assistente?request=`")),
     responses(
-        (status = 200, description = "The pending request: the client, the member's companies with whether the owner enabled the assistant, and the scopes asked", body = AuthorizationBody),
+        (status = 200, description = "The pending request: the client, the member's companies with whether the owner enabled the assistant, the scopes asked, whether several companies may be chosen (`multi_company`), and the active companies of the member's connection this consent would replace (same client, redirect, and resource), or null", body = AuthorizationBody),
         (status = 400, description = "Malformed id (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not a user (`forbidden`)", body = ErrorBody),
@@ -490,6 +536,16 @@ pub async fn get_authorization(
         .await?
         .data;
     let params = view.authorization.params();
+    let replaces_connection = view.replaces.as_ref().map(|connection| ReplacedConnection {
+        companies: connection
+            .active_companies()
+            .map(|company| ReplacedCompany {
+                company_id: company.company_id,
+                company_name: view.names.get(&company.company_id).cloned(),
+                scope: company.scope.as_str(),
+            })
+            .collect(),
+    });
     Ok(Json(AuthorizationBody {
         data: AuthorizationData {
             id: view.authorization.id(),
@@ -510,16 +566,43 @@ pub async fn get_authorization(
                 .collect(),
             scopes: params.scopes.iter().map(AssistantScope::as_str).collect(),
             expires_at: view.authorization.expires_at(),
+            multi_company: view.multi_company,
+            replaces_connection,
         },
     }))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ConsentBody {
+pub struct ConsentCompany {
     company_id: Uuid,
     #[schema(example = "read")]
     scope: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConsentCompanies {
+    companies: Vec<ConsentCompany>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum ConsentBody {
+    Companies(ConsentCompanies),
+    One(ConsentCompany),
+}
+
+impl ConsentBody {
+    fn companies(self) -> Vec<(Uuid, String)> {
+        match self {
+            Self::Companies(body) => body.companies,
+            Self::One(company) => vec![company],
+        }
+        .into_iter()
+        .map(|company| (company.company_id, company.scope))
+        .collect()
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -540,16 +623,16 @@ pub struct RedirectBody {
     tag = "auth",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The request id")),
-    request_body = ConsentBody,
+    request_body(content = ConsentBody, description = "`{ companies: [{ company_id, scope }] }` (1 to 50 distinct companies, each with its own scope; more than one only while `multi_company` is on), or the previous `{ company_id, scope }` as a one-company list"),
     responses(
         (status = 200, description = "Allowed: `redirect_to` is the client's redirect with a one-time code (60 seconds); the frontend only follows it", body = RedirectBody,
             headers(("Cache-Control" = String, description = "`no-store`: the code is never cached"))),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Not a member of that company, or not a user (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Not a member of one of the companies, or not a user (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such request, or it expired or was already decided (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The owner has not enabled the assistant in that company (`assistant_disabled`), or the request was decided at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A scope the request did not ask (`invalid`, field `scope`)", body = ErrorBody),
+        (status = 409, description = "The owner has not enabled the assistant in one of the companies (`assistant_disabled`), or the request was decided at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A scope the request did not ask (`invalid`, field `scope`), or no company, more than 50, a repeated one, or more than one while `multi_company` is off (`invalid`, field `companies`)", body = ErrorBody),
         (status = 429, description = "Too many requests from this IP (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -565,8 +648,7 @@ pub async fn consent(
         &caller,
         id,
         Decision::Allow {
-            company_id: body.company_id,
-            scope: body.scope,
+            companies: body.companies(),
         },
     )
     .await
@@ -638,30 +720,99 @@ pub struct ConnectionsQuery {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct ConnectionCompanyData {
+    row_id: Uuid,
+    company_id: Uuid,
+    #[schema(required = true, example = "Cerealista Boa Safra")]
+    company_name: Option<String>,
+    #[schema(example = "read")]
+    scope: &'static str,
+    added_at: DateTime<Utc>,
+    #[schema(required = true)]
+    last_used_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    removed_at: Option<DateTime<Utc>>,
+    #[schema(required = true, example = "owner")]
+    removed_reason: Option<&'static str>,
+}
+
+impl ConnectionCompanyData {
+    fn new(company: &ConnectionCompany, names: &CompanyNames) -> Self {
+        Self {
+            row_id: company.id,
+            company_id: company.company_id,
+            company_name: names.get(&company.company_id).cloned(),
+            scope: company.scope.as_str(),
+            added_at: company.added_at,
+            last_used_at: company.last_used_at,
+            removed_at: company.removed_at,
+            removed_reason: company.removed_reason.map(|reason| reason.as_str()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct ConnectionData {
     id: Uuid,
     #[schema(example = "Claude")]
     client_name: String,
     user_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "read")]
-    scope: &'static str,
+    scope: Option<&'static str>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     last_used_at: Option<DateTime<Utc>>,
     #[schema(required = true)]
     revoked_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    companies: Option<Vec<ConnectionCompanyData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    row_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    other_companies: Option<i64>,
 }
 
-impl From<&AssistantConnection> for ConnectionData {
-    fn from(connection: &AssistantConnection) -> Self {
+impl ConnectionData {
+    fn own(connection: &AssistantConnection, names: &CompanyNames) -> Self {
         Self {
             id: connection.id,
             client_name: connection.client_name.clone(),
             user_id: connection.user_id,
-            scope: connection.scope.as_str(),
+            scope: connection.shared_scope().map(|scope| scope.as_str()),
             created_at: connection.created_at,
             last_used_at: connection.last_used_at,
             revoked_at: connection.revoked_at,
+            companies: Some(
+                connection
+                    .companies
+                    .iter()
+                    .map(|company| ConnectionCompanyData::new(company, names))
+                    .collect(),
+            ),
+            row_id: None,
+            other_companies: None,
+        }
+    }
+
+    fn new(entry: &ConnectionEntry, names: &CompanyNames) -> Self {
+        let found = match entry {
+            ConnectionEntry::Own(connection) => return Self::own(connection, names),
+            ConnectionEntry::Company(found) => found,
+        };
+        let connection = &found.connection;
+        let row = connection.companies.first();
+        Self {
+            id: connection.id,
+            client_name: connection.client_name.clone(),
+            user_id: connection.user_id,
+            scope: row.map(|row| row.scope.as_str()),
+            created_at: connection.created_at,
+            last_used_at: row.and_then(|row| row.last_used_at),
+            revoked_at: connection.revoked_at,
+            companies: None,
+            row_id: row.map(|row| row.id),
+            other_companies: Some(found.other_companies),
         }
     }
 }
@@ -685,7 +836,7 @@ pub struct ConnectionBody {
     security(("session" = [])),
     params(ConnectionsQuery),
     responses(
-        (status = 200, description = "The active company's connections not revoked, last used first and never used last: the member's own (`view=own`, the default) or every member's (`view=company`, owner only)", body = ConnectionListBody),
+        (status = 200, description = "Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies", body = ConnectionListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "`view=company` without being the owner, or an integration key (`forbidden`)", body = ErrorBody),
@@ -715,7 +866,11 @@ pub async fn list_connections(
         )
         .await?;
     Ok(Json(ConnectionListBody {
-        data: response.data.iter().map(ConnectionData::from).collect(),
+        data: response
+            .data
+            .iter()
+            .map(|entry| ConnectionData::new(entry, &response.names))
+            .collect(),
         meta: response.meta,
     }))
 }
@@ -728,12 +883,12 @@ pub async fn list_connections(
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The connection's id")),
     responses(
-        (status = 200, description = "The connection, revoked: its tokens stop working at once", body = ConnectionBody),
+        (status = 200, description = "The connection's member (or the assistant on its own connection) revokes it in every company: its tokens stop working at once (the `view=own` shape). The owner of the active company who is not its member removes only his company's row (the `view=company` shape)", body = ConnectionBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Another member's connection without being the owner, or an integration key (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such connection in the company, or it was already revoked (`not_found`)", body = ErrorBody),
-        (status = 409, description = "It was revoked at the same time (`conflict`)", body = ErrorBody),
+        (status = 404, description = "No such connection, revoked, not in the active company for an owner, or another connection for the assistant (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It was revoked or removed at the same time (`conflict`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -747,7 +902,47 @@ pub async fn remove_connection(
         .handle(&actor, RemoveConnectionRequest { id })
         .await?;
     Ok(Json(ConnectionBody {
-        data: ConnectionData::from(&response.data),
+        data: ConnectionData::new(&response.data, &response.names),
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/assistant-connections/{id}/companies/{row_id}",
+    operation_id = "auth_assistant_connection_company_remove",
+    tag = "auth",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The connection's id"),
+        ("row_id" = Uuid, Path, description = "The id of the connection's company row (`companies[].row_id` or `row_id`)"),
+    ),
+    responses(
+        (status = 200, description = "The row removed: the connection's member may remove any active company of his connection (the `view=own` shape); the owner of the active company only that company's row (the `view=company` shape). Removing the last active company revokes the connection", body = ConnectionBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Another member's connection without being the owner, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such connection or active row, a row of another company for an owner, or an assistant caller (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove_company(
+    State(usecases): AssistantState,
+    actor: Actor,
+    ApiPath((connection_id, row_id)): ApiPath<(Uuid, Uuid)>,
+) -> Result<Json<ConnectionBody>, UseCaseError> {
+    let response = usecases
+        .remove_company
+        .handle(
+            &actor,
+            RemoveCompanyRequest {
+                connection_id,
+                row_id,
+            },
+        )
+        .await?;
+    Ok(Json(ConnectionBody {
+        data: ConnectionData::new(&response.data, &response.names),
     }))
 }
 
@@ -818,6 +1013,7 @@ mod tests {
                     resource: RESOURCE.to_string(),
                     redirect_uris: vec![REDIRECT_URI.to_string()],
                     introspection_secret: SECRET.to_string(),
+                    multi_company: false,
                 },
                 Arc::new(FakeAssistantCompanyDirectory::with(
                     user_id,
@@ -919,6 +1115,275 @@ mod tests {
                 .unwrap()
                 .parse()
                 .unwrap()
+        }
+
+        async fn act(app: &Router, actor: Actor, method: Method, uri: &str) -> (StatusCode, Value) {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .body(Body::empty())
+                .unwrap();
+            request.extensions_mut().insert(actor.caller().clone());
+            request.extensions_mut().insert(actor);
+            let response = app.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (
+                status,
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            )
+        }
+
+        async fn connect(app: &Router, user_id: Uuid, companies: Value) -> (Uuid, Value, Value) {
+            let user = CallerKind::User(user_id);
+            let query = form(&[
+                ("response_type", "code"),
+                ("client_id", CLIENT_ID),
+                ("redirect_uri", REDIRECT_URI),
+                ("code_challenge", CHALLENGE),
+                ("code_challenge_method", "S256"),
+                ("scope", "read full"),
+                ("resource", RESOURCE),
+            ]);
+            let (_, headers, _) = send(
+                app,
+                CallerKind::Anonymous,
+                Method::GET,
+                &format!("/oauth/authorize?{query}"),
+                "text/plain",
+                String::new(),
+                None,
+            )
+            .await;
+            let request: Uuid = headers[LOCATION]
+                .to_str()
+                .unwrap()
+                .rsplit_once('=')
+                .unwrap()
+                .1
+                .parse()
+                .unwrap();
+            let (_, _, shown) = send(
+                app,
+                user,
+                Method::GET,
+                &format!("/auth/assistant/authorizations/{request}"),
+                "text/plain",
+                String::new(),
+                None,
+            )
+            .await;
+            let (status, _, allowed) = send(
+                app,
+                user,
+                Method::POST,
+                &format!("/auth/assistant/authorizations/{request}/consent"),
+                "application/json",
+                json!({ "companies": companies }).to_string(),
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{allowed}");
+            let redirect_to = allowed["data"]["redirect_to"].as_str().unwrap();
+            let pairs: Vec<(String, String)> =
+                serde_urlencoded::from_str(redirect_to.split_once('?').unwrap().1).unwrap();
+            let code = &pairs.iter().find(|(name, _)| name == "code").unwrap().1;
+            let (status, issued) = token(
+                app,
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("code", code),
+                    ("redirect_uri", REDIRECT_URI),
+                    ("client_id", CLIENT_ID),
+                    ("code_verifier", VERIFIER),
+                ],
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{issued}");
+            (request, shown, issued)
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn connects_several_companies_and_shows_each_party_only_its_share(pool: PgPool) {
+            migrate(&pool).await;
+            let (user_id, farm, merchant) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+            let directory = FakeAssistantCompanyDirectory::with(
+                user_id,
+                vec![
+                    assistant_company(farm, true, true),
+                    assistant_company(merchant, false, true),
+                ],
+            );
+            directory.name(farm, "Fazenda Boa Vista");
+            directory.name(merchant, "Cerealista Boa Safra");
+            let app = assistant_router(
+                pool.clone(),
+                AssistantSettings {
+                    issuer: "https://api.example.com".to_string(),
+                    app_url: "https://app.example.com".to_string(),
+                    resource: RESOURCE.to_string(),
+                    redirect_uris: vec![REDIRECT_URI.to_string()],
+                    introspection_secret: SECRET.to_string(),
+                    multi_company: true,
+                },
+                Arc::new(directory),
+                Arc::new(FakeClientMetadataGateway::with(vec![client_metadata()])),
+            )
+            .unwrap();
+
+            let (_, shown, first) = connect(
+                &app,
+                user_id,
+                json!([
+                    { "company_id": farm, "scope": "full" },
+                    { "company_id": merchant, "scope": "read" },
+                ]),
+            )
+            .await;
+            assert_eq!(shown["data"]["multi_company"], true);
+            assert_eq!(shown["data"]["replaces_connection"], Value::Null);
+            assert_eq!(first["scope"], "read full");
+            let access = first["access_token"].as_str().unwrap().to_string();
+            let (_, active) = introspect(&app, &access, SECRET).await;
+            assert_eq!(
+                active["companies"],
+                json!([
+                    { "company_id": farm, "scope": "full" },
+                    { "company_id": merchant, "scope": "read" },
+                ])
+            );
+            assert!(active.get("company_id").is_none());
+            assert!(active.get("scope").is_none());
+
+            let owner_of_merchant =
+                Actor::user(None, Uuid::now_v7(), merchant, true, Default::default());
+            let (status, owner_view) = act(
+                &app,
+                owner_of_merchant.clone(),
+                Method::GET,
+                "/assistant-connections?view=company",
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            let listed = &owner_view["data"][0];
+            assert_eq!(listed["scope"], "read");
+            assert_eq!(listed["other_companies"], 1);
+            assert!(listed.get("companies").is_none());
+            assert!(!owner_view.to_string().contains(&farm.to_string()));
+
+            let member = Actor::user(None, user_id, farm, true, Default::default());
+            let (_, own) = act(&app, member.clone(), Method::GET, "/assistant-connections").await;
+            let connection_id = own["data"][0]["id"].as_str().unwrap().to_string();
+            assert_eq!(
+                own["data"][0]["companies"][0]["company_name"],
+                "Fazenda Boa Vista"
+            );
+            assert!(own["data"][0].get("scope").is_none());
+            let merchant_row = listed["row_id"].as_str().unwrap().to_string();
+
+            let (status, removed) = act(
+                &app,
+                owner_of_merchant,
+                Method::DELETE,
+                &format!("/assistant-connections/{connection_id}"),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(removed["data"]["row_id"], merchant_row.as_str());
+            assert_eq!(removed["data"]["other_companies"], 1);
+            let (_, active) = introspect(&app, &access, SECRET).await;
+            assert_eq!(
+                active["companies"],
+                json!([{ "company_id": farm, "scope": "full" }])
+            );
+            assert_eq!(active["company_id"], json!(farm));
+            assert_eq!(active["scope"], "full");
+            let (_, own) = act(&app, member, Method::GET, "/assistant-connections").await;
+            assert_eq!(own["data"][0]["companies"][1]["removed_reason"], "owner");
+            assert_eq!(own["data"][0]["scope"], "full");
+
+            let (_, shown, second) = connect(
+                &app,
+                user_id,
+                json!([{ "company_id": merchant, "scope": "read" }]),
+            )
+            .await;
+            assert_eq!(
+                shown["data"]["replaces_connection"],
+                json!({ "companies": [
+                    { "company_id": farm, "company_name": "Fazenda Boa Vista", "scope": "full" }
+                ] })
+            );
+            let (_, replaced) = introspect(&app, &access, SECRET).await;
+            assert_eq!(replaced, json!({ "active": false }));
+            let (_, current) =
+                introspect(&app, second["access_token"].as_str().unwrap(), SECRET).await;
+            assert_eq!(current["company_id"], json!(merchant));
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_member_removes_one_company_by_its_row_id(pool: PgPool) {
+            migrate(&pool).await;
+            let (user_id, farm, merchant) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+            let app = assistant_router(
+                pool.clone(),
+                AssistantSettings {
+                    issuer: "https://api.example.com".to_string(),
+                    app_url: "https://app.example.com".to_string(),
+                    resource: RESOURCE.to_string(),
+                    redirect_uris: vec![REDIRECT_URI.to_string()],
+                    introspection_secret: SECRET.to_string(),
+                    multi_company: true,
+                },
+                Arc::new(FakeAssistantCompanyDirectory::with(
+                    user_id,
+                    vec![
+                        assistant_company(farm, true, true),
+                        assistant_company(merchant, false, true),
+                    ],
+                )),
+                Arc::new(FakeClientMetadataGateway::with(vec![client_metadata()])),
+            )
+            .unwrap();
+            connect(
+                &app,
+                user_id,
+                json!([
+                    { "company_id": farm, "scope": "read" },
+                    { "company_id": merchant, "scope": "read" },
+                ]),
+            )
+            .await;
+            let member = Actor::user(None, user_id, farm, true, Default::default());
+            let (_, own) = act(&app, member.clone(), Method::GET, "/assistant-connections").await;
+            let id = own["data"][0]["id"].as_str().unwrap().to_string();
+            let row = own["data"][0]["companies"][1]["row_id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let assistant = member
+                .clone()
+                .with_assistant_connection(id.parse().unwrap());
+
+            let (refused, _) = act(
+                &app,
+                assistant,
+                Method::DELETE,
+                &format!("/assistant-connections/{id}/companies/{row}"),
+            )
+            .await;
+            let (status, removed) = act(
+                &app,
+                member,
+                Method::DELETE,
+                &format!("/assistant-connections/{id}/companies/{row}"),
+            )
+            .await;
+
+            assert_eq!(refused, StatusCode::NOT_FOUND);
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(removed["data"]["companies"][1]["removed_reason"], "member");
+            assert!(removed["data"]["revoked_at"].is_null());
         }
 
         #[sqlx::test(migrations = false)]
@@ -1274,6 +1739,7 @@ mod tests {
                         resource: RESOURCE.to_string(),
                         redirect_uris: vec![REDIRECT_URI.to_string()],
                         introspection_secret: "short".to_string(),
+                        multi_company: false,
                     },
                     Arc::new(FakeAssistantCompanyDirectory::default()),
                     Arc::new(FakeClientMetadataGateway::default()),

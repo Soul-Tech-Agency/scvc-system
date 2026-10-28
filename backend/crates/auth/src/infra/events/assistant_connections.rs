@@ -6,26 +6,34 @@ use shared_kernel::events::{
     InboxEntry, UserPurged, UserRemoved,
 };
 
-use crate::application::repositories::traits::assistant_repository::ConnectionOwner;
+use crate::application::repositories::traits::assistant_repository::{
+    ConnectionOwner, ConnectionsEnd,
+};
 use crate::application::usecases::assistant::purge_of::{
     PurgeConnectionsRequest, PurgeConnectionsUseCase,
 };
 use crate::application::usecases::assistant::revoke_of::{
     RevokeConnectionsRequest, RevokeConnectionsUseCase,
 };
+use crate::enterprise::entities::assistant_connection::CompanyRemovalReason;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 pub enum Effect {
-    Revoke(RevokeConnectionsUseCase),
-    Purge(PurgeConnectionsUseCase),
+    Revoke(
+        RevokeConnectionsUseCase,
+        fn(&EventEnvelope) -> Result<ConnectionsEnd, Error>,
+    ),
+    Purge(
+        PurgeConnectionsUseCase,
+        fn(&EventEnvelope) -> Result<ConnectionOwner, Error>,
+    ),
 }
 
 pub struct AssistantConnectionsSubscriber {
     name: &'static str,
     event_type: &'static str,
     action: &'static str,
-    owner: fn(&EventEnvelope) -> Result<ConnectionOwner, Error>,
     effect: Effect,
 }
 
@@ -41,11 +49,14 @@ impl AssistantConnectionsSubscriber {
             name: "auth.assistant.CompanyAssistantDisabled",
             event_type: CompanyAssistantDisabled::TYPE,
             action: "auth.company_assistant_disabled",
-            owner: |event| {
-                decode::<CompanyAssistantDisabled>(event)
-                    .map(|payload| ConnectionOwner::Company(payload.company_id))
-            },
-            effect: Effect::Revoke(usecase),
+            effect: Effect::Revoke(usecase, |event| {
+                decode::<CompanyAssistantDisabled>(event).map(|payload| {
+                    ConnectionsEnd::CompanyLeft(
+                        payload.company_id,
+                        CompanyRemovalReason::CompanyDisabled,
+                    )
+                })
+            }),
         }
     }
 
@@ -54,11 +65,14 @@ impl AssistantConnectionsSubscriber {
             name: "auth.assistant.CompanyRemoved",
             event_type: CompanyRemoved::TYPE,
             action: "auth.company_removed",
-            owner: |event| {
-                decode::<CompanyRemoved>(event)
-                    .map(|payload| ConnectionOwner::Company(payload.company_id))
-            },
-            effect: Effect::Revoke(usecase),
+            effect: Effect::Revoke(usecase, |event| {
+                decode::<CompanyRemoved>(event).map(|payload| {
+                    ConnectionsEnd::CompanyLeft(
+                        payload.company_id,
+                        CompanyRemovalReason::CompanyRemoved,
+                    )
+                })
+            }),
         }
     }
 
@@ -67,10 +81,10 @@ impl AssistantConnectionsSubscriber {
             name: "auth.assistant.UserRemoved",
             event_type: UserRemoved::TYPE,
             action: "auth.user_removed",
-            owner: |event| {
-                decode::<UserRemoved>(event).map(|payload| ConnectionOwner::User(payload.user_id))
-            },
-            effect: Effect::Revoke(usecase),
+            effect: Effect::Revoke(usecase, |event| {
+                decode::<UserRemoved>(event)
+                    .map(|payload| ConnectionsEnd::UserRemoved(payload.user_id))
+            }),
         }
     }
 
@@ -79,11 +93,10 @@ impl AssistantConnectionsSubscriber {
             name: "auth.assistant.CompanyPurged",
             event_type: CompanyPurged::TYPE,
             action: "auth.company_purged",
-            owner: |event| {
+            effect: Effect::Purge(usecase, |event| {
                 decode::<CompanyPurged>(event)
                     .map(|payload| ConnectionOwner::Company(payload.company_id))
-            },
-            effect: Effect::Purge(usecase),
+            }),
         }
     }
 
@@ -92,10 +105,9 @@ impl AssistantConnectionsSubscriber {
             name: "auth.assistant.UserPurged",
             event_type: UserPurged::TYPE,
             action: "auth.user_purged",
-            owner: |event| {
+            effect: Effect::Purge(usecase, |event| {
                 decode::<UserPurged>(event).map(|payload| ConnectionOwner::User(payload.user_id))
-            },
-            effect: Effect::Purge(usecase),
+            }),
         }
     }
 }
@@ -111,18 +123,17 @@ impl EventSubscriber for AssistantConnectionsSubscriber {
     }
 
     async fn handle(&self, event: &EventEnvelope) -> Result<(), Error> {
-        let owner = (self.owner)(event)?;
         let caller = Caller::system(event.request_id);
         let inbox = InboxEntry {
             event_id: event.id,
             subscriber: self.name,
         };
         let changed = match &self.effect {
-            Effect::Revoke(usecase) => usecase
+            Effect::Revoke(usecase, end) => usecase
                 .handle(
                     &caller,
                     RevokeConnectionsRequest {
-                        owner,
+                        end: end(event)?,
                         action: self.action,
                         inbox,
                     },
@@ -130,12 +141,12 @@ impl EventSubscriber for AssistantConnectionsSubscriber {
                 .await?
                 .data
                 .len() as i64,
-            Effect::Purge(usecase) => {
+            Effect::Purge(usecase, owner) => {
                 usecase
                     .handle(
                         &caller,
                         PurgeConnectionsRequest {
-                            owner,
+                            owner: owner(event)?,
                             action: self.action,
                             inbox,
                         },
@@ -173,7 +184,7 @@ mod tests {
         let event = EventEnvelope::new(
             &Caller::system(None),
             &CompanyAssistantDisabled {
-                company_id: stored.company_id,
+                company_id: stored.companies[0].company_id,
             },
         );
 
@@ -243,7 +254,7 @@ mod tests {
             .handle(&EventEnvelope::new(
                 &Caller::system(None),
                 &CompanyPurged {
-                    company_id: stored.company_id,
+                    company_id: stored.companies[0].company_id,
                 },
             ))
             .await

@@ -150,6 +150,7 @@ mod tests {
                 resource: RESOURCE.to_string(),
                 redirect_uris: vec![REDIRECT_URI.to_string()],
                 introspection_secret: "an-introspection-secret-of-32-chars!!".to_string(),
+                multi_company: false,
             },
             Arc::new(FakeAssistantCompanyDirectory::with(Uuid::now_v7(), vec![])),
             Arc::new(FakeClientMetadataGateway::with(vec![])),
