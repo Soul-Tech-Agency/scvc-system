@@ -7,6 +7,8 @@ use crate::operations::{Class, Delete, Entry, Operations};
 
 pub const OPENAPI: &str = include_str!("../../openapi.json");
 
+const WHOAMI_ONLY: &str = "party_user_get";
+
 // shortcut: copied from each module's COMPANY_KINDS (drying, weighing serve only grain merchants); update when a module's kinds change.
 const GRAIN_MERCHANT_ONLY: &[&str] = &["drying", "weighing"];
 
@@ -190,6 +192,9 @@ impl Catalog {
                 let Some(id) = operation["operationId"].as_str() else {
                     continue;
                 };
+                if id == WHOAMI_ONLY {
+                    continue;
+                }
                 let Some(Entry {
                     class,
                     delete,
@@ -407,6 +412,7 @@ mod tests {
         for scope in ["read", "partners_titles", "full"] {
             let mut expected: Vec<&str> = classes
                 .iter()
+                .filter(|(id, _)| id.as_str() != WHOAMI_ONLY)
                 .filter(|(_, entry)| entry.class.reached_by(scope))
                 .map(|(id, _)| id.as_str())
                 .collect();
@@ -414,6 +420,20 @@ mod tests {
             expected.sort_unstable();
             found.sort_unstable();
             assert_eq!(found, expected, "{scope}");
+        }
+    }
+
+    #[test]
+    fn the_own_account_read_is_no_tool_but_whoami() {
+        let catalog = catalog();
+        assert_eq!(
+            catalog.class_of(WHOAMI_ONLY),
+            Some(Class::Read),
+            "the API classifies it as a read"
+        );
+        assert!(catalog.get(WHOAMI_ONLY).is_none());
+        for scope in ["read", "partners_titles", "full"] {
+            assert!(!ids(&catalog, scope).contains(&WHOAMI_ONLY), "{scope}");
         }
     }
 
