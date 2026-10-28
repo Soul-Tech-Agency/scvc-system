@@ -785,3 +785,33 @@ async fn cancelling_a_purge_names_the_company_and_the_date() {
         "{lines}"
     );
 }
+
+#[tokio::test]
+async fn the_preview_takes_exactly_one_hundred_billion_reais_and_refuses_one_cent_more() {
+    let (server, ledger) = full_with_settlement().await;
+    let cap: i64 = 10_000_000_000_000;
+    let transfer = |amount: i64| {
+        json!({
+            "operation_id": "finance_account_transfer",
+            "path_params": { "id": ACCOUNT },
+            "body": {
+                "to_account_id": OTHER_ACCOUNT, "amount": amount,
+                "occurred_on": "2026-10-28", "description": "Ajuste",
+            },
+        })
+    };
+    for over in [settlement(cap + 1), transfer(cap + 1)] {
+        let (error, answer) = preview(&server, FULL, json!([over])).await;
+        assert!(error, "{answer}");
+        assert_eq!(
+            answer.as_str().unwrap(),
+            "Item 0: Informe um valor de até R$ 100.000.000.000,00."
+        );
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+    for exact in [settlement(cap), transfer(cap)] {
+        let (error, answer) = preview(&server, FULL, json!([exact])).await;
+        assert!(!error, "{answer}");
+    }
+    assert_eq!(ledger.lock().unwrap().previews.len(), 2);
+}

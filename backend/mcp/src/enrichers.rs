@@ -100,7 +100,10 @@ fn record_path(collection: &str, id: &Value) -> Result<String, ToolFailure> {
 const MAX_CENTS: i64 = 10_000_000_000_000;
 
 fn capped(values: &[&Value]) -> Result<(), ToolFailure> {
-    if values.iter().any(|value| cents(value) > MAX_CENTS) {
+    if values
+        .iter()
+        .any(|value| cents(value).unsigned_abs() > MAX_CENTS.unsigned_abs())
+    {
         return Err(ToolFailure::new(format!(
             "Informe um valor de até {}.",
             brl(MAX_CENTS)
