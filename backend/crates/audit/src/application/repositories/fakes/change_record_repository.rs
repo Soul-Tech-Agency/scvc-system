@@ -124,4 +124,7 @@ fn matches(filter: &ChangeRecordFilter, record: &ChangeRecord) -> bool {
         && filter
             .request_id
             .is_none_or(|request_id| record.request_id() == Some(request_id))
+        && filter
+            .assistant_connection_id
+            .is_none_or(|id| record.assistant_connection_id() == Some(id))
 }

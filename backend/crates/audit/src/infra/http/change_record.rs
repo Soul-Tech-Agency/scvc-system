@@ -90,6 +90,7 @@ pub struct ChangeRecordListQuery {
     entity: Option<String>,
     entity_id: Option<Uuid>,
     request_id: Option<Uuid>,
+    assistant_connection_id: Option<Uuid>,
 }
 
 #[utoipa::path(
@@ -129,6 +130,7 @@ pub async fn list(
                 entity: query.entity,
                 entity_id: query.entity_id,
                 request_id: query.request_id,
+                assistant_connection_id: query.assistant_connection_id,
             },
         )
         .await?;

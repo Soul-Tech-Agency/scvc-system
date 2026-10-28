@@ -14,6 +14,7 @@ pub struct RequestRecordFilter {
     pub route: Option<String>,
     pub method: Option<String>,
     pub status: Option<i16>,
+    pub assistant_connection_id: Option<Uuid>,
 }
 
 #[async_trait]
