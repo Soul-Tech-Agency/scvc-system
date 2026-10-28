@@ -39,7 +39,7 @@ auth_assistant_authorization_consent closed       -         -
 | `write_s` | non-GET | `full` | confirmation; **sensitive**: the MCP must have an enricher for it (Decision 5) |
 | `purge` | any | none | 403 `forbidden`, "O assistente não apaga nada de forma definitiva. Para excluir de vez, faça pelo sistema." (AC-38); never registered in a confirmation |
 | `closed` | any | none | 403 `forbidden` (authentication ceremonies, the OAuth/consent routes, account-level routes, binary and multipart routes; Decision 4) |
-| `internal` | any | the MCP's own calls | `POST /assistant/confirmations`, `GET /assistant/employees` |
+| `internal` | any | the MCP's own calls | `POST /assistant/confirmations`, `GET /assistant/employees`. Every internal route gets an `operationId` in `openapi.json` and a line here, so the fail-closed lookup never needs a hard-coded exception |
 
 The `delete` column is `soft`, `physical`, or `-`, filled for every `DELETE` and every `remove`/`cancel`/`revert`/`reverse` operation from its repository's code, and checked by a test against a fixture per module when cheap (row still present with `deleted_at` after the call).
 
@@ -108,6 +108,7 @@ Everything else in the spec is `read`, `full_read`, `write_pt`, `write`, or `wri
 | Operations | The preview adds (AC) |
 |---|---|
 | settlements and their estorno (`finance_settlement_register`/`_remove`, `finance_account_transfer`) | per title: partner, original and open amounts, amount and date settled, account, open amount after; the batch total (AC-35) |
+| employee payments (`finance_employee_payment_register`/`_cancel`, F7) | employee, period, amount, account; the batch total |
 | members (`party_member_register`/`_update`/`_remove`) | who (name and contact; for a new member, the contact typed), role and permissions before → after with pt-BR labels from `GET /permissions`, "Passa a poder: …" and "Deixa de poder: …" (AC-37) |
 | integration keys (`auth_integration_key_register`/`_update`/`_remove`) | name, permissions before → after, and for a creation Decision 7's line on the secret (AC-38a, Q-15) |
 | sessions (`auth_session_remove`, `auth_session_remove_all`) | whose session, device and last use (AC-38a) |
@@ -116,7 +117,7 @@ Everything else in the spec is `read`, `full_read`, `write_pt`, `write`, or `wri
 | the company (`party_company_update`, `party_company_remove`, `finance_settings_update`, `procurement_settings_update`, `fiscal_profile_update`, `fiscal_profile_set_environment`) | before → after; for `party_company_remove`, "A empresa sai do sistema para todos os membros e não há como restaurá-la pelo sistema" |
 | NF-e (`fiscal_invoice_issue`, `_cancel`, `_retry`) | Decision 6 |
 
-**Sensitive items are alone in their confirmation** (one `write_s` item per batch, settlements excepted, which batch up to 100 with a total): each grant, key, or NF-e is read on its own. Q-D (provisional, Maestro).
+**Sensitive items are alone in their confirmation** (one `write_s` item per batch, settlements and employee payments excepted, which batch up to 100 with a total): each grant, key, or NF-e is read on its own. Q-D (provisional, Maestro). The `staff` writes (employees, punches, sheets) are `write`, not `write_s`: AC-19 adds a notebook's punches in one batch, which one-item confirmations would break; F7 still gives them an enricher (employee name, date and time, reason) for readable previews.
 
 ## Decision 6: NF-e issuing (AC-36)
 
