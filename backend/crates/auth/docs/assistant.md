@@ -55,7 +55,7 @@ Opaque, `sca_` (access, 1 hour) or `scr_` (refresh, 30 days) plus 32 random byte
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| start_authorization | anyone | see Flow and Clients; parameter errors go back to the client as `unsupported_response_type`, `invalid_request`, `invalid_scope`, or `invalid_target` |
+| start_authorization | anyone | see Flow and Clients; parameter errors go back to the client as `unsupported_response_type`, `invalid_request`, `invalid_scope`, or `invalid_target`; a retired `partners_titles` named in the request is dropped and the remaining offered scopes (`read`, `full`) are offered, and a request left with no offered scope (for example `partners_titles` alone) is refused with `invalid_scope`; connections already stored with `partners_titles` keep working with the same permissions |
 | get_authorization | a user | the pending request and the user's companies with `owner` and `assistant_enabled` (port `AssistantCompanyDirectory`) |
 | decide (consent, deny) | a user | consent: a member of the company (403 otherwise), the assistant enabled there (409 `assistant_disabled`), a scope the request asked |
 | token | anyone | `authorization_code` checks the company is still enabled for the member; `refresh_token` checks the same and otherwise revokes the connection (reason `member_or_company`); errors are OAuth's `invalid_request` and `invalid_grant` |
