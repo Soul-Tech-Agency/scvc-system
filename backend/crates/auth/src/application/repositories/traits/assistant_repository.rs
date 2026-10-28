@@ -5,13 +5,46 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::assistant_authorization::AssistantAuthorization;
-use crate::enterprise::entities::assistant_connection::{AssistantConnection, AssistantToken};
+use crate::enterprise::entities::assistant_connection::{
+    AssistantConnection, AssistantToken, CompanyRemoval, CompanyRemovalReason,
+};
 use crate::enterprise::value_objects::secret::SecretHash;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionOwner {
     Company(Uuid),
     User(Uuid),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionsEnd {
+    CompanyLeft(Uuid, CompanyRemovalReason),
+    UserRemoved(Uuid),
+}
+
+impl ConnectionsEnd {
+    pub fn owner(&self) -> ConnectionOwner {
+        match self {
+            Self::CompanyLeft(id, _) => ConnectionOwner::Company(*id),
+            Self::UserRemoved(id) => ConnectionOwner::User(*id),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanyConnection {
+    pub connection: AssistantConnection,
+    pub other_companies: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowRemoval {
+    pub connection_id: Uuid,
+    pub row_id: Uuid,
+    pub only_company: Option<Uuid>,
+    pub reason: CompanyRemovalReason,
+    pub removed_by: Option<Uuid>,
+    pub removed_at: DateTime<Utc>,
 }
 
 #[async_trait]
@@ -35,7 +68,7 @@ pub trait AssistantRepository: Send + Sync {
     async fn decide_authorization(
         &self,
         authorization: &AssistantAuthorization,
-        action: &ActionPerformed,
+        actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError>;
 
     async fn redeem_code(
@@ -43,7 +76,8 @@ pub trait AssistantRepository: Send + Sync {
         authorization: &AssistantAuthorization,
         connection: &AssistantConnection,
         tokens: &[AssistantToken],
-        action: &ActionPerformed,
+        replaced: &[Uuid],
+        actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError>;
 
     async fn find_token(
@@ -55,28 +89,46 @@ pub trait AssistantRepository: Send + Sync {
         &self,
         spent: &AssistantToken,
         tokens: &[AssistantToken],
-        action: &ActionPerformed,
+        actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError>;
 
     async fn find_connection(
         &self,
-        company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<AssistantConnection>, RepositoryError>;
 
-    async fn list_connections(
+    async fn find_replaceable(
         &self,
-        company_id: Uuid,
-        user_id: Option<Uuid>,
+        user_id: Uuid,
+        client_id: &str,
+        redirect_uri: &str,
+        resource: &str,
+    ) -> Result<Vec<AssistantConnection>, RepositoryError>;
+
+    async fn list_own_connections(
+        &self,
+        user_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<AssistantConnection>, RepositoryError>;
 
+    async fn list_company_connections(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<CompanyConnection>, RepositoryError>;
+
     async fn revoke_connection(
         &self,
-        id: Uuid,
-        revoked_at: DateTime<Utc>,
-        action: &ActionPerformed,
+        connection: &AssistantConnection,
+        actions: &[ActionPerformed],
     ) -> Result<bool, RepositoryError>;
+
+    async fn remove_company(
+        &self,
+        removal: &RowRemoval,
+        remove_action: &ActionPerformed,
+        revoke_action: &ActionPerformed,
+    ) -> Result<CompanyRemoval, RepositoryError>;
 
     async fn active_connection_ids(
         &self,
@@ -85,7 +137,7 @@ pub trait AssistantRepository: Send + Sync {
 
     async fn revoke_connections(
         &self,
-        owner: ConnectionOwner,
+        end: ConnectionsEnd,
         revoked_at: DateTime<Utc>,
         action: &ActionPerformed,
         inbox: &InboxEntry,

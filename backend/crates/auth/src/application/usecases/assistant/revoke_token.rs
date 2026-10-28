@@ -5,6 +5,7 @@ use shared_kernel::{Caller, UseCaseError};
 
 use super::revoke;
 use crate::application::repositories::traits::assistant_repository::AssistantRepository;
+use crate::enterprise::entities::assistant_connection::RevokeReason;
 use crate::enterprise::value_objects::secret::SecretHash;
 
 pub struct RevokeTokenRequest {
@@ -49,8 +50,9 @@ impl RevokeTokenUseCase {
         revoke(
             self.assistant_repository.as_ref(),
             caller,
+            "auth.assistant_connection.revoke",
             &connection,
-            "client_revoked",
+            RevokeReason::OauthRevoke,
             Utc::now(),
         )
         .await?;
@@ -100,7 +102,7 @@ mod tests {
             );
             assert_eq!(
                 repository.actions()[0].company_id,
-                Some(connection.company_id)
+                Some(connection.companies[0].company_id)
             );
         }
     }

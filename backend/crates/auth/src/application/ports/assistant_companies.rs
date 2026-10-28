@@ -10,7 +10,18 @@ pub struct AssistantCompany {
     pub assistant_enabled: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantCompanyName {
+    pub company_id: Uuid,
+    pub name: String,
+}
+
 #[async_trait]
 pub trait AssistantCompanyDirectory: Send + Sync {
     async fn companies_of(&self, user_id: Uuid) -> Result<Vec<AssistantCompany>, UseCaseError>;
+
+    async fn company_names(
+        &self,
+        company_ids: &[Uuid],
+    ) -> Result<Vec<AssistantCompanyName>, UseCaseError>;
 }
