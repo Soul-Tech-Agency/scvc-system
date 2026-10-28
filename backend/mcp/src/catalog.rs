@@ -3,47 +3,12 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::operations::{Class, Delete, Entry, Operations};
+
 pub const OPENAPI: &str = include_str!("../../openapi.json");
-
-const DENIED_PREFIXES: &[&str] = &[
-    "staff_",
-    "finance_employee_payment_",
-    "auth_",
-    "audit_",
-    "data_export_",
-    "party_partner_payment_account_",
-    "party_member_",
-    "tasks_attachment_",
-    "fiscal_invoice_download",
-    "app_",
-];
-
-const DENIED_OPERATIONS: &[&str] = &[
-    "party_company_list",
-    "party_user_get",
-    "fiscal_profile_get",
-    "procurement_purchase_request_person_names",
-];
-
-const DENIED_PATH_PREFIXES: &[&str] = &[
-    "/employees",
-    "/time-punches",
-    "/time-sheets",
-    "/employee-payments",
-];
 
 // shortcut: copied from each module's COMPANY_KINDS (drying, weighing serve only grain merchants); update when a module's kinds change.
 const GRAIN_MERCHANT_ONLY: &[&str] = &["drying", "weighing"];
-
-pub fn is_denied(operation_id: &str, path: &str) -> bool {
-    DENIED_PREFIXES
-        .iter()
-        .any(|prefix| operation_id.starts_with(prefix))
-        || DENIED_OPERATIONS.contains(&operation_id)
-        || DENIED_PATH_PREFIXES
-            .iter()
-            .any(|prefix| path.starts_with(prefix))
-}
 
 #[derive(Debug, Clone)]
 pub struct Param {
@@ -62,6 +27,11 @@ pub struct Operation {
     pub summary: String,
     pub permission: Option<String>,
     pub params: Vec<Param>,
+    pub method: String,
+    pub class: Class,
+    pub delete: Delete,
+    pub label: String,
+    pub body: Option<Value>,
 }
 
 impl Operation {
@@ -90,6 +60,21 @@ impl Operation {
             "path": self.path,
             "parameters": params,
         })
+    }
+
+    pub fn is_write(&self) -> bool {
+        self.class.is_write()
+    }
+
+    pub fn describe_full(&self) -> Value {
+        let mut described = self.describe();
+        described["label"] = json!(self.label);
+        described["method"] = json!(self.method.to_uppercase());
+        described["kind"] = json!(if self.is_write() { "write" } else { "read" });
+        if let Some(body) = &self.body {
+            described["body"] = body.clone();
+        }
+        described
     }
 
     pub fn build_request(
@@ -184,59 +169,152 @@ fn scalar(schema: &Value, value: &Value) -> Option<String> {
 #[derive(Debug)]
 pub struct Catalog {
     operations: BTreeMap<String, Operation>,
+    classes: Operations,
 }
 
+const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
+
 impl Catalog {
-    pub fn embedded() -> Result<Self, serde_json::Error> {
-        Ok(Self::from_openapi(&serde_json::from_str(OPENAPI)?))
+    pub fn embedded() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Self::from_openapi(
+            &serde_json::from_str(OPENAPI)?,
+            Operations::embedded()?,
+        ))
     }
 
-    pub fn from_openapi(doc: &Value) -> Self {
+    pub fn from_openapi(doc: &Value, classes: Operations) -> Self {
         let mut operations = BTreeMap::new();
         for (path, item) in doc["paths"].as_object().into_iter().flatten() {
-            let operation = &item["get"];
-            let Some(id) = operation["operationId"].as_str() else {
-                continue;
-            };
-            let ok = &operation["responses"]["200"];
-            let returns_json = ok["content"]
-                .as_object()
-                .is_some_and(|content| content.contains_key("application/json"));
-            if !returns_json || is_denied(id, path) {
-                continue;
-            }
-            let params = operation["parameters"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|param| {
-                    let location = match param["in"].as_str()? {
-                        "path" => "path",
-                        "query" => "query",
-                        _ => return None,
-                    };
-                    Some(Param {
-                        name: param["name"].as_str()?.to_owned(),
-                        location,
-                        required: param["required"].as_bool().unwrap_or(false),
-                        schema: resolve(doc, &param["schema"]),
-                        description: param["description"].as_str().map(str::to_owned),
+            for method in METHODS {
+                let operation = &item[method];
+                let Some(id) = operation["operationId"].as_str() else {
+                    continue;
+                };
+                let Some(Entry {
+                    class,
+                    delete,
+                    label,
+                }) = classes.get(id).cloned()
+                else {
+                    continue;
+                };
+                let ok = &operation["responses"]["200"];
+                let returns_json = ok["content"]
+                    .as_object()
+                    .is_some_and(|content| content.contains_key("application/json"));
+                let wanted = if method == "get" {
+                    class.is_read() && returns_json
+                } else {
+                    class.is_write()
+                };
+                if !wanted {
+                    continue;
+                }
+                let params = operation["parameters"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|param| {
+                        let location = match param["in"].as_str()? {
+                            "path" => "path",
+                            "query" => "query",
+                            _ => return None,
+                        };
+                        Some(Param {
+                            name: param["name"].as_str()?.to_owned(),
+                            location,
+                            required: param["required"].as_bool().unwrap_or(false),
+                            schema: resolve(doc, &param["schema"]),
+                            description: param["description"].as_str().map(str::to_owned),
+                        })
                     })
-                })
-                .collect();
-            operations.insert(
-                id.to_owned(),
-                Operation {
-                    id: id.to_owned(),
-                    path: path.clone(),
-                    module: operation["tags"][0].as_str().unwrap_or_default().to_owned(),
-                    summary: ok["description"].as_str().unwrap_or_default().to_owned(),
-                    permission: permission(&operation["responses"]["403"]["description"]),
-                    params,
-                },
-            );
+                    .collect();
+                let body = operation["requestBody"]["content"]["application/json"]
+                    .get("schema")
+                    .map(|schema| inline(doc, schema, 0));
+                operations.insert(
+                    id.to_owned(),
+                    Operation {
+                        id: id.to_owned(),
+                        path: path.clone(),
+                        module: operation["tags"][0].as_str().unwrap_or_default().to_owned(),
+                        summary: ok["description"].as_str().unwrap_or_default().to_owned(),
+                        permission: permission(&operation["responses"]["403"]["description"]),
+                        params,
+                        method: method.to_owned(),
+                        class,
+                        delete,
+                        label,
+                        body,
+                    },
+                );
+            }
         }
-        Self { operations }
+        Self {
+            operations,
+            classes,
+        }
+    }
+
+    pub fn class_of(&self, operation_id: &str) -> Option<Class> {
+        self.classes.get(operation_id).map(|entry| entry.class)
+    }
+
+    pub fn reachable<'a>(&'a self, scope: &str) -> impl Iterator<Item = &'a Operation> + use<'a> {
+        let scope = scope.to_owned();
+        self.operations
+            .values()
+            .filter(move |operation| operation.class.reached_by(&scope))
+    }
+
+    pub fn write_route(&self, method: &str, path: &str, scope: &str) -> bool {
+        if path.contains('#') {
+            return false;
+        }
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let keys: Vec<String> = reqwest::Url::parse(&format!("http://localhost/?{query}"))
+            .map(|url| url.query_pairs().map(|(key, _)| key.into_owned()).collect())
+            .unwrap_or_default();
+        let segments: Vec<&str> = path.split('/').collect();
+        self.reachable(scope)
+            .filter(|operation| operation.is_write())
+            .filter(|operation| operation.method.eq_ignore_ascii_case(method))
+            .filter(|operation| {
+                operation.class != Class::WriteS || crate::enrichers::has(&operation.id)
+            })
+            .filter(|operation| {
+                keys.iter().all(|key| {
+                    operation
+                        .params
+                        .iter()
+                        .any(|param| param.location == "query" && &param.name == key)
+                })
+            })
+            .any(|operation| {
+                let template: Vec<&str> = operation.path.split('/').collect();
+                template.len() == segments.len()
+                    && template.iter().zip(&segments).all(|(part, segment)| {
+                        match part
+                            .strip_prefix('{')
+                            .and_then(|part| part.strip_suffix('}'))
+                        {
+                            Some(name) => operation
+                                .params
+                                .iter()
+                                .find(|param| param.location == "path" && param.name == name)
+                                .is_some_and(|param| {
+                                    scalar(&param.schema, &json!(segment))
+                                        .is_some_and(|value| is_safe_segment(&value))
+                                }),
+                            None => part == segment,
+                        }
+                    })
+            })
+    }
+
+    pub fn read_at(&self, path: &str, scope: &str) -> Option<&Operation> {
+        self.reachable(scope)
+            .find(|operation| operation.method == "get" && operation.path == path)
     }
 
     pub fn get(&self, operation_id: &str) -> Option<&Operation> {
@@ -245,6 +323,37 @@ impl Catalog {
 
     pub fn operations(&self) -> impl Iterator<Item = &Operation> {
         self.operations.values()
+    }
+}
+
+pub fn inline(doc: &Value, schema: &Value, depth: usize) -> Value {
+    if depth > 8 {
+        return json!({});
+    }
+    match schema {
+        Value::Object(fields) => {
+            if let Some(name) = fields
+                .get("$ref")
+                .and_then(Value::as_str)
+                .and_then(|r| r.strip_prefix("#/components/schemas/"))
+            {
+                return inline(doc, &doc["components"]["schemas"][name], depth + 1);
+            }
+            Value::Object(
+                fields
+                    .iter()
+                    .filter(|(key, _)| key.as_str() != "example")
+                    .map(|(key, value)| (key.clone(), inline(doc, value, depth + 1)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| inline(doc, item, depth + 1))
+                .collect(),
+        ),
+        other => other.clone(),
     }
 }
 
@@ -284,105 +393,109 @@ mod tests {
         Catalog::embedded().unwrap()
     }
 
-    fn openapi_gets() -> Vec<(String, String)> {
-        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
-        doc["paths"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .filter_map(|(path, item)| {
-                Some((
-                    path.clone(),
-                    item["get"]["operationId"].as_str()?.to_owned(),
-                ))
-            })
+    fn ids<'a>(catalog: &'a Catalog, scope: &'a str) -> Vec<&'a str> {
+        catalog
+            .reachable(scope)
+            .map(|operation| operation.id.as_str())
             .collect()
     }
 
     #[test]
-    fn the_deny_list_matches_the_api_classification_of_every_read() {
-        let classified: BTreeMap<&str, &str> = include_str!("../../assistant-operations.txt")
-            .lines()
-            .filter(|line| !line.starts_with('#'))
-            .filter_map(|line| {
-                let mut columns = line.split_whitespace();
-                Some((columns.next()?, columns.next()?))
-            })
-            .collect();
+    fn the_catalog_equals_the_file_for_each_scope() {
         let catalog = catalog();
-        for (path, id) in openapi_gets() {
-            let closed = match classified.get(id.as_str()) {
-                Some(&"read") => false,
-                Some(_) => true,
-                None => panic!("{id} is not classified in assistant-operations.txt"),
-            };
-            if id == "party_user_get" {
-                assert!(is_denied(&id, &path), "whoami reads {id}, it is not a tool");
-                continue;
+        let classes = Operations::embedded().unwrap();
+        for scope in ["read", "partners_titles", "full"] {
+            let mut expected: Vec<&str> = classes
+                .iter()
+                .filter(|(_, entry)| entry.class.reached_by(scope))
+                .map(|(id, _)| id.as_str())
+                .collect();
+            let mut found = ids(&catalog, scope);
+            expected.sort_unstable();
+            found.sort_unstable();
+            assert_eq!(found, expected, "{scope}");
+        }
+    }
+
+    #[test]
+    fn purge_and_closed_operations_are_in_no_scope() {
+        let catalog = catalog();
+        let classes = Operations::embedded().unwrap();
+        for (id, entry) in classes.iter() {
+            if matches!(entry.class, Class::Purge | Class::Closed | Class::Internal) {
+                assert!(catalog.get(id).is_none(), "{id}");
             }
-            assert_eq!(is_denied(&id, &path), closed, "{id} {path}");
-            assert_eq!(catalog.get(&id).is_none(), closed, "{id} {path}");
         }
     }
 
     #[test]
-    fn no_staff_operation_is_reachable() {
+    fn staff_and_payments_are_beyond_the_read_scopes() {
         let catalog = catalog();
-        let staff: Vec<_> = openapi_gets()
-            .into_iter()
-            .filter(|(_, id)| id.starts_with("staff_"))
-            .collect();
-        assert!(staff.len() >= 5, "openapi.json should list staff reads");
-        for (_, id) in staff {
-            assert!(catalog.get(&id).is_none(), "{id} is reachable");
-        }
-    }
-
-    #[test]
-    fn no_employee_payment_is_reachable() {
-        let catalog = catalog();
-        let payments: Vec<_> = openapi_gets()
-            .into_iter()
-            .filter(|(path, _)| path.starts_with("/employee-payments"))
-            .collect();
-        assert!(!payments.is_empty());
-        for (_, id) in payments {
-            assert!(catalog.get(&id).is_none(), "{id} is reachable");
-        }
-    }
-
-    #[test]
-    fn no_reachable_path_holds_employees() {
-        for operation in catalog().operations() {
-            assert!(
-                !DENIED_PATH_PREFIXES
+        for scope in ["read", "partners_titles"] {
+            for id in ids(&catalog, scope) {
+                assert!(
+                    !id.starts_with("staff_") && !id.starts_with("finance_employee_payment_"),
+                    "{id} is reachable by {scope}"
+                );
+            }
+            for operation in catalog.reachable(scope) {
+                assert!(
+                    ![
+                        "/employees",
+                        "/time-punches",
+                        "/time-sheets",
+                        "/employee-payments"
+                    ]
                     .iter()
                     .any(|prefix| operation.path.starts_with(prefix)),
-                "{} is reachable",
-                operation.id
-            );
-            assert!(!operation.module.is_empty() && operation.module != "staff");
+                    "{} is reachable by {scope}",
+                    operation.id
+                );
+            }
         }
     }
 
     #[test]
-    fn files_secrets_sessions_audit_and_payment_accounts_are_out() {
+    fn secrets_sessions_audit_and_payment_accounts_are_beyond_the_read_scopes() {
         let catalog = catalog();
+        for scope in ["read", "partners_titles"] {
+            let reachable = ids(&catalog, scope);
+            for id in [
+                "auth_session_list",
+                "auth_integration_key_list",
+                "audit_request_record_list",
+                "party_partner_payment_account_list",
+                "party_member_list",
+                "fiscal_profile_get",
+            ] {
+                assert!(!reachable.contains(&id), "{id} is reachable by {scope}");
+            }
+        }
         for id in [
-            "auth_session_list",
-            "auth_integration_key_list",
-            "audit_request_record_list",
-            "audit_change_record_get",
-            "data_export_company_export_download",
-            "party_partner_payment_account_list",
-            "party_member_list",
             "fiscal_invoice_download_pdf",
-            "fiscal_invoice_download",
             "tasks_attachment_file",
-            "fiscal_profile_get",
             "party_company_list",
         ] {
             assert!(catalog.get(id).is_none(), "{id} is reachable");
+        }
+    }
+
+    #[test]
+    fn a_write_route_accepts_only_the_declared_query() {
+        let catalog = catalog();
+        let id = Uuid::now_v7();
+        let route = format!("/purchase-requests/{id}/quotes/{}", Uuid::now_v7());
+        assert!(catalog.write_route("DELETE", &format!("{route}?version=3"), "full"));
+        assert!(catalog.write_route("DELETE", &route, "full"));
+        assert!(!catalog.write_route("DELETE", &format!("{route}?other=3"), "full"));
+        assert!(!catalog.write_route("DELETE", &format!("{route}?version=3"), "read"));
+    }
+
+    #[test]
+    fn every_write_has_a_known_method_and_a_label() {
+        for operation in catalog().operations().filter(|o| o.is_write()) {
+            assert_ne!(operation.method, "get", "{}", operation.id);
+            assert!(!operation.label.is_empty(), "{}", operation.id);
         }
     }
 

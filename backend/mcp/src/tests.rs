@@ -11,11 +11,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
 
+mod generic;
 mod writes;
 
 const SECRET: &str = "introspection-secret";
 const TOKEN: &str = "sca_valid";
 const WRITER: &str = "sca_writer";
+const FULL: &str = "sca_full";
 const USER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000001";
 const COMPANY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000002";
 const CONNECTION: &str = "0190a8a8-7b1c-7c3e-8f00-000000000003";
@@ -30,7 +32,9 @@ async fn listen(router: Router) -> SocketAddr {
 
 fn authorized(headers: &HeaderMap) -> bool {
     let bearer = headers.get("authorization").and_then(|v| v.to_str().ok());
-    (bearer == Some(&format!("Bearer {TOKEN}")) || bearer == Some(&format!("Bearer {WRITER}")))
+    [TOKEN, WRITER, FULL]
+        .iter()
+        .any(|token| bearer == Some(&format!("Bearer {token}")))
         && headers.get("x-mcp-secret").and_then(|v| v.to_str().ok()) == Some(SECRET)
 }
 
@@ -62,9 +66,13 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                         return StatusCode::UNAUTHORIZED.into_response();
                     }
                     let token = form.iter().find(|(k, _)| k == "token").map(|(_, v)| v.as_str());
-                    let scope = if token == Some(WRITER) { "partners_titles" } else { "read" };
+                    let scope = match token {
+                        Some(WRITER) => "partners_titles",
+                        Some(FULL) => "full",
+                        _ => "read",
+                    };
                     let aud = match token {
-                        Some(TOKEN) | Some(WRITER) => resource,
+                        Some(TOKEN) | Some(WRITER) | Some(FULL) => resource,
                         Some("sca_other") => "https://other.example.com/mcp".to_owned(),
                         _ => return Json(json!({ "active": false })).into_response(),
                     };
@@ -86,9 +94,19 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                 if !authorized(&headers) {
                     return StatusCode::UNAUTHORIZED.into_response();
                 }
+                let role = if headers
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    == Some(&format!("Bearer {FULL}"))
+                {
+                    "owner"
+                } else {
+                    "restricted"
+                };
                 Json(json!({ "data": {
                     "name": "Fazenda Boa", "kind": "farm", "document": "11222333000181",
-                    "membership": { "role": "restricted", "permissions": ["partner:read"] },
+                    "membership": { "role": role, "permissions": ["partner:read"] },
+                    "purge": { "status": "scheduled", "purge_at": "2026-10-29T12:00:00Z", "requested_by_name": "Ana Souza" },
                 }}))
                 .into_response()
             }),
@@ -274,7 +292,7 @@ async fn an_inactive_token_or_another_audience_gets_401_invalid_token() {
 }
 
 #[tokio::test]
-async fn lists_the_three_read_only_tools() {
+async fn lists_the_read_only_tools() {
     let server = server().await;
     let body: Value = server
         .rpc(Some(TOKEN), "tools/list", json!({}))
@@ -287,7 +305,16 @@ async fn lists_the_three_read_only_tools() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["whoami", "list_read_operations", "read"]);
+    assert_eq!(
+        names,
+        [
+            "whoami",
+            "list_read_operations",
+            "read",
+            "list_operations",
+            "describe_operation"
+        ]
+    );
     assert!(
         tools
             .iter()
@@ -498,7 +525,10 @@ fn openapi() -> Value {
 fn every_offered_read_is_a_json_get_of_the_openapi_and_nothing_else() {
     let doc = openapi();
     let catalog = crate::catalog::Catalog::embedded().unwrap();
-    for operation in catalog.operations() {
+    for operation in catalog
+        .operations()
+        .filter(|operation| !operation.is_write())
+    {
         let item = &doc["paths"][&operation.path];
         assert_eq!(item["get"]["operationId"], operation.id.as_str());
         assert!(
@@ -531,8 +561,16 @@ fn every_get_without_a_json_answer_and_every_staff_or_secret_module_is_out() {
             || path.contains("download")
             || path.contains("payment-account")
             || path.contains("/members");
-        if !json || secret {
+        if !json {
             assert!(catalog.get(id).is_none(), "{id} {path} is reachable");
+        }
+        if !json || secret {
+            for scope in ["read", "partners_titles"] {
+                assert!(
+                    !catalog.reachable(scope).any(|operation| operation.id == id),
+                    "{id} {path} is reachable by {scope}"
+                );
+            }
             checked += 1;
         }
     }
