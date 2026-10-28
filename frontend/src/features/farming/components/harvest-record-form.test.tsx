@@ -73,7 +73,7 @@ describe("HarvestRecordCreatePage", () => {
     await waitFor(() => expect(screen.getByText(/^Talhão A · Soja 2025\/26 · /)).toBeInTheDocument());
     await userEvent.type(screen.getByRole("textbox", { name: "Código do ticket (opcional)" }), "48213");
     await typeWeights("18000", "17460");
-    expect(await screen.findByText(/Descontos: 540\skg · Peso final: 291,00\ssc/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Descontos: 540\skg · Peso final: 291,00\ssc/)).length).toBeGreaterThan(0);
 
     await userEvent.click(screen.getByRole("button", { name: "Registrar colheita" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -86,6 +86,19 @@ describe("HarvestRecordCreatePage", () => {
     });
     expect(success).toHaveBeenCalledWith("Colheita registrada.");
     expect(router.push).toHaveBeenCalledWith(`/lavoura/plantios/${PLANTING_ID}`);
+  });
+
+  it("announces the discount line through one polite region, not the visible text", async () => {
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "A carga" });
+    await typeWeights("18000", "17460");
+
+    const find = () => screen.getAllByText(/Descontos: 540\skg · Peso final: 291,00\ssc/);
+    await waitFor(() => expect(find().filter((element) => element.getAttribute("aria-live") === "polite")).toHaveLength(1));
+    const matches = find();
+    expect(matches).toHaveLength(2);
+    expect(matches.find((element) => element.getAttribute("aria-live") === "polite")).toHaveAttribute("role", "status");
+    expect(matches.filter((element) => element.hasAttribute("aria-live"))).toHaveLength(1);
   });
 
   it("converts sacas to grams exactly and keeps the unit for the next load", async () => {

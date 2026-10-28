@@ -41,6 +41,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { harvestKeys, harvestListQueryOptions, type Harvest } from "@/lib/records/harvests";
 import { plantingKeys, plantingName, plantingQueryOptions, type Planting } from "@/lib/records/plantings";
 import { formatQuantity } from "@/lib/units";
+import { useThrottledValue } from "@/lib/use-throttled-value";
 
 import {
   harvestRecordQueryOptions,
@@ -143,6 +144,8 @@ function recordDefaults(record: HarvestRecord): HarvestRecordFormInput {
   };
 }
 
+const ANNOUNCE_INTERVAL_MS = 1_000;
+
 const WEIGHT_UNIT_CHOICES: readonly WeightUnit[] = ["kg", "sc"];
 
 function WeightFields({ form }: { form: ReturnType<typeof useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>> }) {
@@ -152,6 +155,11 @@ function WeightFields({ form }: { form: ReturnType<typeof useForm<HarvestRecordF
   });
   const discount = discountText(netWeight, finalWeight);
   const final = typeof finalWeight === "number" ? finalWeight : null;
+  const line =
+    discount !== null && final !== null
+      ? `Descontos: ${formatQuantity(discount, "kg")} · Peso final: ${formatQuantity(final, "sc")}`
+      : "";
+  const announced = useThrottledValue(line, ANNOUNCE_INTERVAL_MS);
   return (
     <>
       <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
@@ -196,10 +204,9 @@ function WeightFields({ form }: { form: ReturnType<typeof useForm<HarvestRecordF
           )}
         />
       </div>
-      <p role="status" aria-live="polite" className="min-h-5 text-sm tabular-nums">
-        {discount !== null && final !== null
-          ? `Descontos: ${formatQuantity(discount, "kg")} · Peso final: ${formatQuantity(final, "sc")}`
-          : ""}
+      <p className="min-h-5 text-sm tabular-nums">{line}</p>
+      <p role="status" aria-live="polite" className="sr-only">
+        {announced}
       </p>
     </>
   );

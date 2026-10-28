@@ -57,6 +57,14 @@ describe("HarvestComparisonPage", () => {
     expect(screen.getByText(/O custo é o que o talhão gastou na safra/)).toBeInTheDocument();
   });
 
+  it("falls back to the safra in progress when ?safra is unknown, without asking for the unknown one", async () => {
+    const report = serveComparison(() => aComparison());
+    renderPage(<HarvestComparisonPage />, { searchParams: "?safra=01960000-0000-7000-8000-00000000dead" });
+
+    await screen.findByRole("table", { name: /Talhões da safra/ });
+    expect(report.queries.map((query) => query.get("harvest_id"))).toEqual([HARVEST_ID]);
+  });
+
   it("switches the area unit without asking again, and keeps it in the URL", async () => {
     const report = serveComparison(() => aComparison());
     renderPage(<HarvestComparisonPage />);

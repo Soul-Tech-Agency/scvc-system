@@ -294,11 +294,14 @@ function HarvestRecordsList() {
       <SearchInput
         value={filters.busca ?? ""}
         searchOn="enter"
+        describedBy="busca-ajuda"
         label={HARVEST_RECORDS_TEXTS.searchLabel}
         placeholder={HARVEST_RECORDS_TEXTS.searchPlaceholder}
         onSearch={(busca) => setFilters({ busca: busca === "" ? null : busca })}
       />
-      <p className="text-sm text-muted-foreground">{HARVEST_RECORDS_TEXTS.searchHelp}</p>
+      <p id="busca-ajuda" className="text-sm text-muted-foreground">
+        {HARVEST_RECORDS_TEXTS.searchHelp}
+      </p>
     </div>
   );
 

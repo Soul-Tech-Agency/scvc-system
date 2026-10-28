@@ -63,6 +63,7 @@ describe("HarvestRecordsPage", () => {
 
     expect(screen.getByText("Digite o código inteiro e tecle Enter.")).toBeInTheDocument();
     const search = screen.getByRole("textbox", { name: "Buscar colheitas" });
+    expect(search).toHaveAccessibleDescription("Digite o código inteiro e tecle Enter.");
     await userEvent.type(search, "48213");
     expect(lastQuery(records).get("ticket_code")).toBeNull();
     await userEvent.type(search, "{Enter}");

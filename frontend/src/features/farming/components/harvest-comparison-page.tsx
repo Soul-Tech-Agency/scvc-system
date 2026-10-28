@@ -365,7 +365,12 @@ function ComparisonList() {
     ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE }),
     enabled: canReadHarvests,
   });
-  const harvestId = safra ?? (harvests.isSuccess ? (pickHarvestInProgress(harvests.data.data, today)?.id ?? null) : null);
+  const defaultId = harvests.isSuccess ? (pickHarvestInProgress(harvests.data.data, today)?.id ?? null) : null;
+  const listed = harvests.isSuccess && safra !== null && harvests.data.data.some((each) => each.id === safra);
+  let harvestId: string | null;
+  if (!canReadHarvests || harvests.isError) harvestId = safra;
+  else if (!harvests.isSuccess) harvestId = null;
+  else harvestId = listed ? safra : defaultId;
   const comparison = useHarvestComparison(harvestId);
   const actionsFor = useRowActions(setEditing);
   const unit = UNIT_INFO[unidade ?? "alq-paulista"];
