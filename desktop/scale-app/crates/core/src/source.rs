@@ -58,6 +58,9 @@ pub enum TicketProblem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ReadNote {
+    ProductIgnored {
+        product_id: String,
+    },
     DiscountNotSent {
         discount_id: String,
     },

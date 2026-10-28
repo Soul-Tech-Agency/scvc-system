@@ -27,7 +27,7 @@ The core knows tickets, never tables. An adapter owns its SQL, the brand's rules
 - `read_since(cursor, open, limit)`: tickets after the cursor in the brand's order, at most `limit`, plus a fresh read of **every** id in `open` that still exists, beyond `limit` (tickets the core saw at their first weighing); an open id not returned is taken as deleted at the scale (shown under "Excluídos ou cancelados", AC-36b); `next_cursor` passes everything returned, open ones included (the core keeps them in its open set).
 - `read_one(external_id)`: the ticket as it is now, for "Reenviar"; `None` when it no longer exists.
 - `count_window(since)` (optional, default `None`): how many finished tickets `read_window(since, …)` would return, for the backlog's progress.
-- `SourceRead`: `Finished { ticket, notes }` ready to send (`notes`: discounts not sent, rounded kg); `Open` waits silently; `Skipped` (`ExcludedProduct`, `Cancelled`) never sent, counted; `Invalid { problem }` not sent, shown as an error, read again on change.
+- `SourceRead`: `Finished { ticket, notes }` ready to send (`notes`: `ProductIgnored` for a product-2 row dropped (AC-13a), discounts not sent, rounded kg); `Open` waits silently; `Skipped` (`ExcludedProduct`, `Cancelled`) never sent, counted; `Invalid { problem }` not sent, shown as an error, read again on change.
 - `SourceError`: `Unavailable` (cannot connect), `LockTimeout` (cycle skipped, nothing sent), `Query`, `Config`. Messages never carry the connection string or a password.
 - The core also drops any `Finished` ticket whose second weighing is before the start date and validates the brand-free rules (second weighing not before the first, discounts only inbound, at most 3 decimal places, total not above net).
 

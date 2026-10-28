@@ -647,3 +647,33 @@ async fn a_sent_ticket_cancelled_at_the_scale_stays_in_the_system_and_is_listed(
             .starts_with("Este ticket foi excluído ou cancelado na balança e continua no sistema.")
     );
 }
+
+#[tokio::test]
+async fn an_ignored_product_row_is_sent_and_noted_once() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(
+        1,
+        SourceRead::Finished {
+            ticket: ticket(1, brt(2026, 10, 20, 8, 0)),
+            notes: vec![scale_core::ReadNote::ProductIgnored {
+                product_id: "2".into(),
+            }],
+        },
+    );
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    e.edit_scan(now()).await.unwrap();
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 1);
+    assert_eq!(api.received()[0]["product"]["external_id"], "3");
+    let notes: Vec<_> = e
+        .store()
+        .recent_activity(50)
+        .unwrap()
+        .into_iter()
+        .filter(|a| a.kind == "ignored")
+        .collect();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].message, "Ticket C1: linha do produto 2 ignorada.");
+}

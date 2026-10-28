@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::answer::{self, Outcome, PauseCause};
 use crate::api::TicketApi;
 use crate::body;
-use crate::source::{ScaleSource, SkipReason, SourceError, SourceRead};
+use crate::source::{ReadNote, ScaleSource, SkipReason, SourceError, SourceRead};
 use crate::start::{ReadPosition, StartPoint};
 use crate::store::{Activity, Counts, ItemState, LastSent, Offer, OfferResult, Store, StoreError};
 use crate::texts;
@@ -385,9 +385,13 @@ impl Engine {
                 if let OfferResult::Enqueued { event_id, version } = &result {
                     tracing::info!(external_id = %ticket.external_id, event_id = %event_id, version, "ticket queued");
                     for n in &notes {
+                        let kind = match n {
+                            ReadNote::ProductIgnored { .. } => "ignored",
+                            _ => "note",
+                        };
                         self.activity(
                             now,
-                            "note",
+                            kind,
                             Some(&ticket.external_id),
                             Some(&ticket.scale_code),
                             texts::note(n, &ticket.scale_code),
