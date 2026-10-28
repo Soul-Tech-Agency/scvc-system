@@ -8,14 +8,20 @@ import { server } from "@/test/msw/server";
 import {
   APPLICATION_ID,
   PLANTING_ID,
+  aComparison,
+  aHarvestRecord,
   anApplication,
   disperseBalance,
+  harvestedCosts,
   renderPage,
   serveApplication,
   serveApplications,
   serveBalances,
+  serveComparison,
   serveFarmFilters,
+  serveHarvestRecords,
   serveHarvests,
+  servePartners,
   servePlantings,
   serveProducts,
   somePlantingCosts,
@@ -24,6 +30,9 @@ import {
 import { ApplicationFormPage } from "./application-form";
 import { ApplicationPage } from "./application-page";
 import { ApplicationsPage } from "./applications-page";
+import { HarvestComparisonPage } from "./harvest-comparison-page";
+import { HarvestRecordCreatePage, HarvestRecordPage } from "./harvest-record-form";
+import { HarvestRecordsPage } from "./harvest-records-page";
 import { PlantingPage } from "./planting-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -37,6 +46,8 @@ beforeEach(() => {
   serveFarmFilters();
   serveProducts();
   serveBalances([disperseBalance]);
+  servePartners();
+  serveHarvestRecords();
 });
 
 describe("farming screens accessibility", () => {
@@ -68,6 +79,45 @@ describe("farming screens accessibility", () => {
     server.use(http.get("/plantings/{id}/costs", ({ response }) => response(200).json({ data: somePlantingCosts() })));
     renderPage(<PlantingPage id={PLANTING_ID} />);
     await screen.findByRole("heading", { name: "Despesas (1)" });
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("a harvested plantio has no serious violations", async () => {
+    server.use(http.get("/plantings/{id}/costs", ({ response }) => response(200).json({ data: harvestedCosts() })));
+    serveHarvestRecords(() => [aHarvestRecord()]);
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+    await screen.findByRole("table", { name: "Colheitas deste talhão" });
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("the list of colheitas has no serious violations", async () => {
+    serveHarvestRecords(() => [aHarvestRecord()]);
+    renderPage(<HarvestRecordsPage />);
+    await screen.findByRole("table", { name: "Lista de colheitas" });
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("the colheita form has no serious violations on either step", async () => {
+    const view = renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "A carga" });
+    expect(await seriousAxeViolations()).toEqual([]);
+    view.unmount();
+    renderPage(<HarvestRecordCreatePage />);
+    await screen.findByRole("heading", { name: "De onde e para onde" });
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("the colheita edit page has no serious violations", async () => {
+    server.use(http.get("/harvest-records/{id}", ({ response }) => response(200).json({ data: aHarvestRecord() })));
+    renderPage(<HarvestRecordPage id={aHarvestRecord().id} />);
+    await screen.findByText(/O talhão e a safra não podem ser trocados/);
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("the comparison has no serious violations", async () => {
+    serveComparison(() => aComparison());
+    renderPage(<HarvestComparisonPage />);
+    await screen.findByRole("table", { name: /Talhões da safra/ });
     expect(await seriousAxeViolations()).toEqual([]);
   });
 });

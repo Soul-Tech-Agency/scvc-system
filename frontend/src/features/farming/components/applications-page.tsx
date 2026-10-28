@@ -75,7 +75,7 @@ export const APPLICATIONS_TEXTS = {
   allHarvests: "Todas as safras",
 };
 
-const ALL_HARVESTS = "todas";
+export const ALL_HARVESTS = "todas";
 
 const STATUS_OPTIONS = APPLICATION_STATUSES.map((value) => ({ value, label: APPLICATION_STATUS_LABELS[value] }));
 
@@ -98,7 +98,7 @@ type FilterValues = {
   situacao: ApplicationListStatus | null;
 };
 
-function PropertyFilter({ value, onChange }: { value: string | null; onChange: (value: string | null) => void }) {
+export function PropertyFilter({ value, onChange }: { value: string | null; onChange: (value: string | null) => void }) {
   const canRead = useCan("field:read");
   const properties = usePropertyOptions(canRead);
   const options = (properties.data?.data ?? []).map((property) => ({ value: property.id, label: property.name }));
@@ -115,7 +115,7 @@ function PropertyFilter({ value, onChange }: { value: string | null; onChange: (
   );
 }
 
-function useDefaultHarvest(today: string) {
+export function useDefaultHarvest(today: string) {
   const canRead = useCan("harvest:read");
   const harvests = useQuery({ ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE }), enabled: canRead });
   if (!canRead) return { ready: true, id: null };

@@ -146,6 +146,25 @@ const costs: PlantingCostsData = {
   sacks_per_alqueire_mineiro: null,
 };
 
+const harvestRecord = {
+  id: "01960000-0000-7000-8000-000000000f01",
+  planting_id: planting.id,
+  field_id: planting.field_id,
+  field_name: "Talhão A",
+  property_name: "Paraúna",
+  harvest_id: planting.harvest_id,
+  harvest_name: "Soja 2025/26",
+  harvested_on: "2026-04-02",
+  net_grams: 18_000_000,
+  final_grams: 17_460_000,
+  destination_id: null,
+  destination_name: null,
+  ticket_code: "48213",
+  notes: null,
+  created_at: "2026-04-02T21:42:00Z",
+  deleted_at: null,
+};
+
 const notFound = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
 const one = <T extends { id: string }>(rows: T[], id: string) => {
   const row = rows.find((item) => item.id === id);
@@ -170,6 +189,8 @@ export function farming(
         ? { status: 200, body: pageOf([], 1) }
         : { status: 200, body: pageOf(applications, 20) },
     "GET /field-applications/*": (_, [id]) => one(applications, id),
+    "GET /harvest-records": () => ({ status: 200, body: pageOf([harvestRecord], 20) }),
+    "GET /harvest-records/*": (_, [id]) => one([harvestRecord], id),
     "GET /harvests": () => ({ status: 200, body: pageOf([soy], 20) }),
     "GET /harvests/*": (_, [id]) => one([soy], id),
     "GET /products": () => ({ status: 200, body: pageOf([disperse], 20) }),

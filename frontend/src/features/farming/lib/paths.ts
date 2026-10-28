@@ -4,6 +4,9 @@ export const FARMING_PATHS = {
   fields: "/lavoura/talhoes",
   newField: "/lavoura/talhoes/novo",
   properties: "/lavoura/propriedades",
+  harvestRecords: "/lavoura/colheitas",
+  newHarvestRecord: "/lavoura/colheitas/nova",
+  comparison: "/lavoura/comparacao",
 };
 
 export const FIELD_PAGES_LABEL = "Páginas de talhões e propriedades";
@@ -45,7 +48,7 @@ export function plantingApplicationsPath(harvestId: string, fieldId: string): st
   return `${FARMING_PATHS.applications}?${new URLSearchParams({ safra: harvestId, talhao: fieldId })}`;
 }
 
-export function historyPath(entity: "application" | "planting" | "field" | "property", id: string): string {
+export function historyPath(entity: "application" | "planting" | "field" | "property" | "harvest_record", id: string): string {
   return `/auditoria/alteracoes?${new URLSearchParams({ entidade: entity, registro: id })}`;
 }
 
@@ -59,4 +62,20 @@ export function productMovementsPath(productId: string): string {
 
 export function payablePath(id: string): string {
   return `/financeiro/contas-a-pagar/${id}`;
+}
+
+export function harvestRecordPath(id: string): string {
+  return `${FARMING_PATHS.harvestRecords}/${id}`;
+}
+
+export function newHarvestRecordPath(plantingId: string): string {
+  return `${FARMING_PATHS.newHarvestRecord}?plantio=${encodeURIComponent(plantingId)}`;
+}
+
+export function plantingHarvestRecordsPath(harvestId: string, fieldId: string): string {
+  return `${FARMING_PATHS.harvestRecords}?${new URLSearchParams({ safra: harvestId, talhao: fieldId })}`;
+}
+
+export function harvestComparisonPath(harvestId: string): string {
+  return `${FARMING_PATHS.comparison}?${new URLSearchParams({ safra: harvestId })}`;
 }

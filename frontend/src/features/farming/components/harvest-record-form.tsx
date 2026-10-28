@@ -1,0 +1,726 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Info } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { parseAsString, useQueryState } from "nuqs";
+import { useMemo, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+
+import { DateInput } from "@/components/shared/date-input";
+import { DocumentTitle } from "@/components/shared/document-title";
+import { ErrorAlert } from "@/components/shared/error-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { FormField } from "@/components/shared/form-field";
+import { HARVESTS_NO_PERMISSION, HARVEST_PAGE_SIZE, HarvestSelect } from "@/components/shared/harvest-select";
+import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { NotFoundState } from "@/components/shared/not-found-state";
+import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
+import { PageHeader } from "@/components/shared/page-header";
+import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
+import {
+  PLANTINGS_NO_PERMISSION,
+  PLANTING_CLEARED_TEXT,
+  PlantingCombobox,
+  pickHarvestInProgress,
+} from "@/components/shared/planting-picker";
+import { QuantityInput } from "@/components/shared/quantity-input";
+import { StepForm, type StepDefinition, type StepSubmitContext } from "@/components/shared/step-form";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { useCan } from "@/lib/account/active-company-context";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
+import type { ApiErrorOptions } from "@/lib/form-errors";
+import { formatCalendarDate } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
+import { harvestKeys, harvestListQueryOptions, type Harvest } from "@/lib/records/harvests";
+import { plantingKeys, plantingName, plantingQueryOptions, type Planting } from "@/lib/records/plantings";
+import { formatQuantity } from "@/lib/units";
+
+import {
+  harvestRecordQueryOptions,
+  useRegisterHarvestRecord,
+  useUpdateHarvestRecord,
+  type HarvestRecord,
+  type UpdateHarvestRecordBody,
+} from "../api/harvest-records";
+import { FARMING_PATHS, plantingPath } from "../lib/paths";
+import {
+  discountText,
+  harvestRecordFormSchema,
+  type HarvestRecordFormInput,
+  type HarvestRecordFormValues,
+  type WeightUnit,
+} from "../schemas/harvest-record-schema";
+import {
+  HARVEST_RECORD_TEXTS,
+  RemoveHarvestRecordDialog,
+  harvestFieldName,
+  harvestSeasonName,
+} from "./harvest-record-parts";
+import { PlantingDialog } from "./planting-dialog";
+
+export const HARVEST_FORM_TEXTS = {
+  title: "Registrar colheita",
+  list: "Colheitas",
+  submit: "Registrar colheita",
+  pending: "Registrando…",
+  save: "Salvar",
+  saving: "Salvando…",
+  another: "Registrar e adicionar outra carga",
+  done: "Colheita registrada.",
+  saved: "Alterações salvas.",
+  anotherAnnouncement: "Colheita registrada. Formulário limpo para a próxima carga.",
+  stepPlace: "De onde e para onde",
+  stepLoad: "A carga",
+  ticket: "Código do ticket",
+  ticketHelp: "O número que está no ticket da cerealista.",
+  net: "Peso líquido",
+  netHelp: "Antes dos descontos.",
+  final: "Peso final",
+  finalHelp: "Depois dos descontos. É por ele que contamos as sacas.",
+  netUnit: "Unidade do peso líquido",
+  finalUnit: "Unidade do peso final",
+  fixedField: "O talhão e a safra não podem ser trocados. Para isso, remova a colheita e registre outra.",
+  readOnly: "Você pode ver estes dados, mas não pode alterá-los.",
+  back: "Voltar",
+  refresh: "Atualizar listas",
+  noHarvest: "Nenhuma safra encontrada.",
+  editTitle: "Colheita",
+  removeRecord: "Remover colheita",
+};
+
+const API_ERRORS: ApiErrorOptions<HarvestRecordFormInput> = {
+  fields: {
+    planting_id: "planting",
+    harvested_on: "harvestedOn",
+    destination_id: "destination",
+    net_grams: "netWeight",
+    final_grams: "finalWeight",
+    ticket_code: "ticketCode",
+    notes: "notes",
+  },
+  codes: {
+    field_removed: "planting",
+    not_found: "none",
+    forbidden: "alert",
+    conflict: "toast",
+  },
+};
+
+function defaultsOf(today: string, preset: Planting | null): HarvestRecordFormInput {
+  return {
+    harvest: preset?.harvest_id ?? null,
+    planting: preset?.id ?? null,
+    harvestedOn: today,
+    destination: null,
+    ticketCode: "",
+    netWeight: null,
+    netUnit: "kg",
+    finalWeight: null,
+    finalUnit: "kg",
+    notes: "",
+  };
+}
+
+function recordDefaults(record: HarvestRecord): HarvestRecordFormInput {
+  return {
+    harvest: record.harvest_id,
+    planting: record.planting_id,
+    harvestedOn: record.harvested_on,
+    destination: record.destination_id,
+    ticketCode: record.ticket_code ?? "",
+    netWeight: record.net_grams,
+    netUnit: "kg",
+    finalWeight: record.final_grams,
+    finalUnit: "kg",
+    notes: record.notes ?? "",
+  };
+}
+
+const WEIGHT_UNIT_CHOICES: readonly WeightUnit[] = ["kg", "sc"];
+
+function WeightFields({ form }: { form: ReturnType<typeof useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>> }) {
+  const [netWeight, finalWeight, netUnit, finalUnit] = useWatch({
+    control: form.control,
+    name: ["netWeight", "finalWeight", "netUnit", "finalUnit"],
+  });
+  const discount = discountText(netWeight, finalWeight);
+  const final = typeof finalWeight === "number" ? finalWeight : null;
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
+        <FormField
+          control={form.control}
+          name="netWeight"
+          label={HARVEST_FORM_TEXTS.net}
+          description={HARVEST_FORM_TEXTS.netHelp}
+          render={({ field, controlProps }) => (
+            <QuantityInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              unit={netUnit}
+              units={WEIGHT_UNIT_CHOICES}
+              unitLabel={HARVEST_FORM_TEXTS.netUnit}
+              onUnitChange={(unit) => form.setValue("netUnit", unit as WeightUnit)}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="finalWeight"
+          label={HARVEST_FORM_TEXTS.final}
+          description={HARVEST_FORM_TEXTS.finalHelp}
+          render={({ field, controlProps }) => (
+            <QuantityInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              unit={finalUnit}
+              units={WEIGHT_UNIT_CHOICES}
+              unitLabel={HARVEST_FORM_TEXTS.finalUnit}
+              onUnitChange={(unit) => form.setValue("finalUnit", unit as WeightUnit)}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+      </div>
+      <p role="status" aria-live="polite" className="min-h-5 text-sm tabular-nums">
+        {discount !== null && final !== null
+          ? `Descontos: ${formatQuantity(discount, "kg")} · Peso final: ${formatQuantity(final, "sc")}`
+          : ""}
+      </p>
+    </>
+  );
+}
+
+type HarvestRecordForm = ReturnType<typeof useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>>;
+
+function CargoFields({ form }: { form: HarvestRecordForm }) {
+  return (
+    <>
+      <FormField
+        control={form.control}
+        name="ticketCode"
+        label={HARVEST_FORM_TEXTS.ticket}
+        optional
+        description={HARVEST_FORM_TEXTS.ticketHelp}
+        render={({ field, controlProps }) => (
+          <Input {...controlProps} {...field} type="text" autoComplete="off" inputMode="text" />
+        )}
+      />
+      <WeightFields form={form} />
+      <FormField
+        control={form.control}
+        name="notes"
+        label="Observações"
+        optional
+        render={({ field, controlProps }) => <Textarea {...controlProps} {...field} rows={2} />}
+      />
+    </>
+  );
+}
+
+function PartnerPicker({
+  form,
+  onChosen,
+}: {
+  form: HarvestRecordForm;
+  onChosen?: (name: string | null) => void;
+}) {
+  return (
+    <FormField
+      control={form.control}
+      name="destination"
+      label="Destino"
+      optional
+      render={({ field, controlProps }) => (
+        <PartnerCombobox
+          {...controlProps}
+          ref={field.ref}
+          typeFirst="grain_merchant"
+          clearLabel="Sem destino"
+          value={field.value}
+          onChange={(next, partner) => {
+            onChosen?.(partner?.name ?? null);
+            field.onChange(next);
+          }}
+          onBlur={field.onBlur}
+        />
+      )}
+    />
+  );
+}
+
+function CreateBody({ preset, presetLoading = false }: { preset: Planting | null; presetLoading?: boolean }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [today] = useState(() => todayInBrasilia());
+  const schema = useMemo(() => harvestRecordFormSchema(today), [today]);
+  const form = useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>({
+    resolver: zodResolver(schema),
+    mode: "onTouched",
+    defaultValues: defaultsOf(today, preset),
+  });
+  const register = useRegisterHarvestRecord();
+  const [plantio] = useQueryState("plantio", parseAsString);
+  const [missing, setMissing] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
+  const [addingTo, setAddingTo] = useState<Harvest | null>(null);
+  const [destinationName, setDestinationName] = useState<string | null>(null);
+  const canReadHarvests = useCan("harvest:read");
+  const canReadFields = useCan("field:read");
+  const canReadPartners = useCan("partner:read");
+  const harvests = useQuery({
+    ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE }),
+    enabled: canReadHarvests,
+  });
+  const values = useWatch({ control: form.control });
+  const plantingId = values.planting ?? null;
+  const chosen = useQuery({
+    ...plantingQueryOptions(plantingId ?? ""),
+    enabled: canReadFields && plantingId !== null,
+  });
+  const blockers = [
+    ...(canReadHarvests ? [] : [HARVESTS_NO_PERMISSION]),
+    ...(canReadFields ? [] : [PLANTINGS_NO_PERMISSION]),
+    ...(harvests.isSuccess && harvests.data.data.length === 0 ? [HARVEST_FORM_TEXTS.noHarvest] : []),
+  ];
+
+  const refreshPickers = () => {
+    setMissing(null);
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: plantingKeys.all }),
+      queryClient.invalidateQueries({ queryKey: harvestKeys.all }),
+    ]);
+  };
+
+  const onSubmit = async (valid: HarvestRecordFormValues, context: StepSubmitContext) => {
+    setMissing(null);
+    try {
+      await register.mutateAsync({
+        planting_id: valid.planting_id,
+        harvested_on: valid.harvested_on,
+        net_grams: valid.net_grams,
+        final_grams: valid.final_grams,
+        ...(valid.destination_id ? { destination_id: valid.destination_id } : {}),
+        ...(valid.ticket_code ? { ticket_code: valid.ticket_code } : {}),
+        ...(valid.notes ? { notes: valid.notes } : {}),
+      });
+    } catch (error) {
+      if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
+        setMissing(error.message);
+      }
+      throw error;
+    }
+    notify.success(HARVEST_FORM_TEXTS.done);
+    if (!context.another) {
+      router.push(plantio ? plantingPath(plantio) : FARMING_PATHS.harvestRecords);
+      return;
+    }
+    form.reset({ ...form.getValues(), ticketCode: "", netWeight: null, finalWeight: null, notes: "" });
+    window.setTimeout(() => form.setFocus("ticketCode"), 0);
+  };
+
+  const planting = plantingId === null ? null : (chosen.data ?? null);
+  const contextLine = [
+    planting ? plantingName(planting) : null,
+    values.harvestedOn ? formatCalendarDate(values.harvestedOn) : null,
+    destinationName,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const steps: StepDefinition<HarvestRecordFormInput>[] = [
+    {
+      id: "origem",
+      title: HARVEST_FORM_TEXTS.stepPlace,
+      fields: ["harvest", "planting", "harvestedOn", "destination"],
+      render: () => (
+        <>
+          <p className="text-sm text-muted-foreground">{HARVEST_RECORD_TEXTS.noStock}</p>
+          <FormField
+            control={form.control}
+            name="harvest"
+            label="Safra"
+            render={({ field, controlProps }) => (
+              <HarvestSelect
+                {...controlProps}
+                ref={field.ref}
+                required
+                value={field.value}
+                pickDefault={(list) => pickHarvestInProgress(list, today)}
+                onChange={(next) => {
+                  if (next !== field.value && form.getValues("planting") !== null) {
+                    form.setValue("planting", null);
+                    setStatus(PLANTING_CLEARED_TEXT);
+                  }
+                  field.onChange(next);
+                }}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="planting"
+            label="Talhão"
+            render={({ field, controlProps }) =>
+              presetLoading ? (
+                <Skeleton data-testid="planting-preset-skeleton" className="h-9 w-full max-md:h-11" />
+              ) : (
+                <PlantingCombobox
+                  {...controlProps}
+                  ref={field.ref}
+                  harvestId={values.harvest ?? null}
+                  value={field.value}
+                  onAddPlanting={() => {
+                    const harvest = harvests.data?.data.find((each) => each.id === values.harvest);
+                    if (harvest) setAddingTo(harvest);
+                  }}
+                  onChange={(next, picked) => {
+                    if (picked) queryClient.setQueryData(plantingQueryOptions(picked.id).queryKey, picked);
+                    field.onChange(next);
+                  }}
+                  onBlur={field.onBlur}
+                />
+              )
+            }
+          />
+          <FormField
+            control={form.control}
+            name="harvestedOn"
+            label="Data da colheita"
+            render={({ field, controlProps }) => (
+              <DateInput
+                {...controlProps}
+                ref={field.ref}
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+          {canReadPartners ? (
+            <PartnerPicker form={form} onChosen={setDestinationName} />
+          ) : (
+            <p className="text-sm text-muted-foreground">{PARTNERS_NO_PERMISSION}</p>
+          )}
+          <p role="status" className="sr-only">
+            {status}
+          </p>
+        </>
+      ),
+    },
+    {
+      id: "carga",
+      title: HARVEST_FORM_TEXTS.stepLoad,
+      fields: ["ticketCode", "netWeight", "finalWeight", "notes"],
+      render: () => (
+        <>
+          {contextLine ? <p className="text-sm text-muted-foreground">{contextLine}</p> : null}
+          <CargoFields form={form} />
+        </>
+      ),
+    },
+  ];
+
+  return (
+    <>
+      {blockers.length > 0 ? (
+        <Alert variant="info" role="status" className="mb-4">
+          <Info aria-hidden="true" />
+          <AlertDescription>{blockers.join(" ")}</AlertDescription>
+        </Alert>
+      ) : null}
+      {missing ? (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>{missing}</span>
+            <Button type="button" variant="outline" size="sm" onClick={refreshPickers}>
+              {HARVEST_FORM_TEXTS.refresh}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <StepForm
+        form={form}
+        steps={steps}
+        mode="steps"
+        formId="colheita"
+        draftVersion={1}
+        submitLabel={HARVEST_FORM_TEXTS.submit}
+        pendingLabel={HARVEST_FORM_TEXTS.pending}
+        onSubmit={onSubmit}
+        onCancel={() => router.push(plantio ? plantingPath(plantio) : FARMING_PATHS.harvestRecords)}
+        apiErrors={API_ERRORS}
+        another={{
+          label: HARVEST_FORM_TEXTS.another,
+          pendingLabel: HARVEST_FORM_TEXTS.pending,
+          announcement: HARVEST_FORM_TEXTS.anotherAnnouncement,
+        }}
+        hasPreset={preset !== null || presetLoading}
+        submitDisabled={blockers.length > 0 || presetLoading}
+      />
+      <PlantingDialog
+        mode={addingTo ? { kind: "from-harvest", harvest: addingTo } : null}
+        onClose={() => setAddingTo(null)}
+        onSaved={(created) => {
+          if (!created) return;
+          form.setValue("planting", created.id, { shouldValidate: true });
+          queryClient.setQueryData(plantingQueryOptions(created.id).queryKey, created);
+        }}
+      />
+    </>
+  );
+}
+
+function CreateLoader() {
+  const [plantio] = useQueryState("plantio", parseAsString);
+  const preset = useQuery({ ...plantingQueryOptions(plantio ?? ""), enabled: plantio !== null });
+  let body;
+  if (plantio !== null && preset.isPending) {
+    body = <CreateBody key="loading" preset={null} presetLoading />;
+  } else if (plantio !== null && preset.isError && !(isApiError(preset.error) && preset.error.status === 404)) {
+    body = <ErrorAlert message={errorMessage(preset.error)} onRetry={() => void preset.refetch()} />;
+  } else {
+    body = <CreateBody key="ready" preset={preset.data ?? null} />;
+  }
+  return (
+    <div className="mx-auto w-full max-w-2xl">
+      <PageHeader
+        title={HARVEST_FORM_TEXTS.title}
+        breadcrumb={
+          <PageBreadcrumb
+            trail={[{ label: HARVEST_FORM_TEXTS.list, href: FARMING_PATHS.harvestRecords }]}
+            current={HARVEST_FORM_TEXTS.title}
+          />
+        }
+      />
+      {body}
+    </div>
+  );
+}
+
+export function HarvestRecordCreatePage() {
+  const canCreate = useCan("field_harvest:create");
+  return canCreate ? <CreateLoader /> : <ForbiddenState />;
+}
+
+function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): UpdateHarvestRecordBody {
+  return {
+    ...(valid.harvested_on !== record.harvested_on ? { harvested_on: valid.harvested_on } : {}),
+    ...(valid.destination_id !== record.destination_id ? { destination_id: valid.destination_id } : {}),
+    ...(valid.ticket_code !== record.ticket_code ? { ticket_code: valid.ticket_code } : {}),
+    ...(valid.net_grams !== record.net_grams ? { net_grams: valid.net_grams } : {}),
+    ...(valid.final_grams !== record.final_grams ? { final_grams: valid.final_grams } : {}),
+    ...(valid.notes !== record.notes ? { notes: valid.notes } : {}),
+  };
+}
+
+function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () => void }) {
+  const router = useRouter();
+  const [today] = useState(() => todayInBrasilia());
+  const schema = useMemo(() => harvestRecordFormSchema(today), [today]);
+  const form = useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>({
+    resolver: zodResolver(schema),
+    mode: "onTouched",
+    defaultValues: recordDefaults(record),
+  });
+  const update = useUpdateHarvestRecord(record.id);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [missing, setMissing] = useState<string | null>(null);
+
+  const onSubmit = async (valid: HarvestRecordFormValues) => {
+    setConflict(null);
+    setMissing(null);
+    try {
+      await update.mutateAsync(changedBody(record, valid));
+    } catch (error) {
+      if (isApiError(error) && error.status === 409) setConflict(error.message);
+      if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
+        setMissing(error.message);
+      }
+      throw error;
+    }
+    notify.success(HARVEST_FORM_TEXTS.saved);
+    router.push(FARMING_PATHS.harvestRecords);
+  };
+
+  const steps: StepDefinition<HarvestRecordFormInput>[] = [
+    {
+      id: "origem",
+      title: HARVEST_FORM_TEXTS.stepPlace,
+      fields: ["harvestedOn", "destination"],
+      render: () => (
+        <>
+          <LabeledValueList>
+            <LabeledValue label="Safra" value={harvestSeasonName(record)} />
+            <LabeledValue label="Talhão" value={harvestFieldName(record)} />
+          </LabeledValueList>
+          <p className="text-sm text-muted-foreground">{HARVEST_FORM_TEXTS.fixedField}</p>
+          <FormField
+            control={form.control}
+            name="harvestedOn"
+            label="Data da colheita"
+            render={({ field, controlProps }) => (
+              <DateInput
+                {...controlProps}
+                ref={field.ref}
+                name={field.name}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+          <PartnerPicker form={form} />
+        </>
+      ),
+    },
+    {
+      id: "carga",
+      title: HARVEST_FORM_TEXTS.stepLoad,
+      fields: ["ticketCode", "netWeight", "finalWeight", "notes"],
+      render: () => <CargoFields form={form} />,
+    },
+  ];
+
+  return (
+    <>
+      {conflict || missing ? (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>{conflict ?? missing}</span>
+            <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
+              {conflict ? "Atualizar" : HARVEST_FORM_TEXTS.refresh}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <StepForm
+        form={form}
+        steps={steps}
+        mode="page"
+        formId="colheita-edicao"
+        draftVersion={1}
+        submitLabel={HARVEST_FORM_TEXTS.save}
+        pendingLabel={HARVEST_FORM_TEXTS.saving}
+        onSubmit={onSubmit}
+        onCancel={() => router.push(FARMING_PATHS.harvestRecords)}
+        apiErrors={API_ERRORS}
+      />
+    </>
+  );
+}
+
+function ReadOnlyView({ record }: { record: HarvestRecord }) {
+  const router = useRouter();
+  return (
+    <div className="flex flex-col gap-4">
+      <Alert variant="info" role="status">
+        <Info aria-hidden="true" />
+        <AlertDescription>{HARVEST_FORM_TEXTS.readOnly}</AlertDescription>
+      </Alert>
+      <LabeledValueList>
+        <LabeledValue label="Safra" value={harvestSeasonName(record)} />
+        <LabeledValue label="Talhão" value={harvestFieldName(record)} />
+        <LabeledValue label="Data da colheita" value={formatCalendarDate(record.harvested_on)} />
+        <LabeledValue label="Destino" value={record.destination_name} />
+        <LabeledValue label={HARVEST_FORM_TEXTS.ticket} value={record.ticket_code} />
+        <LabeledValue label={HARVEST_FORM_TEXTS.net} value={formatQuantity(record.net_grams, "kg")} />
+        <LabeledValue
+          label={HARVEST_FORM_TEXTS.final}
+          value={`${formatQuantity(record.final_grams, "kg")} (${formatQuantity(record.final_grams, "sc")})`}
+        />
+        <LabeledValue label="Observações" value={record.notes} />
+      </LabeledValueList>
+      <div>
+        <Button type="button" variant="outline" onClick={() => router.push(FARMING_PATHS.harvestRecords)}>
+          {HARVEST_FORM_TEXTS.back}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function EditView({ record, onRefresh }: { record: HarvestRecord; onRefresh: () => void }) {
+  const router = useRouter();
+  const canUpdate = useCan("field_harvest:update");
+  const canDelete = useCan("field_harvest:delete");
+  const [removing, setRemoving] = useState(false);
+  const heading = `${HARVEST_FORM_TEXTS.editTitle} de ${formatCalendarDate(record.harvested_on)}`;
+  return (
+    <div className="mx-auto w-full max-w-2xl">
+      <DocumentTitle title={heading} />
+      <PageHeader
+        title={heading}
+        description={`${harvestFieldName(record)} · ${harvestSeasonName(record)}`}
+        breadcrumb={
+          <PageBreadcrumb
+            trail={[{ label: HARVEST_FORM_TEXTS.list, href: FARMING_PATHS.harvestRecords }]}
+            current={heading}
+          />
+        }
+        actions={
+          canDelete ? (
+            <Button type="button" variant="outline" onClick={() => setRemoving(true)}>
+              {HARVEST_FORM_TEXTS.removeRecord}
+            </Button>
+          ) : null
+        }
+      />
+      {canUpdate ? <EditForm key={record.id} record={record} onRefresh={onRefresh} /> : <ReadOnlyView record={record} />}
+      <RemoveHarvestRecordDialog
+        record={removing ? record : null}
+        onClose={() => setRemoving(false)}
+        onRemoved={() => router.push(FARMING_PATHS.harvestRecords)}
+      />
+    </div>
+  );
+}
+
+function EditLoader({ id }: { id: string }) {
+  const record = useQuery(harvestRecordQueryOptions(id));
+  if (record.isPending) {
+    return (
+      <div className="mx-auto w-full max-w-2xl">
+        <PageBreadcrumb
+          trail={[{ label: HARVEST_FORM_TEXTS.list, href: FARMING_PATHS.harvestRecords }]}
+          current={HARVEST_FORM_TEXTS.editTitle}
+        />
+        <Skeleton className="mt-6 h-48" />
+      </div>
+    );
+  }
+  if (isApiError(record.error) && record.error.status === 403) return <ForbiddenState />;
+  if (isApiError(record.error) && record.error.status === 404) {
+    return <NotFoundState listName="colheitas" listHref={FARMING_PATHS.harvestRecords} />;
+  }
+  if (!record.data) {
+    return (
+      <div className="mx-auto w-full max-w-2xl">
+        <PageHeader title={HARVEST_FORM_TEXTS.editTitle} />
+        <ErrorAlert message={errorMessage(record.error)} onRetry={() => void record.refetch()} />
+      </div>
+    );
+  }
+  return <EditView record={record.data} onRefresh={() => void record.refetch()} />;
+}
+
+export function HarvestRecordPage({ id }: { id: string }) {
+  const canRead = useCan("field_harvest:read");
+  return canRead ? <EditLoader id={id} /> : <ForbiddenState />;
+}
