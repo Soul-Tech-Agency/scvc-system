@@ -1,0 +1,354 @@
+# Provisional fixture (same format as ADR 0004 Decision 1) until backend/assistant-operations.txt lands.
+# operation_id class delete label
+app_health_get                            closed    -        -
+app_permission_list                       full_read -        app permission list
+audit_change_record_get                   full_read -        audit change record get
+audit_change_record_list                  full_read -        audit change record list
+audit_request_record_get                  full_read -        audit request record get
+audit_request_record_list                 full_read -        audit request record list
+auth_assistant_authorization_consent      closed    -        -
+auth_assistant_authorization_deny         write     -        auth assistant authorization deny
+auth_assistant_authorization_get          closed    -        -
+auth_assistant_authorize                  closed    -        -
+auth_assistant_confirmation_register      write     -        auth assistant confirmation register
+auth_assistant_connection_list            full_read -        auth assistant connection list
+auth_assistant_connection_remove          write_s   soft     auth assistant connection remove
+auth_assistant_introspect                 write     -        auth assistant introspect
+auth_assistant_metadata                   closed    -        -
+auth_assistant_revoke                     write     -        auth assistant revoke
+auth_assistant_token                      write     -        auth assistant token
+auth_integration_key_get                  full_read -        auth integration key get
+auth_integration_key_list                 full_read -        auth integration key list
+auth_integration_key_register             write_s   -        auth integration key register
+auth_integration_key_remove               write_s   soft     auth integration key remove
+auth_integration_key_update               write_s   -        auth integration key update
+auth_login_code_confirm_company_purge     purge     -        -
+auth_login_code_confirm_contact_change    closed    -        -
+auth_login_code_register                  closed    -        -
+auth_session_list                         full_read -        auth session list
+auth_session_register                     closed    -        -
+auth_session_remove                       write_s   soft     auth session remove
+auth_session_remove_all                   write_s   soft     auth session remove all
+auth_session_remove_current               closed    -        -
+data_export_company_export_download       closed    -        -
+data_export_company_export_list           full_read -        data export company export list
+drying_cost_items_get                     read      -        drying cost items get
+drying_cost_items_update                  write     -        drying cost items update
+drying_cost_report                        read      -        drying cost report
+drying_dryer_get                          read      -        drying dryer get
+drying_dryer_list                         read      -        drying dryer list
+drying_dryer_purge                        purge     -        -
+drying_dryer_register                     write     -        drying dryer register
+drying_dryer_remove                       write     soft     drying dryer remove
+drying_dryer_update                       write     -        drying dryer update
+drying_reading_add                        write     -        drying reading add
+drying_reading_remove                     write     soft     drying reading remove
+drying_reading_update                     write     -        drying reading update
+drying_shift_get                          read      -        drying shift get
+drying_shift_list                         read      -        drying shift list
+drying_shift_purge                        purge     -        -
+drying_shift_register                     write     -        drying shift register
+drying_shift_remove                       write     soft     drying shift remove
+drying_shift_update                       write     -        drying shift update
+drying_silo_get                           read      -        drying silo get
+drying_silo_list                          read      -        drying silo list
+drying_silo_purge                         purge     -        -
+drying_silo_register                      write     -        drying silo register
+drying_silo_remove                        write     soft     drying silo remove
+drying_silo_update                        write     -        drying silo update
+farming_application_cancel                write     soft     farming application cancel
+farming_application_get                   read      -        farming application get
+farming_application_list                  read      -        farming application list
+farming_application_register              write     -        farming application register
+farming_application_resend                write     -        farming application resend
+farming_field_get                         read      -        farming field get
+farming_field_list                        read      -        farming field list
+farming_field_purge                       purge     -        -
+farming_field_register                    write     -        farming field register
+farming_field_remove                      write     soft     farming field remove
+farming_field_update                      write     -        farming field update
+farming_harvest_comparison                read      -        farming harvest comparison
+farming_harvest_record_get                read      -        farming harvest record get
+farming_harvest_record_list               read      -        farming harvest record list
+farming_harvest_record_purge              purge     -        -
+farming_harvest_record_register           write     -        farming harvest record register
+farming_harvest_record_remove             write     soft     farming harvest record remove
+farming_harvest_record_update             write     -        farming harvest record update
+farming_planting_costs                    read      -        farming planting costs
+farming_planting_get                      read      -        farming planting get
+farming_planting_list                     read      -        farming planting list
+farming_planting_purge                    purge     -        -
+farming_planting_register                 write     -        farming planting register
+farming_planting_remove                   write     soft     farming planting remove
+farming_planting_update                   write     -        farming planting update
+farming_property_get                      read      -        farming property get
+farming_property_list                     read      -        farming property list
+farming_property_purge                    purge     -        -
+farming_property_register                 write     -        farming property register
+farming_property_remove                   write     soft     farming property remove
+farming_property_update                   write     -        farming property update
+finance_account_get                       read      -        finance account get
+finance_account_list                      read      -        finance account list
+finance_account_purge                     purge     -        -
+finance_account_register                  write     -        finance account register
+finance_account_remove                    write     soft     finance account remove
+finance_account_transfer                  write_s   -        finance account transfer
+finance_account_update                    write     -        finance account update
+finance_board_price_get                   read      -        finance board price get
+finance_board_price_list                  read      -        finance board price list
+finance_board_price_register              write     -        finance board price register
+finance_board_price_remove                write     soft     finance board price remove
+finance_category_get                      read      -        finance category get
+finance_category_list                     read      -        finance category list
+finance_category_register                 write     -        finance category register
+finance_category_remove                   write     soft     finance category remove
+finance_category_report                   read      -        finance category report
+finance_category_update                   write     -        finance category update
+finance_commission_get                    read      -        finance commission get
+finance_commission_list                   read      -        finance commission list
+finance_contract_close                    write     -        finance contract close
+finance_contract_get                      read      -        finance contract get
+finance_contract_link_get                 read      -        finance contract link get
+finance_contract_link_list                read      -        finance contract link list
+finance_contract_link_register            write     -        finance contract link register
+finance_contract_link_remove              write     soft     finance contract link remove
+finance_contract_link_update              write     -        finance contract link update
+finance_contract_list                     read      -        finance contract list
+finance_contract_next_number              read      -        finance contract next number
+finance_contract_register                 write     -        finance contract register
+finance_contract_remove                   write     soft     finance contract remove
+finance_contract_update                   write     -        finance contract update
+finance_employee_payment_cancel           write     soft     finance employee payment cancel
+finance_employee_payment_get              full_read -        finance employee payment get
+finance_employee_payment_list             full_read -        finance employee payment list
+finance_employee_payment_register         write     -        finance employee payment register
+finance_employee_payment_summary          full_read -        finance employee payment summary
+finance_fixation_get                      read      -        finance fixation get
+finance_fixation_list                     read      -        finance fixation list
+finance_fixation_register                 write     -        finance fixation register
+finance_fixation_remove                   write     soft     finance fixation remove
+finance_freight_get                       read      -        finance freight get
+finance_freight_list                      read      -        finance freight list
+finance_freight_register                  write     -        finance freight register
+finance_freight_remove                    write     soft     finance freight remove
+finance_freight_update                    write     -        finance freight update
+finance_harvest_closing_close             write     -        finance harvest closing close
+finance_harvest_closing_get               read      -        finance harvest closing get
+finance_harvest_closing_list              read      -        finance harvest closing list
+finance_harvest_closing_preview           read      -        finance harvest closing preview
+finance_harvest_closing_reopen            write     -        finance harvest closing reopen
+finance_harvest_position                  read      -        finance harvest position
+finance_input_purchase_get                read      -        finance input purchase get
+finance_input_purchase_list               read      -        finance input purchase list
+finance_input_purchase_register           write     -        finance input purchase register
+finance_producer_withholding_get          read      -        finance producer withholding get
+finance_producer_withholding_update       write     -        finance producer withholding update
+finance_purchase_get                      read      -        finance purchase get
+finance_purchase_list                     read      -        finance purchase list
+finance_purchase_register                 write     -        finance purchase register
+finance_purchase_update                   write     -        finance purchase update
+finance_purchase_withholding_list         read      -        finance purchase withholding list
+finance_quality_standard_get              read      -        finance quality standard get
+finance_quality_standard_list             read      -        finance quality standard list
+finance_quality_standard_update           write     -        finance quality standard update
+finance_receiving_capacity                read      -        finance receiving capacity
+finance_sale_cancel                       write     soft     finance sale cancel
+finance_sale_get                          read      -        finance sale get
+finance_sale_list                         read      -        finance sale list
+finance_sale_update                       write     -        finance sale update
+finance_settings_get                      read      -        finance settings get
+finance_settings_update                   write_s   -        finance settings update
+finance_settlement_get                    read      -        finance settlement get
+finance_settlement_list                   read      -        finance settlement list
+finance_settlement_register               write_s   -        finance settlement register
+finance_settlement_remove                 write_s   soft     finance settlement remove
+finance_title_get                         read      -        finance title get
+finance_title_list                        read      -        finance title list
+finance_title_purge                       purge     -        -
+finance_title_register                    write_pt  -        finance title register
+finance_title_remove                      write     soft     finance title remove
+finance_title_update                      write_pt  -        finance title update
+finance_transaction_get                   read      -        finance transaction get
+finance_transaction_list                  read      -        finance transaction list
+finance_transaction_register              write     -        finance transaction register
+finance_transaction_remove                write     soft     finance transaction remove
+finance_withdrawal_cancel                 write     soft     finance withdrawal cancel
+finance_withdrawal_get                    read      -        finance withdrawal get
+finance_withdrawal_list                   read      -        finance withdrawal list
+finance_withdrawal_update                 write     -        finance withdrawal update
+finance_withholding_tax_get               read      -        finance withholding tax get
+finance_withholding_tax_list              read      -        finance withholding tax list
+finance_withholding_tax_register          write     -        finance withholding tax register
+finance_withholding_tax_remove            write     soft     finance withholding tax remove
+finance_withholding_tax_update            write     -        finance withholding tax update
+fiscal_invoice_attach                     closed    -        -
+fiscal_invoice_cancel                     write_s   soft     fiscal invoice cancel
+fiscal_invoice_download                   closed    -        -
+fiscal_invoice_download_pdf               closed    -        -
+fiscal_invoice_get                        read      -        fiscal invoice get
+fiscal_invoice_issue                      write_s   -        fiscal invoice issue
+fiscal_invoice_list                       read      -        fiscal invoice list
+fiscal_invoice_purge                      purge     -        -
+fiscal_invoice_remove                     write     soft     fiscal invoice remove
+fiscal_invoice_retry                      write_s   -        fiscal invoice retry
+fiscal_invoice_update                     write     -        fiscal invoice update
+fiscal_partner_tax_profile_get            read      -        fiscal partner tax profile get
+fiscal_partner_tax_profile_list           read      -        fiscal partner tax profile list
+fiscal_partner_tax_profile_update         write     -        fiscal partner tax profile update
+fiscal_product_tax_get                    read      -        fiscal product tax get
+fiscal_product_tax_list                   read      -        fiscal product tax list
+fiscal_product_tax_update                 write     -        fiscal product tax update
+fiscal_profile_get                        full_read -        fiscal profile get
+fiscal_profile_set_certificate            closed    -        -
+fiscal_profile_set_environment            write_s   -        fiscal profile set environment
+fiscal_profile_update                     write_s   -        fiscal profile update
+fiscal_tax_profile_get                    read      -        fiscal tax profile get
+fiscal_tax_profile_list                   read      -        fiscal tax profile list
+fiscal_tax_profile_register               write     -        fiscal tax profile register
+fiscal_tax_profile_remove                 write     soft     fiscal tax profile remove
+fiscal_tax_profile_update                 write     -        fiscal tax profile update
+fiscal_tax_rule_get                       read      -        fiscal tax rule get
+fiscal_tax_rule_list                      read      -        fiscal tax rule list
+fiscal_tax_rule_register                  write     -        fiscal tax rule register
+fiscal_tax_rule_remove                    write     soft     fiscal tax rule remove
+fiscal_tax_rule_update                    write     -        fiscal tax rule update
+inventory_harvest_costs                   read      -        inventory harvest costs
+inventory_harvest_get                     read      -        inventory harvest get
+inventory_harvest_list                    read      -        inventory harvest list
+inventory_harvest_purge                   purge     -        -
+inventory_harvest_register                write     -        inventory harvest register
+inventory_harvest_remove                  write     soft     inventory harvest remove
+inventory_harvest_update                  write     -        inventory harvest update
+inventory_movement_get                    read      -        inventory movement get
+inventory_movement_list                   read      -        inventory movement list
+inventory_movement_register               write     -        inventory movement register
+inventory_movement_reverse                write     soft     inventory movement reverse
+inventory_product_get                     read      -        inventory product get
+inventory_product_list                    read      -        inventory product list
+inventory_product_purge                   purge     -        -
+inventory_product_register                write     -        inventory product register
+inventory_product_remove                  write     soft     inventory product remove
+inventory_product_update                  write     -        inventory product update
+inventory_stock_balance_list              read      -        inventory stock balance list
+party_company_cancel_purge                write     soft     party company cancel purge
+party_company_cancel_purge_removed        closed    -        -
+party_company_get                         read      -        party company get
+party_company_link_list                   read      -        party company link list
+party_company_link_register               write     -        party company link register
+party_company_link_remove                 write     soft     party company link remove
+party_company_list                        closed    -        -
+party_company_register                    closed    -        -
+party_company_remove                      write_s   soft     party company remove
+party_company_request_purge               purge     -        -
+party_company_request_purge_removed       purge     -        -
+party_company_update                      write_s   -        party company update
+party_company_update_assistant            write_s   -        party company update assistant
+party_member_get                          full_read -        party member get
+party_member_list                         full_read -        party member list
+party_member_purge                        purge     -        -
+party_member_register                     write_s   -        party member register
+party_member_remove                       write_s   soft     party member remove
+party_member_update                       write_s   -        party member update
+party_partner_get                         read      -        party partner get
+party_partner_list                        read      -        party partner list
+party_partner_payment_account_get         full_read -        party partner payment account get
+party_partner_payment_account_list        full_read -        party partner payment account list
+party_partner_payment_account_register    write_s   -        party partner payment account register
+party_partner_payment_account_remove      write_s   soft     party partner payment account remove
+party_partner_payment_account_update      write_s   -        party partner payment account update
+party_partner_purge                       purge     -        -
+party_partner_register                    write_pt  -        party partner register
+party_partner_remove                      write     soft     party partner remove
+party_partner_update                      write_pt  -        party partner update
+party_user_get                            closed    -        -
+party_user_purge                          purge     -        -
+party_user_register                       closed    -        -
+party_user_remove                         closed    -        -
+party_user_request_contact_change         closed    -        -
+party_user_update                         write     -        party user update
+procurement_purchase_request_approve      write     -        procurement purchase request approve
+procurement_purchase_request_buy          write     -        procurement purchase request buy
+procurement_purchase_request_cancel       write     soft     procurement purchase request cancel
+procurement_purchase_request_choose       write     -        procurement purchase request choose
+procurement_purchase_request_get          read      -        procurement purchase request get
+procurement_purchase_request_list         read      -        procurement purchase request list
+procurement_purchase_request_person_names full_read -        procurement purchase request person names
+procurement_purchase_request_register     write     -        procurement purchase request register
+procurement_purchase_request_reject       write     -        procurement purchase request reject
+procurement_purchase_request_undo_buy     write     -        procurement purchase request undo buy
+procurement_purchase_request_undo_choice  write     -        procurement purchase request undo choice
+procurement_purchase_request_update       write     -        procurement purchase request update
+procurement_quote_register                write     -        procurement quote register
+procurement_quote_remove                  write     soft     procurement quote remove
+procurement_quote_store_names             read      -        procurement quote store names
+procurement_quote_update                  write     -        procurement quote update
+procurement_settings_get                  read      -        procurement settings get
+procurement_settings_update               write_s   -        procurement settings update
+staff_employee_get                        full_read -        staff employee get
+staff_employee_get_own                    closed    -        -
+staff_employee_list                       full_read -        staff employee list
+staff_employee_purge                      purge     -        -
+staff_employee_register                   write     -        staff employee register
+staff_employee_remove                     write     soft     staff employee remove
+staff_employee_terminate                  write     -        staff employee terminate
+staff_employee_update                     write     -        staff employee update
+staff_time_punch_add                      write     -        staff time punch add
+staff_time_punch_change                   write     -        staff time punch change
+staff_time_punch_disregard                write     -        staff time punch disregard
+staff_time_punch_list                     full_read -        staff time punch list
+staff_time_punch_list_own                 closed    -        -
+staff_time_punch_register_own             closed    -        -
+staff_time_sheet_close                    write     -        staff time sheet close
+staff_time_sheet_day                      full_read -        staff time sheet day
+staff_time_sheet_get                      full_read -        staff time sheet get
+staff_time_sheet_get_own                  closed    -        -
+staff_time_sheet_reopen                   write     -        staff time sheet reopen
+tasks_area_get                            read      -        tasks area get
+tasks_area_list                           read      -        tasks area list
+tasks_area_register                       write     -        tasks area register
+tasks_area_remove                         write     soft     tasks area remove
+tasks_area_update                         write     -        tasks area update
+tasks_attachment_file                     closed    -        -
+tasks_attachment_preview                  closed    -        -
+tasks_attachment_remove                   write     soft     tasks attachment remove
+tasks_attachment_send                     closed    -        -
+tasks_daily_report_get                    read      -        tasks daily report get
+tasks_observation_get                     read      -        tasks observation get
+tasks_observation_list                    read      -        tasks observation list
+tasks_observation_register                write     -        tasks observation register
+tasks_observation_update                  write     -        tasks observation update
+tasks_sector_get                          read      -        tasks sector get
+tasks_sector_list                         read      -        tasks sector list
+tasks_sector_register                     write     -        tasks sector register
+tasks_sector_remove                       write     soft     tasks sector remove
+tasks_sector_update                       write     -        tasks sector update
+tasks_task_change_status                  write     -        tasks task change status
+tasks_task_get                            read      -        tasks task get
+tasks_task_list                           read      -        tasks task list
+tasks_task_list_mine                      read      -        tasks task list mine
+tasks_task_register                       write     -        tasks task register
+tasks_task_summary                        read      -        tasks task summary
+tasks_task_update                         write     -        tasks task update
+weighing_discount_alias_get               read      -        weighing discount alias get
+weighing_discount_alias_list              read      -        weighing discount alias list
+weighing_discount_alias_update            write     -        weighing discount alias update
+weighing_participant_alias_get            read      -        weighing participant alias get
+weighing_participant_alias_list           read      -        weighing participant alias list
+weighing_participant_alias_update         write     -        weighing participant alias update
+weighing_product_alias_get                read      -        weighing product alias get
+weighing_product_alias_list               read      -        weighing product alias list
+weighing_product_alias_update             write     -        weighing product alias update
+weighing_scale_get                        read      -        weighing scale get
+weighing_scale_list                       read      -        weighing scale list
+weighing_scale_purge                      purge     -        -
+weighing_scale_register                   write     -        weighing scale register
+weighing_scale_remove                     write     soft     weighing scale remove
+weighing_scale_update                     write     -        weighing scale update
+weighing_ticket_get                       read      -        weighing ticket get
+weighing_ticket_list                      read      -        weighing ticket list
+weighing_ticket_purge                     purge     -        -
+weighing_ticket_register                  write     -        weighing ticket register
+weighing_ticket_remove                    write     soft     weighing ticket remove
+weighing_ticket_repost                    write     -        weighing ticket repost
+weighing_ticket_revert                    write     soft     weighing ticket revert
+weighing_ticket_update                    write     -        weighing ticket update

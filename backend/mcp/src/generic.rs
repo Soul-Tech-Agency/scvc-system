@@ -1,0 +1,434 @@
+use serde_json::{Map, Value, json};
+
+use crate::api::{Identity, ToolFailure};
+use crate::catalog::Operation;
+use crate::enrichers;
+use crate::operations::{Class, Delete};
+use crate::privacy::{self, Employees};
+use crate::tools::Assistant;
+use crate::writes::{NO_EMPLOYEES, ONLY_MANUAL, is_employee_type, items_of};
+
+const HARD_DELETE: &str =
+    "O assistente não apaga nada de forma definitiva. Para excluir de vez, faça pelo sistema.";
+const NOT_YET: &str =
+    "Esta operação ainda não está disponível para o assistente. Faça pelo sistema.";
+const UNKNOWN: &str = "Operação não disponível para o assistente.";
+const ALONE: &str = "Operações sensíveis vão sozinhas na confirmação. Envie uma por vez.";
+const SOFT_REMOVED: &str = "será removido (não é apagado de forma definitiva)";
+const PHYSICAL_REMOVED: &str = "será apagado e não poderá ser recuperado";
+
+fn matches_type(kind: &str, value: &Value) -> bool {
+    match kind {
+        "integer" => value.is_i64() || value.is_u64(),
+        "number" => value.is_number(),
+        "string" => value.is_string(),
+        "boolean" => value.is_boolean(),
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "null" => value.is_null(),
+        _ => true,
+    }
+}
+
+pub fn validate(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
+    if value.is_null() && schema["nullable"] == true {
+        return Ok(());
+    }
+    for key in ["anyOf", "oneOf"] {
+        if let Some(options) = schema[key].as_array() {
+            return match options
+                .iter()
+                .map(|option| validate(option, value, at))
+                .find(Result::is_ok)
+            {
+                Some(ok) => ok,
+                None => Err(format!("{at}: valor inválido.")),
+            };
+        }
+    }
+    if let Some(parts) = schema["allOf"].as_array() {
+        parts
+            .iter()
+            .try_for_each(|part| validate(part, value, at))?;
+    }
+    let kinds: Vec<&str> = match &schema["type"] {
+        Value::String(kind) => vec![kind],
+        Value::Array(kinds) => kinds.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    if !kinds.is_empty() && !kinds.iter().any(|kind| matches_type(kind, value)) {
+        return Err(format!(
+            "{at}: tipo inválido, esperado {}.",
+            kinds.join(" ou ")
+        ));
+    }
+    if let Some(options) = schema["enum"].as_array()
+        && !options.contains(value)
+    {
+        return Err(format!("{at}: valor fora das opções permitidas."));
+    }
+    if let Some(number) = value.as_i64()
+        && (schema["minimum"].as_i64().is_some_and(|min| number < min)
+            || schema["maximum"].as_i64().is_some_and(|max| number > max))
+    {
+        return Err(format!("{at}: valor fora do limite."));
+    }
+    match value {
+        Value::Object(fields) => {
+            let properties = schema["properties"].as_object();
+            for name in schema["required"].as_array().into_iter().flatten() {
+                let name = name.as_str().unwrap_or_default();
+                if !fields.contains_key(name) {
+                    return Err(format!("{at}: falta {name}."));
+                }
+            }
+            for (name, field) in fields {
+                match properties.and_then(|properties| properties.get(name)) {
+                    Some(property) => validate(property, field, &format!("{at}.{name}"))?,
+                    None if properties.is_some() && schema["additionalProperties"].is_null() => {
+                        return Err(format!("{at}: campo desconhecido {name}."));
+                    }
+                    None => {}
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(item_schema) = schema.get("items") {
+                for (index, item) in items.iter().enumerate() {
+                    validate(item_schema, item, &format!("{at}[{index}]"))?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn args<'a>(
+    item: &'a Value,
+    name: &str,
+    empty: &'a Map<String, Value>,
+) -> Result<&'a Map<String, Value>, String> {
+    match item.get(name) {
+        None | Some(Value::Null) => Ok(empty),
+        Some(Value::Object(map)) => Ok(map),
+        Some(_) => Err(format!("{name} deve ser um objeto.")),
+    }
+}
+
+fn read_templates(operation: &Operation) -> Vec<String> {
+    let mut templates = Vec::new();
+    if operation.method != "post" || operation.path.contains('{') {
+        templates.push(operation.path.clone());
+    }
+    if let Some((parent, last)) = operation.path.rsplit_once('/')
+        && !parent.is_empty()
+        && !last.starts_with('{')
+    {
+        templates.push(parent.to_owned());
+    }
+    templates
+}
+
+struct Prepared<'a> {
+    operation: &'a Operation,
+    path_args: Map<String, Value>,
+    path: String,
+    body: Value,
+}
+
+impl Assistant {
+    fn write_operation(&self, identity: &Identity, id: &str) -> Result<&Operation, &'static str> {
+        let catalog = &self.state.catalog;
+        match catalog.get(id) {
+            Some(operation)
+                if operation.is_write() && operation.class.reached_by(&identity.scope) =>
+            {
+                if operation.class == Class::WriteS && !enrichers::has(id) {
+                    return Err(NOT_YET);
+                }
+                Ok(operation)
+            }
+            _ if catalog.class_of(id) == Some(Class::Purge) => Err(HARD_DELETE),
+            _ => Err(UNKNOWN),
+        }
+    }
+
+    fn prepare<'a>(
+        &'a self,
+        identity: &Identity,
+        item: &Value,
+        employees: &Employees,
+    ) -> Result<Prepared<'a>, String> {
+        let id = item["operation_id"]
+            .as_str()
+            .ok_or("informe operation_id.")?;
+        let operation = self.write_operation(identity, id)?;
+        let empty = Map::new();
+        let path_args = args(item, "path_params", &empty)?;
+        if !args(item, "query", &empty)?.is_empty() {
+            return Err("esta ferramenta não aceita query em gravações.".to_owned());
+        }
+        let (path, _) = operation.build_request(path_args, &empty)?;
+        let body = match &operation.body {
+            Some(schema) => {
+                let body = item.get("body").cloned().unwrap_or_else(|| json!({}));
+                validate(schema, &body, "body")?;
+                body
+            }
+            None => {
+                if item
+                    .get("body")
+                    .is_some_and(|body| !body.is_null() && body != &json!({}))
+                {
+                    return Err("esta operação não recebe body.".to_owned());
+                }
+                json!({})
+            }
+        };
+        if !identity.scope.split(' ').any(|scope| scope == "full") {
+            if is_employee_type(&body) {
+                return Err(NO_EMPLOYEES.to_owned());
+            }
+            let partner = body["partner_id"]
+                .as_str()
+                .map(|id| Map::from_iter([("id".to_owned(), Value::String(id.to_owned()))]));
+            if employees.mentioned_in(path_args)
+                || partner.is_some_and(|partner| employees.mentioned_in(&partner))
+            {
+                return Err(privacy::UNAVAILABLE.to_owned());
+            }
+        }
+        Ok(Prepared {
+            operation,
+            path_args: path_args.clone(),
+            path,
+            body,
+        })
+    }
+
+    async fn before(
+        &self,
+        identity: &Identity,
+        prepared: &Prepared<'_>,
+        employees: &Employees,
+    ) -> Result<Option<Value>, ToolFailure> {
+        for template in read_templates(prepared.operation) {
+            let Some(read) = self.state.catalog.read_at(&template, &identity.scope) else {
+                continue;
+            };
+            let Ok((path, query)) = read.build_request(&prepared.path_args, &Map::new()) else {
+                continue;
+            };
+            let response = self.state.api.get(identity, &path, &query).await?;
+            let status = response.status;
+            if !status.is_success() {
+                let (_, message) = response.error();
+                return Err(ToolFailure {
+                    status: Some(status),
+                    message: message.unwrap_or_else(|| privacy::UNAVAILABLE.to_owned()),
+                });
+            }
+            let mut body = response.json()?;
+            if identity.scope.split(' ').any(|scope| scope == "full") {
+                privacy::apply_full(&mut body).map_err(ToolFailure::new)?;
+            } else {
+                privacy::apply(&read.id, &mut body, employees).map_err(ToolFailure::new)?;
+            }
+            return Ok(Some(body["data"].take()));
+        }
+        Ok(None)
+    }
+
+    pub async fn preview_write(
+        &self,
+        identity: &Identity,
+        arguments: &Map<String, Value>,
+    ) -> Result<Value, ToolFailure> {
+        let items = items_of(arguments)?;
+        let full = identity.scope.split(' ').any(|scope| scope == "full");
+        let employees = if full {
+            Employees::default()
+        } else {
+            self.employees(identity).await?
+        };
+        let mut prepared = Vec::with_capacity(items.len());
+        for (index, item) in items.iter().enumerate() {
+            prepared.push(
+                self.prepare(identity, item, &employees)
+                    .map_err(|message| ToolFailure::new(format!("Item {index}: {message}")))?,
+            );
+        }
+        let sensitive = |item: &Prepared| item.operation.class == Class::WriteS;
+        if prepared.iter().any(sensitive)
+            && prepared.len() > 1
+            && !prepared
+                .iter()
+                .all(|item| sensitive(item) && enrichers::batches(&item.operation.id))
+        {
+            return Err(ToolFailure::new(ALONE));
+        }
+        let mut writes = Vec::with_capacity(prepared.len());
+        let mut shown = Vec::with_capacity(prepared.len());
+        let mut enriched = Vec::with_capacity(prepared.len());
+        for (index, item) in prepared.iter_mut().enumerate() {
+            let at = |failure: ToolFailure| ToolFailure {
+                status: failure.status,
+                message: format!("Item {index}: {}", failure.message),
+            };
+            let operation = item.operation;
+            let before = self.before(identity, item, &employees).await.map_err(at)?;
+            if operation.id == "finance_title_update"
+                && !full
+                && before
+                    .as_ref()
+                    .is_some_and(|before| before["origin"] != "manual")
+            {
+                return Err(at(ToolFailure::new(ONLY_MANUAL)));
+            }
+            if matches!(operation.method.as_str(), "patch" | "put")
+                && operation
+                    .body
+                    .as_ref()
+                    .is_some_and(|schema| schema["properties"].get("version").is_some())
+                && item.body.get("version").is_none_or(Value::is_null)
+                && let Some(version) = before.as_ref().map(|before| before["version"].clone())
+                && !version.is_null()
+            {
+                item.body["version"] = version;
+            }
+            let extra = self
+                .enrich(
+                    identity,
+                    operation,
+                    &item.path_args,
+                    &item.body,
+                    before.as_ref(),
+                )
+                .await
+                .map_err(at)?;
+            let mut lines = Vec::new();
+            match operation.delete {
+                Delete::Soft => lines.push(SOFT_REMOVED.to_owned()),
+                Delete::Physical => lines.push(PHYSICAL_REMOVED.to_owned()),
+                Delete::No => {}
+            }
+            lines.extend(enrichers::note(&operation.id).map(str::to_owned));
+            lines.extend(extra.lines.iter().cloned());
+            let touched = matches!(operation.method.as_str(), "patch" | "put");
+            let before_shown = match (&before, touched) {
+                (Some(Value::Object(record)), true) => Some(Value::Object(
+                    item.body
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter(|(key, _)| key.as_str() != "version")
+                        .map(|(key, _)| {
+                            (key.clone(), record.get(key).cloned().unwrap_or(Value::Null))
+                        })
+                        .collect(),
+                )),
+                (Some(record), false) => Some(record.clone()),
+                _ => None,
+            };
+            let mut entry = json!({
+                "index": index,
+                "operation_id": operation.id,
+                "label": operation.label,
+                "method": operation.method.to_uppercase(),
+                "lines": lines,
+            });
+            if let Some(before) = before_shown {
+                entry["before"] = before;
+            }
+            if item.body.as_object().is_some_and(|body| !body.is_empty()) {
+                entry["after"] = item.body.clone();
+            }
+            if !extra.detail.is_null() {
+                entry["detail"] = extra.detail.clone();
+            }
+            shown.push(entry);
+            writes.push(json!({
+                "method": operation.method.to_uppercase(),
+                "path": item.path,
+                "body": item.body,
+            }));
+            enriched.push(extra);
+        }
+        let mut summary: Vec<(String, usize)> = Vec::new();
+        for item in &prepared {
+            match summary
+                .iter_mut()
+                .find(|(label, _)| *label == item.operation.label)
+            {
+                Some((_, count)) => *count += 1,
+                None => summary.push((item.operation.label.clone(), 1)),
+            }
+        }
+        let mut summary: Vec<String> = summary
+            .into_iter()
+            .map(|(label, count)| format!("{label} ({count})"))
+            .collect();
+        if let Some(total) = prepared
+            .first()
+            .and_then(|first| enrichers::total_line(&first.operation.id, &enriched))
+        {
+            summary.push(total);
+        }
+        let mut shown = json!({ "summary": summary, "items": shown });
+        if full {
+            privacy::apply_full(&mut shown).map_err(ToolFailure::new)?;
+        } else {
+            let unchanged = shown.clone();
+            if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {
+                return Err(ToolFailure::new(privacy::UNAVAILABLE));
+            }
+        }
+        let issued = self
+            .state
+            .api
+            .post_json(
+                identity,
+                "/assistant/confirmations",
+                &json!({ "tool": "preview_write", "items": writes }),
+            )
+            .await?;
+        shown["expires_at"] = issued["data"]["expires_at"].clone();
+        shown["apply"] = json!({ "confirmation": issued["data"]["confirmation"], "items": writes });
+        Ok(shown)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_types_required_fields_and_unknown_fields() {
+        let schema = json!({
+            "type": "object",
+            "required": ["amount"],
+            "properties": {
+                "amount": { "type": "integer", "minimum": 1 },
+                "note": { "type": ["string", "null"] },
+                "kind": { "type": "string", "enum": ["a", "b"] },
+            },
+        });
+        assert!(validate(&schema, &json!({ "amount": 5, "note": null }), "body").is_ok());
+        assert!(validate(&schema, &json!({}), "body").is_err());
+        assert!(validate(&schema, &json!({ "amount": "5" }), "body").is_err());
+        assert!(validate(&schema, &json!({ "amount": 0 }), "body").is_err());
+        assert!(validate(&schema, &json!({ "amount": 1, "kind": "c" }), "body").is_err());
+        assert!(validate(&schema, &json!({ "amount": 1, "other": 1 }), "body").is_err());
+    }
+
+    #[test]
+    fn validates_nested_arrays() {
+        let schema = json!({
+            "type": "object",
+            "properties": { "rows": { "type": "array", "items": { "type": "object", "required": ["n"], "properties": { "n": { "type": "integer" } } } } },
+        });
+        assert!(validate(&schema, &json!({ "rows": [{ "n": 1 }] }), "body").is_ok());
+        assert!(validate(&schema, &json!({ "rows": [{}] }), "body").is_err());
+    }
+}

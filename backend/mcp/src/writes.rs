@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::api::{Identity, TOO_MANY, ToolFailure};
-use crate::catalog::OPENAPI;
+use crate::catalog::{OPENAPI, inline};
 use crate::privacy::{self, Employees};
 use crate::tools::Assistant;
 
@@ -14,8 +14,8 @@ pub const WRITE_SCOPE: &str = "partners_titles";
 pub const MAX_ITEMS: usize = 100;
 pub const WRITES_PER_HOUR: u32 = 300;
 pub const UNCONFIRMED: &str = "Não confirmado; confira na tela.";
-const NO_EMPLOYEES: &str = "O assistente não cadastra nem edita funcionários.";
-const ONLY_MANUAL: &str = "O assistente só edita contas lançadas à mão. Edite as contas geradas por uma operação na tela.";
+pub(crate) const NO_EMPLOYEES: &str = "O assistente não cadastra nem edita funcionários.";
+pub(crate) const ONLY_MANUAL: &str = "O assistente só edita contas lançadas à mão. Edite as contas geradas por uma operação na tela.";
 const STOPPING: [&str; 3] = [
     "confirmation_changed",
     "confirmation_expired",
@@ -32,7 +32,7 @@ pub struct WriteTool {
 
 pub const PARTNERS: WriteTool = WriteTool {
     name: "party_preview_partners",
-    description: "Prévia de cadastro e edição de parceiros (produtores, clientes, fornecedores, transportadoras, \
+    description: "Obsoleta, use preview_write. Prévia de cadastro e edição de parceiros (produtores, clientes, fornecedores, transportadoras, \
 corretores, motoristas, cerealistas; nunca funcionários). Não grava nada: devolve cada item como será salvo \
 (numa edição, o antes e o depois) e uma confirmação válida por 10 minutos. Mostre a prévia ao membro e só \
 depois chame apply_confirmed com o objeto apply, sem mudar nada. Campo que a fonte não mostra é perguntado ao \
@@ -44,7 +44,7 @@ membro, nunca inventado. Até 100 itens.",
 
 pub const TITLES: WriteTool = WriteTool {
     name: "finance_preview_titles",
-    description: "Prévia de lançamento e edição de contas a pagar e a receber lançadas à mão (kind payable ou \
+    description: "Obsoleta, use preview_write. Prévia de lançamento e edição de contas a pagar e a receber lançadas à mão (kind payable ou \
 receivable), com parceiro, categoria, descrição e parcelas (valor em centavos e vencimento). Nunca para \
 funcionários. Não grava nada: devolve cada item como será salvo (numa edição, o antes e o depois) e uma \
 confirmação válida por 10 minutos. Mostre a prévia ao membro e só depois chame apply_confirmed com o objeto \
@@ -57,17 +57,11 @@ um parceiro novo, cadastre o parceiro numa prévia e confirme antes; depois faç
 
 pub const WRITE_TOOLS: [&WriteTool; 2] = [&PARTNERS, &TITLES];
 
-pub fn is_assistant_write(method: &Method, path: &str) -> bool {
-    let segments: Vec<&str> = path.split('/').skip(1).collect();
-    match (method.as_str(), segments.as_slice()) {
-        ("POST", ["partners" | "titles"]) => true,
-        ("PATCH", ["partners" | "titles", id]) => Uuid::parse_str(id).is_ok(),
-        _ => false,
-    }
-}
-
 pub fn can_write(identity: &Identity) -> bool {
-    identity.scope.split(' ').any(|scope| scope == WRITE_SCOPE)
+    identity
+        .scope
+        .split(' ')
+        .any(|scope| scope == WRITE_SCOPE || scope == "full")
 }
 
 static DOC: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(OPENAPI).unwrap_or_default());
@@ -86,37 +80,6 @@ fn operation(id: &str) -> Option<(String, String, Value)> {
         .find(|(_, _, operation)| operation["operationId"] == id)?;
     let schema = &operation["requestBody"]["content"]["application/json"]["schema"];
     Some((method.to_uppercase(), path.clone(), inline(doc, schema, 0)))
-}
-
-fn inline(doc: &Value, schema: &Value, depth: usize) -> Value {
-    if depth > 8 {
-        return json!({});
-    }
-    match schema {
-        Value::Object(fields) => {
-            if let Some(name) = fields
-                .get("$ref")
-                .and_then(Value::as_str)
-                .and_then(|r| r.strip_prefix("#/components/schemas/"))
-            {
-                return inline(doc, &doc["components"]["schemas"][name], depth + 1);
-            }
-            Value::Object(
-                fields
-                    .iter()
-                    .filter(|(key, _)| key.as_str() != "example")
-                    .map(|(key, value)| (key.clone(), inline(doc, value, depth + 1)))
-                    .collect(),
-            )
-        }
-        Value::Array(items) => Value::Array(
-            items
-                .iter()
-                .map(|item| inline(doc, item, depth + 1))
-                .collect(),
-        ),
-        other => other.clone(),
-    }
 }
 
 impl WriteTool {
@@ -159,6 +122,29 @@ impl WriteTool {
             },
         })
     }
+}
+
+pub fn preview_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+            "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_ITEMS,
+                "items": {
+                    "type": "object",
+                    "required": ["operation_id"],
+                    "properties": {
+                        "operation_id": { "type": "string" },
+                        "path_params": { "type": "object", "description": "Parâmetros de caminho, por nome" },
+                        "body": { "type": "object" },
+                    },
+                },
+            },
+        },
+    })
 }
 
 pub fn apply_schema() -> Value {
@@ -226,13 +212,13 @@ pub fn batch_sha256(items: &[Value]) -> String {
     ))
 }
 
-fn is_employee_type(body: &Value) -> bool {
+pub(crate) fn is_employee_type(body: &Value) -> bool {
     body["types"]
         .as_array()
         .is_some_and(|types| types.iter().any(|kind| kind == "employee"))
 }
 
-fn items_of(arguments: &Map<String, Value>) -> Result<&Vec<Value>, ToolFailure> {
+pub(crate) fn items_of(arguments: &Map<String, Value>) -> Result<&Vec<Value>, ToolFailure> {
     let items = arguments
         .get("items")
         .and_then(Value::as_array)
@@ -406,7 +392,11 @@ impl Assistant {
                     "O lote mudou depois da prévia. Gere uma nova prévia.",
                 ));
             };
-            if !is_assistant_write(&method, path) {
+            if !self
+                .state
+                .catalog
+                .write_route(method.as_str(), path, &identity.scope)
+            {
                 return Err(ToolFailure::new(
                     "O lote mudou depois da prévia. Gere uma nova prévia.",
                 ));

@@ -1,8 +1,11 @@
 mod api;
 mod catalog;
 mod config;
+mod enrichers;
+mod generic;
 mod http;
 mod limits;
+mod operations;
 mod privacy;
 mod tools;
 mod writes;

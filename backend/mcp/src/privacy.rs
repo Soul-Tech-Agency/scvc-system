@@ -4,6 +4,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 pub const UNAVAILABLE: &str = "Este registro não está disponível para o assistente.";
+const BLOCKED: &str = "A resposta foi bloqueada por conter um dado sigiloso.";
 
 #[derive(Debug, Default)]
 pub struct Employees {
@@ -172,7 +173,19 @@ pub fn apply(
             .for_each(|item| drop_fields(item, is_personal));
     }
     if holds_secret(body) {
-        return Err("A resposta foi bloqueada por conter um dado sigiloso.");
+        return Err(BLOCKED);
+    }
+    Ok(())
+}
+
+pub fn apply_full(body: &mut Value) -> Result<(), &'static str> {
+    if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
+        items
+            .iter_mut()
+            .for_each(|item| drop_fields(item, is_personal));
+    }
+    if holds_secret(body) {
+        return Err(BLOCKED);
     }
     Ok(())
 }
