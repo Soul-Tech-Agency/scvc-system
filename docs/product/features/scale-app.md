@@ -41,7 +41,7 @@ At the Balanças Jundiaí scale the weighing program (`gerenciadorpesagem.exe`, 
 
 | Slice | What | Depends on | Status |
 |---|---|---|---|
-| 1 | **Setup and first run** (AC-1 to AC-7), **reading and mapping** (AC-8 to AC-22), **sending, queue and retry** (AC-23 to AC-31), **status screen** (AC-32 to AC-36), tray and start with Windows (AC-37, AC-38) | SA-1 to SA-5 (facts from the scale computer) and SA-8 (first-run history) answered; the system needs no change | ready once SA-1 to SA-5 and SA-8 are answered (criteria written) |
+| 1 | **Setup and first run** (AC-1 to AC-7), **reading and mapping** (AC-8 to AC-22), **sending, queue and retry** (AC-23 to AC-31), **status screen** (AC-32 to AC-36), tray and start with Windows (AC-37, AC-38), automatic updates (AC-45 to AC-47) | SA-1 to SA-5 (facts from the scale computer) answered (SA-8 answered 2026-10-28); the system needs no change | ready once SA-1 to SA-5 and SA-7 are answered (criteria written) |
 | 2 | **Edited tickets resent** with a new `event_id` (AC-39 to AC-44), the Resend action (AC-35) | slice 1; SA-6 | ready once SA-6 is answered |
 
 Slice 1 can be designed and the app's structure started now; what waits for answers is the exact reading query (columns, units, dates).
@@ -98,7 +98,7 @@ A ticket that does not meet a rule is **not sent and is re-read on the next cycl
 - **AC-3.** Given the setup screen, when the person presses "Testar conexões", then the app tests the database and the system **separately** and shows each result: database "Conectou ao banco da balança." / "Não foi possível conectar ao banco da balança: {motivo}."; system "Conectou ao sistema." / a specific reason: wrong address, "A chave de integração não foi aceita.", "A chave não tem permissão para enviar tickets." (no `ticket:create`), "Esta balança não existe na empresa da chave." (the system answers not found for the scale). The test sends no ticket and writes nothing in the system or the database.
 - **AC-4.** Given the test passes for both, when the person saves, then the app starts; saving is allowed with a failing test only after a confirmation "Salvar mesmo assim? O envio não vai funcionar até as conexões responderem." (so a computer without internet at install time can be set up).
 - **AC-5.** Given the integration key saved, then it is never shown again (the field shows only that a key is saved and can be replaced) and it is not readable by another Windows user of the computer; the same for the database password. Rule: [integration keys](../../../backend/crates/auth/docs/integration-keys.md).
-- **AC-6.** Given the first run saved, then the app asks **once** from which tickets to start sending (SA-8): "A partir de quando enviar os tickets?" with the options "Só os novos, daqui para frente" and "Também os anteriores, a partir de uma data" (a date field). Sending the earlier ones is a **retroactive import**: oldest first, and they move the system's stock ([import](../../../backend/crates/weighing/docs/scales-and-import.md#import)); the screen says so: "Os tickets anteriores também entram no estoque do sistema." Without an answer nothing is sent.
+- **AC-6.** Given the first run saved, then the app asks **once** from which date to send tickets (user decision 2026-10-28, SA-8): "A partir de que data enviar os tickets?" with a required date field and no option to send only new tickets, no preselected date. Every ticket of the scale program since that date is sent, **oldest first**, then the new ones as they are finished: a retroactive import that moves the system's stock ([import](../../../backend/crates/weighing/docs/scales-and-import.md#import)); the screen says so: "Os tickets desde essa data entram no estoque do sistema." and asks to confirm the date before the first send. The n8n flow is stopped the day the app is set up; the two never run together (the screen reminds: "Desligue o fluxo do n8n hoje."). Without a date nothing is sent. The date is kept; changing it later (AC-7) only adds tickets from an earlier date, it never resends or removes what was sent.
 - **AC-7.** Given the setup saved, then the app reopens it any time from the tray ("Configurações"), shows the saved values (not the secrets), and applies a change without reinstalling; changing the scale id or the database asks "Mudar a balança ou o banco muda quais tickets são enviados. Continuar?".
 
 ### Reading and mapping (slice 1)
@@ -150,24 +150,29 @@ A ticket that does not meet a rule is **not sent and is re-read on the next cycl
 - **AC-37.** Given Windows starting, then the app starts with it, in the tray with no window, and begins reading; closing the window never stops the app (it stays in the tray); "Sair" from the tray menu stops it after asking "Sair? Os tickets não serão enviados enquanto o aplicativo estiver fechado."
 - **AC-38.** Given the tray icon, then it shows the state at a glance (working; waiting or error; paused) and its menu has "Abrir", "Configurações", "Sair". Given the app already running, a second start opens the existing window instead of a second sender (two senders would duplicate nothing thanks to the system's idempotency, but would double the load and confuse the status).
 
+### Automatic updates (slice 1; user decision 2026-10-28)
+
+- **AC-45.** Given the app running, then it checks for a new version **once a day** (and at start), downloads it from the project's own host, and installs it without the person doing anything beyond one visible notice; the update is applied when it does not interrupt sending (nothing is lost: the queue survives, AC-23).
+- **AC-46.** Given a downloaded package that is not authentic (not signed by the project's key, or damaged), then it is never installed and the status screen shows "Atualização recusada: o pacote não é confiável." (the installer being unsigned for Windows, the update's own signature is what protects the computer).
+- **AC-47.** Given the status screen, then it shows the app's version, "Atualizado" or "Atualização disponível/instalando", and a failed check (offline) is silent and tried again the next day; an update never changes the saved setup.
+
 ### Edited tickets (slice 2)
 
 - **AC-39.** Given a ticket already sent, then the app keeps what it needs to tell whether the ticket as sent changed: for every sent ticket, the version it sent (kept by the app, not in the scale program's database).
 - **AC-40.** Given a sent ticket that the scale program changed (**what counts as edited**: any field the app sends differs from the version it last sent successfully: the weights, the weighing times, the code, the direction, a plate, the product, a participant's code or name, a discount's percentage or kilograms), then the app sends it again as a **new version with a new `event_id`**. The system then updates the ticket as "Corrigido pela balança" or answers `ticket_in_stock` ([import](../../../backend/crates/weighing/docs/scales-and-import.md#import)); a version equal to the one last sent is never resent.
 - **AC-41.** Given a change in a field the app does not send (e.g., the operator's name), then nothing is resent.
 - **AC-42.** Given an edited ticket that is still waiting in the queue (its first version not yet accepted), then the queue keeps **one** entry per ticket with the newest version (it would be pointless to send the old one); the `event_id` is new only if the old version may already have reached the system.
-- **AC-43.** Given the app compares sent tickets with the scale program, then it covers the tickets of the **last N days** every cycle (SA-6: N proposed 7) and older ones only by the person's "Reenviar" action, so the check stays cheap.
+- **AC-43.** Given the app compares sent tickets with the scale program, then it covers the tickets of the **last N days** every cycle (SA-6: N proposed 30, provisional Maestro decision 2026-10-28) and older ones only by the person's "Reenviar" action, so the check stays cheap.
 - **AC-44.** Given an edit that the system refuses (422, `ticket_in_stock`), then AC-27 applies and the version is not retried until it changes again or the person presses "Reenviar"; the error text names what to do.
 
 ## Out of scope
 
 - Writing the Google spreadsheet; sending product 2; running the n8n flow in parallel (user decisions).
 - Other scale brands' readers (the app is built so they can be added; only the BJ-850 / `gerenciadorpesagem` reader is specified).
-- Signing the installer (later).
+- Signing the installer with a certificate (later; the automatic updates' own package signature is in scope, AC-46).
 - Controlling the scale or reading the indicator directly (USB): the app reads only the program's database.
 - Any change to the system's `POST /tickets` or the screens; if the answers below need one, it comes back as a question.
 - Sending the scale program's other tables (drivers, vehicles, contracts) beyond those named.
-- Auto-update of the app (not decided; ask if wanted).
 
 ## Open questions
 
@@ -183,8 +188,8 @@ A ticket that does not meet a rule is **not sent and is re-read on the next cycl
 
 **Decisions for the user** (each with a recommendation):
 
-- **SA-6. Edited tickets: how far back is checked and what the system does.** The app compares sent tickets of the last N days every cycle; older ones only by "Reenviar". **Recommendation:** N = 7 days (a ticket is normally fixed the same week; a larger window costs more reading, and the system already protects tickets in the stock with `ticket_in_stock`). Alternative: the whole history (heavier). The user may also choose that an edit of a ticket already in the stock is never resent. **Recommendation:** resend always; the system refuses it with `ticket_in_stock` and the screen tells the clerk, so nothing silently differs.
-- **SA-8. First run: send the old tickets or only new ones.** Sending earlier tickets is a retroactive import that **moves the system's stock** (the n8n never fed the system, so the system has none of this scale's tickets). **Recommendation:** "Só os novos, daqui para frente" as the default; to bring history, the owner chooses a date on purpose (the date field, AC-6), ideally the day the stock count in the system starts. The user decides which date, if any.
+- **SA-6. Edited tickets: how far back is checked and what the system does.** The app compares sent tickets of the last N days every cycle; older ones only by "Reenviar". **Recommendation:** N = 30 days (provisional Maestro decision 2026-10-28, replacing my 7) (a ticket is normally fixed the same week; a larger window costs more reading, and the system already protects tickets in the stock with `ticket_in_stock`). Alternative: the whole history (heavier). The user may also choose that an edit of a ticket already in the stock is never resent. **Recommendation:** resend always; the system refuses it with `ticket_in_stock` and the screen tells the clerk, so nothing silently differs.
+- **SA-8 (answered 2026-10-28, user).** First run sends every ticket since a date chosen at setup, oldest first; the n8n is stopped the day the app is set up (AC-6).
 
 ## Notes for the team
 
