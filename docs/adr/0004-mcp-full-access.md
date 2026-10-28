@@ -66,7 +66,7 @@ Classified `purge` (21): `drying_dryer_purge`, `drying_shift_purge`, `drying_sil
 
 Cancels of a purge request: `party_company_cancel_purge` (`POST /company/purge/cancel`) is `write` (it undoes a human's request, never deletes); `party_company_cancel_purge_removed` acts on another company than the connection's and is `closed`.
 
-**Physical deletes outside `purge`** (Q-A): if a screen's ordinary "Remover" deletes the row (candidates to check: settlements' estorno, board prices, contract links, quotes, drying readings, attachments, payment accounts, company links, sessions, integration keys, tax profiles and rules), the user's rule ("the purge of any record") doesn't cover it. **Decided (user, Q-A):** allowed, classified `write` with `delete = physical`, and its preview says "será apagado e não poderá ser recuperado" instead of AC-34's "não é apagado de forma definitiva". Purges stay refused. Which removals are physical is still to be checked route by route in F1; the list above is only of candidates.
+**Physical deletes outside `purge`** (Q-A): if a screen's ordinary "Remover" deletes the row (candidates to check: settlements' estorno, board prices, contract links, quotes, drying readings, attachments, payment accounts, company links, sessions, integration keys, tax profiles and rules), the user's rule ("the purge of any record") doesn't cover it. **Decided (user, Q-A):** allowed, classified `write` with `delete = physical`, and its preview says "Este registro não poderá ser recuperado." instead of the soft removal's "fica registrado, mas não volta para as telas" (AC-34). Purges stay refused. Which removals are physical is still to be checked route by route in F1; the list above is only of candidates.
 
 ## Decision 4: what stays `closed`, and why
 
@@ -101,7 +101,7 @@ Everything else in the spec is `read`, `full_read`, `write_pt`, `write`, or `wri
 
 `party_preview_partners` and `finance_preview_titles` stay one release as deprecated wrappers of `preview_write` (0001's versioning rule).
 
-**Generic preview (every `write`).** For an operation on `/x/{id}` or `/x/{id}/<action>`, `before` is the answer of the `GET` of the same resource template when one exists and is readable by the scope; `after` is `before` merged with the body for `PATCH`/`PUT`, the body for a creation, and for a removal the line "será removido (não é apagado de forma definitiva)" or, for `physical`, Decision 3's line. A batch's first line counts items by label ("Remover 12 talhões"). What the generic preview **cannot** show is a usecase's side effects and refusals before running it (AC-34's "effect on other records" and "records the usecase would refuse"): there is no dry run, and adding one to every usecase (a transaction rolled back) would run gateways (SEFAZ, messages, S3) outside the transaction and break P-1. The ADR's answer: the refusals come at apply, one per item with the usecase's code and message (AC-14), and known effects come from a fixed note per operation (a column-free table in `mcp`, e.g. "Desfaz a entrada no estoque" for `inventory_movement_reverse`). Alignment note for the PO (Decision 10).
+**Generic preview (every `write`).** For an operation on `/x/{id}` or `/x/{id}/<action>`, `before` is the answer of the `GET` of the same resource template when one exists and is readable by the scope; `after` is `before` merged with the body for `PATCH`/`PUT`, the body for a creation, and for a removal the line "fica registrado, mas não volta para as telas" or, for `physical`, Decision 3's line. A batch's first line counts items by label ("Remover 12 talhões"). What the generic preview **cannot** show is a usecase's side effects and refusals before running it (AC-34's "effect on other records" and "records the usecase would refuse"): there is no dry run, and adding one to every usecase (a transaction rolled back) would run gateways (SEFAZ, messages, S3) outside the transaction and break P-1. The ADR's answer: the refusals come at apply, one per item with the usecase's code and message (AC-14), and known effects come from a fixed note per operation (a column-free table in `mcp`, e.g. "Desfaz a entrada no estoque" for `inventory_movement_reverse`). Alignment note for the PO (Decision 10).
 
 **Enrichers (`write_s`), each a test-checked function in `mcp`:**
 
@@ -150,7 +150,7 @@ User answers of 2026-10-28. Each rule is a deny rule in `app`'s confirmation gat
 
 ## Decision 9: recovery of removed records (Q-19)
 
-There is **no restore in any module** today (no route, no usecase). A soft-deleted record stays in the database, hidden, until a human purges it; only a developer could bring it back. So the consent line "O que for removido pode ser recuperado" is not true. **Decided (Q-19, provisional, Maestro):** the consent says a removal "fica registrada, mas não volta para as telas" (no new feature). A restore usecase per module (owner + `<resource>:delete`, with its own preview) stays a possible backlog item, after which the text can promise recovery. Physical removals (Q-A) say "não poderá ser recuperado" in their preview.
+There is **no restore in any module** today (no route, no usecase). A soft-deleted record stays in the database, hidden, until a human purges it; only a developer could bring it back. So the consent line "O que for removido pode ser recuperado" is not true. **Decided (Q-19, provisional, Maestro):** the consent says a removal "fica registrado, mas não volta para as telas" (no new feature). A restore usecase per module (owner + `<resource>:delete`, with its own preview) stays a possible backlog item, after which the text can promise recovery. Physical removals (Q-A) say "Este registro não poderá ser recuperado." in their preview.
 
 ## Decision 10: prompt injection, updated
 
@@ -208,19 +208,19 @@ The self-escalation deny rules of Decision 7 for `auth_assistant_connection_remo
 | Q-16 | any business permission; never owner nor member management | user |
 | Q-17 | NF-e cancel and CC-e through the preview once they exist (cancel exists; CC-e doesn't) | user |
 | Q-18 | no lower limits for sensitive operations (A4) | Maestro, provisional |
-| Q-A | a physical "Remover" is allowed, with "não poderá ser recuperado" in the preview; purges refused | user |
+| Q-A | a physical "Remover" is allowed, with "Este registro não poderá ser recuperado." in the preview; purges refused | user |
 | Q-B | own-account operations stay on the screens (`closed`) | user |
 | Q-C | the A1 certificate never; attachments and XML later through an upload link | user |
 | Q-D | one sensitive item per confirmation (settlements batch with a total) | Maestro, provisional |
 | Q-E | the assistant may disable the company's assistant with a preview, never enable it | user |
-| Q-19 | no restore exists; the consent says a removal "fica registrada, mas não volta para as telas" | Maestro, provisional |
+| Q-19 | no restore exists; the consent says a removal "fica registrado, mas não volta para as telas" | Maestro, provisional |
 
 Pending: the QA [Security] read of this ADR; its findings come as a later delta.
 
 ## Alignment notes for the PO (spec a3fa296)
 
 - AC-34: the usecase's side effects and refusals can't be shown before apply (no dry run); the preview shows fixed notes per operation and refusals come per item at apply.
-- AC-31: "O que for removido pode ser recuperado" is false today; the text becomes "fica registrada, mas não volta para as telas" (Decision 9, Q-19).
+- AC-31: "O que for removido pode ser recuperado" is false today; the text becomes "fica registrado, mas não volta para as telas" (Decision 9, Q-19).
 - AC-36: the fiscal docs to link are [issuing](../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale) and [invoices](../../backend/crates/fiscal/docs/invoices.md); new error `invoice_preview_changed` needs a message.
 - AC-41: a revoked connection fails at authentication (reconnect), before the confirmation check.
 - Out of scope additions: multipart routes and the binary downloads (Q-C), account-level routes (Q-B).
