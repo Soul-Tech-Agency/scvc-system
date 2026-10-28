@@ -148,6 +148,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant-connections/{id}/companies/{row_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["auth_assistant_connection_company_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assistant/confirmations": {
         parameters: {
             query?: never;
@@ -3921,6 +3937,17 @@ export interface components {
              *     ]
              */
             scopes: string[];
+            multi_company: boolean;
+            replaces_connection: components["schemas"]["ReplacesConnection"] | null;
+        };
+        ReplacesConnection: {
+            companies: components["schemas"]["ReplacesConnectionCompany"][];
+        };
+        ReplacesConnectionCompany: {
+            /** Format: uuid */
+            company_id: string;
+            company_name: string | null;
+            scope: string;
         };
         AuthorizationServerMetadata: {
             authorization_endpoint: string;
@@ -4681,7 +4708,26 @@ export interface components {
         ConnectionBody: {
             data: components["schemas"]["ConnectionData"];
         };
+        ConnectionCompanyData: {
+            /** Format: date-time */
+            added_at: string;
+            /** Format: uuid */
+            company_id: string;
+            company_name: string | null;
+            /** Format: date-time */
+            last_used_at: string | null;
+            /** Format: date-time */
+            removed_at: string | null;
+            removed_reason: string | null;
+            /** Format: uuid */
+            row_id: string;
+            scope: string;
+        };
         ConnectionData: {
+            companies?: components["schemas"]["ConnectionCompanyData"][];
+            other_companies?: number;
+            /** Format: uuid */
+            row_id?: string;
             /** @example Claude */
             client_name: string;
             /** Format: date-time */
@@ -4693,7 +4739,7 @@ export interface components {
             /** Format: date-time */
             revoked_at: string | null;
             /** @example read */
-            scope: string;
+            scope?: string;
             /** Format: uuid */
             user_id: string;
         };
@@ -4702,6 +4748,9 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         ConsentBody: {
+            companies: components["schemas"]["ConsentCompany"][];
+        };
+        ConsentCompany: {
             /** Format: uuid */
             company_id: string;
             /** @example read */
@@ -10727,6 +10776,38 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    auth_assistant_connection_company_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                id: string;
+                row_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     auth_assistant_connection_remove: {
