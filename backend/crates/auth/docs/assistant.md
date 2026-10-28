@@ -20,12 +20,13 @@
 
 | Scope | Shown as | Permissions |
 |---|---|---|
-| `read` | Somente consultar | the `:read` permissions listed in `AssistantScope::Read` (`enterprise/value_objects/assistant_scope.rs`) |
-| `partners_titles` | Consultar e cadastrar parceiros e contas | everything `read` has, plus `partner:create`, `partner:update`, `title:create`, `title:update` (slice 2: creations and edits only; every write goes through a preview, see `docs/assistant-confirmations.md`) |
+| `read` | Somente consultar (default) | the `:read` permissions listed in `AssistantScope::Read` (`enterprise/value_objects/assistant_scope.rs`) |
+| `partners_titles` | Consultar e cadastrar parceiros e contas | **retired**: not offered on new requests (`AssistantScope::OFFERED` is `read` and `full`), but stored connections keep it with the same permissions: everything `read` has, plus `partner:create`, `partner:update`, `title:create`, `title:update` (slice 2: creations and edits only; every write goes through a preview, see `docs/assistant-confirmations.md`) |
+| `full` | Acesso completo | the member's permissions now (the whole catalog; `AssistantScope::permissions` is empty and `follows_the_member` is true, exported as `auth::assistant_scope_follows_the_member`), and the owner flag only when the member is owner now; every write goes through a preview and a confirmation, and purges stay closed (ADR 0004, Decision 2) |
 
-- Never in any scope (`NEVER_GRANTED`, exported as `auth::ASSISTANT_NEVER_GRANTED`): `integration_key:*`, `partner_payment_account:*`, `member:*`, `employee:*`, `time_punch:*` (decision A5), `employee_payment:*` (A5), and the audit's `request_record:*` and `change_record:*`. A test checks every scope against it.
+- Never in `read` or `partners_titles` (`NEVER_GRANTED`, exported as `auth::ASSISTANT_NEVER_GRANTED`; `full` is not filtered by it): `integration_key:*`, `partner_payment_account:*`, `member:*`, `employee:*`, `time_punch:*` (decision A5), `employee_payment:*` (A5), and the audit's `request_record:*` and `change_record:*`. A test checks those scopes against it.
 - The list is explicit, so a new module's permission is never given to the assistant until it is added here. The app's test that every catalog `:read` permission is either in a scope or in `NEVER_GRANTED` belongs to the integration (`app`).
-- The assistant acts with the member's permissions now ∩ the scope's permissions, and is never owner (`app`'s authentication, S3).
+- A `read` or `partners_titles` connection acts with the member's permissions now ∩ the scope's permissions, and is never owner (`app`'s authentication, S3); a `full` connection acts with the member's permissions now, and is owner only when the member is (ADR 0004, Decision 2).
 
 ## Entities
 
