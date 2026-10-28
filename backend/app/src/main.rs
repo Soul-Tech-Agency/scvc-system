@@ -1,4 +1,6 @@
 mod adapters;
+#[cfg(test)]
+mod assistant_operations;
 mod config;
 mod dispatcher;
 mod gateways;

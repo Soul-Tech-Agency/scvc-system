@@ -539,4 +539,50 @@ mod tests {
         assert!(validate(&schema, &json!({ "rows": [{ "n": 1 }] }), "body").is_ok());
         assert!(validate(&schema, &json!({ "rows": [{}] }), "body").is_err());
     }
+
+    fn assistant_over(classes: &str) -> Assistant {
+        let doc = json!({ "paths": { "/widgets": { "post": {
+            "operationId": "widgets_register",
+            "tags": ["widgets"],
+            "responses": { "200": { "description": "ok" } },
+        } } } });
+        let base = "http://127.0.0.1:1".parse().unwrap();
+        Assistant {
+            state: std::sync::Arc::new(crate::tools::State {
+                api: crate::api::Api::new(&base, String::new()).unwrap(),
+                catalog: crate::catalog::Catalog::from_openapi(
+                    &doc,
+                    crate::operations::Operations::parse(classes).unwrap(),
+                ),
+                limiter: crate::limits::Limiter::new(1, std::time::Duration::from_secs(60)),
+                writes: crate::limits::Limiter::new(1, std::time::Duration::from_secs(60)),
+                rejected: crate::limits::Rejected::default(),
+            }),
+        }
+    }
+
+    fn full_identity() -> Identity {
+        Identity {
+            token: String::new(),
+            user_id: uuid::Uuid::now_v7(),
+            company_id: uuid::Uuid::now_v7(),
+            connection_id: uuid::Uuid::now_v7(),
+            scope: "full".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_sensitive_write_without_an_enricher_is_not_available_yet() {
+        let assistant = assistant_over("widgets_register write_s - Cadastrar widget\n");
+        assert!(!enrichers::has("widgets_register"));
+        let result = assistant.write_operation(&full_identity(), "widgets_register");
+        assert_eq!(result.err(), Some(NOT_YET));
+    }
+
+    #[test]
+    fn a_closed_operation_is_unknown_to_the_writes() {
+        let assistant = assistant_over("widgets_register closed - Cadastrar widget\n");
+        let result = assistant.write_operation(&full_identity(), "widgets_register");
+        assert_eq!(result.err(), Some(UNKNOWN));
+    }
 }

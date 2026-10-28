@@ -175,7 +175,7 @@ async fn purges_and_closed_operations_are_refused_and_nothing_is_registered() {
 }
 
 #[tokio::test]
-async fn a_sensitive_operation_without_an_enricher_is_not_available_yet() {
+async fn a_closed_sensitive_operation_answers_not_available() {
     let (server, ledger) = full().await;
     let (error, answer) = preview(
         &server,
@@ -184,12 +184,7 @@ async fn a_sensitive_operation_without_an_enricher_is_not_available_yet() {
     )
     .await;
     assert!(error);
-    assert!(
-        answer
-            .as_str()
-            .unwrap()
-            .contains("ainda não está disponível")
-    );
+    assert!(answer.as_str().unwrap().contains("Operação não disponível"));
     assert!(ledger.lock().unwrap().previews.is_empty());
 }
 
