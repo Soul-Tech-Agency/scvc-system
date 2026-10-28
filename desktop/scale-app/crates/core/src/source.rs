@@ -41,6 +41,9 @@ pub enum TicketProblem {
     DiscountWithoutWeight {
         discount_id: String,
     },
+    DiscountOutOfRange {
+        discount_id: String,
+    },
     DiscountTooPrecise {
         discount_id: String,
     },

@@ -29,7 +29,7 @@ CREATE TABLE tickets (
     external_id TEXT PRIMARY KEY,
     scale_code TEXT,
     second_weighing_at TEXT,
-    state TEXT NOT NULL CHECK (state IN ('queued', 'sent', 'skipped', 'invalid')),
+    state TEXT NOT NULL CHECK (state IN ('queued', 'sent', 'skipped', 'invalid', 'cancelled')),
     problem TEXT,
     last_read_fp TEXT,
     last_sent_fp TEXT,
@@ -205,9 +205,18 @@ pub struct Counts {
     pub blocked: u64,
     pub failed: u64,
     pub skipped: u64,
+    pub cancelled: u64,
     pub invalid: u64,
     pub open: u64,
     pub sent: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CancelledTicket {
+    pub external_id: String,
+    pub scale_code: Option<String>,
+    pub second_weighing_at: Option<DateTime<Utc>>,
+    pub was_sent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -879,6 +888,7 @@ impl Store {
                 "SELECT COUNT(*) FROM outbox o WHERE state = 'failed' AND o.id = (SELECT MAX(id) FROM outbox WHERE external_id = o.external_id)",
             )?,
             skipped: count("SELECT COUNT(*) FROM tickets WHERE state = 'skipped'")?,
+            cancelled: count("SELECT COUNT(*) FROM tickets WHERE state = 'cancelled'")?,
             invalid: count("SELECT COUNT(*) FROM tickets WHERE state = 'invalid'")?,
             open: count("SELECT COUNT(*) FROM open_tickets")?,
             sent: count("SELECT COUNT(*) FROM tickets WHERE last_sent_fp IS NOT NULL")?,
@@ -902,6 +912,33 @@ impl Store {
             })
         })
         .transpose()
+    }
+
+    pub fn cancelled_tickets(&self) -> StoreResult<Vec<CancelledTicket>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT external_id, scale_code, second_weighing_at, last_sent_fp IS NOT NULL FROM tickets
+             WHERE state = 'cancelled' ORDER BY updated_at DESC, external_id",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(external_id, scale_code, at, was_sent)| {
+                Ok(CancelledTicket {
+                    external_id,
+                    scale_code,
+                    second_weighing_at: at.as_deref().map(parse_ts).transpose()?,
+                    was_sent,
+                })
+            })
+            .collect()
     }
 
     pub fn sent_since(&self, since: DateTime<Utc>) -> StoreResult<u64> {

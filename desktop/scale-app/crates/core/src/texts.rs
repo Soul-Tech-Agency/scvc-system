@@ -23,6 +23,11 @@ pub fn problem(problem: &TicketProblem, scale_code: Option<&str>, external_id: &
         TicketProblem::DiscountWithoutWeight { discount_id } => {
             format!("Ticket {code}: o desconto {discount_id} não tem peso válido.")
         }
+        TicketProblem::DiscountOutOfRange { discount_id } => {
+            format!(
+                "Ticket {code}: o desconto {discount_id} tem peso ou percentual fora do permitido."
+            )
+        }
         TicketProblem::DiscountTooPrecise { discount_id } => {
             format!("Ticket {code}: o desconto {discount_id} tem mais de 3 casas decimais.")
         }
@@ -43,7 +48,7 @@ pub fn skipped(reason: &SkipReason, scale_code: Option<&str>, external_id: &str)
         SkipReason::ExcludedProduct { product_id } => {
             format!("Ticket {code}: produto {product_id}, não enviado.")
         }
-        SkipReason::Cancelled => format!("Ticket {code}: cancelado na balança, não enviado."),
+        SkipReason::Cancelled => cancelled(scale_code, external_id),
     }
 }
 
@@ -112,6 +117,13 @@ pub fn source_error(error: &SourceError) -> &'static str {
             "A conexão com o banco da balança está configurada errada. Confira em Configurações."
         }
     }
+}
+
+pub const CANCELLED_KEPT: &str = "Este ticket foi excluído ou cancelado na balança e continua no sistema. Para remover, um usuário precisa excluí-lo na tela de tickets do sistema.";
+
+pub fn cancelled(scale_code: Option<&str>, external_id: &str) -> String {
+    let code = code_or(scale_code, external_id);
+    format!("Ticket {code}: excluído ou cancelado na balança, não enviado.")
 }
 
 pub const ALL_CLEAR: &str = "Tudo em dia.";

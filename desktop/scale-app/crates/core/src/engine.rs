@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::answer::{self, Outcome, PauseCause};
 use crate::api::TicketApi;
 use crate::body;
-use crate::source::{ScaleSource, SourceError, SourceRead};
+use crate::source::{ScaleSource, SkipReason, SourceError, SourceRead};
 use crate::start::{ReadPosition, StartPoint};
 use crate::store::{Activity, Counts, ItemState, LastSent, Offer, OfferResult, Store, StoreError};
 use crate::texts;
@@ -87,6 +87,15 @@ pub struct Backlog {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CancelledLine {
+    pub external_id: String,
+    pub scale_code: Option<String>,
+    pub second_weighing_at: Option<DateTime<Utc>>,
+    pub was_sent: bool,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
     pub overall: Overall,
     pub counts: Counts,
@@ -95,6 +104,7 @@ pub struct Status {
     pub backlog: Option<Backlog>,
     pub clock_wrong: bool,
     pub errors: Vec<ErrorLine>,
+    pub cancelled: Vec<CancelledLine>,
 }
 
 pub enum Command {
@@ -234,8 +244,24 @@ impl Engine {
                     .read_since(&cursor, &open, self.config.page_size)
                     .await?;
                 let count = batch.items.len();
+                let returned: std::collections::HashSet<String> = batch
+                    .items
+                    .iter()
+                    .map(|i| i.external_id().to_string())
+                    .collect();
                 for item in batch.items {
                     self.handle(item, now, false)?;
+                }
+                for gone in open.iter().filter(|id| !returned.contains(*id)) {
+                    self.handle(
+                        SourceRead::Skipped {
+                            external_id: gone.clone(),
+                            scale_code: None,
+                            reason: SkipReason::Cancelled,
+                        },
+                        now,
+                        false,
+                    )?;
                 }
                 self.store.set_read_position(&ReadPosition::Following {
                     cursor: batch.next_cursor,
@@ -298,9 +324,13 @@ impl Engine {
             } => {
                 self.store.clear_open(&external_id)?;
                 let text = texts::skipped(&reason, scale_code.as_deref(), &external_id);
+                let state = match reason {
+                    SkipReason::Cancelled => "cancelled",
+                    SkipReason::ExcludedProduct { .. } => "skipped",
+                };
                 if self
                     .store
-                    .withdraw(&external_id, scale_code.as_deref(), "skipped", None, now)?
+                    .withdraw(&external_id, scale_code.as_deref(), state, None, now)?
                 {
                     tracing::info!(external_id = %external_id, "ticket skipped");
                     self.activity(
@@ -694,6 +724,22 @@ impl Engine {
                 .clock_skew_seconds
                 .is_some_and(|s| s.abs() > CLOCK_TOLERANCE_SECONDS),
             errors,
+            cancelled: self
+                .store
+                .cancelled_tickets()?
+                .into_iter()
+                .map(|c| CancelledLine {
+                    text: if c.was_sent {
+                        texts::CANCELLED_KEPT.to_string()
+                    } else {
+                        texts::cancelled(c.scale_code.as_deref(), &c.external_id)
+                    },
+                    external_id: c.external_id,
+                    scale_code: c.scale_code,
+                    second_weighing_at: c.second_weighing_at,
+                    was_sent: c.was_sent,
+                })
+                .collect(),
         })
     }
 

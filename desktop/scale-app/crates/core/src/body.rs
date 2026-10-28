@@ -38,8 +38,11 @@ pub fn validate(ticket: &ScaleTicket) -> Result<(), TicketProblem> {
     }
     let mut total = Decimal::ZERO;
     for d in &ticket.discounts {
-        if d.weight_kg.is_sign_negative() {
-            return Err(TicketProblem::DiscountWithoutWeight {
+        let percentage_out = d
+            .discount_percentage
+            .is_some_and(|p| p < Decimal::ZERO || p > Decimal::ONE_HUNDRED);
+        if d.weight_kg < Decimal::ZERO || percentage_out {
+            return Err(TicketProblem::DiscountOutOfRange {
                 discount_id: d.external_id.clone(),
             });
         }

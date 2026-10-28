@@ -539,3 +539,111 @@ async fn the_run_loop_sends_answers_commands_and_stops() {
         .unwrap();
     assert_eq!(api.received().len(), 2);
 }
+
+#[tokio::test]
+async fn an_invalid_ticket_never_blocks_the_others() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut bad = ticket(1, brt(2026, 10, 20, 8, 0));
+    bad.first_weighing_at = bad.second_weighing_at + Duration::hours(1);
+    source.put(1, finished(bad));
+    let mut pct = ticket(2, brt(2026, 10, 20, 9, 0));
+    pct.discounts[0].discount_percentage = Some(rust_decimal::Decimal::new(101, 0));
+    source.put(2, finished(pct));
+    source.put(3, finished(ticket(3, brt(2026, 10, 20, 10, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    let sent: Vec<String> = api
+        .received()
+        .iter()
+        .map(|b| b["external_id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(sent, ["3"]);
+    let texts: Vec<String> = e
+        .store()
+        .recent_activity(10)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.message)
+        .collect();
+    assert!(texts.contains(&"Ticket C1: a segunda pesagem é anterior à primeira.".to_string()));
+    assert!(texts.contains(
+        &"Ticket C2: o desconto 1 tem peso ou percentual fora do permitido.".to_string()
+    ));
+    assert_eq!(e.status(now()).unwrap().counts.invalid, 2);
+}
+
+#[tokio::test]
+async fn an_open_ticket_deleted_at_the_scale_leaves_the_open_set_and_is_listed() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    source.put(
+        2,
+        SourceRead::Open {
+            external_id: "2".into(),
+        },
+    );
+    e.read_cycle(now()).await.unwrap();
+    assert_eq!(e.store().open_ids().unwrap(), vec!["2".to_string()]);
+    source.state().tickets.remove(&2);
+    e.read_cycle(now()).await.unwrap();
+    assert!(e.store().open_ids().unwrap().is_empty());
+    let status = e.status(now()).unwrap();
+    assert_eq!(status.counts.cancelled, 1);
+    assert_eq!(status.cancelled.len(), 1);
+    assert!(!status.cancelled[0].was_sent);
+    assert_eq!(
+        status.cancelled[0].text,
+        "Ticket 2: excluído ou cancelado na balança, não enviado."
+    );
+    assert_eq!(
+        status.counts.failed + status.counts.invalid,
+        0,
+        "not an error"
+    );
+    e.read_cycle(now()).await.unwrap();
+    assert_eq!(
+        e.store()
+            .recent_activity(50)
+            .unwrap()
+            .iter()
+            .filter(|a| a.kind == "skipped")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_sent_ticket_cancelled_at_the_scale_stays_in_the_system_and_is_listed() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    source.put(
+        1,
+        SourceRead::Skipped {
+            external_id: "1".into(),
+            scale_code: Some("C1".into()),
+            reason: SkipReason::Cancelled,
+        },
+    );
+    assert!(e.resend("1", now()).await.is_err());
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 1, "nothing is sent to remove it");
+    let status = e.status(now()).unwrap();
+    assert_eq!(status.cancelled.len(), 1);
+    assert!(status.cancelled[0].was_sent);
+    assert_eq!(status.cancelled[0].scale_code.as_deref(), Some("C1"));
+    assert!(status.cancelled[0].second_weighing_at.is_some());
+    assert!(
+        status.cancelled[0]
+            .text
+            .starts_with("Este ticket foi excluído ou cancelado na balança e continua no sistema.")
+    );
+}

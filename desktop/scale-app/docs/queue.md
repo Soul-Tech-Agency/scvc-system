@@ -14,14 +14,14 @@ Implements ADR 0006 Decisions 4, 5, and 11 in `crates/core` (`body.rs`, `store.r
 
 ## Open set
 
-`Open` tickets go into `open_tickets` and are passed to every `read_since` until they come back finished, skipped, or invalid. An entry older than the edit window (30 days) is dropped.
+`Open` tickets go into `open_tickets` and are passed to every `read_since` until they come back finished, skipped, or invalid. An entry older than the edit window (30 days) is dropped. An open id that `read_since` does not return is taken as deleted at the scale: it leaves the open set and the ticket is `cancelled` (AC-36b).
 
 ## Body, fingerprint, `event_id`
 
 - The body is `RegisterTicketBody`: absent fields are left out (never `null`), blank plates and blank codes are left out, decimals are strings without trailing zeros (`"857.5"`), times are ISO 8601 with the adapter's offset.
 - Fingerprint: SHA-256 of the canonical JSON (keys sorted, no spaces) of the body without `scale_id` and `event_id`.
 - `event_id` = `{brand}:{external_id}:{n}:{first 16 hex of the fingerprint}`, made once at enqueue, stored with the item, reused on every retry. `n` is the ticket's local version: +1 for every new item (an edit, a revert, "Reenviar"). An `external_id` that would make it longer than 200 characters is replaced by the first 32 hex of its SHA-256.
-- Before queuing, the core checks the brand-free rules (`body::validate`): gross > 0, tare ≥ 0, second weighing not before the first, no discount on an outbound ticket, discount kg not negative and at most 3 decimal places, total of the discounts not above net. A failure is an `Invalid` ticket.
+- Before queuing, the core checks the brand-free rules (`body::validate`): gross > 0, tare ≥ 0, second weighing not before the first, no discount on an outbound ticket, discount kg not negative and at most 3 decimal places, discount percentage from 0 to 100, total of the discounts not above net. A failure is an `Invalid` ticket.
 
 ## Outbox
 
@@ -34,7 +34,7 @@ SQLite at the path the shell gives (`%LOCALAPPDATA%\SCVC\Balanca\balanca.db`), W
 | finished, same fingerprint as the last **failed** item | nothing until it changes or "Reenviar" (AC-44) |
 | finished, other fingerprint | the open item (pending or blocked) becomes `superseded` (body deleted); a new `pending` item with `n + 1` |
 | finished, back to the last sent content while the open item was never attempted | the open item is `superseded`, nothing new is sent |
-| skipped (product 2, cancelled) or invalid | the open item, if any, is `superseded`; the ticket shows as skipped or with its problem (once, not every cycle); a ticket already sent stays sent and nothing is removed in the system |
+| skipped (product 2), cancelled or deleted (AC-36b), or invalid | the open item, if any, is `superseded`; the ticket shows as skipped or with its problem (once, not every cycle); a ticket already sent and then moved to product 2 stays sent; one cancelled or deleted is listed under "Excluídos ou cancelados" (with the "continua no sistema" text when it was sent); nothing is ever removed in the system |
 | "Reenviar" | always a new item with `n + 1`, even with the same content |
 
 - At most one open item (`pending`, `sending`, `blocked`) per ticket (unique index).
