@@ -1,0 +1,378 @@
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde_json::Value;
+use shared_kernel::UseCaseError;
+use shared_kernel::http::error_response;
+use uuid::Uuid;
+
+use crate::assistant_operations::{Class, Operation, Parameters};
+
+pub const CONFIRMATION_REGISTER: &str = "auth_assistant_confirmation_register";
+const PARTNERS_TITLES: &str = "partners_titles";
+
+const PURGE_MESSAGE: &str =
+    "O assistente não apaga nada de forma definitiva. Para excluir de vez, faça pelo sistema.";
+const OTHER_CONNECTION_MESSAGE: &str =
+    "O assistente só pode encerrar a própria conexão. Para encerrar outras, faça pelo sistema.";
+const ENABLE_MESSAGE: &str = "O assistente não pode ativar o assistente da empresa.";
+const GRANT_MESSAGE: &str =
+    "O assistente não torna ninguém dono nem dá permissão para gerenciar membros.";
+const BODY_MESSAGE: &str = "Esta operação não recebe corpo.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Read,
+    PartnersTitles,
+    Full,
+}
+
+impl Scope {
+    pub fn of(scope: &str) -> Self {
+        if auth::assistant_scope_follows_the_member(scope) {
+            Self::Full
+        } else if scope == PARTNERS_TITLES {
+            Self::PartnersTitles
+        } else {
+            Self::Read
+        }
+    }
+
+    pub fn follows_the_member(self) -> bool {
+        self == Self::Full
+    }
+
+    fn reaches(self, class: Class) -> bool {
+        match class {
+            Class::Read | Class::Internal => true,
+            Class::WritePt => self != Self::Read,
+            Class::FullRead | Class::Write | Class::WriteS => self == Self::Full,
+            Class::Purge | Class::Closed => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Closed,
+    Purge,
+    OtherConnection,
+    EnablesTheAssistant,
+    GrantsOwnerOrMembers,
+    BodyNotTaken,
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        let forbidden = |message| error_response(StatusCode::FORBIDDEN, "forbidden", message);
+        match self {
+            Self::Closed => UseCaseError::Forbidden("assistant").into_response(),
+            Self::Purge => forbidden(PURGE_MESSAGE),
+            Self::OtherConnection => forbidden(OTHER_CONNECTION_MESSAGE),
+            Self::EnablesTheAssistant => forbidden(ENABLE_MESSAGE),
+            Self::GrantsOwnerOrMembers => forbidden(GRANT_MESSAGE),
+            Self::BodyNotTaken => UseCaseError::Domain(shared_kernel::DomainError::Invalid {
+                field: "body",
+                message: BODY_MESSAGE.to_string(),
+            })
+            .into_response(),
+        }
+    }
+}
+
+pub fn is_write(class: Class) -> bool {
+    matches!(class, Class::WritePt | Class::Write | Class::WriteS)
+}
+
+pub fn admits(scope: Scope, operation: Option<&Operation>) -> Result<(), Refusal> {
+    match operation {
+        Some(operation) if operation.class == Class::Purge => Err(Refusal::Purge),
+        Some(operation) if scope.reaches(operation.class) => Ok(()),
+        _ => Err(Refusal::Closed),
+    }
+}
+
+pub fn check_write(
+    scope: Scope,
+    connection_id: Uuid,
+    operation: &Operation,
+    parameters: &Parameters,
+    body: &Value,
+) -> Result<(), Refusal> {
+    admits(scope, Some(operation))?;
+    if !is_write(operation.class) || parameters.values().any(|value| value.contains('%')) {
+        return Err(Refusal::Closed);
+    }
+    if !operation.takes_body && !body.is_null() {
+        return Err(Refusal::BodyNotTaken);
+    }
+    match operation.id.as_str() {
+        "auth_assistant_connection_remove" => {
+            let own = parameters
+                .get("id")
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .is_some_and(|id| id == connection_id);
+            if !own {
+                return Err(Refusal::OtherConnection);
+            }
+        }
+        "party_company_update_assistant" if body.get("enabled") != Some(&Value::Bool(false)) => {
+            return Err(Refusal::EnablesTheAssistant);
+        }
+        "party_member_register" | "party_member_update"
+            if grants_owner(body) || grants_members(body) =>
+        {
+            return Err(Refusal::GrantsOwnerOrMembers);
+        }
+        "auth_integration_key_register" | "auth_integration_key_update" if grants_members(body) => {
+            return Err(Refusal::GrantsOwnerOrMembers);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn grants_owner(body: &Value) -> bool {
+    match body.get("role") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(role)) => role != "restricted",
+        Some(_) => true,
+    }
+}
+
+fn grants_members(body: &Value) -> bool {
+    match body.get("permissions") {
+        Some(Value::Array(permissions)) => permissions.iter().any(|permission| {
+            permission.as_str().is_none_or(|permission| {
+                permission
+                    .trim()
+                    .to_ascii_lowercase()
+                    .starts_with("member:")
+            })
+        }),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::assistant_operations::Delete;
+
+    fn operation(id: &str, class: Class, takes_body: bool) -> Operation {
+        Operation {
+            id: id.to_string(),
+            class,
+            delete: Delete::None,
+            takes_body,
+        }
+    }
+
+    fn write(id: &str, body: &Value) -> Result<(), Refusal> {
+        check_write(
+            Scope::Full,
+            Uuid::now_v7(),
+            &operation(id, Class::WriteS, true),
+            &Parameters::new(),
+            body,
+        )
+    }
+
+    #[test]
+    fn the_scope_follows_the_connection_and_an_unknown_one_reads_only() {
+        assert_eq!(Scope::of("full"), Scope::Full);
+        assert_eq!(Scope::of("partners_titles"), Scope::PartnersTitles);
+        assert_eq!(Scope::of("read"), Scope::Read);
+        assert_eq!(Scope::of("anything"), Scope::Read);
+    }
+
+    #[test]
+    fn each_class_is_reached_only_by_its_scopes() {
+        let all = [Scope::Read, Scope::PartnersTitles, Scope::Full];
+        let cases = [
+            (Class::Read, &all[..]),
+            (Class::Internal, &all[..]),
+            (Class::WritePt, &[Scope::PartnersTitles, Scope::Full][..]),
+            (Class::FullRead, &[Scope::Full][..]),
+            (Class::Write, &[Scope::Full][..]),
+            (Class::WriteS, &[Scope::Full][..]),
+            (Class::Purge, &[][..]),
+            (Class::Closed, &[][..]),
+        ];
+        for (class, reached) in cases {
+            for scope in all {
+                assert_eq!(
+                    admits(scope, Some(&operation("x", class, false))).is_ok(),
+                    reached.contains(&scope),
+                    "{class:?} {scope:?}"
+                );
+            }
+        }
+        assert_eq!(admits(Scope::Full, None), Err(Refusal::Closed));
+        assert_eq!(
+            admits(Scope::Full, Some(&operation("x", Class::Purge, false))),
+            Err(Refusal::Purge)
+        );
+    }
+
+    #[test]
+    fn only_a_write_goes_into_a_confirmation_and_a_body_only_where_the_operation_takes_one() {
+        let connection = Uuid::now_v7();
+        let none = Parameters::new();
+        for class in [Class::Read, Class::Internal, Class::FullRead] {
+            assert_eq!(
+                check_write(
+                    Scope::Full,
+                    connection,
+                    &operation("x", class, true),
+                    &none,
+                    &Value::Null
+                ),
+                Err(Refusal::Closed),
+                "{class:?}"
+            );
+        }
+        let without_body = operation("x", Class::Write, false);
+        assert_eq!(
+            check_write(Scope::Full, connection, &without_body, &none, &json!({})),
+            Err(Refusal::BodyNotTaken)
+        );
+        assert!(check_write(Scope::Full, connection, &without_body, &none, &Value::Null).is_ok());
+        assert_eq!(
+            check_write(
+                Scope::PartnersTitles,
+                connection,
+                &operation("x", Class::Write, true),
+                &none,
+                &json!({})
+            ),
+            Err(Refusal::Closed)
+        );
+    }
+
+    #[test]
+    fn a_write_s_path_parameter_is_never_percent_encoded() {
+        let id = Uuid::now_v7().to_string();
+        let update = operation("party_partner_update", Class::WritePt, true);
+        let with = |id: String| Parameters::from([("id".to_string(), id)]);
+
+        assert!(
+            check_write(
+                Scope::PartnersTitles,
+                Uuid::now_v7(),
+                &update,
+                &with(id.clone()),
+                &json!({})
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            check_write(
+                Scope::PartnersTitles,
+                Uuid::now_v7(),
+                &update,
+                &with(id.replace('-', "%2D")),
+                &json!({})
+            ),
+            Err(Refusal::Closed)
+        );
+    }
+
+    #[test]
+    fn the_assistant_ends_only_its_own_connection() {
+        let own = Uuid::now_v7();
+        let remove = operation("auth_assistant_connection_remove", Class::WriteS, false);
+        let with = |id: String| Parameters::from([("id".to_string(), id)]);
+
+        assert!(
+            check_write(
+                Scope::Full,
+                own,
+                &remove,
+                &with(own.to_string()),
+                &Value::Null
+            )
+            .is_ok()
+        );
+        assert!(
+            check_write(
+                Scope::Full,
+                own,
+                &remove,
+                &with(own.to_string().to_uppercase()),
+                &Value::Null
+            )
+            .is_ok()
+        );
+        for id in [Uuid::now_v7().to_string(), "x".to_string(), String::new()] {
+            assert_eq!(
+                check_write(Scope::Full, own, &remove, &with(id.clone()), &Value::Null),
+                Err(Refusal::OtherConnection),
+                "{id}"
+            );
+        }
+        assert_eq!(
+            check_write(Scope::Full, own, &remove, &Parameters::new(), &Value::Null),
+            Err(Refusal::OtherConnection)
+        );
+    }
+
+    #[test]
+    fn the_assistant_disables_the_company_s_assistant_but_never_enables_it() {
+        let update = "party_company_update_assistant";
+        assert!(write(update, &json!({ "enabled": false })).is_ok());
+        for body in [
+            json!({ "enabled": true }),
+            json!({ "enabled": "false" }),
+            json!({}),
+            Value::Null,
+        ] {
+            assert_eq!(
+                write(update, &body),
+                Err(Refusal::EnablesTheAssistant),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_assistant_never_makes_an_owner_nor_grants_member_management() {
+        for id in ["party_member_register", "party_member_update"] {
+            for body in [
+                json!({ "contact": "a@b.c", "role": "owner" }),
+                json!({ "role": "Owner" }),
+                json!({ "role": 1 }),
+                json!({ "role": "restricted", "permissions": ["member:read"] }),
+                json!({ "permissions": ["partner:read", " Member:Create "] }),
+                json!({ "permissions": [7] }),
+            ] {
+                assert_eq!(
+                    write(id, &body),
+                    Err(Refusal::GrantsOwnerOrMembers),
+                    "{id} {body}"
+                );
+            }
+            for body in [
+                json!({ "contact": "a@b.c", "role": "restricted", "permissions": ["partner:read", "integration_key:create"] }),
+                json!({ "role": null, "permissions": null }),
+                json!({ "permissions": ["members_report:read"] }),
+            ] {
+                assert!(write(id, &body).is_ok(), "{id} {body}");
+            }
+        }
+        for id in [
+            "auth_integration_key_register",
+            "auth_integration_key_update",
+        ] {
+            assert_eq!(
+                write(
+                    id,
+                    &json!({ "name": "k", "permissions": ["member:update"] })
+                ),
+                Err(Refusal::GrantsOwnerOrMembers)
+            );
+            assert!(write(id, &json!({ "name": "k", "permissions": ["ticket:read"] })).is_ok());
+        }
+    }
+}

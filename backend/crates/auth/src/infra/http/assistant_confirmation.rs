@@ -70,9 +70,9 @@ pub struct ConfirmationBody {
             )),
         (status = 400, description = "Malformed request (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not authenticated (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "An item whose write permission the connection's scope (`partners_titles`) or the member lacks (`forbidden`); nothing is registered", body = ErrorBody),
+        (status = 403, description = "An item outside the connection's scope, a closed or purge operation, or one refused by the assistant's deny rules (`forbidden`, checked by the API's gate before this route); nothing is registered", body = ErrorBody),
         (status = 404, description = "Not an assistant caller (`not_found`)", body = ErrorBody),
-        (status = 422, description = "No item, an item that isn't a write, or no tool (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "No item, an item that isn't a write, a body on an operation that takes none, or no tool (`invalid`, with `field`)", body = ErrorBody),
         (status = 429, description = "More than 100 items (`too_many_requests`); nothing is registered", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

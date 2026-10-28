@@ -3,6 +3,7 @@
 # delete: soft, physical or - ; filled for every DELETE and every remove, cancel, revert, reverse operation.
 # label: pt-BR text shown in previews; - for closed, purge and internal lines without one.
 # A sensitive write whose enricher does not exist yet stays closed, with its label and delete kind, until its slice makes it write_s.
+app_assistant_employee_list                internal   -        -
 app_health_get                             closed     -        -
 app_permission_list                        full_read  -        Listar permissões
 audit_change_record_get                    full_read  -        Consultar registro de alteração

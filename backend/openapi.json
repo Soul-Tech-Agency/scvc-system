@@ -1655,7 +1655,7 @@
             }
           },
           "403": {
-            "description": "An item whose write permission the connection's scope (`partners_titles`) or the member lacks (`forbidden`); nothing is registered",
+            "description": "An item outside the connection's scope, a closed or purge operation, or one refused by the assistant's deny rules (`forbidden`, checked by the API's gate before this route); nothing is registered",
             "content": {
               "application/json": {
                 "schema": {
@@ -1675,7 +1675,7 @@
             }
           },
           "422": {
-            "description": "No item, an item that isn't a write, or no tool (`invalid`, with `field`)",
+            "description": "No item, an item that isn't a write, a body on an operation that takes none, or no tool (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1686,6 +1686,64 @@
           },
           "429": {
             "description": "More than 100 items (`too_many_requests`); nothing is registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/assistant/employees": {
+      "get": {
+        "tags": [
+          "app"
+        ],
+        "operationId": "app_assistant_employee_list",
+        "responses": {
+          "200": {
+            "description": "The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included; only for an assistant token with the MCP secret, and mounted only when the assistant is on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantEmployeesBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not an assistant caller, or the assistant is off (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41418,6 +41476,40 @@
           "alqueire_paulista",
           "alqueire_mineiro"
         ]
+      },
+      "AssistantEmployee": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "document"
+        ],
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AssistantEmployeesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantEmployee"
+            }
+          }
+        }
       },
       "AttachInvoiceForm": {
         "type": "object",

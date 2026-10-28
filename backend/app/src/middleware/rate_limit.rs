@@ -23,6 +23,8 @@ const PRUNE_BACKOFF: Duration = Duration::from_secs(1);
 const INTROSPECT_LIMIT: usize = 600;
 const INTROSPECT_GLOBAL_LIMIT: usize = 6000;
 const AUTHORIZE_LIMIT: usize = 30;
+const ASSISTANT_TOKEN_PREFIX: &str = "sca_";
+const MCP_SECRET_HEADER: &str = "x-mcp-secret";
 
 pub struct RateLimiter<K> {
     limit: usize,
@@ -153,20 +155,38 @@ impl RateLimit {
 }
 
 impl RateLimit {
-    fn is_mcp(&self, headers: &HeaderMap) -> bool {
+    fn is_secret(&self, secret: &str) -> bool {
         let Some(expected) = &self.introspection_secret_hash else {
             return false;
         };
-        headers
-            .get(AUTHORIZATION)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.trim().split_once(' '))
-            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-            .is_some_and(|(_, secret)| {
-                let hash: [u8; 32] = Sha256::digest(secret.trim().as_bytes()).into();
-                bool::from(hash.ct_eq(expected))
-            })
+        let hash: [u8; 32] = Sha256::digest(secret.as_bytes()).into();
+        bool::from(hash.ct_eq(expected))
     }
+
+    fn is_mcp(&self, headers: &HeaderMap) -> bool {
+        bearer(headers).is_some_and(|secret| self.is_secret(secret))
+    }
+
+    fn is_assistant(&self, headers: &HeaderMap) -> bool {
+        bearer(headers).is_some_and(|token| token.starts_with(ASSISTANT_TOKEN_PREFIX))
+            && headers
+                .get(MCP_SECRET_HEADER)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|secret| self.is_secret(secret))
+    }
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, token)| token.trim())
+}
+
+fn is_member_addition(method: &Method, path: &str) -> bool {
+    method == Method::POST && path == "/members"
 }
 
 fn is_limited(method: &Method, path: &str) -> bool {
@@ -214,6 +234,8 @@ pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: 
     }
     let limiter = if method == Method::GET && path == "/oauth/authorize" {
         &rate_limit.authorize
+    } else if is_member_addition(method, path) && rate_limit.is_assistant(request.headers()) {
+        return next.run(request).await;
     } else if is_limited(method, path) {
         &rate_limit.limiter
     } else {
@@ -762,6 +784,47 @@ mod tests {
         for _ in 0..INTROSPECT_LIMIT {
             assert_eq!(call(SECRET).await, StatusCode::OK);
         }
+    }
+
+    #[tokio::test]
+    async fn only_the_mcp_s_assistant_calls_skip_the_ip_budget_of_adding_members() {
+        use tower::ServiceExt;
+        const SECRET: &str = "an-introspection-secret-of-32-chars!!";
+        let router = axum::Router::new()
+            .route("/members", axum::routing::post(|| async { "ok" }))
+            .layer(axum::middleware::from_fn_with_state(
+                RateLimit::new(Some(SECRET)),
+                limit,
+            ));
+        let call = |token: &'static str, secret: Option<&'static str>| {
+            let router = router.clone();
+            async move {
+                let mut request =
+                    Request::post("/members").header(AUTHORIZATION, format!("Bearer {token}"));
+                if let Some(secret) = secret {
+                    request = request.header(MCP_SECRET_HEADER, secret);
+                }
+                let request = request.body(axum::body::Body::empty()).unwrap();
+                router.oneshot(request).await.unwrap().status()
+            }
+        };
+
+        for _ in 0..LIMIT * 2 {
+            assert_eq!(call("sca_token", Some(SECRET)).await, StatusCode::OK);
+        }
+        for _ in 0..LIMIT {
+            assert_eq!(call("sca_token", Some("wrong")).await, StatusCode::OK);
+        }
+        assert_eq!(
+            call("sca_token", Some("wrong")).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(call("sca_token", None).await, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            call("key", Some(SECRET)).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(call("sca_token", Some(SECRET)).await, StatusCode::OK);
     }
 
     #[tokio::test]
