@@ -50,9 +50,18 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 
 ## Fixtures and tests
 
-`tests/fixtures/bj/` has the assumed schema (`schema.sql`), anonymized rows (`seed.sql`), a Docker Compose SQL Server and `load.sh`. Cases: finished inbound with several discount rows (highest wins), finished outbound (tare first), open ticket, product 2, no `Codigo`, no product row and no people, net mismatch, empty person name, unknown type, customer without a `Pessoas` row, discount needing rounding, other discount id. `./load.sh` starts it on `127.0.0.1,14333` (database `bj`); `./load.sh down` removes it.
+`tests/fixtures/bj/` has the assumed schema (`schema.sql`), anonymized rows (`seed.sql`), and a Docker Compose SQL Server with `load.sh` for a machine that has Docker. Cases: finished inbound with several discount rows (highest wins), finished outbound (tare first), open ticket, product 2, no `Codigo`, no product row and no people, net mismatch, empty person name, unknown type, customer without a `Pessoas` row, discount needing rounding, other discount id.
 
-Tests that need the SQL Server are `#[ignore]` unless `BJ_TEST_SQL` is set (CI Linux job sets it); mapping tests on plain rows run everywhere.
+- `tests/mapping.rs`: pure mapping tests (`map_ticket` on plain rows); run everywhere, no database.
+- `tests/mssql.rs`: one test against a real SQL Server, for GitHub Actions. It runs only when `SCALE_TEST_MSSQL_HOST`, `_PORT`, `_USER` and `_PASSWORD` are set (an admin login, e.g. `sa`); otherwise it prints a skip line and passes. It drops and recreates database `bj`, loads `schema.sql` and `seed.sql`, runs `create-readonly-login.sql` (with the `sqlcmd` variables substituted), then reads as `scvc_leitura`: window order and paging, `read_since` with the open set, `start_cursor`, `read_one`, wrong password (`Config`), a write refused to the reader, a child-table edit changing the output, and a lock held by another session (`LockTimeout` in about 2 s). It must not share a SQL Server with a database named `bj` that matters.
+
+## Behaviors to know
+
+- Connection: a new connection per call, TCP (host and port, or a named instance through SQL Browser), encryption login-only unless the server requires it, `trust_server_certificate` off by default; each connection sets `LOCK_TIMEOUT 2000` and `READ COMMITTED`.
+- `read_window` ties on the same second weighing are ordered by the numeric `Tickets.Id`, not the text of `external_id` (they differ only for ids of different lengths, e.g. 9 and 10); the `after` token is `"<second weighing, ms>|<Id>"`.
+- `start_cursor` is the lowest `Id` that is unfinished or finished on/after the start date, minus 1 (or the highest `Id` when none). Old unfinished tickets that never complete (test weighings) pull it back; the core drops what is before the start date, so this costs reads, not wrong sends. Revisit with the real data volume.
+- A ticket with a product row of an excluded id is skipped before the type, net and time checks; with several product rows, the lowest `ProdutoTicket.Id` row decides.
+- A discount whose kg is zero is not sent. `discount_percentage` and `weight_kg` are normalized (no trailing zeros) so the column's scale does not change the fingerprint.
 
 ## Open (needs the scale computer)
 
