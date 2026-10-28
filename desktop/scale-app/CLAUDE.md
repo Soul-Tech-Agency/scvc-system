@@ -24,14 +24,16 @@ The core knows tickets, never tables. An adapter owns its SQL, the brand's rules
 - `check()`: connects and runs a trivial read; used by the setup's "Testar".
 - `start_cursor(since)`: the `read_since` cursor to follow from once the backlog is read. It must reach every ticket that can still finish on or after `since` (BJ: the lowest `Id` with a second weighing on or after `since`, or still open). Returning tickets the backlog already covered is harmless: the core sends nothing whose fingerprint it already sent.
 - `read_window(since, limit, after)`: **finished** tickets only (`Finished`, `Skipped`, `Invalid`, never `Open`) whose second weighing is on or after `since`, **oldest second weighing first** (ties by `external_id`), at most `limit`; `after` is the page token the adapter returned as `next_after` (`None` = first page); `next_after` is `None` on the last page. Used for the first-run backlog (since = the setup's start date) and for the edit scan (since = now − window).
-- `read_since(cursor, open, limit)`: tickets after the cursor in the brand's order, at most `limit`, plus a fresh read of each id in `open` (tickets the core saw at their first weighing); `next_cursor` passes everything returned, open ones included (the core keeps them in its open set).
+- `read_since(cursor, open, limit)`: tickets after the cursor in the brand's order, at most `limit`, plus a fresh read of **every** id in `open` that still exists, beyond `limit` (tickets the core saw at their first weighing); an open id not returned is taken as deleted at the scale (shown under "Excluídos ou cancelados", AC-36b); `next_cursor` passes everything returned, open ones included (the core keeps them in its open set).
 - `read_one(external_id)`: the ticket as it is now, for "Reenviar"; `None` when it no longer exists.
+- `count_window(since)` (optional, default `None`): how many finished tickets `read_window(since, …)` would return, for the backlog's progress.
 - `SourceRead`: `Finished { ticket, notes }` ready to send (`notes`: discounts not sent, rounded kg); `Open` waits silently; `Skipped` (`ExcludedProduct`, `Cancelled`) never sent, counted; `Invalid { problem }` not sent, shown as an error, read again on change.
 - `SourceError`: `Unavailable` (cannot connect), `LockTimeout` (cycle skipped, nothing sent), `Query`, `Config`. Messages never carry the connection string or a password.
 - The core also drops any `Finished` ticket whose second weighing is before the start date and validates the brand-free rules (second weighing not before the first, discounts only inbound, at most 3 decimal places, total not above net).
 
 ## Pending
 
+- Backlog progress needs `count_window` in each adapter (else the screen shows no total).
 - Facts from the scale computer (ADR 0006, "Facts needed"): units, time columns, trailer plates, avulsa flag, cancel flag, product name. The BJ adapter marks its assumptions until they arrive.
 - Q-2, Q-4 to Q-9, Q-11 to Q-13 are provisional (Maestro, 2026-10-28).
 

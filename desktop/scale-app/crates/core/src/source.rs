@@ -41,6 +41,9 @@ pub enum TicketProblem {
     DiscountWithoutWeight {
         discount_id: String,
     },
+    DiscountOutOfRange {
+        discount_id: String,
+    },
     DiscountTooPrecise {
         discount_id: String,
     },
@@ -145,4 +148,8 @@ pub trait ScaleSource: Send + Sync {
     ) -> Result<WindowPage, SourceError>;
 
     async fn read_one(&self, external_id: &str) -> Result<Option<SourceRead>, SourceError>;
+
+    async fn count_window(&self, _since: DateTime<Utc>) -> Result<Option<u64>, SourceError> {
+        Ok(None)
+    }
 }
