@@ -10,10 +10,11 @@ import {
 } from "@/components/ui/input-group";
 import { isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
 import {
+  MONEY_CAP_CENTS,
   MONEY_TOO_LARGE_MESSAGE,
   formatCentsDigits,
   formatMoneyInput,
-  isKeepableCents,
+  isWithinMoneyCap,
   parseMoneyDigits,
   significantDigits,
 } from "@/lib/money";
@@ -43,7 +44,7 @@ export function MoneyInput({
       : formatMoneyInput(isInvalidNumber(value) ? null : value);
 
   const emit = (digits: string) => {
-    if (isKeepableCents(digits)) {
+    if (isWithinMoneyCap(digits)) {
       setTooLarge(null);
       onChange(Number(digits));
       return;
@@ -58,6 +59,11 @@ export function MoneyInput({
     if (digits === "" || (digits === "0" && text.length < display.length)) {
       setTooLarge(null);
       onChange(null);
+      return;
+    }
+    if (text.length > display.length && !isWithinMoneyCap(digits)) {
+      setTooLarge(String(MONEY_CAP_CENTS));
+      onChange({ invalid: MONEY_TOO_LARGE_MESSAGE });
       return;
     }
     emit(digits);

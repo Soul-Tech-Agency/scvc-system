@@ -172,10 +172,11 @@ describe("FreightCreatePage: the payment", () => {
     await userEvent.click(screen.getByRole("radio", { name: /^CIF/ }));
     await userEvent.click(screen.getByRole("radio", { name: "A companhia paga" }));
     await chooseMethod("Valor fixo");
-    await userEvent.type(screen.getByRole("textbox", { name: "Valor do frete" }), "99999999999999999");
+    await userEvent.click(screen.getByRole("textbox", { name: "Valor do frete" }));
+    await userEvent.paste("99999999999999999");
     await userEvent.click(screen.getByRole("button", { name: "Registrar frete" }));
 
-    expect(await screen.findByText("Valor grande demais. Confira o número.")).toBeInTheDocument();
+    expect(await screen.findByText("Informe um valor de até R$ 100.000.000.000,00.")).toBeInTheDocument();
   });
 
   it("asks for a rate above zero", async () => {

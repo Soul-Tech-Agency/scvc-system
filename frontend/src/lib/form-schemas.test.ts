@@ -233,11 +233,11 @@ describe("phoneSchema with a screen's own required message", () => {
 
 describe("moneySchema with a value too large to keep", () => {
   it("shows the field's message instead of asking for a value", () => {
-    expect(messageOf(moneySchema(), { invalid: "Valor grande demais. Confira o número." })).toBe(
-      "Valor grande demais. Confira o número.",
+    expect(messageOf(moneySchema(), { invalid: "Informe um valor de até R$ 100.000.000.000,00." })).toBe(
+      "Informe um valor de até R$ 100.000.000.000,00.",
     );
-    expect(messageOf(optionalMoneySchema(), { invalid: "Valor grande demais. Confira o número." })).toBe(
-      "Valor grande demais. Confira o número.",
+    expect(messageOf(optionalMoneySchema(), { invalid: "Informe um valor de até R$ 100.000.000.000,00." })).toBe(
+      "Informe um valor de até R$ 100.000.000.000,00.",
     );
   });
 });

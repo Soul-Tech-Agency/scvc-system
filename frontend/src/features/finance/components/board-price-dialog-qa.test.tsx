@@ -55,7 +55,7 @@ describe("Lançar lousa: what the person types", () => {
     await userEvent.clear(price);
     await userEvent.type(price, "99999999999999999999");
     await userEvent.tab();
-    expect(await within(dialog).findByText("Valor grande demais. Confira o número.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Informe um valor de até R$ 100.000.000.000,00.")).toBeInTheDocument();
     await userEvent.clear(price);
     await userEvent.type(price, "12300");
 

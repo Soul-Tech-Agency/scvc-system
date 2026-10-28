@@ -118,9 +118,10 @@ export function ticketCodes(codes: readonly string[]): string {
   return `${codes.slice(0, -1).join(", ")} e ${codes[codes.length - 1]}`;
 }
 
-export function unpricedText(grams: number, kind: "sold" | "bought"): string {
+export function unpricedText(grams: number, kind: "sold" | "bought", productName: string | null = null): string {
   const word = kind === "sold" ? "vendida" : "comprada";
-  return `${sacks(grams)} ${grams < TWO_SACKS ? word : `${word}s`} sem preço`;
+  const of = productName === null ? "" : ` de ${productName}`;
+  return `${sacks(grams)}${of} ${grams < TWO_SACKS ? word : `${word}s`} sem preço`;
 }
 
 function codeOf(code: string | null): string {
@@ -419,8 +420,13 @@ function confirmationLines(
           : `Os tickets ${ticketCodes(codes)} são lançados de novo e viram vendas: o estoque da companhia já cobre essas cargas.`,
       );
     }
-    if (product.sold_unpriced > 0) lines.push(`O resultado fica parcial: há ${unpricedText(product.sold_unpriced, "sold")}.`);
-    if (product.bought_unpriced > 0) lines.push(`O resultado fica parcial: há ${unpricedText(product.bought_unpriced, "bought")}.`);
+    const named = preview.products.length > 1 ? name : null;
+    if (product.sold_unpriced > 0) {
+      lines.push(`O resultado fica parcial: há ${unpricedText(product.sold_unpriced, "sold", named)}.`);
+    }
+    if (product.bought_unpriced > 0) {
+      lines.push(`O resultado fica parcial: há ${unpricedText(product.bought_unpriced, "bought", named)}.`);
+    }
   }
   lines.push(HARVEST_CLOSING_FORM_TEXTS.accepted);
   lines.push(
@@ -542,10 +548,11 @@ function UnpricedWarning({ preview }: { preview: HarvestClosingPreview }) {
   const canReadSales = useCan("sale:read");
   const lines: { key: string; text: string; label: string; href: string | null }[] = [];
   for (const product of preview.products) {
+    const named = preview.products.length > 1 ? (product.product_name ?? "Produto") : null;
     if (product.sold_unpriced > 0) {
       lines.push({
         key: `${product.product_id}-sold`,
-        text: `Há ${unpricedText(product.sold_unpriced, "sold")}: o resultado fica parcial.`,
+        text: `Há ${unpricedText(product.sold_unpriced, "sold", named)}: o resultado fica parcial.`,
         label: "Ver vendas sem preço",
         href: canReadSales ? unpricedListPath(COMMERCIAL_PATHS.sales, preview.harvest_id, product.product_id) : null,
       });
@@ -553,7 +560,7 @@ function UnpricedWarning({ preview }: { preview: HarvestClosingPreview }) {
     if (product.bought_unpriced > 0) {
       lines.push({
         key: `${product.product_id}-bought`,
-        text: `Há ${unpricedText(product.bought_unpriced, "bought")}: o resultado fica parcial.`,
+        text: `Há ${unpricedText(product.bought_unpriced, "bought", named)}: o resultado fica parcial.`,
         label: "Ver compras sem preço",
         href: canReadPurchases ? unpricedListPath(COMMERCIAL_PATHS.purchases, preview.harvest_id, product.product_id) : null,
       });

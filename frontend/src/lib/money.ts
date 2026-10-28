@@ -2,7 +2,8 @@ import { decimalString } from "@/lib/formatters";
 import { onlyDigits } from "@/lib/masks";
 import { splitDecimalText } from "@/lib/number-text";
 
-export const MONEY_TOO_LARGE_MESSAGE = "Valor grande demais. Confira o número.";
+export const MONEY_CAP_CENTS = 10_000_000_000_000;
+export const MONEY_TOO_LARGE_MESSAGE = "Informe um valor de até R$ 100.000.000.000,00.";
 
 const moneyNumber = new Intl.NumberFormat("pt-BR", {
   minimumFractionDigits: 2,
@@ -15,6 +16,10 @@ export function significantDigits(text: string): string {
 
 export function isKeepableCents(digits: string): boolean {
   return Number.isSafeInteger(Number(digits));
+}
+
+export function isWithinMoneyCap(digits: string): boolean {
+  return isKeepableCents(digits) && Number(digits) <= MONEY_CAP_CENTS;
 }
 
 export function centsFromDigits(digits: string): number | null {

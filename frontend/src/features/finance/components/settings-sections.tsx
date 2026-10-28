@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
+import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 
 import { financeSettingsKeys, receivingCapacityKeys } from "../api/keys";
@@ -37,13 +38,14 @@ export const SETTINGS_SECTION_TEXTS = {
   noShareholdersReadOnly: "Nenhum sócio informado.",
   addShareholder: "Adicionar sócio",
   removedPartner: "Parceiro removido",
+  nameUnavailable: "Sócio (nome não disponível)",
   unsaved: "Mudanças ainda não salvas.",
   removedHint: "Tire da lista quem não está mais no cadastro e salve de novo.",
   confirmTitle: "Mudar os sócios?",
   confirmLabel: "Mudar sócios",
   termsTitle: "Prazos de pagamento",
   termsSentence:
-    "Servem só para calcular a folga na capacidade de recebimento. Contam de segunda a sexta, sem feriados.",
+    "Servem só para calcular a folga na capacidade de recebimento. Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi).",
   buyer: "Prazo do comprador",
   buyerHelp: "Quantos dias úteis o comprador leva para pagar a companhia.",
   producer: "Prazo do produtor",
@@ -131,6 +133,7 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
   const removeRefs = useRef(new Map<string, HTMLButtonElement>());
   const errorId = useId();
   const dirty = !sameIds(list, stored);
+  const atLimit = list.length >= MAX_SHAREHOLDERS;
 
   const add = (id: string | null, name: string | null) => {
     if (id === null || list.some((item) => item.partner_id === id)) return;
@@ -155,10 +158,6 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!dirty) return;
-    if (list.length > MAX_SHAREHOLDERS) {
-      setFieldError(TERMS_MESSAGES.shareholders);
-      return;
-    }
     setConfirming(true);
   };
 
@@ -237,13 +236,17 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
             value={null}
             onChange={(id, record) => add(id, record?.name ?? null)}
             label={SETTINGS_SECTION_TEXTS.addShareholder}
-            disabled={update.isPending}
+            disabled={update.isPending || atLimit}
             aria-invalid={fieldError ? true : undefined}
-            aria-describedby={fieldError ? errorId : undefined}
+            aria-describedby={fieldError || atLimit ? errorId : undefined}
           />
           {fieldError ? (
-            <p id={errorId} className="text-sm text-destructive">
+            <p id={errorId} role="alert" className="text-sm text-destructive">
               {fieldError}
+            </p>
+          ) : atLimit ? (
+            <p id={errorId} className="text-sm text-muted-foreground">
+              {TERMS_MESSAGES.shareholders}
             </p>
           ) : null}
         </div>
@@ -403,6 +406,9 @@ function daysText(days: number | null): string {
 }
 
 export function ShareholdersReadOnly({ settings }: { settings: FinanceSettings }) {
+  const canReadPartners = useCan("partner:read");
+  const canReadCapacity = useCan("receiving_capacity:read");
+  const namesHidden = !canReadPartners && !canReadCapacity;
   return (
     <section className="flex flex-col gap-2">
       <SectionHeading
@@ -416,7 +422,7 @@ export function ShareholdersReadOnly({ settings }: { settings: FinanceSettings }
         <ul className="flex flex-col gap-1">
           {settings.shareholders.map((item) => (
             <li key={item.partner_id} className={item.partner_name === null ? "text-muted-foreground" : undefined}>
-              {nameOf(item)}
+              {item.partner_name === null && namesHidden ? SETTINGS_SECTION_TEXTS.nameUnavailable : nameOf(item)}
             </li>
           ))}
         </ul>

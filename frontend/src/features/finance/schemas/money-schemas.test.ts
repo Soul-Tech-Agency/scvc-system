@@ -18,7 +18,7 @@ describe("installmentIssues", () => {
       [
         { due_on: "", amount: null },
         { due_on: "2026-13-01", amount: 0 },
-        { due_on: "2026-11-10", amount: { invalid: "Valor grande demais. Confira o número." } },
+        { due_on: "2026-11-10", amount: { invalid: "Informe um valor de até R$ 100.000.000.000,00." } },
       ],
       21_960,
     );
@@ -27,7 +27,7 @@ describe("installmentIssues", () => {
       { path: [0, "amount"], message: "Informe o valor da parcela 1." },
       { path: [1, "due_on"], message: "Data inválida. Use dd/mm/aaaa." },
       { path: [1, "amount"], message: "O valor da parcela deve ser maior que zero." },
-      { path: [2, "amount"], message: "Valor grande demais. Confira o número." },
+      { path: [2, "amount"], message: "Informe um valor de até R$ 100.000.000.000,00." },
       { path: ["root"], message: "A soma das parcelas deve ser igual a R$ 219,60." },
     ]);
   });

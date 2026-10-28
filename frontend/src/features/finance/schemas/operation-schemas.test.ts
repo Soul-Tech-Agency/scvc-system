@@ -185,8 +185,8 @@ describe("withdrawalFeeSchema", () => {
     expect(issues(withdrawalFeeSchema.safeParse({ fee: null }))).toEqual({
       fee: "Informe a taxa. Use R$ 0,00 para não cobrar.",
     });
-    expect(issues(withdrawalFeeSchema.safeParse({ fee: { invalid: "Valor grande demais. Confira o número." } }))).toEqual({
-      fee: "Valor grande demais. Confira o número.",
+    expect(issues(withdrawalFeeSchema.safeParse({ fee: { invalid: "Informe um valor de até R$ 100.000.000.000,00." } }))).toEqual({
+      fee: "Informe um valor de até R$ 100.000.000.000,00.",
     });
   });
 });

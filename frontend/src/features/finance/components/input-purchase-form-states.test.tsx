@@ -338,10 +338,12 @@ describe("InputPurchaseFormPage: the rules of the nota", () => {
     setup();
     renderPage(<InputPurchaseFormPage />);
     await fillHeader();
-    await fillItem("Diesel S10", "10", "99999999999999999");
+    await fillItem("Diesel S10", "10", "1");
+    await userEvent.click(screen.getByRole("textbox", { name: "Custo total do item 1" }));
+    await userEvent.paste("99999999999999999");
     await submit();
 
-    expect(await screen.findByText("Valor grande demais. Confira o número.")).toBeInTheDocument();
+    expect(await screen.findByText("Informe um valor de até R$ 100.000.000.000,00.")).toBeInTheDocument();
   });
 
   it("refuses a quantity too large to keep exact", async () => {

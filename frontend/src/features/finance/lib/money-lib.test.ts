@@ -62,7 +62,7 @@ describe("parcelas", () => {
   it("sums only the valid amounts and says what is missing or over", () => {
     const rows = [
       { due_on: "2026-11-10", amount: 100 },
-      { due_on: "2026-11-10", amount: { invalid: "Valor grande demais. Confira o número." } },
+      { due_on: "2026-11-10", amount: { invalid: "Informe um valor de até R$ 100.000.000.000,00." } },
       { due_on: "2026-11-10", amount: null },
     ];
     expect(installmentsSum(rows)).toBe(100);

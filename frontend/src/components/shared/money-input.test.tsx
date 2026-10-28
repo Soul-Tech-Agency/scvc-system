@@ -62,30 +62,15 @@ describe("MoneyInput", () => {
     expect(screen.getByRole("status")).toHaveTextContent(cents);
   });
 
-  it("keeps the largest value the browser holds exactly", async () => {
+  it("keeps the cap exactly", async () => {
     render(<Controlled />);
     const input = screen.getByRole("textbox", { name: "Valor" });
 
     await userEvent.click(input);
-    await userEvent.paste("90.071.992.547.409,91");
+    await userEvent.paste("100.000.000.000,00");
 
-    expect(input).toHaveValue("90.071.992.547.409,91");
-    expect(screen.getByRole("status")).toHaveTextContent("9007199254740991");
-  });
-
-  it("refuses a typed value the browser can not keep, without rounding it", async () => {
-    render(<Controlled initial={900_719_925_474_099} />);
-    const input = screen.getByRole("textbox", { name: "Valor" });
-
-    await userEvent.type(input, "2");
-
-    expect(input).toHaveValue("90.071.992.547.409,92");
-    expect(screen.getByRole("status")).toHaveTextContent("Valor grande demais. Confira o número.");
-
-    await userEvent.type(input, "{Backspace}");
-
-    expect(input).toHaveValue("9.007.199.254.740,99");
-    expect(screen.getByRole("status")).toHaveTextContent("900719925474099");
+    expect(input).toHaveValue("100.000.000.000,00");
+    expect(screen.getByRole("status")).toHaveTextContent("10000000000000");
   });
 
   it("refuses a pasted value the browser can not keep", async () => {
@@ -96,7 +81,32 @@ describe("MoneyInput", () => {
     await userEvent.paste("100.000.000.000.000,00");
 
     expect(input).toHaveValue("100.000.000.000.000,00");
-    expect(screen.getByRole("status")).toHaveTextContent("Valor grande demais. Confira o número.");
+    expect(screen.getByRole("status")).toHaveTextContent("Informe um valor de até R$ 100.000.000.000,00.");
+  });
+
+  it("keeps the cap and shows the message when typing past it, and recovers on Backspace", async () => {
+    render(<Controlled initial={10_000_000_000_000} />);
+    const input = screen.getByRole("textbox", { name: "Valor" });
+
+    await userEvent.type(input, "1");
+
+    expect(input).toHaveValue("100.000.000.000,00");
+    expect(screen.getByRole("status")).toHaveTextContent("Informe um valor de até R$ 100.000.000.000,00.");
+
+    await userEvent.type(input, "{Backspace}");
+
+    expect(input).toHaveValue("10.000.000.000,00");
+    expect(screen.getByRole("status")).toHaveTextContent("1000000000000");
+  });
+
+  it("shows the cap message for a pasted value above it", async () => {
+    render(<Controlled />);
+    const input = screen.getByRole("textbox", { name: "Valor" });
+
+    await userEvent.click(input);
+    await userEvent.paste("100.000.000.000,01");
+
+    expect(screen.getByRole("status")).toHaveTextContent("Informe um valor de até R$ 100.000.000.000,00.");
   });
 
   it("shows the R$ prefix and a rate suffix", () => {
@@ -158,6 +168,6 @@ describe("MoneyInput in a form", () => {
 
     expect(onSubmit).not.toHaveBeenCalled();
     expect(input).toHaveFocus();
-    expect(input).toHaveAccessibleDescription("Valor grande demais. Confira o número.");
+    expect(input).toHaveAccessibleDescription("Informe um valor de até R$ 100.000.000.000,00.");
   });
 });

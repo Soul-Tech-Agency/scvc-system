@@ -304,14 +304,15 @@ describe("MoneyInput, edge cases", () => {
     expect(field("Preço")).toHaveValue("123,45");
   });
 
-  it("keeps what is typed past the largest exact value and says it is too large", async () => {
+  it("keeps what is pasted past the cap and says it is too large", async () => {
     render(<Harness />);
 
-    await userEvent.type(field("Preço"), "1234567890123456789");
+    await userEvent.click(field("Preço"));
+    await userEvent.paste("12.345.678.901.234.567,89");
     await userEvent.tab();
 
     expect(field("Preço")).toHaveValue("12.345.678.901.234.567,89");
-    expect(field("Preço")).toHaveAccessibleDescription("Valor grande demais. Confira o número.");
+    expect(field("Preço")).toHaveAccessibleDescription("Informe um valor de até R$ 100.000.000.000,00.");
   });
 
   it("replaces what is selected with the digits typed over it", async () => {

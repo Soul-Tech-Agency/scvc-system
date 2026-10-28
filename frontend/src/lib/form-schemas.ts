@@ -8,7 +8,7 @@ import {
   normalizeAccessKey,
   normalizeNcm,
 } from "@/lib/fiscal-formats";
-import { MONEY_TOO_LARGE_MESSAGE } from "@/lib/money";
+import { MONEY_CAP_CENTS, MONEY_TOO_LARGE_MESSAGE } from "@/lib/money";
 import { MONTH_MESSAGES, isYearMonth } from "@/lib/month";
 import {
   PERCENT_MESSAGES,
@@ -141,11 +141,15 @@ function numberSchema<TInput extends NumberFieldValue>(
 }
 
 export function moneySchema(options: NumberOptions = {}) {
-  return numberSchema(isNumberFieldValue, MONEY_MESSAGES, false, options).pipe(z.number());
+  return numberSchema(isNumberFieldValue, MONEY_MESSAGES, false, options).pipe(
+    z.number().max(MONEY_CAP_CENTS, { error: MONEY_TOO_LARGE_MESSAGE }),
+  );
 }
 
 export function optionalMoneySchema(options: NumberOptions = {}) {
-  return numberSchema(isNumberFieldValue, MONEY_MESSAGES, true, options).pipe(z.number().nullable());
+  return numberSchema(isNumberFieldValue, MONEY_MESSAGES, true, options).pipe(
+    z.number().max(MONEY_CAP_CENTS, { error: MONEY_TOO_LARGE_MESSAGE }).nullable(),
+  );
 }
 
 export function quantitySchema(options: NumberOptions = {}) {

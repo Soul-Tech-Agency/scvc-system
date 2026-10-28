@@ -142,6 +142,40 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
     expect(screen.queryByRole("button", { name: /^Salvar/ })).not.toBeInTheDocument();
   });
 
+  it("says the name is unavailable to a member who can not read partners", async () => {
+    serveSettings(someSettings({ shareholders: [{ partner_id: MARCO.partner_id, partner_name: null }] }));
+    renderPage(<FinanceSettingsPage />, { membership: restrictedTo("sale:read") });
+
+    expect(await screen.findByText("Sócio (nome não disponível)")).toBeInTheDocument();
+    expect(screen.queryByText("Parceiro removido")).not.toBeInTheDocument();
+  });
+
+  it("keeps Parceiro removido for a member who can read partners", async () => {
+    serveSettings(someSettings({ shareholders: [{ partner_id: MARCO.partner_id, partner_name: null }] }));
+    renderPage(<FinanceSettingsPage />, { membership: restrictedTo("sale:read", "partner:read") });
+
+    expect(await screen.findByText("Parceiro removido")).toBeInTheDocument();
+  });
+
+  it("disables the picker at 50 sócios and says so", async () => {
+    const fifty = Array.from({ length: 50 }, (_, index) => ({
+      partner_id: `01960000-0000-7000-8000-${String(index).padStart(12, "0")}`,
+      partner_name: `Sócio ${index}`,
+    }));
+    serveSettings(someSettings({ shareholders: fifty }));
+    renderPage(<FinanceSettingsPage />);
+
+    expect(await screen.findByText("Informe no máximo 50 sócios.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Adicionar sócio/ })).toBeDisabled();
+  });
+
+  it("describes the page for a farm without the payment terms", async () => {
+    serveSettings(someSettings());
+    renderInCompany(<FinanceSettingsPage />, { company: aCompany({ kind: "farm" }) });
+
+    expect(await screen.findByText("Valores da retirada e quem são os sócios.")).toBeInTheDocument();
+  });
+
   it("leaves the terms out on a farm", async () => {
     serveSettings(someSettings());
     renderInCompany(<FinanceSettingsPage />, { company: aCompany({ kind: "farm" }) });

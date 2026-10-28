@@ -197,6 +197,24 @@ describe("HarvestClosingFormPage", () => {
     expect(screen.queryByRole("button", { name: "Fechar safra" })).not.toBeInTheDocument();
   });
 
+  it("names the product in the unpriced warning when the harvest has more than one", async () => {
+    servePreview(() =>
+      aPreview({
+        partial: true,
+        products: [
+          aPreviewProduct({ product_id: "p-soy", product_name: "Soja", tickets: [], sold_unpriced: 18_000_000 }),
+          aPreviewProduct({ product_id: "p-corn", product_name: "Milho", tickets: [] }),
+        ],
+      }),
+    );
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(
+      await screen.findByText(/Há 300,00 sc de Soja vendidas sem preço: o resultado fica parcial./),
+    ).toBeInTheDocument();
+  });
+
   it("says when there is no refused load and warns about unpriced grain (AC-8, AC-15)", async () => {
     servePreview(() => aPreview({ partial: true, products: [aPreviewProduct({ tickets: [], sold_unpriced: 18_000_000 })] }));
     serveClosings(() => []);
