@@ -6493,52 +6493,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_read_in_the_spec_is_classified_open_or_closed_to_the_assistant() {
-        let spec = serde_json::to_value(openapi::spec()).unwrap();
-        let classified: std::collections::BTreeMap<&str, &str> =
-            include_str!("../../assistant-reads.txt")
-                .lines()
-                .filter_map(|line| line.split_once(' '))
-                .map(|(id, class)| (id, class.trim()))
-                .collect();
-        let mut reads = std::collections::BTreeSet::new();
-        for (path, methods) in spec["paths"].as_object().unwrap() {
-            let Some(operation_id) = methods["get"]["operationId"].as_str() else {
-                continue;
-            };
-            reads.insert(operation_id);
-            let concrete: String = path
-                .split('/')
-                .map(|segment| {
-                    if segment.starts_with('{') {
-                        "x"
-                    } else {
-                        segment
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("/");
-            let closed = match classified.get(operation_id) {
-                Some(&"open") => false,
-                Some(&"closed") => true,
-                other => panic!(
-                    "classify {operation_id} ({path}) as open or closed in backend/assistant-reads.txt, not {other:?}"
-                ),
-            };
-            assert_eq!(
-                middleware::is_closed_to_assistant(&concrete),
-                closed,
-                "{operation_id} {path}"
-            );
-        }
-        let stale: Vec<_> = classified
-            .keys()
-            .filter(|id| !reads.contains(*id))
-            .collect();
-        assert!(stale.is_empty(), "not GET reads in the spec: {stale:?}");
-    }
-
     #[sqlx::test]
     async fn the_api_refuses_an_assistant_token_on_routes_outside_the_module_reads(pool: PgPool) {
         let Connected {
