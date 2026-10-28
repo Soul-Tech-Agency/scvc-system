@@ -135,6 +135,68 @@ pub async fn assistant_employees(
     }))
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct AssistantCompaniesBody {
+    data: Vec<AssistantCompanyEntry>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct AssistantCompanyEntry {
+    id: uuid::Uuid,
+    name: String,
+    #[schema(example = "farm")]
+    kind: String,
+    #[schema(example = "read")]
+    scope: String,
+    owner: bool,
+}
+
+#[utoipa::path(
+    get,
+    path = "/assistant/companies",
+    operation_id = "app_assistant_company_list",
+    tag = "app",
+    security(("integration_key" = [])),
+    responses(
+        (status = 200, description = "The MCP server's internal list of the connection's active companies, in the connection's order, with each one's consented scope (`read`, `partners_titles`, `full`) and the member's owner flag there; only those that still have the member and the assistant enabled. The one route an assistant token reaches without `X-Company-Id` (the header is ignored); not counted in the assistant's limits; only for an assistant token with the MCP secret, and mounted only when the assistant is on", body = AssistantCompaniesBody),
+        (status = 401, description = "Not authenticated (`unauthenticated`)", body = ErrorBody),
+        (status = 404, description = "Not an assistant caller, or the assistant is off (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn assistant_companies(
+    State(pool): State<PgPool>,
+    connection: Option<axum::Extension<middleware::ConnectionCompanies>>,
+) -> Result<Json<AssistantCompaniesBody>, UseCaseError> {
+    let Some(axum::Extension(connection)) = connection else {
+        return Err(UseCaseError::NotFound("route"));
+    };
+    let ids: Vec<uuid::Uuid> = connection.companies.iter().map(|(id, _)| *id).collect();
+    let enabled = party::find_assistant_companies(&pool, connection.user_id).await?;
+    let kinds = party::find_companies(&pool, &ids).await?;
+    Ok(Json(AssistantCompaniesBody {
+        data: connection
+            .companies
+            .into_iter()
+            .filter_map(|(id, scope)| {
+                let company = enabled
+                    .iter()
+                    .find(|company| company.company_id == id && company.assistant_enabled)?;
+                let kind = kinds.iter().find(|company| company.id == id)?.kind;
+                Some(AssistantCompanyEntry {
+                    id,
+                    name: company.name.clone(),
+                    kind: kind.as_str().to_string(),
+                    scope,
+                    owner: company.owner,
+                })
+            })
+            .collect(),
+    }))
+}
+
+const ASSISTANT_COMPANIES_PATH: &str = "/assistant/companies";
+
 async fn not_found() -> Response {
     UseCaseError::NotFound("route").into_response()
 }
@@ -289,6 +351,7 @@ fn api_routes(
                         middleware::ASSISTANT_EMPLOYEES_PATH,
                         get(assistant_employees),
                     )
+                    .route(ASSISTANT_COMPANIES_PATH, get(assistant_companies))
                     .with_state(pool.clone()),
             )
             .merge(auth::assistant_router(
@@ -6836,10 +6899,16 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
         let headers = response.headers().clone();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        let partners: Value = serde_json::from_slice(&bytes).unwrap();
+        let refused: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            refused,
+            json!({ "error": { "code": "not_found", "message": "Registro não encontrado." } })
+        );
+        let (status, partners) = mcp_get(&api.router, "/partners", &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::OK, "{partners}");
         assert_eq!(partners["data"], json!([]), "{partners}");
 
         api.dispatcher.deliver_pending().await;
@@ -6852,8 +6921,95 @@ mod tests {
         .fetch_one(&api.pool)
         .await
         .unwrap();
-        assert_eq!(recorded_company, Some(company.parse().unwrap()));
+        assert_eq!(recorded_company, None);
         assert!(connection.is_some());
+        let read_in_its_company: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit.request_records
+             WHERE company_id = $1 AND assistant_connection_id IS NOT NULL",
+        )
+        .bind(company.parse::<Uuid>().unwrap())
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(read_in_its_company, 1);
+    }
+
+    #[sqlx::test]
+    async fn the_mcp_lists_the_connection_s_companies_without_naming_one_and_nobody_else_does(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "partners_titles").await;
+
+        let (status, listed) = mcp_get(
+            &api.router,
+            "/assistant/companies",
+            &access,
+            Some(MCP_SECRET),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(listed["data"].as_array().unwrap().len(), 1, "{listed}");
+        assert_eq!(listed["data"][0]["id"], json!(company));
+        assert_eq!(listed["data"][0]["scope"], json!("partners_titles"));
+        assert_eq!(listed["data"][0]["owner"], json!(true));
+        assert!(listed["data"][0]["name"].is_string());
+        assert!(listed["data"][0]["kind"].is_string());
+        let response = api
+            .router
+            .clone()
+            .oneshot(
+                Request::get("/assistant/companies")
+                    .header("authorization", format!("Bearer {access}"))
+                    .header("x-mcp-secret", MCP_SECRET)
+                    .header("x-company-id", "not-a-uuid")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let (status, _, _) = api
+            .call(
+                "GET",
+                "/assistant/companies",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = mcp_get(&api.router, "/assistant/companies", &access, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        for _ in 0..70 {
+            let (status, _) = mcp_get(
+                &api.router,
+                "/assistant/companies",
+                &access,
+                Some(MCP_SECRET),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+        }
+
+        sqlx::query("UPDATE party.companies SET assistant_enabled = false")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let (status, listed) = mcp_get(
+            &api.router,
+            "/assistant/companies",
+            &access,
+            Some(MCP_SECRET),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(listed["data"], json!([]));
     }
 
     #[sqlx::test]

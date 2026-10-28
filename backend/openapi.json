@@ -1593,6 +1593,64 @@
         ]
       }
     },
+    "/assistant/companies": {
+      "get": {
+        "tags": [
+          "app"
+        ],
+        "operationId": "app_assistant_company_list",
+        "responses": {
+          "200": {
+            "description": "The MCP server's internal list of the connection's active companies, in the connection's order, with each one's consented scope (`read`, `partners_titles`, `full`) and the member's owner flag there; only those that still have the member and the assistant enabled. The one route an assistant token reaches without `X-Company-Id` (the header is ignored); not counted in the assistant's limits; only for an assistant token with the MCP secret, and mounted only when the assistant is on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantCompaniesBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not an assistant caller, or the assistant is off (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/assistant/confirmations": {
       "post": {
         "tags": [
@@ -41476,6 +41534,50 @@
           "alqueire_paulista",
           "alqueire_mineiro"
         ]
+      },
+      "AssistantCompaniesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantCompanyEntry"
+            }
+          }
+        }
+      },
+      "AssistantCompanyEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "scope",
+          "owner"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "farm"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "boolean"
+          },
+          "scope": {
+            "type": "string",
+            "example": "read"
+          }
+        }
       },
       "AssistantEmployee": {
         "type": "object",

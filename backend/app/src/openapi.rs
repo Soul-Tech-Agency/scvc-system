@@ -24,7 +24,8 @@ const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
     paths(
         crate::router::health,
         crate::router::permissions,
-        crate::router::assistant_employees
+        crate::router::assistant_employees,
+        crate::router::assistant_companies
     ),
     components(schemas(ErrorBody, ErrorDetail, PageMeta)),
     modifiers(&Conventions),

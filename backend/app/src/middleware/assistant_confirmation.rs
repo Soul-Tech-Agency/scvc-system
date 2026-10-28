@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::assistant_gate::{self, CONFIRMATION_REGISTER, Refusal, Scope};
 use crate::assistant_operations::{Class, Operations};
-use crate::middleware::caller::AssistantCall;
+use crate::middleware::caller::{AssistantCall, ConnectionCompanies};
 
 const MAX_BODY: usize = 1024 * 1024;
 
@@ -161,6 +161,9 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
     else {
         return next.run(request).await;
     };
+    if request.extensions().get::<ConnectionCompanies>().is_some() {
+        return next.run(request).await;
+    }
     let Some(actor) = request.extensions().get::<Actor>().cloned() else {
         return Refusal::Closed.into_response();
     };

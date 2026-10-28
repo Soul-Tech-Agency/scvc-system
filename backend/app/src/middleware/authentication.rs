@@ -64,11 +64,18 @@ pub enum Identity {
     },
     Assistant {
         user_id: Uuid,
-        company_id: Uuid,
         connection_id: Uuid,
-        scope: String,
-        permissions: BTreeSet<String>,
+        ever_multi_company: bool,
+        companies: Vec<AssistantCompany>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantCompany {
+    pub row_id: Uuid,
+    pub company_id: Uuid,
+    pub scope: String,
+    pub permissions: BTreeSet<String>,
 }
 
 enum Credential<'a> {
@@ -157,10 +164,14 @@ async fn by_assistant_token(
         .filter(|identity| identity.resource == gate.resource)
         .map(|identity| Identity::Assistant {
             user_id: identity.user_id,
-            company_id: identity.company_id,
             connection_id: identity.connection_id,
-            scope: identity.scope,
-            permissions: identity.permissions,
+            ever_multi_company: false,
+            companies: vec![AssistantCompany {
+                row_id: identity.connection_id,
+                company_id: identity.company_id,
+                scope: identity.scope,
+                permissions: identity.permissions,
+            }],
         }))
 }
 
