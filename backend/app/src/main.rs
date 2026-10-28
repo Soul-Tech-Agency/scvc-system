@@ -1,4 +1,6 @@
 mod adapters;
+mod assistant_gate;
+mod assistant_operations;
 mod config;
 mod dispatcher;
 mod gateways;

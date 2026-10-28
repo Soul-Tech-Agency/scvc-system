@@ -19,13 +19,13 @@ const MANUAL: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const EMPLOYEE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000013";
 
 #[derive(Default)]
-struct Ledger {
-    previews: Vec<Value>,
+pub(super) struct Ledger {
+    pub(super) previews: Vec<Value>,
     answers: HashMap<usize, (StatusCode, Value)>,
-    runs: usize,
+    pub(super) runs: usize,
 }
 
-type Shared = Arc<Mutex<Ledger>>;
+pub(super) type Shared = Arc<Mutex<Ledger>>;
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (
@@ -98,7 +98,7 @@ async fn write(
     (status, Json(answer)).into_response()
 }
 
-fn write_api(resource: String, ledger: Shared) -> Router {
+pub(super) fn write_api(resource: String, ledger: Shared) -> Router {
     let previews = ledger.clone();
     let creates = ledger.clone();
     let partner_updates = ledger.clone();
@@ -204,12 +204,15 @@ async fn a_writer_connection_lists_the_previews_and_apply_confirmed() {
             "whoami",
             "list_read_operations",
             "read",
+            "list_operations",
+            "describe_operation",
+            "preview_write",
             "party_preview_partners",
             "finance_preview_titles",
             "apply_confirmed"
         ]
     );
-    let apply = &tools[5]["annotations"];
+    let apply = &tools[8]["annotations"];
     assert_eq!(apply["readOnlyHint"], false);
     assert_eq!(apply["destructiveHint"], true);
     assert_eq!(apply["idempotentHint"], true);

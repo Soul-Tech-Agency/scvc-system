@@ -86,6 +86,11 @@ fn push_filter(query: &mut QueryBuilder<Postgres>, company_id: Uuid, filter: &Re
     if let Some(status) = filter.status {
         query.push(" AND status = ").push_bind(status);
     }
+    if let Some(connection_id) = filter.assistant_connection_id {
+        query
+            .push(" AND assistant_connection_id = ")
+            .push_bind(connection_id);
+    }
 }
 
 pub struct PgRequestRecordRepository {
@@ -451,6 +456,45 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_connection_filter_never_crosses_companies(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let (mine, theirs, connection_id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        for company_id in [mine, theirs] {
+            let mut fields = request_record_fields(
+                Some(company_id),
+                CallerKind::User(Uuid::now_v7()),
+                minutes_ago(1),
+            );
+            fields.assistant_connection_id = Some(connection_id);
+            repository
+                .register(RequestRecord::new(fields).unwrap(), Utc::now(), &inbox())
+                .await
+                .unwrap();
+        }
+        let filter = RequestRecordFilter {
+            assistant_connection_id: Some(connection_id),
+            ..RequestRecordFilter::default()
+        };
+        let page = PageRequest::new(None, None).unwrap();
+
+        let found = repository.list(mine, &filter, &page).await.unwrap();
+        let unknown = repository
+            .list(
+                mine,
+                &RequestRecordFilter {
+                    assistant_connection_id: Some(Uuid::now_v7()),
+                    ..RequestRecordFilter::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(found.total, 1);
+        assert!(unknown.items.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn registers_and_reads_back_the_assistant_connection_of_a_request(pool: PgPool) {
         let repository = repository(&pool).await;
         let company_id = Uuid::now_v7();
@@ -497,6 +541,20 @@ mod tests {
             .map(|item| item.assistant_connection_id())
             .collect();
         assert_eq!(marks, [Some(connection_id), None]);
+
+        let only = repository
+            .list(
+                company_id,
+                &RequestRecordFilter {
+                    assistant_connection_id: Some(connection_id),
+                    ..RequestRecordFilter::default()
+                },
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(only.total, 1);
+        assert_eq!(only.items[0].id(), record.id());
     }
 
     #[sqlx::test(migrations = false)]
@@ -556,6 +614,7 @@ mod tests {
                     route: Some("/partners".to_string()),
                     method: Some("GET".to_string()),
                     status: Some(200),
+                    assistant_connection_id: None,
                 },
                 &page,
             )

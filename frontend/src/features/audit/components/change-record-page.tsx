@@ -21,6 +21,7 @@ import { recordName } from "../lib/audit-fields";
 import { actionLabel, entityLabel } from "../lib/audit-labels";
 import { CHANGE_RECORDS_PATH, CHANGE_RECORDS_TITLE, changeRecordsHref } from "../lib/audit-params";
 import { ActorName } from "./actor-name";
+import { AssistantDetail } from "./assistant-detail";
 import { ChangeDiff } from "./change-diff";
 import { RecordNameValue } from "./field-value";
 import { SupportData } from "./support-data";
@@ -50,6 +51,7 @@ function WhoAndWhen({ record, meId }: { record: ChangeRecord; meId: string | nul
       <LabeledValueList>
         <LabeledValue label="Quando" value={<DateTime value={record.occurred_at} format="seconds" />} />
         <LabeledValue label="Quem fez" value={<ActorName actor={record} meId={meId} />} />
+        <AssistantDetail connectionId={record.assistant_connection_id} listPath={CHANGE_RECORDS_PATH} />
         <LabeledValue label="Ação" value={actionLabel(record.action)} />
         <LabeledValue label="Registro" value={<RecordValue record={record} />} />
         {record.anonymized_at ? (

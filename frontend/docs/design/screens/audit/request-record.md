@@ -49,6 +49,7 @@ Show one request completely: what was asked, by whom, with which parameters, wha
 |---|---|---|
 | Quando | `DateTime` with seconds | `occurred_at` |
 | Quem fez | as in the list (`actor_name`) | `actor_kind`, `actor_id`, `actor_name` |
+| Assistente | only when `assistant_connection_id` is not null: "via assistente · {assistente} de {membro}" when the connection is among the viewer's active ones (`GET /assistant-connections`), otherwise "via assistente · conexão encerrada ou de outro membro". Link "Ver tudo desta conexão" to `/auditoria/requisicoes?assistente={id}` | `assistant_connection_id` |
 | Tipo | the type in words and the verb in parentheses ("Consulta (GET)", "Envio (POST)", "Alteração (PATCH)", "Remoção (DELETE)") | `method` |
 | Rota | the route as stored (the template, or the raw path when no route matched, then with the note "Nenhuma rota do sistema corresponde a este caminho.") | `route` |
 | Parâmetros | one "{nome}: {valor}" pair per key of `params`, joined by " · ", in words when the key is known: `page` "Página", `per_page` "Linhas por página", `search` "Busca", `document` "Documento", `type` "Tipo", `id` "Registro"; another key as it came. A value that is `[anonymized]` reads "não guardado" (the system does not keep what was searched or the document typed). No parameters: "—" | `params` |

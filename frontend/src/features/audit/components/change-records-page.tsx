@@ -41,6 +41,7 @@ import {
   periodKeys,
 } from "../lib/audit-params";
 import { ActorFilter } from "./actor-filter";
+import { AssistantFilter } from "./assistant-filter";
 import { ActorName } from "./actor-name";
 import { RecordNameValue } from "./field-value";
 import { FilterChip, FilteredEmpty, RecordCount, openPeriod } from "./list-parts";
@@ -91,6 +92,7 @@ function ChangeRecordsList() {
     ...pagination.apiParams,
     ...period.apiParams(today),
     ...(filters.quem ? { actor_id: filters.quem } : {}),
+    ...(filters.assistente ? { assistant_connection_id: filters.assistente } : {}),
     ...(filters.entidade ? { entity: filters.entidade } : {}),
     ...(filters.acao ? { action: filters.acao } : {}),
     ...(filters.registro ? { entity_id: filters.registro } : {}),
@@ -194,6 +196,7 @@ function ChangeRecordsList() {
                 meId={meId}
                 rows={rows}
               />
+              <AssistantFilter value={filters.assistente} onChange={(assistente) => change({ assistente })} />
             </div>
           }
           values={{ entidade: filters.entidade, acao: filters.acao }}

@@ -21,7 +21,11 @@ const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
         title = "Management API",
         description = "API for managing grain storage and trading."
     ),
-    paths(crate::router::health, crate::router::permissions),
+    paths(
+        crate::router::health,
+        crate::router::permissions,
+        crate::router::assistant_employees
+    ),
     components(schemas(ErrorBody, ErrorDetail, PageMeta)),
     modifiers(&Conventions),
     tags((name = "app", description = "The binary's own routes"))

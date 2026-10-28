@@ -54,6 +54,7 @@ Phone (360 px): the `LabeledValue` pairs stack (label above value); the diff tab
 |---|---|---|
 | Quando | `DateTime` with seconds | `occurred_at` |
 | Quem fez | as in the list: `actor_name`, "Você", "Sistema", "Chave de integração", "Conta removida" | `actor_kind`, `actor_id`, `actor_name` |
+| Assistente | only when `assistant_connection_id` is not null: "via assistente · {assistente} de {membro}" when the connection is among the viewer's active ones (`GET /assistant-connections`, as the list filter), otherwise "via assistente · conexão encerrada ou de outro membro"; a `font-mono` short id ("conexão 3f2a…") is the same text for support. Link "Ver tudo desta conexão" to `/auditoria/alteracoes?assistente={id}` (and, in the detail's links, to `/auditoria/requisicoes?assistente={id}`) | `assistant_connection_id` |
 | Ação | the action in words (registry of `change-records.md`) | `action` |
 | Registro | the kind of record and its name when the data has one | `entity`, `before`, `after` |
 | Dados pessoais | shown only when `anonymized_at` is set: "Anonimizados em {data}" with `EyeOff`; the text under it: "A pessoa a quem esses dados pertencem foi apagada do sistema." | `anonymized_at` |

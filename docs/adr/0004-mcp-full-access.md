@@ -1,0 +1,227 @@
+# ADR 0004: The assistant's full access (amends ADR 0001)
+
+**Status:** accepted (2026-10-28; user: Q-14 to Q-17, Q-A, Q-B, Q-C, Q-E; provisional, Maestro: Q-13, Q-18, Q-D, Q-19), not built · **Author:** Software Architect · **Backlog:** #57 · **Amends:** [ADR 0001](0001-mcp-server.md) (Decisions 3, 4, 6, 7, 8 and the deny-list) · **Behavior spec:** [mcp-assistant](../product/features/mcp-assistant.md) (Product Owner, a3fa296: P-1 to P-7, R-1, R-2, AC-31 to AC-42, Q-13 to Q-19) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "the assistant (MCP) can do everything the connecting member can do … except a hard delete" and "MCP full access questions (spec a3fa296)" (Q-14 to Q-17; Q-13 and Q-18 provisional, Maestro), and the answers on this ADR (Q-A, Q-B, Q-C, Q-E; Q-D and Q-19 provisional, Maestro)
+
+Rules this proposal keeps: [authorization](../../backend/docs/authorization.md), [middleware](../../backend/app/docs/middleware.md) (items 12 and 13), [assistant confirmations](../../backend/crates/auth/docs/assistant-confirmations.md), [mcp](../../backend/mcp/CLAUDE.md), [production data](../../backend/docs/production-data.md), [fiscal issuing](../../backend/crates/fiscal/docs/issuing.md).
+
+## Context
+
+ADR 0001 built the assistant as a narrow client: reads from an allow-list (`backend/assistant-reads.txt`), four writes (`auth::is_assistant_write`), `owner` always `false`, employees' data filtered out (A5). The user's decision of 2026-10-28 widens it to **every operation the connecting member can do, except a hard delete**, with the preview and confirmation token on **every** write (removals and settlements included), HR and the time clock in (R-1 accepted), NF-e issuing through the preview, administration and security in (R-2 accepted). P-1 (same usecases), P-2 (never more than the member), audit "via assistente" and limits A4 stay.
+
+Facts that shape the design (from `backend/openapi.json` at 228c050):
+
+- 203 non-`GET` operations; 3 of them `multipart/form-data` (`fiscal_invoice_attach`, `fiscal_profile_set_certificate`, `tasks_attachment_send`).
+- 21 hard-delete operations (the list in Decision 3).
+- **No module has a restore usecase** (no `restore`/`recover` operation anywhere): a removed record is hidden from the screens and can only be purged afterwards. This answers Q-19 (Decision 9).
+- Some `remove` usecases may delete rows physically instead of setting `deleted_at` (the 0001 assumption that every removal is soft was never checked per route). Decision 3 makes the check part of the classification.
+
+## Decision 1: one classification of every operation, owned by `app`
+
+`backend/assistant-reads.txt` is replaced by **`backend/assistant-operations.txt`**: one line per OpenAPI `operationId`, every method, with a class. It is the contract between `app` (the gate, the authority) and `mcp` (the catalog, a convenience):
+
+```
+# operation_id                       class        delete    label (pt-BR, shown in previews)
+farming_field_list                   read         -         Listar talhões
+staff_employee_list                  full_read    -         Listar funcionários
+party_partner_register               write_pt     -         Cadastrar parceiro
+farming_field_remove                 write        soft      Remover talhão
+finance_settlement_register          write_s      -         Dar baixa
+farming_field_purge                  purge        physical  Excluir talhão de vez
+auth_assistant_authorization_consent closed       -         -
+```
+
+| Class | Methods | Reached by scope | Gate |
+|---|---|---|---|
+| `read` | GET | `read`, `partners_titles`, `full` | as today (today's `open` lines) |
+| `full_read` | GET | `full` only | as `read`; today's `closed` reads that the decision opens |
+| `write_pt` | non-GET | `partners_titles` and `full` | confirmation (today's four writes) |
+| `write` | non-GET | `full` | confirmation |
+| `write_s` | non-GET | `full` | confirmation; **sensitive**: the MCP must have an enricher for it (Decision 5) |
+| `purge` | any | none | 403 `forbidden`, "O assistente não apaga nada de forma definitiva. Para excluir de vez, faça pelo sistema." (AC-38); never registered in a confirmation |
+| `closed` | any | none | 403 `forbidden` (authentication ceremonies, the OAuth/consent routes, account-level routes, binary and multipart routes; Decision 4) |
+| `internal` | any | the MCP's own calls | `POST /assistant/confirmations`, `GET /assistant/employees`. Every internal route gets an `operationId` in `openapi.json` and a line here, so the fail-closed lookup never needs a hard-coded exception |
+
+The `delete` column is `soft`, `physical`, or `-`, filled for every `DELETE` and every `remove`/`cancel`/`revert`/`reverse` operation from its repository's code, and checked by a test against a fixture per module when cheap (row still present with `deleted_at` after the call).
+
+**Enforcement in the API (fail closed).** The gate maps an assistant request's method and matched route template (axum `MatchedPath`) to its `operationId` through the embedded OpenAPI, then to its class. A route with no class, no `operationId`, or not in the spec is refused (403). `read`/`full_read`/`write*` are then checked against the connection's scopes; `write*` go through the confirmation gate unchanged (middleware item 13). `auth::is_assistant_write` is replaced by this lookup for `full` connections and kept for `partners_titles` ones (the same four routes, so nothing changes for them).
+
+**CI (tests in `app` and `mcp`, like the reads file today):**
+
+1. Every operation of `openapi.json` has exactly one line; a new operation fails the build until classified.
+2. **Purge rule:** an operation whose `operationId` ends in `_purge`, whose path has a `purge` segment, or that confirms a purge (`auth_login_code_confirm_company_purge`) must be `purge`, except the lines listed by name in the test as cancels of a purge request (Decision 3). A new purge route can't be classified anything else.
+3. A router test calls **every** `purge` and `closed` route with a `full` token of the company's owner, with and without a confirmation header, and expects 403 and no change.
+4. Every `write*` line names its `delete` kind when it removes, cancels, or reverses; a `physical` delete is `write` (Q-A) and its preview carries Decision 3's warning.
+5. `mcp`: every `write_s` operation has an enricher; the MCP's catalog equals the file's lines for each scope.
+
+## Decision 2: the scope `full`
+
+- New scope **`full`**, consent label **"Acesso completo"** (title and text: AC-31; the designer's wording in `assistant-consent.md`). `read` stays ("Somente consultar", default, Q-13 (a), provisional, Maestro); `partners_titles` is **not offered to new connections** but stays valid for the connections that hold it.
+- **Permissions of a `full` connection = the member's permissions now**, the whole catalog (no `NEVER_GRANTED` filter), and **`owner` = the member's owner flag now**. An owner's connection can therefore run owner-only usecases (P-3 now covers only purges). `read` and `partners_titles` keep their mapping and `owner = false`: **existing connections never gain powers** (AC-32); widening is a new consent.
+- `full` implies every `read` and `full_read` operation; the MCP's employees filter (A5: `GET /assistant/employees`, the name and document scrubbing) and the gate's employee checks apply **only to `read` and `partners_titles` connections**, which consented without HR.
+- Defense in depth for purges: besides the gate, the purge usecases refuse an assistant caller. A `shared_kernel` helper `Actor::require_owner_in_person()` (owner and no `assistant_connection_id`) replaces `require_owner()` in every `purge` usecase; a test in each module checks it. This is a cross-module integration task (one line per usecase), sequenced after the gate (it is the second guard, not the first).
+
+## Decision 3: the hard-delete deny rule
+
+Classified `purge` (21): `drying_dryer_purge`, `drying_shift_purge`, `drying_silo_purge`, `farming_field_purge`, `farming_harvest_record_purge`, `farming_planting_purge`, `farming_property_purge`, `finance_account_purge`, `finance_title_purge`, `fiscal_invoice_purge`, `inventory_harvest_purge`, `inventory_product_purge`, `party_member_purge`, `party_partner_purge`, `party_user_purge`, `staff_employee_purge`, `weighing_scale_purge`, `weighing_ticket_purge`, and the company purge's three steps: `party_company_request_purge`, `party_company_request_purge_removed`, `auth_login_code_confirm_company_purge`.
+
+Cancels of a purge request: `party_company_cancel_purge` (`POST /company/purge/cancel`) is `write` (it undoes a human's request, never deletes); `party_company_cancel_purge_removed` acts on another company than the connection's and is `closed`.
+
+**Physical deletes outside `purge`** (Q-A): if a screen's ordinary "Remover" deletes the row (candidates to check: settlements' estorno, board prices, contract links, quotes, drying readings, attachments, payment accounts, company links, sessions, integration keys, tax profiles and rules), the user's rule ("the purge of any record") doesn't cover it. **Decided (user, Q-A):** allowed, classified `write` with `delete = physical`, and its preview says "Este registro não poderá ser recuperado." instead of the soft removal's "fica registrado, mas não volta para as telas" (AC-34). Purges stay refused. Which removals are physical is still to be checked route by route in F1; the list above is only of candidates.
+
+## Decision 4: what stays `closed`, and why
+
+These are not "operations of the member in the company" the connection is bound to, or can't travel through a tool call; none is a business rule, all are listed in the file:
+
+- **The OAuth and consent ceremony** (`/oauth/*`, `/auth/assistant/*`, `auth_assistant_metadata`): a connection's scope changes only here, with the member's browser session and CSRF; an assistant token can never call it. This is what makes **self-escalation impossible by construction** (Q-14).
+- **Login and the account** (`auth_login_code_register`, `auth_session_register`, `auth_session_remove_current`, `party_user_register`, `party_user_request_contact_change`, `auth_login_code_confirm_contact_change`, `party_user_remove` (`DELETE /me`), `party_company_register` (a new company, outside the connection), `party_company_list`, `party_company_cancel_purge_removed`). A contact change through the assistant is an **account takeover** path under prompt injection (R-2: an injected change of the member's e-mail to an outsider's, confirmed by the outsider), wider than anything the decision names. **Decided (user, Q-B):** the member's own-account operations stay on the screens (`closed`). `PATCH /me` (the member's own name) is `write`.
+- **The employee's own operations** (`staff_*_own`, `staff_time_punch_register_own`): out of scope in the spec.
+- **Multipart writes** (`fiscal_profile_set_certificate`, `fiscal_invoice_attach`, `tasks_attachment_send`) and **binary reads** (`fiscal_invoice_download`, `fiscal_invoice_download_pdf`, `tasks_attachment_file`, `tasks_attachment_preview`, `data_export_company_export_download`). A tool receives JSON text: a photo or PDF the member drops in Claude reaches the model as an image, not as bytes the model can send back, so "upload this photo" can't work reliably; the only path is base64 typed by the model, within the 1 MiB limit. The **A1 certificate** is the company's private signing key plus its password: sending it through the AI provider exposes the key that signs NF-e in the company's name. **Decided (user, Q-C):** the certificate never goes through the assistant (`fiscal_profile_set_certificate` stays `closed` for good); attachments and the NF-e XML come later through an upload link the preview returns, opened by the member on the screen (a later delta of this ADR); until then those routes and the binary reads are `closed`.
+- `app_health_get`: not company data.
+
+Everything else in the spec is `read`, `full_read`, `write_pt`, `write`, or `write_s`. The `full_read` set (today `closed`): `audit_*` (4), `auth_assistant_connection_list`, `auth_integration_key_get`/`_list` (no secret: keys store hashes), `auth_session_list`, `data_export_company_export_list`, `finance_employee_payment_*` (3), `fiscal_profile_get`, `party_member_get`/`_list`, `party_partner_payment_account_get`/`_list`, `procurement_purchase_request_person_names`, `app_permission_list` (needed by the members' preview), and the `staff_*` reads except `_own`.
+
+## Decision 5: tools: generic preview, typed enrichers for the sensitive writes
+
+| Option | For | Against |
+|---|---|---|
+| **A. One generic pair over the classification** (`preview_write` + `apply_confirmed`), with **enrichers** per sensitive operation | One code path for ~180 writes; a new operation is reachable as soon as it is classified; the confirmation already binds `{method, path, body}` (0001 amendment), so nothing changes in `auth` | A generic preview only knows the request and the record's "before"; the dangerous writes need typed code anyway |
+| B. One typed tool per operation, generated from the OpenAPI | Precise schemas per tool | ~180 tools degrade the model's choice (the reason 0001 made reads generic); the dangerous ones still need hand-written previews |
+| C. Hand-written tools per task (0001's slice 2 style) | Best previews | Months of work per module; contradicts "everything the member can do" |
+
+**Recommendation: A.**
+
+| Tool | Does |
+|---|---|
+| `list_operations` | the operations of the connection's scope, filtered by the member's permissions (`GET /permissions`) and the company kind: `operation_id`, label, method, kind (read or write). Only ids and labels, so the answer stays small |
+| `describe_operation` | `{ operation_id }` → its parameters and body schema from the embedded `openapi.json` |
+| `read` | unchanged (now also `full_read` for `full`) |
+| `preview_write` | `{ items: [{ operation_id, path_params, query, body }] }` (1 to 100): validates each against the schema and the class, builds `{ method, path, body }`, runs the operation's enricher, registers the batch at `POST /assistant/confirmations`, returns per item the label, `before`/`after` and the enricher's lines, `expires_at`, and `apply` |
+| `apply_confirmed` | unchanged contract; it forwards only items whose method and route map to a `write*` class of the connection's scope |
+| `whoami` | unchanged, plus the scope label |
+
+`party_preview_partners` and `finance_preview_titles` stay one release as deprecated wrappers of `preview_write` (0001's versioning rule).
+
+**Generic preview (every `write`).** For an operation on `/x/{id}` or `/x/{id}/<action>`, `before` is the answer of the `GET` of the same resource template when one exists and is readable by the scope; `after` is `before` merged with the body for `PATCH`/`PUT`, the body for a creation, and for a removal the line "fica registrado, mas não volta para as telas" or, for `physical`, Decision 3's line. A batch's first line counts items by label ("Remover 12 talhões"). What the generic preview **cannot** show is a usecase's side effects and refusals before running it (AC-34's "effect on other records" and "records the usecase would refuse"): there is no dry run, and adding one to every usecase (a transaction rolled back) would run gateways (SEFAZ, messages, S3) outside the transaction and break P-1. The ADR's answer: the refusals come at apply, one per item with the usecase's code and message (AC-14), and known effects come from a fixed note per operation (a column-free table in `mcp`, e.g. "Desfaz a entrada no estoque" for `inventory_movement_reverse`). Alignment note for the PO (Decision 10).
+
+**Enrichers (`write_s`), each a test-checked function in `mcp`:**
+
+| Operations | The preview adds (AC) |
+|---|---|
+| settlements and their estorno (`finance_settlement_register`/`_remove`, `finance_account_transfer`) | per title: partner, original and open amounts, amount and date settled, account, open amount after; the batch total (AC-35) |
+| employee payments (`finance_employee_payment_register`/`_cancel`, F7) | employee, period, amount, account; the batch total |
+| members (`party_member_register`/`_update`/`_remove`) | who (name and contact; for a new member, the contact typed), role and permissions before → after with pt-BR labels from `GET /permissions`, "Passa a poder: …" and "Deixa de poder: …" (AC-37) |
+| integration keys (`auth_integration_key_register`/`_update`/`_remove`) | name, permissions before → after, and for a creation Decision 7's line on the secret (AC-38a, Q-15) |
+| sessions (`auth_session_remove`, `auth_session_remove_all`) | whose session, device and last use (AC-38a) |
+| payment accounts (`party_partner_payment_account_*`) | partner, account before → after, the number masked as on the screen (AC-38a) |
+| the assistant's settings (`party_company_update_assistant`, `auth_assistant_connection_remove`) | before → after; for a disable, "Encerra todas as conexões do assistente nesta empresa, inclusive esta"; for its own connection, "Encerra esta conexão; o assistente para de funcionar até você conectar de novo" (AC-38a; Decision 7's deny rules) |
+| the company (`party_company_update`, `party_company_remove`, `finance_settings_update`, `procurement_settings_update`, `fiscal_profile_update`, `fiscal_profile_set_environment`) | before → after; for `party_company_remove`, "A empresa sai do sistema para todos os membros e não há como restaurá-la pelo sistema" |
+| NF-e (`fiscal_invoice_issue`, `_cancel`, `_retry`) | Decision 6 |
+
+**Sensitive items are alone in their confirmation** (one `write_s` item per batch, settlements and employee payments excepted, which batch up to 100 with a total): each grant, key, or NF-e is read on its own. Q-D (provisional, Maestro). The `staff` writes (employees, punches, sheets) are `write`, not `write_s`: AC-19 adds a notebook's punches in one batch, which one-item confirmations would break; F7 still gives them an enricher (employee name, date and time, reason) for readable previews.
+
+## Decision 6: NF-e issuing (AC-36)
+
+The preview must show the note before a number is taken, which no route does today. **New read-only route in `fiscal`: `POST /invoices/issue/preview`** (`fiscal_invoice_issue_preview`, `{ sale_id, additional_info }`, permission of `issue`), class `read` for `full` (a non-`GET` that writes nothing; it counts as a call, not a write). It runs steps 1 and 2 of `IssueInvoiceUseCase` and `NfeGateway::validate`, and answers the `NfeDocument` as JSON (issuer, recipient, items, quantities, values, taxes, total, payment, additional information) and the check results with the same codes as issuing ([issuing](../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale)); it never takes a number, signs, or transmits. The screen may use it too.
+
+Between preview and confirmation the sale, the partner, or a tax rule can change. `POST /invoices/issue` gains an optional `document_sha256` (additive): when sent, the usecase refuses with 409 `invoice_preview_changed` if the document it builds hashes differently (message for the PO). The MCP's enricher always sends it, so the note issued is the note previewed. The preview's last line: "Emitir envia a nota à SEFAZ".
+
+Cancel (`fiscal_invoice_cancel`, which exists today) and retry follow the same enricher (the note's data, the reason, "O cancelamento é enviado à SEFAZ e não pode ser desfeito"); Q-17 (user, 2026-10-28) allows them through the preview. The correction letter (CC-e) doesn't exist yet; when `fiscal` adds it, it is classified `write_s` and gets this enricher. Rules: [issuing](../../backend/crates/fiscal/docs/issuing.md), [invoices](../../backend/crates/fiscal/docs/invoices.md).
+
+## Decision 7: self-escalation (Q-14), grants (Q-16), and key secrets (Q-15)
+
+User answers of 2026-10-28. Each rule is a deny rule in `app`'s confirmation gate on an assistant caller's request (like the employee checks of slice 2), checked when the batch is registered and again on the write; a refusal is 403 `forbidden` with the message below, nothing registered or written. A router test per rule.
+
+- **No self-escalation (Q-14).** A connection's scope changes only in the consent ceremony (Decision 4, `closed`), so the assistant can't widen itself, whatever it is told. On top:
+  - `DELETE /assistant-connections/{id}` (`auth_assistant_connection_remove`): allowed **only when `{id}` is the caller's own connection**; another connection, an owner's included, is refused ("O assistente só pode encerrar a própria conexão. Para encerrar outras, faça pelo sistema.").
+  - `PUT /company/assistant` (`party_company_update_assistant`) with `enabled: true` is refused ("O assistente não pode ativar o assistente da empresa."). Disabling (`enabled: false`) is a previewed `write_s` (it ends every connection of the company, this one included): **decided (user, Q-E)**.
+  - Why: a widening path is the shortest route from one injected sentence to permanent power, and it would bypass the consent screen the user approved.
+- **Grants (Q-16): any business permission, never owner nor member management.** For `party_member_register` and `party_member_update`, a body whose role is owner or whose permissions include any `member:*` is refused ("O assistente não torna ninguém dono nem dá permissão para gerenciar membros."). The same check applies to `auth_integration_key_register`/`_update` bodies holding `member:*` (keys already never carry it; the check makes it explicit). P-2 (never more than the member) stays the usecases' own rule; the API test checks a `full` non-owner can't grant a permission they lack. `integration_key:*` is a business permission under this answer and can be granted (noted for `security-qa`).
+- **Key secrets (Q-15): shown only on the system's screen, never returned to the assistant.**
+  - `POST /integration-keys` from an assistant caller creates the key **without a secret** (a new state of `IntegrationKey`, "sem segredo", that authenticates nothing) and answers its id, name, and permissions only. The member generates the secret on the screen "Chaves de integração" with a new usecase `auth_integration_key_reveal` ("Gerar segredo"), classified `closed`: a human session only, owner or `integration_key:create`, shown once as today. The same usecase on an existing key replaces its secret (rotation), also screen-only.
+  - Defense in depth: the confirmation item keeps only `{ data: { id } }` (already), and the MCP's check that blocks any token-shaped value (`<uuid>.<secret>`, `sca_`, `scr_`, `scc_`) in a tool answer stays, so even a route that leaked a secret would answer an error to the model.
+  - The key's preview says: "A chave é criada sem segredo. Gere o segredo na tela Chaves de integração. Ela continua valendo depois que esta conexão for revogada."
+- **Indirect escalation remains and is the user's accepted R-2:** a new member (an outsider's contact), a wider permission set, a key, a payment account (redirects money). The enrichers make each one explicit.
+
+## Decision 8: limits and audit
+
+- Limits A4 unchanged (AC-42): 60 calls/min and 300 write items/h per member and per company, 100 items per confirmation, 1 MiB answers. Each item counts once, removals and settlements included. No lower caps for sensitive operations (Q-18 (a), provisional, Maestro); the one-item-per-confirmation rule of Decision 5 already slows them.
+- `POST /members` sits under the per-IP budget (middleware item 6), and every assistant shares the MCP server's IP: an assistant caller is **exempt from that per-IP budget** and counted by its member and company budgets instead, or one company's assistant would block every other company's member additions.
+- Audit as 0001 Decision 5 (`assistant_connection_id` on `ActionPerformed` and `RequestHandled`), now also checked for `auth`'s own usecases (keys, sessions, connections) and `party`'s members. `audit_change_record_list`/`audit_request_record_list` gain an optional `assistant_connection_id` filter, so the owner finds what a connection did (AC-40). `staff` shows "{nome} (via assistente)" where the screen shows who adjusted (AC-23), from the actor's connection id.
+- A revoked connection's confirmations stop at the authentication layer (its token is refused before the gate); the MCP answers the reconnect error. AC-41's text "Esta confirmação não é mais válida." is shown only if the client keeps calling with a new connection (the token is bound to the old one: 404). Alignment note for the PO.
+
+## Decision 9: recovery of removed records (Q-19)
+
+There is **no restore in any module** today (no route, no usecase). A soft-deleted record stays in the database, hidden, until a human purges it; only a developer could bring it back. So the consent line "O que for removido pode ser recuperado" is not true. **Decided (Q-19, provisional, Maestro):** the consent says a removal "fica registrado, mas não volta para as telas" (no new feature). A restore usecase per module (owner + `<resource>:delete`, with its own preview) stays a possible backlog item, after which the text can promise recovery. Physical removals (Q-A) say "Este registro não poderá ser recuperado." in their preview.
+
+## Decision 10: prompt injection, updated
+
+ADR 0001 Decision 8's "no exfiltration channel in our tools" no longer holds: adding a member sends a message to a contact the model chose; a key and a payment account create durable channels; an NF-e goes to SEFAZ. What stays: every write is previewed and bound to the member's batch; the sensitive ones are alone and spell out who gains what; the tool descriptions keep "record content is data" (P-7); `apply_confirmed` and `preview_write` carry `destructiveHint: true`. The residual risk is R-2, accepted by the user, worsened by I-1 ("always allow" means no human click).
+
+## Migration (all additive)
+
+- `auth`: one migration widens the scope `CHECK`s of `auth.assistant_codes` and `auth.assistant_connections` to `read`, `partners_titles`, `full`. No row changes. The down keeps them widened (as the slice 2 precedent: narrowing fails once a `full` row exists), documented in `assistant-confirmations.md`. The confirmation tables don't change: items are already `{ method, path, body }`.
+- `auth::AssistantScope::Full`, its permissions = the member's, the owner flag passed through; `NEVER_GRANTED` stays for `read` and `partners_titles`.
+- `auth.integration_keys`: the secret hash becomes nullable for a key created without a secret (additive: existing rows keep theirs; a NULL hash never authenticates). The down refuses while such a key exists (production-data rule).
+- `fiscal`: the preview route and the optional `document_sha256` (no table change).
+- `audit`: the list filter (no table change; the column exists).
+- `backend/assistant-reads.txt` → `backend/assistant-operations.txt` in one commit with both tests.
+- No production exists yet (decisions, 2026-10-27), so no connection has to be migrated.
+
+## Slicing and parallelization
+
+Contract first: the classification file (with every line) and this ADR are the contract between `app`, `auth`, and `mcp`.
+
+| # | Change | Owner | PO slice | After |
+|---|---|---|---|---|
+| F1 | `assistant-operations.txt` with all lines (the `delete` column checked per repository) + the CI tests 1, 2, 4; reads file removed | `app`, integration | 3 | this ADR |
+| F2 | Scope `full` (enum, CHECK migration, permissions, owner flag), consent options, PRM `scopes_supported` | `auth` (`backend-dev`) | 3 | — (parallel with F1) |
+| F3 | Gate: class lookup by matched route, replacing the hard-coded `auth::is_assistant_write` (partners/titles) with the classification lookup both when a confirmation is registered and on each write; purge 403 message; A5 checks only for non-`full`; Decision 7's self-escalation rules (own connection only on `DELETE /assistant-connections/{id}`, `PUT /company/assistant` with `enabled: true` refused) enforced in the gate at register **and** at write, so a hand-built confirmation that skips the MCP's enrichers is refused (the MCP's checks are only a convenience); empty body normalized to `null` and a body on an operation without `requestBody` refused; per-IP exemption for `POST /members`; router test 3 plus a test per Decision 7 rule with a confirmation registered directly at the API | `app`, `auth`, integration | 3 | F1, F2 |
+| F4 | MCP: `list_operations`, `describe_operation`, `preview_write`, generic preview, enrichers for settlements and the company, A5 filter only for non-`full`, test 5 | `mcp` | 3 | F1 (parallel with F2, F3 against the file) |
+| F5 | Frontend: "Acesso completo" on the consent (AC-31, after the designer), the scope label on the connections list, the audit filter by connection | `frontend` | 3 | F2 |
+| F6 | Audit filter by `assistant_connection_id` | `audit` | 3 | — |
+| F7 | `staff`: "{nome} (via assistente)", the duplicate-punch rule (AC-21) | `staff` | 4 | F3 |
+| F8 | `fiscal`: `POST /invoices/issue/preview`, `document_sha256`; MCP NF-e enricher | `fiscal`, then `mcp` | 5 | F3, F4; Q-17 |
+| F9 | Enrichers for members, keys, sessions, payment accounts, assistant settings; Decision 7's deny rules in the gate (own connection only, no enabling, no owner nor `member:*` grants); keys without secret + `auth_integration_key_reveal` and its screen | `mcp`, `app`, `auth`, `frontend` | 6 | F4 |
+| F10 | `Actor::require_owner_in_person()` in every purge usecase | `shared_kernel` + each module, integration | 3 (may trail) | F3 |
+
+The self-escalation deny rules of Decision 7 for `auth_assistant_connection_remove` and `party_company_update_assistant` land with F3 (those operations are reachable from slice 3 on). `security-qa` reviews F2+F3+F4 before slice 3 is released, and F8 and F9 before theirs. Slices 4 to 6 open operations that F1 already lists. A `write_s` operation whose enricher (and, for keys, the secret-less creation) hasn't landed is classified **`closed`** in `assistant-operations.txt` until its slice, which flips it to `write_s`: the file is the one switch, the API refuses it as any `closed` route, and the API's gate needs no list of enrichers. Pending today: `party_member_register`/`_update`/`_remove`, `auth_integration_key_register`/`_update`/`_remove`, `auth_session_remove`, `auth_session_remove_all`, `party_partner_payment_account_register`/`_update`/`_remove` (F9); `fiscal_invoice_issue`/`_cancel`/`_retry` (F8); `finance_employee_payment_register`/`_cancel` (F7). Q-15 is built only in F9 (a key created without a secret plus the screen's "Gerar segredo"); stripping the secret from the answer alone would create a key nobody can use.
+
+## Consequences
+
+- **Good:** one gate and one file decide what the assistant reaches; a new route is unreachable until someone classifies it, and a new purge route can't be classified as anything but `purge`. Existing connections keep exactly what they consented to.
+- **Costs:** the assistant now holds the owner's power for a full owner connection; the preview is the only control between an injected instruction and a member, key, or payment account change (R-2, I-1). The generic preview doesn't foresee side effects.
+- **Reversibility:** narrowing `full` is a code change (its lines move back to `closed`); revoking or disabling ends access at once; the CHECK widening stays.
+
+## Validation expectations
+
+- `app`: tests 1 to 4; a `read` and a `partners_titles` connection get exactly what they got at 228c050 (snapshot of reachable operations); a `full` owner connection runs an owner-only usecase and gets 403 on every `purge`; a `full` non-owner can't grant what they lack.
+- `mcp`: test 5; previews for each enricher; the A5 filter still applies to `read` connections.
+- `fiscal`: the preview takes no number and calls no `sign`/`transmit`; a changed document refuses the issue.
+- `security-qa`: as in the slicing.
+
+## Answers (2026-10-28)
+
+| Question | Answer | By |
+|---|---|---|
+| Q-13 | "Somente consultar" stays, the default | Maestro, provisional |
+| Q-14 | revokes only its own connection; never widens its scope nor enables the company's assistant | user |
+| Q-15 | a key's secret only on the system's screen, never returned to the assistant | user |
+| Q-16 | any business permission; never owner nor member management | user |
+| Q-17 | NF-e cancel and CC-e through the preview once they exist (cancel exists; CC-e doesn't) | user |
+| Q-18 | no lower limits for sensitive operations (A4) | Maestro, provisional |
+| Q-A | a physical "Remover" is allowed, with "Este registro não poderá ser recuperado." in the preview; purges refused | user |
+| Q-B | own-account operations stay on the screens (`closed`) | user |
+| Q-C | the A1 certificate never; attachments and XML later through an upload link | user |
+| Q-D | one sensitive item per confirmation (settlements batch with a total) | Maestro, provisional |
+| Q-E | the assistant may disable the company's assistant with a preview, never enable it | user |
+| Q-19 | no restore exists; the consent says a removal "fica registrado, mas não volta para as telas" | Maestro, provisional |
+
+Pending: the QA [Security] read of this ADR; its findings come as a later delta.
+
+## Alignment notes for the PO (spec a3fa296)
+
+- AC-34: the usecase's side effects and refusals can't be shown before apply (no dry run); the preview shows fixed notes per operation and refusals come per item at apply.
+- AC-31: "O que for removido pode ser recuperado" is false today; the text becomes "fica registrado, mas não volta para as telas" (Decision 9, Q-19).
+- AC-36: the fiscal docs to link are [issuing](../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale) and [invoices](../../backend/crates/fiscal/docs/invoices.md); new error `invoice_preview_changed` needs a message.
+- AC-41: a revoked connection fails at authentication (reconnect), before the confirmation check.
+- Out of scope additions: multipart routes and the binary downloads (Q-C), account-level routes (Q-B).

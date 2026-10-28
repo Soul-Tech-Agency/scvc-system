@@ -1,0 +1,358 @@
+# operation_id class delete label, one line per OpenAPI operationId (every method). ADR 0004, Decision 1.
+# class: read, full_read, write_pt, write, write_s, purge, closed, internal.
+# delete: soft, physical or - ; filled for every DELETE and every remove, cancel, revert, reverse operation.
+# label: pt-BR text shown in previews; - for closed, purge and internal lines without one.
+# A sensitive write whose enricher does not exist yet stays closed, with its label and delete kind, until its slice makes it write_s.
+app_assistant_employee_list                internal   -        -
+app_health_get                             closed     -        -
+app_permission_list                        full_read  -        Listar permissões
+audit_change_record_get                    full_read  -        Consultar registro de alteração
+audit_change_record_list                   full_read  -        Listar registros de alteração
+audit_request_record_get                   full_read  -        Consultar registro de requisição
+audit_request_record_list                  full_read  -        Listar registros de requisição
+auth_assistant_authorization_consent       closed     -        -
+auth_assistant_authorization_deny          closed     -        -
+auth_assistant_authorization_get           closed     -        -
+auth_assistant_authorize                   closed     -        -
+auth_assistant_confirmation_register       internal   -        -
+auth_assistant_connection_list             full_read  -        Listar conexões do assistente
+auth_assistant_connection_remove           write_s    soft     Encerrar conexão do assistente
+auth_assistant_introspect                  closed     -        -
+auth_assistant_metadata                    closed     -        -
+auth_assistant_revoke                      closed     -        -
+auth_assistant_token                       closed     -        -
+auth_integration_key_get                   full_read  -        Consultar chave de integração
+auth_integration_key_list                  full_read  -        Listar chaves de integração
+auth_integration_key_register              closed     -        Criar chave de integração
+auth_integration_key_remove                closed     soft     Revogar chave de integração
+auth_integration_key_update                closed     -        Atualizar chave de integração
+auth_login_code_confirm_company_purge      purge      physical -
+auth_login_code_confirm_contact_change     closed     -        -
+auth_login_code_register                   closed     -        -
+auth_session_list                          full_read  -        Listar sessões
+auth_session_register                      closed     -        -
+auth_session_remove                        closed     soft     Encerrar sessão
+auth_session_remove_all                    closed     soft     Encerrar todas as sessões
+auth_session_remove_current                closed     soft     -
+data_export_company_export_download        closed     -        -
+data_export_company_export_list            full_read  -        Listar exportações da empresa
+drying_cost_items_get                      read       -        Consultar itens de custo da secagem
+drying_cost_items_update                   write      -        Atualizar itens de custo da secagem
+drying_cost_report                         read       -        Relatório de custo da secagem
+drying_dryer_get                           read       -        Consultar secador
+drying_dryer_list                          read       -        Listar secadores
+drying_dryer_purge                         purge      physical Excluir secador de vez
+drying_dryer_register                      write      -        Cadastrar secador
+drying_dryer_remove                        write      soft     Remover secador
+drying_dryer_update                        write      -        Atualizar secador
+drying_reading_add                         write      -        Adicionar leitura de secagem
+drying_reading_remove                      write      physical Remover leitura de secagem
+drying_reading_update                      write      -        Atualizar leitura de secagem
+drying_shift_get                           read       -        Consultar turno de secagem
+drying_shift_list                          read       -        Listar turnos de secagem
+drying_shift_purge                         purge      physical Excluir turno de secagem de vez
+drying_shift_register                      write      -        Cadastrar turno de secagem
+drying_shift_remove                        write      soft     Remover turno de secagem
+drying_shift_update                        write      -        Atualizar turno de secagem
+drying_silo_get                            read       -        Consultar silo
+drying_silo_list                           read       -        Listar silos
+drying_silo_purge                          purge      physical Excluir silo de vez
+drying_silo_register                       write      -        Cadastrar silo
+drying_silo_remove                         write      soft     Remover silo
+drying_silo_update                         write      -        Atualizar silo
+farming_application_cancel                 write      soft     Cancelar aplicação
+farming_application_get                    read       -        Consultar aplicação
+farming_application_list                   read       -        Listar aplicações
+farming_application_register               write      -        Cadastrar aplicação
+farming_application_resend                 write      -        Reenviar aplicação
+farming_field_get                          read       -        Consultar talhão
+farming_field_list                         read       -        Listar talhões
+farming_field_purge                        purge      physical Excluir talhão de vez
+farming_field_register                     write      -        Cadastrar talhão
+farming_field_remove                       write      soft     Remover talhão
+farming_field_update                       write      -        Atualizar talhão
+farming_harvest_comparison                 read       -        Comparar colheitas
+farming_harvest_record_get                 read       -        Consultar registro de colheita
+farming_harvest_record_list                read       -        Listar registros de colheita
+farming_harvest_record_purge               purge      physical Excluir registro de colheita de vez
+farming_harvest_record_register            write      -        Cadastrar registro de colheita
+farming_harvest_record_remove              write      soft     Remover registro de colheita
+farming_harvest_record_update              write      -        Atualizar registro de colheita
+farming_planting_costs                     read       -        Consultar custos do plantio
+farming_planting_get                       read       -        Consultar plantio
+farming_planting_list                      read       -        Listar plantios
+farming_planting_purge                     purge      physical Excluir plantio de vez
+farming_planting_register                  write      -        Cadastrar plantio
+farming_planting_remove                    write      soft     Remover plantio
+farming_planting_update                    write      -        Atualizar plantio
+farming_property_get                       read       -        Consultar propriedade
+farming_property_list                      read       -        Listar propriedades
+farming_property_purge                     purge      physical Excluir propriedade de vez
+farming_property_register                  write      -        Cadastrar propriedade
+farming_property_remove                    write      soft     Remover propriedade
+farming_property_update                    write      -        Atualizar propriedade
+finance_account_get                        read       -        Consultar conta
+finance_account_list                       read       -        Listar contas
+finance_account_purge                      purge      physical Excluir conta de vez
+finance_account_register                   write      -        Cadastrar conta
+finance_account_remove                     write      soft     Remover conta
+finance_account_transfer                   write_s    -        Transferir entre contas
+finance_account_update                     write      -        Atualizar conta
+finance_board_price_get                    read       -        Consultar preço da lousa
+finance_board_price_list                   read       -        Listar preços da lousa
+finance_board_price_register               write      -        Cadastrar preço da lousa
+finance_board_price_remove                 write      physical Remover preço da lousa
+finance_category_get                       read       -        Consultar categoria
+finance_category_list                      read       -        Listar categorias
+finance_category_register                  write      -        Cadastrar categoria
+finance_category_remove                    write      soft     Remover categoria
+finance_category_report                    read       -        Relatório por categoria
+finance_category_update                    write      -        Atualizar categoria
+finance_commission_get                     read       -        Consultar comissão
+finance_commission_list                    read       -        Listar comissões
+finance_contract_close                     write      -        Encerrar contrato
+finance_contract_get                       read       -        Consultar contrato
+finance_contract_link_get                  read       -        Consultar vínculo de contrato
+finance_contract_link_list                 read       -        Listar vínculos de contrato
+finance_contract_link_register             write      -        Cadastrar vínculo de contrato
+finance_contract_link_remove               write      physical Remover vínculo de contrato
+finance_contract_link_update               write      -        Atualizar vínculo de contrato
+finance_contract_list                      read       -        Listar contratos
+finance_contract_next_number               read       -        Consultar próximo número de contrato
+finance_contract_register                  write      -        Cadastrar contrato
+finance_contract_remove                    write      soft     Remover contrato
+finance_contract_update                    write      -        Atualizar contrato
+finance_employee_payment_cancel            closed     soft     Cancelar pagamento de funcionário
+finance_employee_payment_get               full_read  -        Consultar pagamento de funcionário
+finance_employee_payment_list              full_read  -        Listar pagamentos de funcionários
+finance_employee_payment_register          closed     -        Cadastrar pagamento de funcionário
+finance_employee_payment_summary           full_read  -        Resumo dos pagamentos de funcionários
+finance_fixation_get                       read       -        Consultar fixação
+finance_fixation_list                      read       -        Listar fixações
+finance_fixation_register                  write      -        Cadastrar fixação
+finance_fixation_remove                    write      physical Remover fixação
+finance_freight_get                        read       -        Consultar frete
+finance_freight_list                       read       -        Listar fretes
+finance_freight_register                   write      -        Cadastrar frete
+finance_freight_remove                     write      soft     Remover frete
+finance_freight_update                     write      -        Atualizar frete
+finance_harvest_closing_close              write      -        Fechar safra
+finance_harvest_closing_get                read       -        Consultar fechamento de safra
+finance_harvest_closing_list               read       -        Listar fechamentos de safra
+finance_harvest_closing_preview            read       -        Simular fechamento de safra
+finance_harvest_closing_reopen             write      -        Reabrir fechamento de safra
+finance_harvest_position                   read       -        Posição da safra
+finance_input_purchase_get                 read       -        Consultar compra de insumos
+finance_input_purchase_list                read       -        Listar compras de insumos
+finance_input_purchase_register            write      -        Cadastrar compra de insumos
+finance_producer_withholding_get           read       -        Consultar retenção do produtor
+finance_producer_withholding_update        write      -        Atualizar retenção do produtor
+finance_purchase_get                       read       -        Consultar compra
+finance_purchase_list                      read       -        Listar compras
+finance_purchase_register                  write      -        Cadastrar compra
+finance_purchase_update                    write      -        Atualizar compra
+finance_purchase_withholding_list          read       -        Listar retenções das compras
+finance_quality_standard_get               read       -        Consultar padrão de qualidade
+finance_quality_standard_list              read       -        Listar padrões de qualidade
+finance_quality_standard_update            write      -        Atualizar padrão de qualidade
+finance_receiving_capacity                 read       -        Capacidade de recebimento
+finance_sale_cancel                        write      soft     Cancelar venda
+finance_sale_get                           read       -        Consultar venda
+finance_sale_list                          read       -        Listar vendas
+finance_sale_update                        write      -        Atualizar venda
+finance_settings_get                       read       -        Consultar configurações financeiras
+finance_settings_update                    write_s    -        Atualizar configurações financeiras
+finance_settlement_get                     read       -        Consultar baixa
+finance_settlement_list                    read       -        Listar baixas
+finance_settlement_register                write_s    -        Dar baixa
+finance_settlement_remove                  write_s    soft     Estornar baixa
+finance_title_get                          read       -        Consultar título
+finance_title_list                         read       -        Listar títulos
+finance_title_purge                        purge      physical Excluir título de vez
+finance_title_register                     write_pt   -        Cadastrar título
+finance_title_remove                       write      soft     Remover título
+finance_title_update                       write_pt   -        Atualizar título
+finance_transaction_get                    read       -        Consultar lançamento
+finance_transaction_list                   read       -        Listar lançamentos
+finance_transaction_register               write      -        Cadastrar lançamento
+finance_transaction_remove                 write      soft     Remover lançamento
+finance_withdrawal_cancel                  write      soft     Cancelar retirada
+finance_withdrawal_get                     read       -        Consultar retirada
+finance_withdrawal_list                    read       -        Listar retiradas
+finance_withdrawal_update                  write      -        Atualizar retirada
+finance_withholding_tax_get                read       -        Consultar imposto retido
+finance_withholding_tax_list               read       -        Listar impostos retidos
+finance_withholding_tax_register           write      -        Cadastrar imposto retido
+finance_withholding_tax_remove             write      soft     Remover imposto retido
+finance_withholding_tax_update             write      -        Atualizar imposto retido
+fiscal_invoice_attach                      closed     -        -
+fiscal_invoice_cancel                      closed     soft     Cancelar nota fiscal
+fiscal_invoice_download                    closed     -        -
+fiscal_invoice_download_pdf                closed     -        -
+fiscal_invoice_get                         read       -        Consultar nota fiscal
+fiscal_invoice_issue                       closed     -        Emitir nota fiscal
+fiscal_invoice_list                        read       -        Listar notas fiscais
+fiscal_invoice_purge                       purge      physical Excluir nota fiscal de vez
+fiscal_invoice_remove                      write      soft     Remover nota fiscal
+fiscal_invoice_retry                       closed     -        Reenviar nota fiscal rejeitada
+fiscal_invoice_update                      write      -        Atualizar nota fiscal
+fiscal_partner_tax_profile_get             read       -        Consultar perfil fiscal do parceiro
+fiscal_partner_tax_profile_list            read       -        Listar perfis fiscais dos parceiros
+fiscal_partner_tax_profile_update          write      physical Atualizar perfil fiscal do parceiro
+fiscal_product_tax_get                     read       -        Consultar tributação do produto
+fiscal_product_tax_list                    read       -        Listar tributações dos produtos
+fiscal_product_tax_update                  write      -        Atualizar tributação do produto
+fiscal_profile_get                         full_read  -        Consultar perfil fiscal da empresa
+fiscal_profile_set_certificate             closed     -        -
+fiscal_profile_set_environment             write_s    -        Mudar ambiente fiscal
+fiscal_profile_update                      write_s    -        Atualizar perfil fiscal da empresa
+fiscal_tax_profile_get                     read       -        Consultar perfil tributário
+fiscal_tax_profile_list                    read       -        Listar perfis tributários
+fiscal_tax_profile_register                write      -        Cadastrar perfil tributário
+fiscal_tax_profile_remove                  write      soft     Remover perfil tributário
+fiscal_tax_profile_update                  write      -        Atualizar perfil tributário
+fiscal_tax_rule_get                        read       -        Consultar regra tributária
+fiscal_tax_rule_list                       read       -        Listar regras tributárias
+fiscal_tax_rule_register                   write      -        Cadastrar regra tributária
+fiscal_tax_rule_remove                     write      soft     Remover regra tributária
+fiscal_tax_rule_update                     write      -        Atualizar regra tributária
+inventory_harvest_costs                    read       -        Consultar custos da safra
+inventory_harvest_get                      read       -        Consultar safra
+inventory_harvest_list                     read       -        Listar safras
+inventory_harvest_purge                    purge      physical Excluir safra de vez
+inventory_harvest_register                 write      -        Cadastrar safra
+inventory_harvest_remove                   write      soft     Remover safra
+inventory_harvest_update                   write      -        Atualizar safra
+inventory_movement_get                     read       -        Consultar movimentação de estoque
+inventory_movement_list                    read       -        Listar movimentações de estoque
+inventory_movement_register                write      -        Registrar movimentação de estoque
+inventory_movement_reverse                 write      soft     Estornar movimentação de estoque
+inventory_product_get                      read       -        Consultar produto
+inventory_product_list                     read       -        Listar produtos
+inventory_product_purge                    purge      physical Excluir produto de vez
+inventory_product_register                 write      -        Cadastrar produto
+inventory_product_remove                   write      soft     Remover produto
+inventory_product_update                   write      -        Atualizar produto
+inventory_stock_balance_list               read       -        Listar saldos de estoque
+party_company_cancel_purge                 write      -        Cancelar pedido de exclusão da empresa
+party_company_cancel_purge_removed         closed     -        -
+party_company_get                          read       -        Consultar empresa
+party_company_link_list                    read       -        Listar vínculos entre empresas
+party_company_link_register                write      -        Cadastrar vínculo entre empresas
+party_company_link_remove                  write      physical Remover vínculo entre empresas
+party_company_list                         closed     -        -
+party_company_register                     closed     -        -
+party_company_remove                       write_s    soft     Remover empresa
+party_company_request_purge                purge      physical -
+party_company_request_purge_removed        purge      physical -
+party_company_update                       write_s    -        Atualizar empresa
+party_company_update_assistant             write_s    -        Ligar ou desligar o assistente da empresa
+party_member_get                           full_read  -        Consultar membro
+party_member_list                          full_read  -        Listar membros
+party_member_purge                         purge      physical Excluir membro de vez
+party_member_register                      closed     -        Cadastrar membro
+party_member_remove                        closed     soft     Remover membro
+party_member_update                        closed     -        Atualizar membro
+party_partner_get                          read       -        Consultar parceiro
+party_partner_list                         read       -        Listar parceiros
+party_partner_payment_account_get          full_read  -        Consultar conta de pagamento do parceiro
+party_partner_payment_account_list         full_read  -        Listar contas de pagamento do parceiro
+party_partner_payment_account_register     closed     -        Cadastrar conta de pagamento do parceiro
+party_partner_payment_account_remove       closed     soft     Remover conta de pagamento do parceiro
+party_partner_payment_account_update       closed     -        Atualizar conta de pagamento do parceiro
+party_partner_purge                        purge      physical Excluir parceiro de vez
+party_partner_register                     write_pt   -        Cadastrar parceiro
+party_partner_remove                       write      soft     Remover parceiro
+party_partner_update                       write_pt   -        Atualizar parceiro
+party_user_get                             read       -        Consultar minha conta
+party_user_purge                           purge      physical -
+party_user_register                        closed     -        -
+party_user_remove                          closed     soft     -
+party_user_request_contact_change          closed     -        -
+party_user_update                          write      -        Atualizar meu nome
+procurement_purchase_request_approve       write      -        Aprovar pedido de compra
+procurement_purchase_request_buy           write      -        Marcar pedido de compra como comprado
+procurement_purchase_request_cancel        write      soft     Cancelar pedido de compra
+procurement_purchase_request_choose        write      -        Escolher cotação do pedido de compra
+procurement_purchase_request_get           read       -        Consultar pedido de compra
+procurement_purchase_request_list          read       -        Listar pedidos de compra
+procurement_purchase_request_person_names  full_read  -        Listar nomes de pessoas dos pedidos de compra
+procurement_purchase_request_register      write      -        Cadastrar pedido de compra
+procurement_purchase_request_reject        write      -        Rejeitar pedido de compra
+procurement_purchase_request_undo_buy      write      physical Desfazer compra do pedido
+procurement_purchase_request_undo_choice   write      physical Desfazer escolha da cotação
+procurement_purchase_request_update        write      -        Atualizar pedido de compra
+procurement_quote_register                 write      -        Cadastrar cotação
+procurement_quote_remove                   write      physical Remover cotação
+procurement_quote_store_names              read       -        Listar nomes de lojas das cotações
+procurement_quote_update                   write      -        Atualizar cotação
+procurement_settings_get                   read       -        Consultar configurações de compras
+procurement_settings_update                write_s    -        Atualizar configurações de compras
+staff_employee_get                         full_read  -        Consultar funcionário
+staff_employee_get_own                     closed     -        -
+staff_employee_list                        full_read  -        Listar funcionários
+staff_employee_purge                       purge      physical Excluir funcionário de vez
+staff_employee_register                    write      -        Cadastrar funcionário
+staff_employee_remove                      write      soft     Remover funcionário
+staff_employee_terminate                   write      -        Desligar funcionário
+staff_employee_update                      write      -        Atualizar funcionário
+staff_time_punch_add                       write      -        Adicionar ponto ao funcionário
+staff_time_punch_change                    write      -        Corrigir ponto
+staff_time_punch_disregard                 write      -        Desconsiderar ponto
+staff_time_punch_list                      full_read  -        Listar pontos
+staff_time_punch_list_own                  closed     -        -
+staff_time_punch_register_own              closed     -        -
+staff_time_sheet_close                     write      -        Fechar folha de ponto
+staff_time_sheet_day                       full_read  -        Consultar pontos do dia
+staff_time_sheet_get                       full_read  -        Consultar folha de ponto
+staff_time_sheet_get_own                   closed     -        -
+staff_time_sheet_reopen                    write      -        Reabrir folha de ponto
+tasks_area_get                             read       -        Consultar área
+tasks_area_list                            read       -        Listar áreas
+tasks_area_register                        write      -        Cadastrar área
+tasks_area_remove                          write      soft     Remover área
+tasks_area_update                          write      -        Atualizar área
+tasks_attachment_file                      closed     -        -
+tasks_attachment_preview                   closed     -        -
+tasks_attachment_remove                    write      physical Remover anexo
+tasks_attachment_send                      closed     -        -
+tasks_daily_report_get                     read       -        Relatório diário de tarefas
+tasks_observation_get                      read       -        Consultar observação
+tasks_observation_list                     read       -        Listar observações
+tasks_observation_register                 write      -        Cadastrar observação
+tasks_observation_update                   write      -        Atualizar observação
+tasks_sector_get                           read       -        Consultar setor
+tasks_sector_list                          read       -        Listar setores
+tasks_sector_register                      write      -        Cadastrar setor
+tasks_sector_remove                        write      soft     Remover setor
+tasks_sector_update                        write      -        Atualizar setor
+tasks_task_change_status                   write      -        Mudar situação da tarefa
+tasks_task_get                             read       -        Consultar tarefa
+tasks_task_list                            read       -        Listar tarefas
+tasks_task_list_mine                       read       -        Listar minhas tarefas
+tasks_task_register                        write      -        Cadastrar tarefa
+tasks_task_summary                         read       -        Resumo das tarefas
+tasks_task_update                          write      -        Atualizar tarefa
+weighing_discount_alias_get                read       -        Consultar apelido de desconto
+weighing_discount_alias_list               read       -        Listar apelidos de desconto
+weighing_discount_alias_update             write      -        Atualizar apelido de desconto
+weighing_participant_alias_get             read       -        Consultar apelido de participante
+weighing_participant_alias_list            read       -        Listar apelidos de participantes
+weighing_participant_alias_update          write      -        Atualizar apelido de participante
+weighing_product_alias_get                 read       -        Consultar apelido de produto
+weighing_product_alias_list                read       -        Listar apelidos de produtos
+weighing_product_alias_update              write      -        Atualizar apelido de produto
+weighing_scale_get                         read       -        Consultar balança
+weighing_scale_list                        read       -        Listar balanças
+weighing_scale_purge                       purge      physical Excluir balança de vez
+weighing_scale_register                    write      -        Cadastrar balança
+weighing_scale_remove                      write      soft     Remover balança
+weighing_scale_update                      write      -        Atualizar balança
+weighing_ticket_get                        read       -        Consultar ticket de pesagem
+weighing_ticket_list                       read       -        Listar tickets de pesagem
+weighing_ticket_purge                      purge      physical Excluir ticket de pesagem de vez
+weighing_ticket_register                   write      -        Cadastrar ticket de pesagem
+weighing_ticket_remove                     write      soft     Remover ticket de pesagem
+weighing_ticket_repost                     write      -        Relançar ticket de pesagem
+weighing_ticket_revert                     write      soft     Reverter ticket de pesagem
+weighing_ticket_update                     write      -        Atualizar ticket de pesagem

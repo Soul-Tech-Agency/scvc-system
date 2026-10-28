@@ -38,6 +38,7 @@ import {
 } from "../lib/request-labels";
 import { FILTER_WIDTH, NOTHING_FOUND, optionCountText } from "../lib/audit-labels";
 import { ActorFilter } from "./actor-filter";
+import { AssistantFilter } from "./assistant-filter";
 import { ActorName } from "./actor-name";
 import { Duration, RequestStatusBadge } from "./request-parts";
 import { FilteredEmpty, RecordCount, openPeriod } from "./list-parts";
@@ -77,6 +78,7 @@ function RequestRecordsList() {
     ...pagination.apiParams,
     ...period.apiParams(today),
     ...(filters.quem ? { actor_id: filters.quem } : {}),
+    ...(filters.assistente ? { assistant_connection_id: filters.assistente } : {}),
     ...(filters.metodo ? { method: filters.metodo } : {}),
     ...(filters.resultado !== null ? { status: filters.resultado } : {}),
     ...(filters.rota ? { route: filters.rota } : {}),
@@ -177,6 +179,7 @@ function RequestRecordsList() {
                 meId={meId}
                 rows={rows}
               />
+              <AssistantFilter value={filters.assistente} onChange={(assistente) => change({ assistente })} />
             </div>
           }
           values={{ metodo: filters.metodo, resultado: filters.resultado, rota: filters.rota }}

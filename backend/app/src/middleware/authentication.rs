@@ -66,6 +66,7 @@ pub enum Identity {
         user_id: Uuid,
         company_id: Uuid,
         connection_id: Uuid,
+        scope: String,
         permissions: BTreeSet<String>,
     },
 }
@@ -158,6 +159,7 @@ async fn by_assistant_token(
             user_id: identity.user_id,
             company_id: identity.company_id,
             connection_id: identity.connection_id,
+            scope: identity.scope,
             permissions: identity.permissions,
         }))
 }

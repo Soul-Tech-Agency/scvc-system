@@ -1,6 +1,7 @@
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
 
+import type { AssistantConnection } from "@/lib/assistant-connections";
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { aCompany, aMember, aUser, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -108,6 +109,18 @@ export function serveActors({
       const query = new URL(request.url).searchParams;
       served.queries.push(query);
       return response(200).json({ data: keys, meta: meta(query, keys.length) });
+    }),
+  );
+  return served;
+}
+
+export function serveAssistantConnections(connections: AssistantConnection[]): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/assistant-connections", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      return response(200).json({ data: connections, meta: meta(query, connections.length) });
     }),
   );
   return served;

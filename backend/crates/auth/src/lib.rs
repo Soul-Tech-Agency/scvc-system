@@ -12,7 +12,7 @@ pub use application::queries::assistant::AssistantTokenIdentity;
 pub use application::queries::integration_key::{IntegrationKeySummary, KeyIdentity};
 pub use application::queries::session::SessionIdentity;
 pub use application::usecases::assistant::claim_confirmed_item::{ConfirmedItem, ItemRun};
-pub use enterprise::entities::assistant_confirmation::is_assistant_write;
+pub use enterprise::entities::assistant_confirmation::MAX_ITEMS as ASSISTANT_CONFIRMATION_MAX_ITEMS;
 pub use enterprise::value_objects::assistant_scope::NEVER_GRANTED as ASSISTANT_NEVER_GRANTED;
 pub use enterprise::value_objects::contact::Contact;
 pub use enterprise::value_objects::login_code::code_secret::CodeSecret;
@@ -33,6 +33,11 @@ pub fn assistant_scope_permissions() -> Vec<(&'static str, &'static [&'static st
         .iter()
         .map(|scope| (scope.as_str(), scope.permissions()))
         .collect()
+}
+
+pub fn assistant_scope_follows_the_member(scope: &str) -> bool {
+    enterprise::value_objects::assistant_scope::AssistantScope::parse(scope)
+        .is_ok_and(|scope| scope.follows_the_member())
 }
 
 pub const PERMISSIONS: &[&str] = &[

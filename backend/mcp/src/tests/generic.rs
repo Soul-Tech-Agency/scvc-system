@@ -1,0 +1,812 @@
+use std::sync::Arc;
+
+use axum::extract::Path;
+use axum::response::Json;
+use axum::routing::get;
+use serde_json::{Value, json};
+
+use super::writes::{Shared, write_api};
+use super::{CONNECTION, FULL, TOKEN, WRITER, server_with};
+
+const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
+const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
+const OTHER_ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000021";
+const QUOTE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000030";
+const LINK: &str = "0190a8a8-7b1c-7c3e-8f00-000000000031";
+const OTHER_CONNECTION: &str = "0190a8a8-7b1c-7c3e-8f00-000000000099";
+
+async fn full() -> (super::Server, Shared) {
+    let ledger = Shared::default();
+    let shared = Arc::clone(&ledger);
+    let server = server_with(move |resource| {
+        write_api(resource, shared)
+            .route(
+                "/purchase-requests/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": {
+                    "id": id, "number": 7, "version": 4,
+                    "quotes": [{ "id": QUOTE, "store_name": "Loja", "total": 900 }],
+                } }))
+                }),
+            )
+            .route(
+                "/company-links",
+                get(|| async {
+                    Json(json!({ "data": [
+                    { "id": LINK, "partner": "Parceiro", "farm": "Fazenda" },
+                ], "meta": { "page": 1, "per_page": 20, "total": 1 } }))
+                }),
+            )
+            .route(
+                "/accounts/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": { "id": id, "name": "Banco A", "balance": 500_000 } }))
+                }),
+            )
+    })
+    .await;
+    (server, ledger)
+}
+
+async fn preview(server: &super::Server, token: &str, items: Value) -> (bool, Value) {
+    let (is_error, text) = server
+        .call_as(token, "preview_write", json!({ "items": items }))
+        .await;
+    (
+        is_error,
+        serde_json::from_str(&text).unwrap_or(Value::String(text)),
+    )
+}
+
+fn settlement(amount: i64) -> Value {
+    json!({
+        "operation_id": "finance_settlement_register",
+        "body": {
+            "title_id": TITLE, "installment_number": 1, "account_id": ACCOUNT,
+            "amount": amount, "interest": 50, "discount": 0, "settled_on": "2026-10-28",
+        },
+    })
+}
+
+#[tokio::test]
+async fn only_a_writer_scope_lists_preview_write() {
+    let (server, _) = full().await;
+    for (token, expected) in [(TOKEN, false), (WRITER, true), (FULL, true)] {
+        let body: Value = server
+            .rpc(Some(token), "tools/list", json!({}))
+            .await
+            .json()
+            .await
+            .unwrap();
+        let has = body["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "preview_write");
+        assert_eq!(has, expected, "{token}");
+    }
+    let refused: Value = server
+        .rpc(
+            Some(TOKEN),
+            "tools/call",
+            json!({ "name": "preview_write", "arguments": { "items": [settlement(1)] } }),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert!(refused["error"].is_object(), "{refused}");
+}
+
+#[tokio::test]
+async fn list_and_describe_follow_the_scope() {
+    let (server, _) = full().await;
+    let (_, text) = server
+        .call_as(
+            FULL,
+            "list_operations",
+            json!({ "kind": "write", "search": "settlement" }),
+        )
+        .await;
+    let listed: Value = serde_json::from_str(&text).unwrap();
+    let ids: Vec<&str> = listed["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|operation| operation["operation_id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&"finance_settlement_register"), "{ids:?}");
+    assert!(ids.iter().all(|id| !id.ends_with("_purge")));
+
+    let (_, text) = server
+        .call_as(TOKEN, "list_operations", json!({ "kind": "write" }))
+        .await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&text).unwrap()["operations"],
+        json!([])
+    );
+
+    let (error, text) = server
+        .call_as(
+            FULL,
+            "describe_operation",
+            json!({ "operation_id": "finance_settlement_register" }),
+        )
+        .await;
+    assert!(!error, "{text}");
+    let described: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(described["method"], "POST");
+    assert_eq!(described["kind"], "write");
+    assert!(described["body"]["properties"]["amount"].is_object());
+
+    for id in ["finance_title_purge", "auth_session_register", "nothing"] {
+        let (error, _) = server
+            .call_as(FULL, "describe_operation", json!({ "operation_id": id }))
+            .await;
+        assert!(error, "{id}");
+    }
+}
+
+#[tokio::test]
+async fn purges_and_closed_operations_are_refused_and_nothing_is_registered() {
+    let (server, ledger) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "finance_title_purge", "path_params": { "id": TITLE } }]),
+    )
+    .await;
+    assert!(error);
+    assert!(
+        answer
+            .as_str()
+            .unwrap()
+            .contains("não apaga nada de forma definitiva")
+    );
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "auth_session_register", "body": {} }]),
+    )
+    .await;
+    assert!(error);
+    assert!(answer.as_str().unwrap().contains("não disponível"));
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_closed_sensitive_operation_answers_not_available() {
+    let (server, ledger) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "party_member_register", "body": {} }]),
+    )
+    .await;
+    assert!(error);
+    assert!(answer.as_str().unwrap().contains("Operação não disponível"));
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_generic_edit_shows_the_touched_fields_and_binds_the_version_it_read() {
+    let (server, ledger) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "finance_title_update",
+            "path_params": { "id": TITLE },
+            "body": { "description": "Luz" },
+        }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    let item = &answer["items"][0];
+    assert_eq!(item["before"], json!({ "description": "Energia" }));
+    assert_eq!(item["after"]["version"], 3);
+    assert_eq!(answer["apply"]["items"][0]["method"], "PATCH");
+    assert_eq!(
+        answer["apply"]["items"][0]["path"],
+        format!("/titles/{TITLE}")
+    );
+    assert_eq!(ledger.lock().unwrap().previews.len(), 1);
+
+    let (error, text) = server
+        .call_as(FULL, "apply_confirmed", answer["apply"].clone())
+        .await;
+    assert!(!error, "{text}");
+    assert_eq!(ledger.lock().unwrap().runs, 1);
+}
+
+#[tokio::test]
+async fn a_body_that_breaks_the_schema_is_refused_with_the_item_index() {
+    let (server, ledger) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([
+            settlement(100),
+            { "operation_id": "finance_settlement_register", "body": { "amount": "x" } },
+        ]),
+    )
+    .await;
+    assert!(error);
+    assert!(answer.as_str().unwrap().starts_with("Item 1:"), "{answer}");
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn settlements_show_each_title_and_the_batch_total() {
+    let (server, _) = full().await;
+    let (error, answer) = preview(&server, FULL, json!([settlement(600), settlement(250)])).await;
+    assert!(!error, "{answer}");
+    let detail = &answer["items"][0]["detail"];
+    assert_eq!(detail["partner"], "Produtor");
+    assert_eq!(detail["installment_open"], 1000);
+    assert_eq!(detail["open_after"], 400);
+    assert_eq!(detail["net"], 650);
+    assert_eq!(detail["account"], "Banco A");
+    let summary = answer["summary"].as_array().unwrap();
+    assert!(
+        summary
+            .iter()
+            .any(|line| line == "Total das baixas: R$ 8,50 em 2 itens"),
+        "{summary:?}"
+    );
+}
+
+#[tokio::test]
+async fn sensitive_operations_go_alone_except_settlements() {
+    let (server, ledger) = full().await;
+    let transfer = json!({
+        "operation_id": "finance_account_transfer",
+        "path_params": { "id": ACCOUNT },
+        "body": {
+            "to_account_id": OTHER_ACCOUNT, "amount": 1000,
+            "occurred_on": "2026-10-28", "description": "Ajuste",
+        },
+    });
+    let (error, answer) = preview(&server, FULL, json!([transfer, transfer])).await;
+    assert!(error);
+    assert!(answer.as_str().unwrap().contains("vão sozinhas"));
+    let (error, answer) = preview(&server, FULL, json!([transfer, settlement(100)])).await;
+    assert!(error, "{answer}");
+    let (error, answer) = preview(&server, FULL, json!([transfer])).await;
+    assert!(!error, "{answer}");
+    assert_eq!(
+        answer["items"][0]["detail"]["from"]["balance_after"],
+        499_000
+    );
+    assert_eq!(answer["items"][0]["detail"]["to"]["balance_after"], 501_000);
+    assert_eq!(ledger.lock().unwrap().previews.len(), 1);
+}
+
+#[tokio::test]
+async fn the_assistant_cannot_enable_itself_nor_end_another_connection() {
+    let (server, ledger) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "party_company_update_assistant", "body": { "enabled": true } }]),
+    )
+    .await;
+    assert!(error);
+    assert!(answer.as_str().unwrap().contains("não pode ativar"));
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "auth_assistant_connection_remove", "path_params": { "id": OTHER_CONNECTION } }]),
+    )
+    .await;
+    assert!(error);
+    assert!(
+        answer
+            .as_str()
+            .unwrap()
+            .contains("só pode encerrar a própria conexão")
+    );
+    assert!(ledger.lock().unwrap().previews.is_empty());
+
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "auth_assistant_connection_remove", "path_params": { "id": CONNECTION } }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert!(
+        answer["items"][0]["lines"]
+            .to_string()
+            .contains("Encerra esta conexão")
+    );
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "party_company_update_assistant", "body": { "enabled": false } }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert!(
+        answer["items"][0]["lines"]
+            .to_string()
+            .contains("inclusive esta")
+    );
+}
+
+#[tokio::test]
+async fn a_token_shaped_value_blocks_the_preview() {
+    let (server, ledger) = full().await;
+    let (error, _) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "finance_title_update",
+            "path_params": { "id": TITLE },
+            "body": { "description": "sca_abcdefabcdefabcdef" },
+        }]),
+    )
+    .await;
+    assert!(error);
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn apply_refuses_routes_outside_the_scope_s_writes() {
+    let (server, ledger) = full().await;
+    for (method, path) in [
+        ("DELETE", format!("/titles/{TITLE}/purge")),
+        ("DELETE", "/me".to_owned()),
+        ("POST", "/members".to_owned()),
+        ("PATCH", format!("/titles/{TITLE}?x=1")),
+        ("PATCH", "/titles/not-a-uuid".to_owned()),
+    ] {
+        let (error, text) = server
+            .call_as(
+                FULL,
+                "apply_confirmed",
+                json!({ "confirmation": "scc_test", "items": [{ "method": method, "path": path, "body": {} }] }),
+            )
+            .await;
+        assert!(error, "{method} {path}: {text}");
+        assert!(text.contains("O lote mudou"), "{method} {path}: {text}");
+    }
+    assert_eq!(ledger.lock().unwrap().runs, 0);
+}
+
+#[tokio::test]
+async fn a_partners_titles_connection_keeps_the_employee_checks_in_the_generic_preview() {
+    let (server, ledger) = full().await;
+    let (error, _) = preview(
+        &server,
+        WRITER,
+        json!([{
+            "operation_id": "party_partner_register",
+            "body": { "name": "Func", "document": "11144477735", "types": ["employee"] },
+        }]),
+    )
+    .await;
+    assert!(error);
+    let (error, _) = preview(
+        &server,
+        WRITER,
+        json!([{ "operation_id": "finance_settlement_register", "body": {} }]),
+    )
+    .await;
+    assert!(error, "write_s is beyond partners_titles");
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[test]
+fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
+    const PENDING: [&str; 15] = [
+        "party_member_register",
+        "party_member_update",
+        "party_member_remove",
+        "auth_integration_key_register",
+        "auth_integration_key_update",
+        "auth_integration_key_remove",
+        "auth_session_remove",
+        "auth_session_remove_all",
+        "party_partner_payment_account_register",
+        "party_partner_payment_account_update",
+        "party_partner_payment_account_remove",
+        "fiscal_invoice_issue",
+        "fiscal_invoice_cancel",
+        "fiscal_invoice_retry",
+        "fiscal_invoice_correct",
+    ];
+    let classes = crate::operations::Operations::embedded().unwrap();
+    for (id, entry) in classes.iter() {
+        if entry.class == crate::operations::Class::WriteS {
+            assert!(
+                crate::enrichers::has(id) || PENDING.contains(&id.as_str()),
+                "{id} is write_s with no enricher and not listed as pending"
+            );
+        }
+    }
+    for id in PENDING {
+        assert!(!crate::enrichers::has(id), "{id} is pending but has one");
+    }
+    for id in crate::enrichers::ENRICHED {
+        assert!(
+            classes
+                .get(id)
+                .is_some_and(|entry| entry.class == crate::operations::Class::WriteS),
+            "{id} is enriched but not write_s"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_removal_has_no_body_and_shows_the_record_it_removes() {
+    let (server, _) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "party_partner_remove", "path_params": { "id": TITLE } }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["apply"]["items"][0]["body"], Value::Null);
+    assert_eq!(answer["items"][0]["before"]["name"], "X");
+    assert!(
+        answer["items"][0]["lines"]
+            .to_string()
+            .contains("fica registrado, mas não volta para as telas")
+    );
+    assert!(answer["items"][0].get("after").is_none());
+}
+
+async fn full_with_settlement() -> (super::Server, Shared) {
+    let ledger = Shared::default();
+    let shared = Arc::clone(&ledger);
+    let server = server_with(move |resource| {
+        write_api(resource, shared)
+            .route(
+                "/accounts/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": { "id": id, "name": "Banco A", "balance": 500_000 } }))
+                }),
+            )
+            .route(
+                "/settlements/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": {
+                        "id": id, "title_id": TITLE, "installment_number": 1, "amount": 300,
+                        "settled_on": "2026-10-20", "account_name": "Banco A",
+                    } }))
+                }),
+            )
+    })
+    .await;
+    (server, ledger)
+}
+
+fn estorno() -> Value {
+    json!({
+        "operation_id": "finance_settlement_remove",
+        "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000030" },
+    })
+}
+
+#[tokio::test]
+async fn an_estorno_shows_the_settlement_and_the_open_amount_after() {
+    let (server, ledger) = full_with_settlement().await;
+
+    let (error, answer) = preview(&server, FULL, json!([estorno()])).await;
+
+    assert!(!error, "{answer}");
+    let item = &answer["items"][0];
+    assert!(
+        item["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line == "fica registrado, mas não volta para as telas"),
+        "{item}"
+    );
+    assert_eq!(item["detail"]["partner"], "Produtor");
+    assert_eq!(item["detail"]["settled"], 300);
+    assert_eq!(item["detail"]["open_after"], 1300);
+    assert!(
+        answer["summary"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line == "Total estornado: R$ 3,00 em 1 itens"),
+        "{answer}"
+    );
+    assert_eq!(ledger.lock().unwrap().previews.len(), 1);
+}
+
+#[tokio::test]
+async fn a_batch_never_adds_baixas_and_estornos_into_one_total() {
+    let (server, _) = full_with_settlement().await;
+
+    let (error, answer) = preview(&server, FULL, json!([settlement(600), estorno()])).await;
+
+    let totals = answer["summary"]
+        .as_array()
+        .map(|lines| {
+            lines
+                .iter()
+                .filter(|line| line.as_str().is_some_and(|line| line.starts_with("Total")))
+                .count()
+        })
+        .unwrap_or_default();
+    assert!(error || totals != 1, "{answer}");
+}
+
+#[tokio::test]
+async fn numbers_the_preview_computes_never_overflow_into_a_crash() {
+    let (server, ledger) = full_with_settlement().await;
+    let transfer = |amount: i64| {
+        json!({
+            "operation_id": "finance_account_transfer",
+            "path_params": { "id": ACCOUNT },
+            "body": {
+                "to_account_id": OTHER_ACCOUNT, "amount": amount,
+                "occurred_on": "2026-10-28", "description": "Ajuste",
+            },
+        })
+    };
+    for items in [
+        json!([settlement(i64::MAX), settlement(i64::MAX)]),
+        json!([settlement(i64::MIN)]),
+        json!([transfer(i64::MAX)]),
+        json!([transfer(i64::MIN)]),
+    ] {
+        let (is_error, text) = server
+            .call_as(FULL, "preview_write", json!({ "items": items }))
+            .await;
+        assert!(
+            !is_error || !text.contains("falhou"),
+            "{items}: a number the preview cannot add or subtract answers the generic failure: {text}"
+        );
+    }
+    let (error, answer) = preview(&server, FULL, json!([settlement(100)])).await;
+    assert!(
+        !error,
+        "the server still answers after the big numbers: {answer}"
+    );
+    assert!(!ledger.lock().unwrap().previews.is_empty());
+}
+
+#[test]
+fn no_purge_closed_internal_or_read_route_is_ever_accepted_as_a_confirmed_write() {
+    let doc = super::openapi();
+    let catalog = crate::catalog::Catalog::embedded().unwrap();
+    let classes = crate::operations::Operations::embedded().unwrap();
+    let uuid = "0190a8a8-7b1c-7c3e-8f00-0000000000aa";
+    let mut checked = 0;
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for method in ["get", "post", "put", "patch", "delete"] {
+            let Some(id) = item[method]["operationId"].as_str() else {
+                continue;
+            };
+            let Some(entry) = classes.get(id) else {
+                continue;
+            };
+            if entry.class.is_write() {
+                continue;
+            }
+            let concrete = path
+                .split('/')
+                .map(|segment| {
+                    if segment.starts_with('{') {
+                        uuid
+                    } else {
+                        segment
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/");
+            assert!(
+                !catalog.write_route(method, &concrete, "full"),
+                "{method} {concrete} ({id}, {:?}) is accepted as a write",
+                entry.class
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 100, "{checked}");
+}
+
+#[test]
+fn the_full_scope_reaches_no_assistant_protocol_operation_and_no_purge() {
+    let catalog = crate::catalog::Catalog::embedded().unwrap();
+    for operation in catalog.reachable("full") {
+        let id = operation.id.as_str();
+        if id.starts_with("auth_assistant_") {
+            assert!(
+                matches!(
+                    id,
+                    "auth_assistant_connection_list" | "auth_assistant_connection_remove"
+                ),
+                "{id} is reachable by full"
+            );
+        }
+        if id == "party_company_cancel_purge" {
+            continue;
+        }
+        assert!(
+            !id.ends_with("_purge")
+                && !id.contains("_purge_")
+                && !operation.path.contains("purge/"),
+            "{id} is reachable by full"
+        );
+    }
+    for id in [
+        "auth_assistant_authorization_deny",
+        "auth_assistant_confirmation_register",
+        "auth_assistant_introspect",
+        "auth_assistant_revoke",
+        "auth_assistant_token",
+    ] {
+        assert!(catalog.get(id).is_none(), "{id}");
+    }
+}
+
+#[tokio::test]
+async fn a_settlement_batch_does_not_mix_registers_and_removals_and_ids_must_be_uuids() {
+    let (server, _) = full().await;
+    let removal =
+        json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": TITLE } });
+    let (error, _) = preview(&server, FULL, json!([settlement(100), removal])).await;
+    assert!(error);
+    let mut bad = settlement(100);
+    bad["body"]["title_id"] = json!("../members");
+    let (error, answer) = preview(&server, FULL, json!([bad])).await;
+    assert!(error);
+    assert!(
+        answer.as_str().unwrap().contains("Identificador inválido"),
+        "{answer}"
+    );
+}
+
+#[tokio::test]
+async fn account_ids_in_the_body_must_be_uuids_too() {
+    let (server, _) = full().await;
+    let mut bad = settlement(100);
+    bad["body"]["account_id"] = json!("../members");
+    let (error, answer) = preview(&server, FULL, json!([bad])).await;
+    assert!(error);
+    assert!(
+        answer.as_str().unwrap().contains("Identificador inválido"),
+        "{answer}"
+    );
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "finance_account_transfer",
+            "path_params": { "id": ACCOUNT },
+            "body": { "to_account_id": "x/y", "amount": 1, "occurred_on": "2026-10-28", "description": "a" },
+        }]),
+    )
+    .await;
+    assert!(error);
+    assert!(
+        answer.as_str().unwrap().contains("Identificador inválido"),
+        "{answer}"
+    );
+}
+
+#[tokio::test]
+async fn every_id_an_enricher_reads_from_a_body_must_be_a_uuid() {
+    let (server, ledger) = full().await;
+    let transfer = |to: &str| {
+        json!({
+            "operation_id": "finance_account_transfer",
+            "path_params": { "id": ACCOUNT },
+            "body": { "to_account_id": to, "amount": 100, "occurred_on": "2026-10-28", "description": "x" },
+        })
+    };
+    let mut bad_account = settlement(100);
+    bad_account["body"]["account_id"] = json!("../members");
+    for item in [bad_account, transfer("../members")] {
+        let (error, answer) = preview(&server, FULL, json!([item])).await;
+        assert!(error, "{answer}");
+        assert!(
+            answer.as_str().unwrap().contains("Identificador inválido"),
+            "{answer}"
+        );
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_nested_removal_shows_its_child_and_binds_the_version_it_read() {
+    let (server, _) = full().await;
+    let request = "0190a8a8-7b1c-7c3e-8f00-000000000032";
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "procurement_quote_remove",
+            "path_params": { "id": request, "quote_id": QUOTE },
+        }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["items"][0]["before"]["store_name"], "Loja");
+    assert_eq!(
+        answer["apply"]["items"][0]["path"],
+        format!("/purchase-requests/{request}/quotes/{QUOTE}?version=4")
+    );
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "procurement_quote_remove",
+            "path_params": { "id": request, "quote_id": request },
+        }]),
+    )
+    .await;
+    assert!(error);
+    assert!(
+        answer.as_str().unwrap().contains("não encontrado"),
+        "{answer}"
+    );
+}
+
+#[tokio::test]
+async fn a_list_only_removal_shows_the_listed_record() {
+    let (server, _) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "party_company_link_remove", "path_params": { "id": LINK } }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["items"][0]["before"]["partner"], "Parceiro");
+}
+
+#[tokio::test]
+async fn cancelling_a_purge_names_the_company_and_the_date() {
+    let (server, _) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "party_company_cancel_purge" }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    let lines = answer["items"][0]["lines"].to_string();
+    assert!(
+        lines.contains("Fazenda Boa") && lines.contains("2026-10-29"),
+        "{lines}"
+    );
+}
+
+#[tokio::test]
+async fn the_preview_takes_exactly_one_hundred_billion_reais_and_refuses_one_cent_more() {
+    let (server, ledger) = full_with_settlement().await;
+    let cap: i64 = 10_000_000_000_000;
+    let transfer = |amount: i64| {
+        json!({
+            "operation_id": "finance_account_transfer",
+            "path_params": { "id": ACCOUNT },
+            "body": {
+                "to_account_id": OTHER_ACCOUNT, "amount": amount,
+                "occurred_on": "2026-10-28", "description": "Ajuste",
+            },
+        })
+    };
+    for over in [settlement(cap + 1), transfer(cap + 1)] {
+        let (error, answer) = preview(&server, FULL, json!([over])).await;
+        assert!(error, "{answer}");
+        assert_eq!(
+            answer.as_str().unwrap(),
+            "Item 0: Informe um valor de até R$ 100.000.000.000,00."
+        );
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+    for exact in [settlement(cap), transfer(cap)] {
+        let (error, answer) = preview(&server, FULL, json!([exact])).await;
+        assert!(!error, "{answer}");
+    }
+    assert_eq!(ledger.lock().unwrap().previews.len(), 2);
+}

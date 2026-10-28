@@ -22,7 +22,7 @@ Not on this screen, on purpose: the records that have no company (sign-up, login
 | apagados. Consultar esta página também fica registrado.                      |
 |                                                                              |
 | [ Período: Últimos 7 dias v ] [ Quem fez: Todos v ] [ Registro: Todos v ]    |
-| [ Ação: Todas v ]  Limpar filtros                                            |
+| [ Ação: Todas v ] [ Assistente: Todos v ]  Limpar filtros                                           |
 | +--------------------------------------------------------------------------+ |
 | | O que foi feito          Quem fez        Registro                Quando  | |
 | |--------------------------------------------------------------------------| |
@@ -36,7 +36,7 @@ Not on this screen, on purpose: the records that have no company (sign-up, login
 +------------------------------------------------------------------------------+
 ```
 
-Phone (360 px): the period and "Quem fez" inline, the other two inside a "Filtros" sheet (6.2: three or more filters go into a `Sheet`); each row is a list item: the action as a link on the first line, "Quem fez" and the date below in `text-muted-foreground`, the record (entity and name) on the last line.
+Phone (360 px): the period and "Quem fez" inline, the other three inside a "Filtros" sheet (6.2: three or more filters go into a `Sheet`); each row is a list item: the action as a link on the first line, "Quem fez" and the date below in `text-muted-foreground`, the record (entity and name) on the last line.
 
 ## Components
 
@@ -52,10 +52,13 @@ The default view is the last 7 days, newest first (the API's order is `occurred_
 | Quem fez | "Quem fez: Todos" | Todos; Você; the company's members by name; the integration keys by name. Searchable; each option has a hint ("Pessoa" or "Chave de integração") | `quem` (the id) | `actor_id`: for a person it is the **user's** id (`user_id` of the member, not the member's `id`), for a key the key's id |
 | Registro | "Registro: Todos" | Todos; the kinds of record, in the business's words (table below). Searchable | `entidade` (the API's value, `partner`) | `entity` |
 | Ação | "Ação: Todas" | Todas; the actions, grouped by kind of record. With a kind chosen, only its actions. Choosing another kind clears the action when it does not belong to the new kind. The one action that belongs to several kinds is `audit.records.anonymize` ("Anonimização de dados pessoais"): the record's kind is that of what was erased, so it is offered under Conta de acesso, Parceiro, and Companhia | `acao` (the API's value, `party.partner.update`) | `action` |
+| Assistente | "Assistente: Todos" | Todos; the assistant connections the viewer can see, each as "{membro} · {assistente}" with the hint "conectado em {data}" (the API returns only active connections). Searchable ("Buscar assistente"; small texts as in `change-records.md`). Source: `GET /assistant-connections?view=company` for the owner, `view=own` for anyone else, `per_page=100` (`auth_assistant_connection_list`); the member's name comes from `GET /members` matched by `user_id`, as in `assistant-connections.md`. A viewer who is not the owner sees only his own connections | `assistente` (the connection's id) | `assistant_connection_id` (uuid, optional; `openapi.json`) |
 | (chip) Um registro | "Só este registro" with an `X` | none; it appears only when the page is opened from a record ("Ver histórico") | `registro` | `entity_id` |
 | (chip) Uma requisição | "Só esta requisição" with an `X` | none; it appears only when the page is opened from a record's detail | `requisicao` | `request_id` |
 
 When `registro` or `requisicao` is in the URL and `periodo` is not, no period is sent, so the whole history of that record shows (the period is optional in the API; Q22 in `design-system.md`, 14.1). Choosing a period afterwards applies it.
+
+**"Assistente" (what the assistant did).** Answers "o que o assistente de {membro} fez" (AC-40): the list keeps only the records made through that connection. It is independent of "Quem fez", which stays the member (P-4: the member is the actor); using both narrows further. The options are the **active** connections only (the API omits revoked ones). When `assistente` in the URL is not among the options the viewer can load (a revoked connection, a link kept from before, or a connection of another member seen by a non-owner), the closed control reads "Assistente: Conexão encerrada" (the list still filters by it, "Todos" clears it; never shown while the list is loading), because the records of a past connection stay. "Limpar filtros" clears it. Rows made through an assistant carry the mark described under "Quem fez".
 
 "Quem fez" gets its options from the members list (`GET /members`, `member:read`; the option's value is the member's `user_id`) and the keys list (`GET /integration-keys`, `integration_key:read`); a viewer without one of those permissions simply sees fewer options. The API has no list of actors, and the names in the rows come from the records themselves (below), so these two lists only feed the filter. The system (jobs and the handlers of events) has no id, so it can not be filtered; it still appears in the rows. The text filters `entidade` and `acao` are exact matches (the API compares the whole value), so they are comboboxes over the registry and never free text.
 
@@ -216,6 +219,8 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `system` | "Sistema" |
 | `anonymous` | "Sem login" (not expected in a company's records) |
 
+**"via assistente".** When `assistant_connection_id` is not null, the "Quem fez" cell adds, after the name (and the "Você" badge), a `Badge` `outline` with the `Bot` icon (decorative) and the text "via assistente". The cell's accessible name reads "{actor_name} (via assistente)": the mark is text, never only an icon or color (AC-9, AC-12, AC-40). The member stays the actor (P-4): name, "Você" and the "Quem fez" filter do not change. API field: `assistant_connection_id` (`ChangeRecordData`, `RequestRecordData`, `RequestRecordSummaryData`).
+
 The row never shows an id. The order is the API's.
 
 ## Row actions
@@ -226,8 +231,8 @@ None in a menu: the first column is the link, and the detail has the related lin
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; change filters or page | changes the URL, then the query | `GET /change-records?page=&per_page=&from=&to=&actor_id=&action=&entity=&entity_id=&request_id=` (`audit_change_record_list`) → `{ data, meta }`, newest first (`occurred_at`, then `id`). Errors: 422 `invalid` on `to` when it is before `from`; 400 `bad_request` for a time without its offset; 403 without `change_record:read` |
-| Limpar filtros | clears `quem`, `entidade`, `acao`, `registro`, `requisicao`; the period goes back to Últimos 7 dias; page 1 | same list call |
+| Open the list; change filters or page | changes the URL, then the query | `GET /change-records?page=&per_page=&from=&to=&actor_id=&action=&entity=&entity_id=&request_id=&assistant_connection_id=` (`audit_change_record_list`) → `{ data, meta }`, newest first (`occurred_at`, then `id`). Errors: 422 `invalid` on `to` when it is before `from`; 400 `bad_request` for a time without its offset; 403 without `change_record:read` |
+| Limpar filtros | clears `quem`, `entidade`, `acao`, `assistente`, `registro`, `requisicao`; the period goes back to Últimos 7 dias; page 1 | same list call |
 | Open a record | goes to its detail | none |
 
 ## States and texts
@@ -266,3 +271,7 @@ None (no feature spec). Derived from the audit module: owner or `change_record:r
 - The foundation lists (partners, members, keys) can add "Ver histórico" to their row menus, linking here with `entidade` and `registro` (6.1). The lists of `tasks` link with `entidade=task`, `observation`, `routine`, `sector`, or `area`; `staff` with `employee`; `procurement` with `purchase_request`; `farming` and `drying` with `field`, `property`, `planting`, `application`, `harvest_record`, `dryer`, `silo`, or `shift`. The harvest screens do not link "Ver histórico" yet; if wanted, the closing's page links `entidade=harvest_closing&registro={id}`.
 - The entity and action names of the later modules follow their docs (`<module>.<entity>.<usecase>`); the harvest closing's (`close`, `reopen`) are named after its usecases. Confirm them against the audit filter's list when the modules are built.
 - The weighing action names of the jobs (`weighing.ticket.request_stock`, `weighing.ticket.apply_stock_result`) are written from the usecase names in the module doc; the exact strings the audit stores are confirmed in the data. A code not in the registry is shown as it came, so a wrong guess never breaks the screen.
+
+## Open points (assistant filter)
+
+- **Revoked connections in the filter.** `GET /assistant-connections` returns only connections **not revoked** (`openapi.json`), so the "Assistente" options are the active ones. The records of a revoked connection stay in the audit; they are reached by the link "Ver tudo desta conexão" of a record's detail (`assistente` in the URL), and the closed control then reads "Assistente: Conexão encerrada". Recommendation to backend (not required for F5): a list that includes revoked connections (with `revoked_at`) would let the filter label them "revogada em {data}".

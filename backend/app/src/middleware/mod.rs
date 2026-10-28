@@ -20,12 +20,12 @@ use axum::Router;
 use axum::middleware::{from_fn, from_fn_with_state};
 use sqlx::PgPool;
 
+use crate::assistant_operations::Operations;
 use crate::config::{Config, Environment};
 
 pub use assistant_confirmation::employee_partner_ids;
 pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
-#[cfg(test)]
-pub use caller::is_closed_to_assistant;
+pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
 pub use timeout::is_upload;
 
 pub fn apply(router: Router, config: &Config, pool: &PgPool) -> Router {
@@ -38,9 +38,10 @@ fn apply_with(
     pool: &PgPool,
     timeouts: timeout::Timeouts,
 ) -> Router {
+    let operations = Arc::new(assistant_operations());
     router
         .layer(from_fn_with_state(
-            pool.clone(),
+            assistant_confirmation::ConfirmationGate::new(pool.clone(), operations.clone()),
             assistant_confirmation::gate,
         ))
         .layer(from_fn_with_state(
@@ -60,7 +61,7 @@ fn apply_with(
             upload_limit::limit,
         ))
         .layer(from_fn_with_state(
-            caller::Identify::new(pool.clone()),
+            caller::Identify::new(pool.clone(), operations),
             caller::identify,
         ))
         .layer(from_fn_with_state(
@@ -91,6 +92,16 @@ fn apply_with(
             client_ip::resolve,
         ))
         .layer(from_fn(request_id::assign))
+}
+
+fn assistant_operations() -> Operations {
+    let built = serde_json::to_value(crate::openapi::spec())
+        .map_err(|error| error.to_string())
+        .and_then(|spec| Operations::new(&spec));
+    built.unwrap_or_else(|error| {
+        tracing::error!(%error, "assistant operations not classified; the assistant reaches nothing");
+        Operations::default()
+    })
 }
 
 pub fn secure_responses(router: Router, environment: Environment) -> Router {
