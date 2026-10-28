@@ -107,7 +107,7 @@ mod tests {
     ];
     const COMPANY_PURGE_CONFIRMATION: &str = "auth_login_code_confirm_company_purge";
     const REMOVING_WORDS: [&str; 4] = ["remove", "cancel", "revert", "reverse"];
-    const SENSITIVE: [&str; 25] = [
+    const SENSITIVE: [&str; 27] = [
         "auth_assistant_connection_remove",
         "auth_integration_key_register",
         "auth_integration_key_remove",
@@ -115,6 +115,8 @@ mod tests {
         "auth_session_remove",
         "auth_session_remove_all",
         "finance_account_transfer",
+        "finance_employee_payment_cancel",
+        "finance_employee_payment_register",
         "finance_settings_update",
         "finance_settlement_register",
         "finance_settlement_remove",
