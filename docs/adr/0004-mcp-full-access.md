@@ -1,6 +1,6 @@
 # ADR 0004: The assistant's full access (amends ADR 0001)
 
-**Status:** proposed (2026-10-28), not built · **Author:** Software Architect · **Backlog:** #57 · **Amends:** [ADR 0001](0001-mcp-server.md) (Decisions 3, 4, 6, 7, 8 and the deny-list) · **Behavior spec:** [mcp-assistant](../product/features/mcp-assistant.md) (Product Owner, a3fa296: P-1 to P-7, R-1, R-2, AC-31 to AC-42, Q-13 to Q-19) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "the assistant (MCP) can do everything the connecting member can do … except a hard delete" and "MCP full access questions (spec a3fa296)" (Q-14 to Q-17; Q-13 and Q-18 provisional, Maestro)
+**Status:** accepted (2026-10-28; user: Q-14 to Q-17, Q-A, Q-B, Q-C, Q-E; provisional, Maestro: Q-13, Q-18, Q-D, Q-19), not built · **Author:** Software Architect · **Backlog:** #57 · **Amends:** [ADR 0001](0001-mcp-server.md) (Decisions 3, 4, 6, 7, 8 and the deny-list) · **Behavior spec:** [mcp-assistant](../product/features/mcp-assistant.md) (Product Owner, a3fa296: P-1 to P-7, R-1, R-2, AC-31 to AC-42, Q-13 to Q-19) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "the assistant (MCP) can do everything the connecting member can do … except a hard delete" and "MCP full access questions (spec a3fa296)" (Q-14 to Q-17; Q-13 and Q-18 provisional, Maestro), and the answers on this ADR (Q-A, Q-B, Q-C, Q-E; Q-D and Q-19 provisional, Maestro)
 
 Rules this proposal keeps: [authorization](../../backend/docs/authorization.md), [middleware](../../backend/app/docs/middleware.md) (items 12 and 13), [assistant confirmations](../../backend/crates/auth/docs/assistant-confirmations.md), [mcp](../../backend/mcp/CLAUDE.md), [production data](../../backend/docs/production-data.md), [fiscal issuing](../../backend/crates/fiscal/docs/issuing.md).
 
@@ -50,7 +50,7 @@ The `delete` column is `soft`, `physical`, or `-`, filled for every `DELETE` and
 1. Every operation of `openapi.json` has exactly one line; a new operation fails the build until classified.
 2. **Purge rule:** an operation whose `operationId` ends in `_purge`, whose path has a `purge` segment, or that confirms a purge (`auth_login_code_confirm_company_purge`) must be `purge`, except the lines listed by name in the test as cancels of a purge request (Decision 3). A new purge route can't be classified anything else.
 3. A router test calls **every** `purge` and `closed` route with a `full` token of the company's owner, with and without a confirmation header, and expects 403 and no change.
-4. Every `write*` line names its `delete` kind when it removes, cancels, or reverses; a `physical` delete is classified only after the user's answer to Q-A.
+4. Every `write*` line names its `delete` kind when it removes, cancels, or reverses; a `physical` delete is `write` (Q-A) and its preview carries Decision 3's warning.
 5. `mcp`: every `write_s` operation has an enricher; the MCP's catalog equals the file's lines for each scope.
 
 ## Decision 2: the scope `full`
@@ -66,16 +66,16 @@ Classified `purge` (21): `drying_dryer_purge`, `drying_shift_purge`, `drying_sil
 
 Cancels of a purge request: `party_company_cancel_purge` (`POST /company/purge/cancel`) is `write` (it undoes a human's request, never deletes); `party_company_cancel_purge_removed` acts on another company than the connection's and is `closed`.
 
-**Physical deletes outside `purge`** (Q-A): if a screen's ordinary "Remover" deletes the row (candidates to check: settlements' estorno, board prices, contract links, quotes, drying readings, attachments, payment accounts, company links, sessions, integration keys, tax profiles and rules), the user's rule ("the purge of any record") doesn't literally cover it. Recommendation: allowed, classified `write` with `delete = physical`, and its preview says "será apagado e não poderá ser recuperado" instead of AC-34's "não é apagado de forma definitiva".
+**Physical deletes outside `purge`** (Q-A): if a screen's ordinary "Remover" deletes the row (candidates to check: settlements' estorno, board prices, contract links, quotes, drying readings, attachments, payment accounts, company links, sessions, integration keys, tax profiles and rules), the user's rule ("the purge of any record") doesn't cover it. **Decided (user, Q-A):** allowed, classified `write` with `delete = physical`, and its preview says "será apagado e não poderá ser recuperado" instead of AC-34's "não é apagado de forma definitiva". Purges stay refused. Which removals are physical is still to be checked route by route in F1; the list above is only of candidates.
 
 ## Decision 4: what stays `closed`, and why
 
 These are not "operations of the member in the company" the connection is bound to, or can't travel through a tool call; none is a business rule, all are listed in the file:
 
 - **The OAuth and consent ceremony** (`/oauth/*`, `/auth/assistant/*`, `auth_assistant_metadata`): a connection's scope changes only here, with the member's browser session and CSRF; an assistant token can never call it. This is what makes **self-escalation impossible by construction** (Q-14).
-- **Login and the account** (`auth_login_code_register`, `auth_session_register`, `auth_session_remove_current`, `party_user_register`, `party_user_request_contact_change`, `auth_login_code_confirm_contact_change`, `party_user_remove` (`DELETE /me`), `party_company_register` (a new company, outside the connection), `party_company_list`, `party_company_cancel_purge_removed`). A contact change through the assistant is an **account takeover** path under prompt injection (R-2: an injected change of the member's e-mail to an outsider's, confirmed by the outsider), wider than anything the decision names. Q-B asks the user. `PATCH /me` (the member's own name) is `write`.
+- **Login and the account** (`auth_login_code_register`, `auth_session_register`, `auth_session_remove_current`, `party_user_register`, `party_user_request_contact_change`, `auth_login_code_confirm_contact_change`, `party_user_remove` (`DELETE /me`), `party_company_register` (a new company, outside the connection), `party_company_list`, `party_company_cancel_purge_removed`). A contact change through the assistant is an **account takeover** path under prompt injection (R-2: an injected change of the member's e-mail to an outsider's, confirmed by the outsider), wider than anything the decision names. **Decided (user, Q-B):** the member's own-account operations stay on the screens (`closed`). `PATCH /me` (the member's own name) is `write`.
 - **The employee's own operations** (`staff_*_own`, `staff_time_punch_register_own`): out of scope in the spec.
-- **Multipart writes** (`fiscal_profile_set_certificate`, `fiscal_invoice_attach`, `tasks_attachment_send`) and **binary reads** (`fiscal_invoice_download`, `fiscal_invoice_download_pdf`, `tasks_attachment_file`, `tasks_attachment_preview`, `data_export_company_export_download`). A tool receives JSON text: a photo or PDF the member drops in Claude reaches the model as an image, not as bytes the model can send back, so "upload this photo" can't work reliably; the only path is base64 typed by the model, within the 1 MiB limit. The **A1 certificate** is the company's private signing key plus its password: sending it through the AI provider exposes the key that signs NF-e in the company's name. Q-C asks the user; recommendation: the certificate never; attachments and the NF-e XML later through an upload link the preview returns, opened by the member on the screen.
+- **Multipart writes** (`fiscal_profile_set_certificate`, `fiscal_invoice_attach`, `tasks_attachment_send`) and **binary reads** (`fiscal_invoice_download`, `fiscal_invoice_download_pdf`, `tasks_attachment_file`, `tasks_attachment_preview`, `data_export_company_export_download`). A tool receives JSON text: a photo or PDF the member drops in Claude reaches the model as an image, not as bytes the model can send back, so "upload this photo" can't work reliably; the only path is base64 typed by the model, within the 1 MiB limit. The **A1 certificate** is the company's private signing key plus its password: sending it through the AI provider exposes the key that signs NF-e in the company's name. **Decided (user, Q-C):** the certificate never goes through the assistant (`fiscal_profile_set_certificate` stays `closed` for good); attachments and the NF-e XML come later through an upload link the preview returns, opened by the member on the screen (a later delta of this ADR); until then those routes and the binary reads are `closed`.
 - `app_health_get`: not company data.
 
 Everything else in the spec is `read`, `full_read`, `write_pt`, `write`, or `write_s`. The `full_read` set (today `closed`): `audit_*` (4), `auth_assistant_connection_list`, `auth_integration_key_get`/`_list` (no secret: keys store hashes), `auth_session_list`, `data_export_company_export_list`, `finance_employee_payment_*` (3), `fiscal_profile_get`, `party_member_get`/`_list`, `party_partner_payment_account_get`/`_list`, `procurement_purchase_request_person_names`, `app_permission_list` (needed by the members' preview), and the `staff_*` reads except `_own`.
@@ -116,7 +116,7 @@ Everything else in the spec is `read`, `full_read`, `write_pt`, `write`, or `wri
 | the company (`party_company_update`, `party_company_remove`, `finance_settings_update`, `procurement_settings_update`, `fiscal_profile_update`, `fiscal_profile_set_environment`) | before → after; for `party_company_remove`, "A empresa sai do sistema para todos os membros e não há como restaurá-la pelo sistema" |
 | NF-e (`fiscal_invoice_issue`, `_cancel`, `_retry`) | Decision 6 |
 
-**Sensitive items are alone in their confirmation** (one `write_s` item per batch, settlements excepted, which batch up to 100 with a total): each grant, key, or NF-e is read on its own. This is a UX rule for the PO to confirm (Q-D).
+**Sensitive items are alone in their confirmation** (one `write_s` item per batch, settlements excepted, which batch up to 100 with a total): each grant, key, or NF-e is read on its own. Q-D (provisional, Maestro).
 
 ## Decision 6: NF-e issuing (AC-36)
 
@@ -132,7 +132,7 @@ User answers of 2026-10-28. Each rule is a deny rule in `app`'s confirmation gat
 
 - **No self-escalation (Q-14).** A connection's scope changes only in the consent ceremony (Decision 4, `closed`), so the assistant can't widen itself, whatever it is told. On top:
   - `DELETE /assistant-connections/{id}` (`auth_assistant_connection_remove`): allowed **only when `{id}` is the caller's own connection**; another connection, an owner's included, is refused ("O assistente só pode encerrar a própria conexão. Para encerrar outras, faça pelo sistema.").
-  - `PUT /company/assistant` (`party_company_update_assistant`) with `enabled: true` is refused ("O assistente não pode ativar o assistente da empresa."). Disabling (`enabled: false`) stays a previewed `write_s` (it ends every connection of the company, this one included); the user's answer doesn't name it, so this is provisional (Q-E).
+  - `PUT /company/assistant` (`party_company_update_assistant`) with `enabled: true` is refused ("O assistente não pode ativar o assistente da empresa."). Disabling (`enabled: false`) is a previewed `write_s` (it ends every connection of the company, this one included): **decided (user, Q-E)**.
   - Why: a widening path is the shortest route from one injected sentence to permanent power, and it would bypass the consent screen the user approved.
 - **Grants (Q-16): any business permission, never owner nor member management.** For `party_member_register` and `party_member_update`, a body whose role is owner or whose permissions include any `member:*` is refused ("O assistente não torna ninguém dono nem dá permissão para gerenciar membros."). The same check applies to `auth_integration_key_register`/`_update` bodies holding `member:*` (keys already never carry it; the check makes it explicit). P-2 (never more than the member) stays the usecases' own rule; the API test checks a `full` non-owner can't grant a permission they lack. `integration_key:*` is a business permission under this answer and can be granted (noted for `security-qa`).
 - **Key secrets (Q-15): shown only on the system's screen, never returned to the assistant.**
@@ -150,7 +150,7 @@ User answers of 2026-10-28. Each rule is a deny rule in `app`'s confirmation gat
 
 ## Decision 9: recovery of removed records (Q-19)
 
-There is **no restore in any module** today (no route, no usecase). A soft-deleted record stays in the database, hidden, until a human purges it; only a developer could bring it back. So the consent line "O que for removido pode ser recuperado" is not true. Options for the user (Q-19, with the PO): (a) **the consent says "O que for removido fica registrado, mas não volta para as telas"** (recommended now: no new feature); (b) a restore usecase per module (a backlog item per module, owner + `<resource>:delete`, with its own preview), after which the text can promise recovery.
+There is **no restore in any module** today (no route, no usecase). A soft-deleted record stays in the database, hidden, until a human purges it; only a developer could bring it back. So the consent line "O que for removido pode ser recuperado" is not true. **Decided (Q-19, provisional, Maestro):** the consent says a removal "fica registrada, mas não volta para as telas" (no new feature). A restore usecase per module (owner + `<resource>:delete`, with its own preview) stays a possible backlog item, after which the text can promise recovery. Physical removals (Q-A) say "não poderá ser recuperado" in their preview.
 
 ## Decision 10: prompt injection, updated
 
@@ -172,7 +172,7 @@ Contract first: the classification file (with every line) and this ADR are the c
 
 | # | Change | Owner | PO slice | After |
 |---|---|---|---|---|
-| F1 | `assistant-operations.txt` with all lines (the `delete` column checked per repository) + the CI tests 1, 2, 4; reads file removed | `app`, integration | 3 | this ADR; Q-A for `physical` lines |
+| F1 | `assistant-operations.txt` with all lines (the `delete` column checked per repository) + the CI tests 1, 2, 4; reads file removed | `app`, integration | 3 | this ADR |
 | F2 | Scope `full` (enum, CHECK migration, permissions, owner flag), consent options, PRM `scopes_supported` | `auth` (`backend-dev`) | 3 | — (parallel with F1) |
 | F3 | Gate: class lookup by matched route, purge 403 message, A5 checks only for non-`full`, register-items class check, per-IP exemption for `POST /members`, router test 3 | `app`, integration | 3 | F1, F2 |
 | F4 | MCP: `list_operations`, `describe_operation`, `preview_write`, generic preview, enrichers for settlements and the company, A5 filter only for non-`full`, test 5 | `mcp` | 3 | F1 (parallel with F2, F3 against the file) |
@@ -198,20 +198,29 @@ The self-escalation deny rules of Decision 7 for `auth_assistant_connection_remo
 - `fiscal`: the preview takes no number and calls no `sign`/`transmit`; a changed document refuses the issue.
 - `security-qa`: as in the slicing.
 
-## Open questions for the user (business, not decided here)
+## Answers (2026-10-28)
 
-- **Q-A.** A "Remover" that deletes the row physically (Decision 3): allowed with the warning "será apagado e não poderá ser recuperado" (recommended), or treated as a purge (refused)?
-- **Q-B.** Account-level operations of the member (change of login e-mail or phone, removing the account, creating another company): stay on the screen (recommended: the contact change is an account takeover path), or through the assistant with a preview?
-- **Q-C.** Files: the A1 certificate never through the assistant (recommended); photos, attachments and the NF-e XML later through an upload link opened on the screen (recommended), or not at all?
-- **Q-D.** Sensitive writes one per confirmation (recommended), or batched like the rest?
-- **Q-E.** May the assistant **disable** the assistant for the company (the owner's switch, which ends every member's connection)? Provisional here: yes, previewed, since the answer to Q-14 only forbids enabling; the alternative is refusing it like enabling.
-- **Q-19** (Decision 9): the consent text (a, recommended) or a restore per module (b).
-- Answered on 2026-10-28 and reflected: Q-14, Q-15, Q-16, Q-17 (user); Q-13 and Q-18 (provisional, Maestro).
+| Question | Answer | By |
+|---|---|---|
+| Q-13 | "Somente consultar" stays, the default | Maestro, provisional |
+| Q-14 | revokes only its own connection; never widens its scope nor enables the company's assistant | user |
+| Q-15 | a key's secret only on the system's screen, never returned to the assistant | user |
+| Q-16 | any business permission; never owner nor member management | user |
+| Q-17 | NF-e cancel and CC-e through the preview once they exist (cancel exists; CC-e doesn't) | user |
+| Q-18 | no lower limits for sensitive operations (A4) | Maestro, provisional |
+| Q-A | a physical "Remover" is allowed, with "não poderá ser recuperado" in the preview; purges refused | user |
+| Q-B | own-account operations stay on the screens (`closed`) | user |
+| Q-C | the A1 certificate never; attachments and XML later through an upload link | user |
+| Q-D | one sensitive item per confirmation (settlements batch with a total) | Maestro, provisional |
+| Q-E | the assistant may disable the company's assistant with a preview, never enable it | user |
+| Q-19 | no restore exists; the consent says a removal "fica registrada, mas não volta para as telas" | Maestro, provisional |
+
+Pending: the QA [Security] read of this ADR; its findings come as a later delta.
 
 ## Alignment notes for the PO (spec a3fa296)
 
 - AC-34: the usecase's side effects and refusals can't be shown before apply (no dry run); the preview shows fixed notes per operation and refusals come per item at apply.
-- AC-31: "O que for removido pode ser recuperado" is false today (Decision 9).
+- AC-31: "O que for removido pode ser recuperado" is false today; the text becomes "fica registrada, mas não volta para as telas" (Decision 9, Q-19).
 - AC-36: the fiscal docs to link are [issuing](../../backend/crates/fiscal/docs/issuing.md#issuing-a-note-for-a-sale) and [invoices](../../backend/crates/fiscal/docs/invoices.md); new error `invoice_preview_changed` needs a message.
 - AC-41: a revoked connection fails at authentication (reconnect), before the confirmation check.
 - Out of scope additions: multipart routes and the binary downloads (Q-C), account-level routes (Q-B).
