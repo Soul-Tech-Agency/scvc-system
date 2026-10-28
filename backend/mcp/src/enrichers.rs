@@ -79,7 +79,9 @@ pub fn total_line(operation_id: &str, items: &[Enriched]) -> Option<String> {
     if amounts.is_empty() {
         return None;
     }
-    let total: i64 = amounts.iter().sum();
+    let total = amounts
+        .iter()
+        .fold(0_i64, |sum, amount| sum.saturating_add(*amount));
     let what = if operation_id == SETTLEMENT_REMOVE {
         "Total estornado"
     } else {
@@ -93,6 +95,18 @@ fn record_path(collection: &str, id: &Value) -> Result<String, ToolFailure> {
         .and_then(|id| Uuid::parse_str(id).ok())
         .map(|id| format!("/{collection}/{id}"))
         .ok_or_else(|| ToolFailure::new("Identificador inválido."))
+}
+
+const MAX_CENTS: i64 = 10_000_000_000_000;
+
+fn capped(values: &[&Value]) -> Result<(), ToolFailure> {
+    if values.iter().any(|value| cents(value) > MAX_CENTS) {
+        return Err(ToolFailure::new(format!(
+            "Informe um valor de até {}.",
+            brl(MAX_CENTS)
+        )));
+    }
+    Ok(())
 }
 
 fn text(value: &Value) -> &str {
@@ -122,6 +136,7 @@ impl Assistant {
             SETTLEMENT_REGISTER => self.settlement_register(identity, body).await,
             SETTLEMENT_REMOVE => self.settlement_remove(identity, before).await,
             ACCOUNT_TRANSFER => self.account_transfer(identity, path_args, body).await,
+            "party_company_cancel_purge" => self.cancel_purge(identity).await,
             COMPANY_REMOVE => Ok(Enriched {
                 lines: vec![COMPANY_GONE.to_owned()],
                 ..Enriched::default()
@@ -149,19 +164,37 @@ impl Assistant {
         }
     }
 
+    async fn cancel_purge(&self, identity: &Identity) -> Result<Enriched, ToolFailure> {
+        let company = self.record(identity, "/company").await?;
+        let purge = &company["purge"];
+        let name = text(&company["name"]);
+        let line = if purge.is_null() {
+            format!("A empresa {name} não tem exclusão agendada")
+        } else {
+            format!(
+                "Cancela a exclusão da empresa {name}, prevista para {} (pedida por {})",
+                text(&purge["purge_at"]),
+                purge["requested_by_name"].as_str().unwrap_or("?")
+            )
+        };
+        Ok(Enriched {
+            lines: vec![line],
+            detail: json!({ "company": company["name"], "purge": purge }),
+            amount: None,
+        })
+    }
+
     async fn settlement_register(
         &self,
         identity: &Identity,
         body: &Value,
     ) -> Result<Enriched, ToolFailure> {
+        capped(&[&body["amount"], &body["interest"], &body["discount"]])?;
         let title = self
             .record(identity, &record_path("titles", &body["title_id"])?)
             .await?;
         let account = self
-            .record(
-                identity,
-                &format!("/accounts/{}", text(&body["account_id"])),
-            )
+            .record(identity, &record_path("accounts", &body["account_id"])?)
             .await?;
         let number = body["installment_number"].as_i64().unwrap_or_default();
         let installment = title["installments"]
@@ -172,7 +205,9 @@ impl Assistant {
             .ok_or_else(|| ToolFailure::new("Essa parcela não existe nesta conta."))?;
         let amount = cents(&body["amount"]);
         let open = cents(&installment["open"]);
-        let net = amount + cents(&body["interest"]) - cents(&body["discount"]);
+        let net = amount
+            .saturating_add(cents(&body["interest"]))
+            .saturating_sub(cents(&body["discount"]));
         let partner = title["partner_name"].as_str().unwrap_or("sem parceiro");
         Ok(Enriched {
             lines: vec![format!(
@@ -192,7 +227,7 @@ impl Assistant {
                 "net": net,
                 "settled_on": body["settled_on"],
                 "account": account["name"],
-                "open_after": open - amount,
+                "open_after": open.saturating_sub(amount),
             }),
             amount: Some(amount),
         })
@@ -205,10 +240,7 @@ impl Assistant {
     ) -> Result<Enriched, ToolFailure> {
         let settlement = before.ok_or_else(|| ToolFailure::new("Baixa não encontrada."))?;
         let title = self
-            .record(
-                identity,
-                &format!("/titles/{}", text(&settlement["title_id"])),
-            )
+            .record(identity, &record_path("titles", &settlement["title_id"])?)
             .await?;
         let amount = cents(&settlement["amount"]);
         let number = settlement["installment_number"]
@@ -234,7 +266,7 @@ impl Assistant {
                 "settled_on": settlement["settled_on"],
                 "account": settlement["account_name"],
                 "installment_amount": installment.map(|installment| installment["amount"].clone()),
-                "open_after": installment.map(|installment| cents(&installment["open"]) + amount),
+                "open_after": installment.map(|installment| cents(&installment["open"]).saturating_add(amount)),
             }),
             amount: Some(amount),
         })
@@ -246,14 +278,12 @@ impl Assistant {
         path_args: &Map<String, Value>,
         body: &Value,
     ) -> Result<Enriched, ToolFailure> {
+        capped(&[&body["amount"]])?;
         let from = self
             .record(identity, &record_path("accounts", &path_args["id"])?)
             .await?;
         let to = self
-            .record(
-                identity,
-                &format!("/accounts/{}", text(&body["to_account_id"])),
-            )
+            .record(identity, &record_path("accounts", &body["to_account_id"])?)
             .await?;
         let amount = cents(&body["amount"]);
         Ok(Enriched {
@@ -265,8 +295,8 @@ impl Assistant {
                 text(&body["occurred_on"])
             )],
             detail: json!({
-                "from": { "name": from["name"], "balance": from["balance"], "balance_after": cents(&from["balance"]) - amount },
-                "to": { "name": to["name"], "balance": to["balance"], "balance_after": cents(&to["balance"]) + amount },
+                "from": { "name": from["name"], "balance": from["balance"], "balance_after": cents(&from["balance"]).saturating_sub(amount) },
+                "to": { "name": to["name"], "balance": to["balance"], "balance_after": cents(&to["balance"]).saturating_add(amount) },
                 "amount": amount,
             }),
             amount: None,

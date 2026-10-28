@@ -11,18 +11,38 @@ use super::{CONNECTION, FULL, TOKEN, WRITER, server_with};
 const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
 const OTHER_ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000021";
+const QUOTE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000030";
+const LINK: &str = "0190a8a8-7b1c-7c3e-8f00-000000000031";
 const OTHER_CONNECTION: &str = "0190a8a8-7b1c-7c3e-8f00-000000000099";
 
 async fn full() -> (super::Server, Shared) {
     let ledger = Shared::default();
     let shared = Arc::clone(&ledger);
     let server = server_with(move |resource| {
-        write_api(resource, shared).route(
-            "/accounts/{id}",
-            get(|Path(id): Path<String>| async move {
-                Json(json!({ "data": { "id": id, "name": "Banco A", "balance": 500_000 } }))
-            }),
-        )
+        write_api(resource, shared)
+            .route(
+                "/purchase-requests/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": {
+                    "id": id, "number": 7, "version": 4,
+                    "quotes": [{ "id": QUOTE, "store_name": "Loja", "total": 900 }],
+                } }))
+                }),
+            )
+            .route(
+                "/company-links",
+                get(|| async {
+                    Json(json!({ "data": [
+                    { "id": LINK, "partner": "Parceiro", "farm": "Fazenda" },
+                ], "meta": { "page": 1, "per_page": 20, "total": 1 } }))
+                }),
+            )
+            .route(
+                "/accounts/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": { "id": id, "name": "Banco A", "balance": 500_000 } }))
+                }),
+            )
     })
     .await;
     (server, ledger)
@@ -438,7 +458,7 @@ async fn a_removal_has_no_body_and_shows_the_record_it_removes() {
     assert!(
         answer["items"][0]["lines"]
             .to_string()
-            .contains("será removido")
+            .contains("fica registrado, mas não volta para as telas")
     );
     assert!(answer["items"][0].get("after").is_none());
 }
@@ -488,7 +508,7 @@ async fn an_estorno_shows_the_settlement_and_the_open_amount_after() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|line| line == "será removido (não é apagado de forma definitiva)"),
+            .any(|line| line == "fica registrado, mas não volta para as telas"),
         "{item}"
     );
     assert_eq!(item["detail"]["partner"], "Produtor");
@@ -545,7 +565,10 @@ async fn numbers_the_preview_computes_never_overflow_into_a_crash() {
         let (is_error, text) = server
             .call_as(FULL, "preview_write", json!({ "items": items }))
             .await;
-        eprintln!("PROBE {items} => {is_error} {text}");
+        assert!(
+            !is_error || !text.contains("falhou"),
+            "{items}: a number the preview cannot add or subtract answers the generic failure: {text}"
+        );
     }
     let (error, answer) = preview(&server, FULL, json!([settlement(100)])).await;
     assert!(
@@ -557,7 +580,6 @@ async fn numbers_the_preview_computes_never_overflow_into_a_crash() {
 
 #[test]
 fn no_purge_closed_internal_or_read_route_is_ever_accepted_as_a_confirmed_write() {
-    use crate::operations::Class;
     let doc = super::openapi();
     let catalog = crate::catalog::Catalog::embedded().unwrap();
     let classes = crate::operations::Operations::embedded().unwrap();
@@ -591,7 +613,6 @@ fn no_purge_closed_internal_or_read_route_is_ever_accepted_as_a_confirmed_write(
                 entry.class
             );
             checked += 1;
-            let _ = Class::Purge;
         }
     }
     assert!(checked > 100, "{checked}");
@@ -646,5 +667,121 @@ async fn a_settlement_batch_does_not_mix_registers_and_removals_and_ids_must_be_
     assert!(
         answer.as_str().unwrap().contains("Identificador inválido"),
         "{answer}"
+    );
+}
+
+#[tokio::test]
+async fn account_ids_in_the_body_must_be_uuids_too() {
+    let (server, _) = full().await;
+    let mut bad = settlement(100);
+    bad["body"]["account_id"] = json!("../members");
+    let (error, answer) = preview(&server, FULL, json!([bad])).await;
+    assert!(error);
+    assert!(
+        answer.as_str().unwrap().contains("Identificador inválido"),
+        "{answer}"
+    );
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "finance_account_transfer",
+            "path_params": { "id": ACCOUNT },
+            "body": { "to_account_id": "x/y", "amount": 1, "occurred_on": "2026-10-28", "description": "a" },
+        }]),
+    )
+    .await;
+    assert!(error);
+    assert!(
+        answer.as_str().unwrap().contains("Identificador inválido"),
+        "{answer}"
+    );
+}
+
+#[tokio::test]
+async fn every_id_an_enricher_reads_from_a_body_must_be_a_uuid() {
+    let (server, ledger) = full().await;
+    let transfer = |to: &str| {
+        json!({
+            "operation_id": "finance_account_transfer",
+            "path_params": { "id": ACCOUNT },
+            "body": { "to_account_id": to, "amount": 100, "occurred_on": "2026-10-28", "description": "x" },
+        })
+    };
+    let mut bad_account = settlement(100);
+    bad_account["body"]["account_id"] = json!("../members");
+    for item in [bad_account, transfer("../members")] {
+        let (error, answer) = preview(&server, FULL, json!([item])).await;
+        assert!(error, "{answer}");
+        assert!(
+            answer.as_str().unwrap().contains("Identificador inválido"),
+            "{answer}"
+        );
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_nested_removal_shows_its_child_and_binds_the_version_it_read() {
+    let (server, _) = full().await;
+    let request = "0190a8a8-7b1c-7c3e-8f00-000000000032";
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "procurement_quote_remove",
+            "path_params": { "id": request, "quote_id": QUOTE },
+        }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["items"][0]["before"]["store_name"], "Loja");
+    assert_eq!(
+        answer["apply"]["items"][0]["path"],
+        format!("/purchase-requests/{request}/quotes/{QUOTE}?version=4")
+    );
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "procurement_quote_remove",
+            "path_params": { "id": request, "quote_id": request },
+        }]),
+    )
+    .await;
+    assert!(error);
+    assert!(
+        answer.as_str().unwrap().contains("não encontrado"),
+        "{answer}"
+    );
+}
+
+#[tokio::test]
+async fn a_list_only_removal_shows_the_listed_record() {
+    let (server, _) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "party_company_link_remove", "path_params": { "id": LINK } }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["items"][0]["before"]["partner"], "Parceiro");
+}
+
+#[tokio::test]
+async fn cancelling_a_purge_names_the_company_and_the_date() {
+    let (server, _) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "party_company_cancel_purge" }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    let lines = answer["items"][0]["lines"].to_string();
+    assert!(
+        lines.contains("Fazenda Boa") && lines.contains("2026-10-29"),
+        "{lines}"
     );
 }

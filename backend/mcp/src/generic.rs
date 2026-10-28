@@ -14,8 +14,8 @@ const NOT_YET: &str =
     "Esta operação ainda não está disponível para o assistente. Faça pelo sistema.";
 const UNKNOWN: &str = "Operação não disponível para o assistente.";
 const ALONE: &str = "Operações sensíveis vão sozinhas na confirmação. Envie uma por vez.";
-const SOFT_REMOVED: &str = "será removido (não é apagado de forma definitiva)";
-const PHYSICAL_REMOVED: &str = "será apagado e não poderá ser recuperado";
+const SOFT_REMOVED: &str = "fica registrado, mas não volta para as telas";
+const PHYSICAL_REMOVED: &str = "Este registro não poderá ser recuperado.";
 
 fn matches_type(kind: &str, value: &Value) -> bool {
     match kind {
@@ -216,6 +216,99 @@ impl Assistant {
         })
     }
 
+    async fn fetch(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        read: &Operation,
+        path_args: &Map<String, Value>,
+    ) -> Result<Option<Value>, ToolFailure> {
+        let args: Map<String, Value> = path_args
+            .iter()
+            .filter(|(name, _)| {
+                read.params
+                    .iter()
+                    .any(|param| param.location == "path" && &param.name == *name)
+            })
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        let Ok((path, query)) = read.build_request(&args, &Map::new()) else {
+            return Ok(None);
+        };
+        let response = self.state.api.get(identity, &path, &query).await?;
+        let status = response.status;
+        if !status.is_success() {
+            let (_, message) = response.error();
+            return Err(ToolFailure {
+                status: Some(status),
+                message: message.unwrap_or_else(|| privacy::UNAVAILABLE.to_owned()),
+            });
+        }
+        let mut body = response.json()?;
+        if identity.scope.split(' ').any(|scope| scope == "full") {
+            privacy::apply_full(&mut body).map_err(ToolFailure::new)?;
+        } else {
+            privacy::apply(&read.id, &mut body, employees).map_err(ToolFailure::new)?;
+        }
+        Ok(Some(body["data"].take()))
+    }
+
+    async fn child_record(
+        &self,
+        identity: &Identity,
+        prepared: &Prepared<'_>,
+        employees: &Employees,
+    ) -> Result<Option<Value>, ToolFailure> {
+        let Some((rest, last)) = prepared.operation.path.rsplit_once('/') else {
+            return Ok(None);
+        };
+        let Some(id) = last
+            .strip_prefix('{')
+            .and_then(|last| last.strip_suffix('}'))
+            .and_then(|param| prepared.path_args.get(param))
+            .and_then(Value::as_str)
+        else {
+            return Ok(None);
+        };
+        let find = |items: &Value| {
+            items
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|item| item["id"].as_str() == Some(id))
+                .cloned()
+        };
+        let catalog = &self.state.catalog;
+        if let Some((parent, key)) = rest.rsplit_once('/')
+            && parent.ends_with('}')
+        {
+            let Some(read) = catalog.read_at(parent, &identity.scope) else {
+                return Ok(None);
+            };
+            let Some(record) = self
+                .fetch(identity, employees, read, &prepared.path_args)
+                .await?
+            else {
+                return Ok(None);
+            };
+            let mut child =
+                find(&record[key]).ok_or_else(|| ToolFailure::new("Registro não encontrado."))?;
+            if child.get("version").is_none_or(Value::is_null) && !record["version"].is_null() {
+                child["version"] = record["version"].clone();
+            }
+            return Ok(Some(child));
+        }
+        let Some(read) = catalog.read_at(rest, &identity.scope) else {
+            return Ok(None);
+        };
+        Ok(self
+            .fetch(identity, employees, read, &Map::new())
+            .await
+            .ok()
+            .flatten()
+            .and_then(|list| find(&list)))
+    }
+
     async fn before(
         &self,
         identity: &Identity,
@@ -226,27 +319,14 @@ impl Assistant {
             let Some(read) = self.state.catalog.read_at(&template, &identity.scope) else {
                 continue;
             };
-            let Ok((path, query)) = read.build_request(&prepared.path_args, &Map::new()) else {
-                continue;
-            };
-            let response = self.state.api.get(identity, &path, &query).await?;
-            let status = response.status;
-            if !status.is_success() {
-                let (_, message) = response.error();
-                return Err(ToolFailure {
-                    status: Some(status),
-                    message: message.unwrap_or_else(|| privacy::UNAVAILABLE.to_owned()),
-                });
+            if let Some(record) = self
+                .fetch(identity, employees, read, &prepared.path_args)
+                .await?
+            {
+                return Ok(Some(record));
             }
-            let mut body = response.json()?;
-            if identity.scope.split(' ').any(|scope| scope == "full") {
-                privacy::apply_full(&mut body).map_err(ToolFailure::new)?;
-            } else {
-                privacy::apply(&read.id, &mut body, employees).map_err(ToolFailure::new)?;
-            }
-            return Ok(Some(body["data"].take()));
         }
-        Ok(None)
+        self.child_record(identity, prepared, employees).await
     }
 
     pub async fn preview_write(

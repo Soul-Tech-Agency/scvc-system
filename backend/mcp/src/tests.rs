@@ -106,6 +106,7 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                 Json(json!({ "data": {
                     "name": "Fazenda Boa", "kind": "farm", "document": "11222333000181",
                     "membership": { "role": role, "permissions": ["partner:read"] },
+                    "purge": { "status": "scheduled", "purge_at": "2026-10-29T12:00:00Z", "requested_by_name": "Ana Souza" },
                 }}))
                 .into_response()
             }),
