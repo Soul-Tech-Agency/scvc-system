@@ -2,7 +2,7 @@ name: scale-app
 
 on:
   push:
-    branches: [main, build/first-round]
+    branches: [main, build/first-round, "build/scale-*"]
     tags: ["scale-app-v*"]
     paths:
       - "desktop/scale-app/**"
