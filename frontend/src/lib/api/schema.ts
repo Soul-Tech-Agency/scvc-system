@@ -164,6 +164,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["app_assistant_employee_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/assistant/authorizations/{id}": {
         parameters: {
             query?: never;
@@ -3819,6 +3835,15 @@ export interface components {
         };
         /** @enum {string} */
         AreaUnitData: "hectare" | "alqueire_paulista" | "alqueire_mineiro";
+        AssistantEmployee: {
+            document: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        AssistantEmployeesBody: {
+            data: components["schemas"]["AssistantEmployee"][];
+        };
         AttachInvoiceForm: {
             access_key?: string | null;
             /** Format: date */
@@ -10829,7 +10854,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An item whose write permission the connection's scope (`partners_titles`) or the member lacks (`forbidden`); nothing is registered */
+            /** @description Checked by the API's gate before this route (`forbidden`): an item outside the connection's scope, a read, a closed or purge operation, one refused by the assistant's deny rules, one needing a permission or the owner the member lacks, or a body the gate can't read (not JSON, no `items`, an item without a text `method` and `path`); nothing is registered */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -10847,7 +10872,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No item, an item that isn't a write, or no tool (`invalid`, with `field`) */
+            /** @description No item, a body on an operation that takes none, or no tool (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10856,8 +10881,56 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than 100 items (`too_many_requests`); nothing is registered */
+            /** @description More than 100 items (`too_many_requests`, refused by the API's gate before any item is looked up); nothing is registered */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    app_assistant_employee_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The MCP server's internal list of the connection's company's partners who are or ever were employees, removed ones included; only for an assistant token with the MCP secret, and mounted only when the assistant is on */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantEmployeesBody"];
+                };
+            };
+            /** @description Not authenticated (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an assistant caller, or the assistant is off (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
