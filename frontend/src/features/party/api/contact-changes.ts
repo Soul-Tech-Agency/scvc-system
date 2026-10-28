@@ -68,10 +68,13 @@ export async function hasContact(
   }
 }
 
-export async function hasProvenEmail(queryClient: QueryClient): Promise<boolean> {
+export async function hasProvenContact(
+  queryClient: QueryClient,
+  channel: ContactChannel,
+): Promise<boolean> {
   try {
     const me = await queryClient.fetchQuery({ ...meQueryOptions(), staleTime: 0 });
-    return me.email_proven;
+    return channel === "email" ? me.email_proven : me.phone_proven;
   } catch {
     return false;
   }

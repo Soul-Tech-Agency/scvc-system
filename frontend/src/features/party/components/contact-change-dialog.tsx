@@ -105,8 +105,20 @@ export const CONFIRM_EMAIL_TEXTS: ChannelTexts = {
   title: "Confirmar e-mail",
 };
 
+export const CONFIRM_PHONE_TEXTS: ChannelTexts = {
+  ...CONTACT_CHANGE_TEXTS.phone,
+  title: "Confirmar celular",
+  confirmTitle: "Confirme o celular",
+  sentToNewContact:
+    "Enviamos um código de 6 dígitos por WhatsApp para o celular. O código vale por 10 minutos.",
+};
+
 export function confirmEmailDescription(email: string): string {
   return `Enviaremos um código de 6 dígitos para ${email}. Até você confirmar, entre pelo WhatsApp.`;
+}
+
+export function confirmPhoneDescription(phone: string): string {
+  return `Enviaremos um código de 6 dígitos pelo WhatsApp para ${phone}. Até você confirmar, entre pelo e-mail.`;
 }
 
 export type ContactChangeMode = "change" | "add" | "confirm";
@@ -200,7 +212,9 @@ function ContactChangeFlow({
 }: ContactChangeDialogProps) {
   const confirmingCurrent = changeMode === "confirm" && current !== null;
   const texts = confirmingCurrent
-    ? CONFIRM_EMAIL_TEXTS
+    ? channel === "email"
+      ? CONFIRM_EMAIL_TEXTS
+      : CONFIRM_PHONE_TEXTS
     : current === null
       ? ADD_EMAIL_TEXTS
       : CONTACT_CHANGE_TEXTS[channel];
@@ -407,7 +421,9 @@ function ContactChangeFlow({
       description={
         step === 1
           ? confirmingCurrent
-            ? confirmEmailDescription(current)
+            ? channel === "email"
+              ? confirmEmailDescription(current)
+              : confirmPhoneDescription(formatContact(current))
             : texts.description
           : withContact
             ? texts.sentToNewContact

@@ -205,6 +205,30 @@ export function sentToText(channel: PurgeChannel, me: Me): string {
     : `Enviamos um código de 6 dígitos para ${hideEmail(me.email)}. ${tail}`;
 }
 
+type ForcedChannel = { channel: PurgeChannel; line: string };
+
+export function forcedPurgeChannel(me: Me): ForcedChannel | null {
+  if (me.email === null) {
+    return {
+      channel: "whatsapp",
+      line: `O código vai por WhatsApp para ${hidePhone(me.phone)}. Você não tem e-mail cadastrado.`,
+    };
+  }
+  if (!me.email_proven) {
+    return {
+      channel: "whatsapp",
+      line: `O código vai por WhatsApp para ${hidePhone(me.phone)}. Seu e-mail ainda não foi confirmado.`,
+    };
+  }
+  if (!me.phone_proven) {
+    return {
+      channel: "email",
+      line: `O código vai por e-mail para ${hideEmail(me.email)}. Seu celular ainda não foi confirmado.`,
+    };
+  }
+  return null;
+}
+
 function hasPhone(me: Me): boolean {
   return me.phone.trim() !== "";
 }
@@ -395,6 +419,7 @@ function ChooseStep({
 }) {
   const queryClient = useQueryClient();
   const email = me.email;
+  const forced = forcedPurgeChannel(me);
   const request = useRequestCompanyPurge(target);
   const choices = useRef<HTMLDivElement>(null);
   const form = useForm<PurgeChannelValues>({
@@ -411,7 +436,7 @@ function ChooseStep({
   }, [focus]);
 
   const onSubmit = async (values: PurgeChannelValues) => {
-    const chosen: PurgeChannel = email === null ? "whatsapp" : values.channel;
+    const chosen: PurgeChannel = forced?.channel ?? values.channel;
     let created: CompanyPurgeRequest;
     try {
       created = await request.mutateAsync(chosen);
@@ -433,8 +458,8 @@ function ChooseStep({
         warnOnLeave={false}
         className="gap-6"
       >
-        {email === null ? (
-          <p>{`O código vai por WhatsApp para ${hidePhone(me.phone)}. Você não tem e-mail cadastrado.`}</p>
+        {forced !== null || email === null ? (
+          <p>{forced?.line}</p>
         ) : (
         <Controller
           control={form.control}
@@ -570,7 +595,7 @@ function CodeStep({
             onResend={() => void resend()}
             pending={request.isPending}
           />
-          {me.email === null ? null : (
+          {forcedPurgeChannel(me) !== null ? null : (
             <Button type="button" variant="link" className={LINK_CLASSES} onClick={onElsewhere}>
               {PURGE_TEXTS.elsewhere}
             </Button>
@@ -727,7 +752,9 @@ function PurgeFlow({
     setFocusScheduled(true);
   });
 
-  const channel: PurgeChannel = me.email !== null && (!hasPhone(me) || canal === "email") ? "email" : "whatsapp";
+  const channel: PurgeChannel =
+    forcedPurgeChannel(me)?.channel ??
+    (me.email !== null && (!hasPhone(me) || canal === "email") ? "email" : "whatsapp");
   const purge = company.purge;
 
   const onRequestRefused = (error: unknown): boolean => {
