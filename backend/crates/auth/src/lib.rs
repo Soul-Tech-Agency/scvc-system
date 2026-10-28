@@ -12,7 +12,7 @@ pub use application::queries::assistant::AssistantTokenIdentity;
 pub use application::queries::integration_key::{IntegrationKeySummary, KeyIdentity};
 pub use application::queries::session::SessionIdentity;
 pub use application::usecases::assistant::claim_confirmed_item::{ConfirmedItem, ItemRun};
-pub use enterprise::entities::assistant_confirmation::is_assistant_write;
+pub use enterprise::entities::assistant_confirmation::MAX_ITEMS as ASSISTANT_CONFIRMATION_MAX_ITEMS;
 pub use enterprise::value_objects::assistant_scope::NEVER_GRANTED as ASSISTANT_NEVER_GRANTED;
 pub use enterprise::value_objects::contact::Contact;
 pub use enterprise::value_objects::login_code::code_secret::CodeSecret;

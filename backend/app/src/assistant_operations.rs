@@ -1,4 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use serde_json::Value;
 
 pub const FILE: &str = include_str!("../../assistant-operations.txt");
 
@@ -94,12 +97,207 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, Line>, String> {
     Ok(lines)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Operation {
+    pub id: String,
+    pub class: Class,
+    pub delete: Delete,
+    pub takes_body: bool,
+    pub requires: Requirement,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Requirement {
+    Nothing,
+    Permission(String),
+    Owner,
+}
+
+const UNCONDITIONAL_AFTER: [&str; 3] = [",", " (", " here"];
+const OWNER_ONLY: [&str; 3] = ["Only an owner", "Only the owner", "Only owner"];
+
+impl Requirement {
+    fn of(forbidden: Option<&str>) -> Self {
+        let Some(description) = forbidden else {
+            return Self::Nothing;
+        };
+        if let Some((permission, after)) = description
+            .strip_prefix("Missing `")
+            .and_then(|rest| rest.split_once('`'))
+            && permission.contains(':')
+            && !permission.contains(' ')
+            && UNCONDITIONAL_AFTER
+                .iter()
+                .any(|start| after.starts_with(start))
+        {
+            return Self::Permission(permission.to_string());
+        }
+        if OWNER_ONLY
+            .iter()
+            .any(|start| description.starts_with(start))
+        {
+            return Self::Owner;
+        }
+        Self::Nothing
+    }
+
+    #[cfg(test)]
+    fn label(&self) -> String {
+        match self {
+            Self::Nothing => "usecase".to_string(),
+            Self::Permission(permission) => permission.clone(),
+            Self::Owner => "owner".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Segment {
+    Literal(String),
+    Parameter(String),
+}
+
+#[derive(Debug)]
+struct Route {
+    segments: Vec<Segment>,
+    operation: Arc<Operation>,
+}
+
+pub type Parameters = BTreeMap<String, String>;
+
+#[derive(Debug, Default)]
+pub struct Operations {
+    by_template: HashMap<(String, String), usize>,
+    routes: HashMap<String, Vec<Route>>,
+}
+
+const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
+
+fn segments_of(template: &str) -> Vec<Segment> {
+    template
+        .split('/')
+        .skip(1)
+        .map(
+            |segment| match segment.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                Some(name) => Segment::Parameter(name.to_string()),
+                None => Segment::Literal(segment.to_string()),
+            },
+        )
+        .collect()
+}
+
+fn shape(template: &str) -> String {
+    template
+        .split('/')
+        .map(|segment| {
+            if segment.starts_with('{') && segment.ends_with('}') {
+                "{}"
+            } else {
+                segment
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn matches(segments: &[Segment], path: &str) -> Option<Parameters> {
+    let parts: Vec<&str> = path.split('/').skip(1).collect();
+    if !path.starts_with('/') || parts.len() != segments.len() {
+        return None;
+    }
+    let mut parameters = Parameters::new();
+    for (segment, part) in segments.iter().zip(parts) {
+        match segment {
+            Segment::Literal(literal) if literal == part => {}
+            Segment::Parameter(name) if !part.is_empty() => {
+                parameters.insert(name.clone(), part.to_string());
+            }
+            _ => return None,
+        }
+    }
+    Some(parameters)
+}
+
+fn specificity(segments: &[Segment]) -> Vec<bool> {
+    segments
+        .iter()
+        .map(|segment| matches!(segment, Segment::Literal(_)))
+        .collect()
+}
+
+impl Operations {
+    pub fn new(spec: &Value) -> Result<Self, String> {
+        let lines = parse(FILE)?;
+        let mut operations = Self::default();
+        let paths = spec["paths"]
+            .as_object()
+            .ok_or("the OpenAPI spec has no paths")?;
+        for (template, item) in paths {
+            for method in METHODS {
+                let Some(id) = item[method]["operationId"].as_str() else {
+                    continue;
+                };
+                let Some(line) = lines.get(id) else {
+                    continue;
+                };
+                let operation = Arc::new(Operation {
+                    id: id.to_string(),
+                    class: line.class,
+                    delete: line.delete,
+                    takes_body: item[method].get("requestBody").is_some(),
+                    requires: Requirement::of(
+                        item[method]["responses"]["403"]["description"].as_str(),
+                    ),
+                });
+                let routes = operations.routes.entry(method.to_string()).or_default();
+                operations
+                    .by_template
+                    .insert((method.to_string(), shape(template)), routes.len());
+                routes.push(Route {
+                    segments: segments_of(template),
+                    operation,
+                });
+            }
+        }
+        Ok(operations)
+    }
+
+    fn method_key(method: &str) -> String {
+        match method.to_ascii_lowercase().as_str() {
+            "head" => "get".to_string(),
+            other => other.to_string(),
+        }
+    }
+
+    pub fn of_route(
+        &self,
+        method: &str,
+        template: &str,
+        path: &str,
+    ) -> Option<(Arc<Operation>, Parameters)> {
+        let method = Self::method_key(method);
+        let index = *self.by_template.get(&(method.clone(), shape(template)))?;
+        let route = &self.routes.get(&method)?[index];
+        let parameters = matches(&route.segments, path)?;
+        Some((route.operation.clone(), parameters))
+    }
+
+    pub fn of_path(&self, method: &str, path: &str) -> Option<(Arc<Operation>, Parameters)> {
+        self.routes
+            .get(&Self::method_key(method))?
+            .iter()
+            .filter_map(|route| Some((route, matches(&route.segments, path)?)))
+            .max_by(|(a, _), (b, _)| specificity(&a.segments).cmp(&specificity(&b.segments)))
+            .map(|(route, parameters)| (route.operation.clone(), parameters))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::{middleware, openapi};
+    use crate::openapi;
 
     const PURGE_CANCELS: [&str; 2] = [
         "party_company_cancel_purge",
@@ -164,19 +362,6 @@ mod tests {
             }
         }
         operations
-    }
-
-    fn concrete(path: &str) -> String {
-        path.split('/')
-            .map(|segment| {
-                if segment.starts_with('{') {
-                    "x"
-                } else {
-                    segment
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("/")
     }
 
     fn must_be_purge(operation: &Operation) -> bool {
@@ -401,20 +586,102 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_four_writes_of_partners_titles_are_the_ones_the_confirmation_already_knows() {
-        let lines = lines();
+    fn index() -> Operations {
+        Operations::new(&serde_json::to_value(openapi::spec()).unwrap()).unwrap()
+    }
 
-        for operation in operations() {
-            let known =
-                auth::is_assistant_write(&operation.method, &concrete_uuid(&operation.path));
+    #[test]
+    fn the_writes_of_partners_titles_are_still_the_four_of_slice_2() {
+        let index = index();
+        let id = "0190a8a8-7b1c-7c3e-8f00-000000000001";
+        let found = |method: &str, path: &str| {
+            index
+                .of_path(method, path)
+                .map(|(operation, _)| (operation.id.clone(), operation.class))
+        };
+
+        for (method, path, operation) in [
+            ("POST", "/partners".to_string(), "party_partner_register"),
+            ("PATCH", format!("/partners/{id}"), "party_partner_update"),
+            ("POST", "/titles".to_string(), "finance_title_register"),
+            ("PATCH", format!("/titles/{id}"), "finance_title_update"),
+        ] {
             assert_eq!(
-                known,
-                lines[&operation.id].class == Class::WritePt,
-                "{}",
-                operation.id
+                found(method, &path),
+                Some((operation.to_string(), Class::WritePt)),
+                "{method} {path}"
             );
         }
+        let write_pt = lines()
+            .into_values()
+            .filter(|line| line.class == Class::WritePt)
+            .count();
+        assert_eq!(write_pt, 4);
+    }
+
+    #[test]
+    fn every_operation_is_found_by_its_route_and_by_a_path_of_its_route() {
+        let index = index();
+        let lines = lines();
+        let mut found = 0;
+
+        for operation in operations() {
+            let path = concrete_uuid(&operation.path);
+            let (by_route, parameters) = index
+                .of_route(&operation.method, &operation.path, &path)
+                .unwrap();
+            let (by_path, same) = index.of_path(&operation.method, &path).unwrap();
+
+            assert_eq!(by_route.id, operation.id);
+            assert_eq!(by_path.id, operation.id, "{} {}", operation.method, path);
+            assert_eq!(parameters, same);
+            assert_eq!(by_route.class, lines[&operation.id].class);
+            found += 1;
+        }
+        assert_eq!(found, lines.len());
+    }
+
+    #[test]
+    fn a_route_template_is_found_whatever_its_parameters_are_called() {
+        let index = index();
+        let id = "0190a8a8-7b1c-7c3e-8f00-000000000001";
+
+        let (operation, parameters) = index
+            .of_route(
+                "PATCH",
+                "/partners/{partner_id}",
+                &format!("/partners/{id}"),
+            )
+            .unwrap();
+
+        assert_eq!(operation.id, "party_partner_update");
+        assert_eq!(parameters.values().collect::<Vec<_>>(), [id]);
+        assert!(index.of_route("HEAD", "/partners", "/partners").is_some());
+        assert!(index.of_route("GET", "/nowhere", "/nowhere").is_none());
+    }
+
+    #[test]
+    fn a_path_matches_whole_segments_and_prefers_a_literal_one() {
+        let index = index();
+
+        for path in [
+            "/partners/",
+            "/partners//x",
+            "partners",
+            "/partners/x/y/z/w",
+            "",
+        ] {
+            assert!(
+                index
+                    .of_path("PATCH", path)
+                    .is_none_or(|(operation, _)| operation.id != "party_partner_update"),
+                "{path}"
+            );
+        }
+        assert!(index.of_path("POST", "/partners/").is_none());
+        let (operation, _) = index.of_path("POST", "/company/purge/cancel").unwrap();
+        assert_eq!(operation.id, "party_company_cancel_purge");
+        assert_eq!(operation.class, Class::Write);
     }
 
     fn concrete_uuid(path: &str) -> String {
@@ -431,28 +698,142 @@ mod tests {
     }
 
     #[test]
+    fn every_write_names_what_the_member_needs_except_the_ones_its_usecase_decides() {
+        let index = index();
+        let mut decided_by_the_usecase = BTreeSet::new();
+
+        for operation in operations() {
+            let (found, _) = index
+                .of_route(
+                    &operation.method,
+                    &operation.path,
+                    &concrete_uuid(&operation.path),
+                )
+                .unwrap();
+            if !matches!(found.class, Class::WritePt | Class::Write | Class::WriteS) {
+                continue;
+            }
+            if found.requires == Requirement::Nothing {
+                decided_by_the_usecase.insert(found.id.clone());
+            }
+        }
+
+        assert_eq!(
+            decided_by_the_usecase,
+            BTreeSet::from(
+                [
+                    "auth_assistant_connection_remove",
+                    "party_company_link_register",
+                    "party_user_update",
+                    "tasks_attachment_remove",
+                    "tasks_observation_register",
+                    "tasks_task_change_status",
+                ]
+                .map(str::to_string)
+            )
+        );
+        let found =
+            |method: &str, path: &str| index.of_path(method, path).unwrap().0.requires.clone();
+        assert_eq!(
+            found("POST", "/partners"),
+            Requirement::Permission("partner:create".to_string())
+        );
+        assert_eq!(found("PUT", "/company/assistant"), Requirement::Owner);
+    }
+
+    #[test]
+    fn a_requirement_is_the_first_permission_of_the_403_or_an_owner_only_route() {
+        assert_eq!(
+            Requirement::of(Some(
+                "Missing `employee:create`, or `time_punch:update` with `user_id` (`forbidden`)"
+            )),
+            Requirement::Permission("employee:create".to_string())
+        );
+        assert_eq!(
+            Requirement::of(Some("Only owner (`forbidden`)")),
+            Requirement::Owner
+        );
+        assert_eq!(
+            Requirement::of(Some("Only an owner changes it (`forbidden`)")),
+            Requirement::Owner
+        );
+        assert_eq!(
+            Requirement::of(Some("Not an owner cerealista (`forbidden`)")),
+            Requirement::Nothing
+        );
+        assert_eq!(Requirement::of(None), Requirement::Nothing);
+    }
+
+    #[test]
+    fn a_403_with_another_way_in_is_left_to_the_usecase() {
+        for description in [
+            "Not its sender nor holding `observation:update`, or an integration key (`forbidden`)",
+            "Without `task:update`: a task he isn't responsible for, one that doesn't exist, or canceling or reopening (`forbidden`)",
+            "Missing `observation:create` and, on a task, not its responsible, or an integration key (`forbidden`)",
+            "Missing `partner:create`or anything else",
+            "Missing `partner create` (`forbidden`)",
+        ] {
+            assert_eq!(
+                Requirement::of(Some(description)),
+                Requirement::Nothing,
+                "{description}"
+            );
+        }
+        for (description, permission) in [
+            ("Missing `partner:create` (`forbidden`)", "partner:create"),
+            (
+                "Missing `observation:update`, also for its author (`forbidden`)",
+                "observation:update",
+            ),
+            (
+                "Missing `movement:create` here or in the destination company (`forbidden`)",
+                "movement:create",
+            ),
+        ] {
+            assert_eq!(
+                Requirement::of(Some(description)),
+                Requirement::Permission(permission.to_string()),
+                "{description}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_requirement_of_every_write_is_the_reviewed_snapshot() {
+        let index = index();
+        let mut lines: Vec<String> = operations()
+            .into_iter()
+            .filter_map(|operation| {
+                let (found, _) = index
+                    .of_route(
+                        &operation.method,
+                        &operation.path,
+                        &concrete_uuid(&operation.path),
+                    )
+                    .unwrap();
+                matches!(found.class, Class::WritePt | Class::Write | Class::WriteS)
+                    .then(|| format!("{} {}", found.id, found.requires.label()))
+            })
+            .collect();
+        lines.sort();
+
+        let snapshot: Vec<&str> = include_str!("fixtures/assistant-requirements.txt")
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .collect();
+        assert_eq!(
+            lines, snapshot,
+            "a write's 403 changed what the assistant's registration requires: review it and update app/src/fixtures/assistant-requirements.txt"
+        );
+    }
+
+    #[test]
     fn a_line_shown_to_the_member_has_a_label_in_portuguese() {
         for (id, line) in lines() {
             if matches!(line.class, Class::Closed | Class::Purge | Class::Internal) {
                 continue;
             }
             assert_ne!(line.label, "-", "{id}");
-        }
-    }
-
-    #[test]
-    fn the_gate_of_today_is_unchanged_reads_are_open_and_the_rest_of_the_reads_stay_closed() {
-        let lines = lines();
-
-        for operation in operations().iter().filter(|op| op.method == "GET") {
-            let open = lines[&operation.id].class == Class::Read;
-            assert_eq!(
-                middleware::is_closed_to_assistant(&concrete(&operation.path)),
-                !open,
-                "{} {}",
-                operation.id,
-                operation.path
-            );
         }
     }
 }

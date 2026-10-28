@@ -1,4 +1,6 @@
-use axum::extract::{Request, State};
+use std::sync::Arc;
+
+use axum::extract::{MatchedPath, Request, State};
 use axum::http::HeaderMap;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -8,6 +10,8 @@ use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::assistant_gate::{self, Scope};
+use crate::assistant_operations::{Operation, Operations, Parameters};
 use crate::middleware::audit::{RecordSlot, RecordedCompany};
 use crate::middleware::authentication::Identity;
 use crate::middleware::client_ip;
@@ -15,33 +19,48 @@ use crate::middleware::company_kind::ActiveCompanyKind;
 use crate::middleware::request_id::RequestId;
 
 const COMPANY_HEADER: &str = "x-company-id";
-const CLOSED_TO_ASSISTANT: &[&str] = &[
-    "health",
-    ".well-known",
-    "oauth",
-    "auth",
-    "assistant-connections",
-    "integration-keys",
-    "change-records",
-    "request-records",
-    "company-exports",
-    "members",
-    "employees",
-    "employee-payments",
-    "time-punches",
-    "time-sheets",
-    "fiscal-profile",
-];
-
 #[derive(Clone)]
 pub struct Identify {
     pool: PgPool,
+    operations: Arc<Operations>,
 }
 
 impl Identify {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, operations: Arc<Operations>) -> Self {
+        Self { pool, operations }
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct AssistantCall {
+    pub scope: Scope,
+    pub operation: Arc<Operation>,
+    pub parameters: Parameters,
+}
+
+fn assistant_call(
+    operations: &Operations,
+    scope: &str,
+    request: &Request,
+) -> Result<AssistantCall, assistant_gate::Refusal> {
+    let scope = Scope::of(scope);
+    let found = request
+        .extensions()
+        .get::<MatchedPath>()
+        .and_then(|template| {
+            operations.of_route(
+                request.method().as_str(),
+                template.as_str(),
+                request.uri().path(),
+            )
+        });
+    assistant_gate::admits(scope, found.as_ref().map(|(operation, _)| &**operation))?;
+    let (operation, parameters) = found.ok_or(assistant_gate::Refusal::Closed)?;
+    Ok(AssistantCall {
+        scope,
+        operation,
+        parameters,
+    })
 }
 
 enum ActiveCompany {
@@ -99,12 +118,17 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
         record(RecordedCompany::Always(*company_id));
     }
 
-    if matches!(identity, Identity::Assistant { .. })
-        && is_closed_to_assistant(request.uri().path())
-    {
-        let mut response = UseCaseError::Forbidden("assistant").into_response();
-        response.extensions_mut().insert(caller);
-        return response;
+    if let Identity::Assistant { scope, .. } = &identity {
+        match assistant_call(&state.operations, scope, &request) {
+            Ok(call) => {
+                request.extensions_mut().insert(call);
+            }
+            Err(refusal) => {
+                let mut response = refusal.into_response();
+                response.extensions_mut().insert(caller);
+                return response;
+            }
+        }
     }
 
     if let Some(ip) = client_ip::of(&request) {
@@ -158,19 +182,6 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
         response.extensions_mut().insert(actor);
     }
     response
-}
-
-pub fn is_closed_to_assistant(path: &str) -> bool {
-    let segments: Vec<&str> = path.split('/').skip(1).collect();
-    match segments.as_slice() {
-        ["companies", ..] | ["permissions", ..] | ["purchase-requests", "person-names", ..] => true,
-        ["me", _, ..] => true,
-        ["invoices", _, "pdf" | "xml", ..] => true,
-        ["partners", _, "payment-accounts", ..] => true,
-        ["observations", _, "attachments", ..] => true,
-        [root, ..] => CLOSED_TO_ASSISTANT.contains(root),
-        [] => false,
-    }
 }
 
 fn caller_kind(identity: &Identity) -> CallerKind {
@@ -232,6 +243,7 @@ async fn active_company(
             user_id,
             company_id,
             connection_id,
+            scope,
             permissions,
         } => {
             let Some(membership) = party::find_membership(pool, *company_id, *user_id).await?
@@ -246,7 +258,10 @@ async fn active_company(
             if !enabled {
                 return Err(Rejection::AssistantRevoked);
             }
-            let permissions = if membership.owner {
+            let follows_the_member = auth::assistant_scope_follows_the_member(scope);
+            let permissions = if follows_the_member {
+                membership.permissions
+            } else if membership.owner {
                 permissions.clone()
             } else {
                 membership
@@ -256,8 +271,14 @@ async fn active_company(
                     .collect()
             };
             Ok(ActiveCompany::Resolved(
-                Actor::user(request_id, *user_id, *company_id, false, permissions)
-                    .with_assistant_connection(*connection_id),
+                Actor::user(
+                    request_id,
+                    *user_id,
+                    *company_id,
+                    follows_the_member && membership.owner,
+                    permissions,
+                )
+                .with_assistant_connection(*connection_id),
                 membership.company_kind,
             ))
         }
@@ -297,53 +318,6 @@ mod tests {
             headers.insert(COMPANY_HEADER, HeaderValue::from_str(value).unwrap());
         }
         headers
-    }
-
-    #[test]
-    fn the_assistant_reaches_module_reads_but_not_accounts_audit_exports_or_employees() {
-        for path in [
-            "/companies",
-            "/permissions",
-            "/purchase-requests/person-names",
-            "/me/contact-changes",
-            "/auth/sessions",
-            "/auth/assistant/authorizations/x",
-            "/assistant-connections",
-            "/integration-keys/x",
-            "/change-records",
-            "/request-records/x",
-            "/company-exports",
-            "/company-exports/x/download",
-            "/members/x",
-            "/employees/me/time-sheets/2026-10",
-            "/employee-payments/summary",
-            "/time-punches",
-            "/time-sheets/day",
-            "/fiscal-profile",
-            "/invoices/x/pdf",
-            "/invoices/x/xml",
-            "/partners/x/payment-accounts/y",
-            "/observations/x/attachments/y/preview",
-            "/health",
-            "/.well-known/oauth-authorization-server",
-            "/oauth/authorize",
-        ] {
-            assert!(is_closed_to_assistant(path), "{path}");
-        }
-        for path in [
-            "/me",
-            "/company",
-            "/partners",
-            "/partners/x",
-            "/invoices/x",
-            "/observations/x",
-            "/purchase-requests",
-            "/assistant/employees",
-            "/titles",
-            "/field-costs",
-        ] {
-            assert!(!is_closed_to_assistant(path), "{path}");
-        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-pub const FILE: &str = include_str!("fixtures/assistant-operations.txt");
+pub const FILE: &str = include_str!("../../assistant-operations.txt");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Class {

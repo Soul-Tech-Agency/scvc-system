@@ -49,20 +49,7 @@ pub fn batch_sha256<'a>(item_hashes: impl IntoIterator<Item = &'a str>) -> Strin
     ))
 }
 
-pub fn assistant_write_permission(method: &str, path: &str) -> Option<&'static str> {
-    let segments: Vec<&str> = path.split('/').skip(1).collect();
-    match (method.to_ascii_uppercase().as_str(), segments.as_slice()) {
-        ("POST", ["partners"]) => Some("partner:create"),
-        ("POST", ["titles"]) => Some("title:create"),
-        ("PATCH", ["partners", id]) if Uuid::parse_str(id).is_ok() => Some("partner:update"),
-        ("PATCH", ["titles", id]) if Uuid::parse_str(id).is_ok() => Some("title:update"),
-        _ => None,
-    }
-}
-
-pub fn is_assistant_write(method: &str, path: &str) -> bool {
-    assistant_write_permission(method, path).is_some()
-}
+const WRITE_METHODS: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
 
 pub fn answer_summary(response: &Value) -> Value {
     let mut summary = serde_json::Map::new();
@@ -89,11 +76,8 @@ pub struct ItemInput {
 impl ItemInput {
     fn sha256(&self) -> Result<String, DomainError> {
         let method = self.method.to_ascii_uppercase();
-        if !is_assistant_write(&method, &self.path) {
-            return Err(invalid(
-                "items",
-                "O assistente só cadastra e edita parceiros e contas.",
-            ));
+        if !WRITE_METHODS.contains(&method.as_str()) {
+            return Err(invalid("items", "Cada item precisa ser uma gravação."));
         }
         if !self.path.starts_with('/')
             || self.path.len() > MAX_PATH
@@ -417,30 +401,17 @@ mod tests {
     }
 
     #[test]
-    fn only_the_partners_and_titles_writes_are_issued() {
-        let id = "0190a8a8-7b1c-7c3e-8f00-000000000012";
-        for (method, path) in [
-            ("POST", "/partners".to_string()),
-            ("patch", format!("/partners/{id}")),
-            ("POST", "/titles".to_string()),
-            ("PATCH", format!("/titles/{id}")),
-        ] {
-            assert!(is_assistant_write(method, &path), "{method} {path}");
+    fn an_item_is_any_write_method_and_never_a_read() {
+        let issue = |method: &str| {
+            let mut write = item("Ana");
+            write.method = method.to_string();
+            AssistantConfirmation::issue(owner(), "tool", &[write], &secret(), now())
+        };
+        for method in ["POST", "put", "PATCH", "delete"] {
+            assert!(issue(method).is_ok(), "{method}");
         }
-        for (method, path) in [
-            ("PATCH", "/me".to_string()),
-            ("DELETE", "/me".to_string()),
-            ("PUT", format!("/titles/{id}")),
-            ("DELETE", format!("/partners/{id}")),
-            ("POST", format!("/titles/{id}/status")),
-            (
-                "PATCH",
-                "/partners/0190a8a8%2D7b1c-7c3e-8f00-000000000012".to_string(),
-            ),
-            ("POST", "/partners?x=1".to_string()),
-            ("POST", "/partners/".to_string()),
-        ] {
-            assert!(!is_assistant_write(method, &path), "{method} {path}");
+        for method in ["GET", "HEAD", "OPTIONS", "TRACE", ""] {
+            assert!(issue(method).is_err(), "{method}");
         }
     }
 
