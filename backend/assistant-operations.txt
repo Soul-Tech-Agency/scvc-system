@@ -120,10 +120,10 @@ finance_contract_next_number               read       -        Consultar próxim
 finance_contract_register                  write      -        Cadastrar contrato
 finance_contract_remove                    write      soft     Remover contrato
 finance_contract_update                    write      -        Atualizar contrato
-finance_employee_payment_cancel            write      soft     Cancelar pagamento de funcionário
+finance_employee_payment_cancel            write_s    soft     Cancelar pagamento de funcionário
 finance_employee_payment_get               full_read  -        Consultar pagamento de funcionário
 finance_employee_payment_list              full_read  -        Listar pagamentos de funcionários
-finance_employee_payment_register          write      -        Cadastrar pagamento de funcionário
+finance_employee_payment_register          write_s    -        Cadastrar pagamento de funcionário
 finance_employee_payment_summary           full_read  -        Resumo dos pagamentos de funcionários
 finance_fixation_get                       read       -        Consultar fixação
 finance_fixation_list                      read       -        Listar fixações
