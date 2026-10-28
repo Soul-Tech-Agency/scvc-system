@@ -12525,6 +12525,7 @@ export interface operations {
                 entity?: string;
                 entity_id?: string;
                 request_id?: string;
+                assistant_connection_id?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -32437,6 +32438,7 @@ export interface operations {
                 method?: string;
                 /** @example 403 */
                 status?: number;
+                assistant_connection_id?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */

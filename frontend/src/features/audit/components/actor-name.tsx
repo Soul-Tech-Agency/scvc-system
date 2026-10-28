@@ -1,3 +1,5 @@
+import { Bot } from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
 
 import type { ActorKind } from "../api/types";
@@ -8,11 +10,13 @@ export const INTEGRATION_TEXT = "Chave de integração";
 export const REMOVED_ACCOUNT_TEXT = "Conta removida";
 export const REMOVED_ACCOUNT_TITLE = "A conta desta pessoa foi removida do sistema.";
 export const ANONYMOUS_TEXT = "Sem login";
+export const VIA_ASSISTANT_TEXT = "via assistente";
 
 export type ActorFields = {
   actor_kind: ActorKind;
   actor_id: string | null;
   actor_name: string | null;
+  assistant_connection_id?: string | null;
 };
 
 export function actorText(actor: ActorFields): string {
@@ -37,6 +41,12 @@ export function ActorName({ actor, meId }: { actor: ActorFields; meId: string | 
     <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
       <span className="min-w-0 wrap-anywhere">{actorText(actor)}</span>
       {isMe ? <Badge variant="outline">{YOU_TEXT}</Badge> : null}
+      {actor.assistant_connection_id ? (
+        <Badge variant="outline">
+          <Bot aria-hidden="true" />
+          {VIA_ASSISTANT_TEXT}
+        </Badge>
+      ) : null}
     </span>
   );
 }

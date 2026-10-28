@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, Info } from "lucide-react";
+import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -34,7 +34,16 @@ import {
   type AssistantAuthorizationCompany,
 } from "../api/assistant";
 
-import { ASSISTANT_SCOPES, PARTNERS_TITLES_SCOPE } from "./assistant-scopes";
+import {
+  ASSISTANT_SCOPES,
+  FULL_ACCESS_OUT_OF_SCOPE,
+  FULL_ACCESS_POINTS,
+  FULL_ACCESS_TITLE,
+  FULL_SCOPE,
+  ALLOW_FULL_LABEL,
+  ALLOW_LABEL,
+  READ_ONLY_REQUEST_NOTE,
+} from "./assistant-scopes";
 
 export const INVALID_REQUEST_PARAM = "invalid";
 export const INVALID_TITLE = "Este pedido não vale mais";
@@ -46,7 +55,6 @@ export const CHOOSE_COMPANY_ERROR = "Escolha a companhia.";
 export const DISABLED_NOW_TEXT = "O assistente foi desativado nesta companhia. Escolha outra.";
 export const DATA_NOTICE =
   "O que o assistente lê é enviado ao provedor de IA que você usa com o Claude, incluindo dados pessoais de parceiros. Funcionários e ponto nunca são compartilhados. Peça só o que precisa.";
-export const WRITE_LIMIT = "Nunca remove nem faz baixa";
 export const REDIRECT_DELAY_MS = 3_000;
 
 export const browser = {
@@ -60,6 +68,7 @@ const OUT_OF_SCOPE = [
   "Auditoria",
   "Ações só do dono",
 ];
+const READ_ONLY_OUT_OF_SCOPE = "Cadastrar, alterar, remover ou dar baixa";
 
 export function consentTitle(clientName: string): string {
   return `Conectar o ${clientName} ao ${APP_NAME}`;
@@ -278,6 +287,7 @@ function Consent({
   const [failure, setFailure] = useState<string | null>(null);
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
+  const fullAccess = scope === FULL_SCOPE;
   const busy = consent.isPending || deny.isPending || leavingTo !== null;
 
   useEffect(() => {
@@ -442,6 +452,7 @@ function Consent({
                   id={`${groupLabelId}-scope-${option.value}`}
                   value={option.value}
                   aria-describedby={`${groupLabelId}-scope-${option.value}-text`}
+                  aria-controls={option.value === FULL_SCOPE && fullAccess ? `${groupLabelId}-full-consent` : undefined}
                   className="mt-0.5"
                 />
                 <div className="flex min-w-0 flex-col gap-1">
@@ -457,24 +468,43 @@ function Consent({
           <div className="flex flex-col items-start gap-2 rounded-md border p-3">
             <Badge variant="outline">{offered[0]?.label ?? ASSISTANT_SCOPES[0].label}</Badge>
             <p className="text-sm">{offered[0]?.description ?? ASSISTANT_SCOPES[0].description}</p>
+            {offered.length <= 1 && !fullAccess && !asked.includes(FULL_SCOPE) ? (
+              <p className="text-sm text-muted-foreground">{READ_ONLY_REQUEST_NOTE}</p>
+            ) : null}
           </div>
         )}
       </section>
-      <section aria-labelledby={`${groupLabelId}-out`} className="flex flex-col gap-2">
-        <h2 id={`${groupLabelId}-out`} className="font-medium">
-          Fica de fora
-        </h2>
-        <ul className="list-disc pl-5 text-sm">
-          {OUT_OF_SCOPE.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-          {scope === PARTNERS_TITLES_SCOPE ? <li>{WRITE_LIMIT}</li> : null}
-        </ul>
-      </section>
-      <Alert variant="info" role="status">
-        <Info aria-hidden="true" />
-        <AlertDescription>{DATA_NOTICE}</AlertDescription>
-      </Alert>
+      {fullAccess ? (
+        <Alert variant="warning" role="group" aria-labelledby={`${groupLabelId}-full`} id={`${groupLabelId}-full-consent`}>
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle id={`${groupLabelId}-full`}>{FULL_ACCESS_TITLE}</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              {FULL_ACCESS_POINTS.map((point) => (
+                <li key={point}>{point}</li>
+              ))}
+            </ul>
+            <p className="mt-2 font-medium">{FULL_ACCESS_OUT_OF_SCOPE}</p>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <>
+          <section aria-labelledby={`${groupLabelId}-out`} className="flex flex-col gap-2">
+            <h2 id={`${groupLabelId}-out`} className="font-medium">
+              Fica de fora
+            </h2>
+            <ul className="list-disc pl-5 text-sm">
+              {[...OUT_OF_SCOPE, READ_ONLY_OUT_OF_SCOPE].map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </section>
+          <Alert variant="info" role="status">
+            <Info aria-hidden="true" />
+            <AlertDescription>{DATA_NOTICE}</AlertDescription>
+          </Alert>
+        </>
+      )}
       <div className="flex flex-col gap-1 text-sm">
         <p>
           Pedido de <span className="font-medium wrap-anywhere">{client.redirect_host}</span>
@@ -502,7 +532,7 @@ function Consent({
           className="max-sm:h-11"
           onClick={() => void handleAllow()}
         >
-          Permitir
+          {fullAccess ? ALLOW_FULL_LABEL : ALLOW_LABEL}
         </PendingButton>
       </div>
     </ConsentCard>

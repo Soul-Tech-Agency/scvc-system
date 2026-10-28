@@ -39,6 +39,7 @@ export const parseAsRoute = createParser<string>({
 
 export const changeRecordFilters = {
   quem: parseAsString,
+  assistente: parseAsString,
   entidade: parseAsString,
   acao: parseAsString,
   registro: parseAsString,
@@ -47,6 +48,7 @@ export const changeRecordFilters = {
 
 export const requestRecordFilters = {
   quem: parseAsString,
+  assistente: parseAsString,
   metodo: parseAsMethod,
   resultado: parseAsStatus,
   rota: parseAsRoute,

@@ -124,7 +124,14 @@ describe("AssistantConnectionsPage", { timeout: 20_000 }, () => {
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
-  it("names the partners and accounts scope", async () => {
+  it("names the full access scope", async () => {
+    serve({ own: [aConnection({ scope: "full" })] });
+    renderPage({ membership: restrictedTo() });
+    const table = await screen.findByRole("table", { name: "Seus assistentes conectados" });
+    expect(within(table).getByText("Acesso completo")).toBeInTheDocument();
+  });
+
+  it("still names the retired partners and accounts scope", async () => {
     serve({ own: [aConnection({ scope: "partners_titles" })] });
     renderPage({ membership: restrictedTo() });
     const table = await screen.findByRole("table", { name: "Seus assistentes conectados" });
