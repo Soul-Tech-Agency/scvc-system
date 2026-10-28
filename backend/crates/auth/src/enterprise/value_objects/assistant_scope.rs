@@ -112,12 +112,23 @@ impl AssistantScope {
     }
 
     pub fn parse_requested(value: Option<&str>) -> Result<Vec<Self>, DomainError> {
-        let mut scopes: Vec<Self> = value
+        let named: Vec<Self> = value
             .unwrap_or_default()
             .split(' ')
             .filter(|scope| !scope.is_empty())
-            .map(Self::parse_offered)
+            .map(Self::parse)
             .collect::<Result<_, _>>()?;
+        let mut scopes: Vec<Self> = named
+            .iter()
+            .copied()
+            .filter(|scope| Self::OFFERED.contains(scope))
+            .collect();
+        if scopes.is_empty() && !named.is_empty() {
+            return Err(DomainError::Invalid {
+                field: "scope",
+                message: "Escolha o que o assistente pode fazer.".to_string(),
+            });
+        }
         if scopes.is_empty() {
             scopes.push(Self::Read);
         }
@@ -182,6 +193,14 @@ mod tests {
         assert_eq!(
             AssistantScope::parse_requested(Some("full read")).unwrap(),
             [AssistantScope::Read, AssistantScope::Full]
+        );
+        assert_eq!(
+            AssistantScope::parse_requested(Some("read partners_titles")).unwrap(),
+            [AssistantScope::Read]
+        );
+        assert_eq!(
+            AssistantScope::parse_requested(Some("partners_titles full")).unwrap(),
+            [AssistantScope::Full]
         );
         assert!(AssistantScope::parse_requested(Some("partners_titles")).is_err());
         assert!(AssistantScope::parse_offered("partners_titles").is_err());

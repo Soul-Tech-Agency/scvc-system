@@ -5289,6 +5289,12 @@ mod tests {
     }
 
     async fn connect_assistant_with(pool: PgPool, scope: &str) -> Connected {
+        let stored = scope;
+        let scope = if scope == "partners_titles" {
+            "read"
+        } else {
+            scope
+        };
         let api = Running::start_with(pool, assistant_config(MCP_URL)).await;
         let session = api.sign_up_and_log_in().await;
         let company = api.company_of(&session).await;
@@ -5310,7 +5316,7 @@ mod tests {
             ("state", "xyz"),
             ("code_challenge", CHALLENGE),
             ("code_challenge_method", "S256"),
-            ("scope", "read partners_titles"),
+            ("scope", "read full"),
             ("resource", MCP_URL),
         ])
         .unwrap();
@@ -5384,6 +5390,11 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{issued}");
         let access = issued["access_token"].as_str().unwrap().to_string();
+        sqlx::query("UPDATE auth.assistant_connections SET scope = $1")
+            .bind(stored)
+            .execute(&api.pool)
+            .await
+            .unwrap();
         Connected {
             api,
             session,
