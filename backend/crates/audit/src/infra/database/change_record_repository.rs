@@ -319,6 +319,36 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_connection_filter_never_crosses_companies_on_changes(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let (mine, theirs, connection_id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        for company_id in [mine, theirs] {
+            let mut fields = change_record_fields(
+                Some(company_id),
+                CallerKind::User(Uuid::now_v7()),
+                minutes_ago(1),
+            );
+            fields.assistant_connection_id = Some(connection_id);
+            repository
+                .register(ChangeRecord::new(fields).unwrap(), Utc::now(), &inbox())
+                .await
+                .unwrap();
+        }
+        let filter = ChangeRecordFilter {
+            assistant_connection_id: Some(connection_id),
+            ..ChangeRecordFilter::default()
+        };
+
+        let found = repository
+            .list(mine, &filter, &PageRequest::new(None, None).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(found.total, 1);
+        assert_eq!(found.items[0].company_id(), Some(mine));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_change_by_the_system_without_states_is_stored_with_nulls(pool: PgPool) {
         let repository = repository(&pool).await;
         let company_id = Uuid::now_v7();

@@ -446,6 +446,61 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn stored_read_and_partners_titles_connections_keep_their_permissions_and_the_widening_is_reversible(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (read_id, read_access, _) = assistant_connection(&pool, false).await;
+        let (partners_id, partners_access, _) = assistant_connection(&pool, false).await;
+        sqlx::query(
+            "UPDATE auth.assistant_connections SET scope = 'partners_titles' WHERE id = $1",
+        )
+        .bind(partners_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let down = include_str!(
+            "../../../migrations/20261028120000_widen_assistant_scope_to_full.down.sql"
+        );
+        let up =
+            include_str!("../../../migrations/20261028120000_widen_assistant_scope_to_full.up.sql");
+
+        sqlx::raw_sql(sqlx::AssertSqlSafe(down.to_string()))
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(up.to_string()))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let read = authenticate_assistant_token(&pool, &read_access)
+            .await
+            .unwrap()
+            .unwrap();
+        let partners = authenticate_assistant_token(&pool, &partners_access)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(read.connection_id, read_id);
+        assert_eq!(read.scope, "read");
+        assert!(!read.permissions.is_empty());
+        assert!(read.permissions.iter().all(|p| p.ends_with(":read")));
+        assert_eq!(partners.scope, "partners_titles");
+        for permission in [
+            "partner:create",
+            "partner:update",
+            "title:create",
+            "title:update",
+        ] {
+            assert!(
+                partners.permissions.iter().any(|p| p == permission),
+                "{permission}"
+            );
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_last_use_is_written_at_most_once_a_minute(pool: PgPool) {
         migrate(&pool).await;
         let (connection_id, access, _) = assistant_connection(&pool, false).await;
