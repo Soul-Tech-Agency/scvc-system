@@ -7,8 +7,8 @@ use axum::routing::{get, post};
 use serde_json::{Value, json};
 
 use super::{
-    ABSENT, BOTH, BROKEN, COMPANY, COMPANY_B, DOWN, FLAKY, MULTI, NO_COMPANIES, WRITER, fake_api,
-    server_with,
+    ABSENT, BOTH, BROKEN, COMPANY, COMPANY_B, CROWD, DOWN, FLAKY, ME_404, MULTI, NO_COMPANIES,
+    WRITER, fake_api, server_with,
 };
 
 type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
@@ -23,8 +23,11 @@ fn company_of(headers: &HeaderMap) -> Option<String> {
 async fn multi() -> (super::Server, Seen) {
     let seen = Seen::default();
     let recorder = Arc::clone(&seen);
+    let registered: Arc<Mutex<Option<String>>> = Arc::default();
     let server = server_with(move |resource| {
         let tape = Arc::clone(&recorder);
+        let registering = Arc::clone(&registered);
+        let claiming = Arc::clone(&registered);
         fake_api(resource)
             .route(
                 "/accounts",
@@ -40,20 +43,36 @@ async fn multi() -> (super::Server, Seen) {
             )
             .route(
                 "/partners",
-                post(|| async {
-                    (
-                        StatusCode::CREATED,
-                        Json(json!({ "data": { "id": "0190a8a8-7b1c-7c3e-8f00-0000000000bb", "name": "Ana" } })),
-                    )
+                post(move |headers: HeaderMap| {
+                    let claiming = Arc::clone(&claiming);
+                    async move {
+                        let registered = claiming.lock().unwrap().clone();
+                        if registered.is_some() && registered != company_of(&headers) {
+                            return (
+                                StatusCode::NOT_FOUND,
+                                Json(json!({ "error": { "code": "not_found", "message": "Registro não encontrado." } })),
+                            )
+                                .into_response();
+                        }
+                        (
+                            StatusCode::CREATED,
+                            Json(json!({ "data": { "id": "0190a8a8-7b1c-7c3e-8f00-0000000000bb", "name": "Ana" } })),
+                        )
+                            .into_response()
+                    }
                 }),
             )
             .route(
                 "/assistant/confirmations",
-                post(|| async {
-                    (
-                        StatusCode::CREATED,
-                        Json(json!({ "data": { "confirmation": "scc_test", "expires_at": "2026-10-27T12:10:00Z" } })),
-                    )
+                post(move |headers: HeaderMap| {
+                    let registering = Arc::clone(&registering);
+                    async move {
+                        *registering.lock().unwrap() = company_of(&headers);
+                        (
+                            StatusCode::CREATED,
+                            Json(json!({ "data": { "confirmation": "scc_test", "expires_at": "2026-10-27T12:10:00Z" } })),
+                        )
+                    }
                 }),
             )
             .route(
@@ -292,7 +311,7 @@ async fn a_write_flow_sends_the_header_of_its_company_on_every_call() {
 }
 
 #[tokio::test]
-async fn a_confirmation_of_one_company_applied_in_another_surfaces_the_api_404() {
+async fn a_confirmation_of_one_company_applied_in_another_surfaces_the_api_404_message() {
     let (server, seen) = multi().await;
     let (_, text) = server
         .call_as(
@@ -318,6 +337,9 @@ async fn a_confirmation_of_one_company_applied_in_another_surfaces_the_api_404()
         .await;
     let applied: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(applied["company"]["id"], COMPANY_B);
+    assert_eq!(applied["items"][0]["status"], "failed");
+    assert_eq!(applied["items"][0]["code"], "not_found");
+    assert_eq!(applied["items"][0]["message"], "Registro não encontrado.");
     assert_eq!(
         headers_of(&seen, "/partners"),
         [Some(COMPANY_B.to_owned())],
@@ -485,4 +507,29 @@ async fn a_company_list_missing_id_name_or_owner_fails_closed() {
     let (error, text) = server.call_as(BROKEN, "read", read_accounts(COMPANY)).await;
     assert!(error, "{text}");
     assert!(headers_of(&seen, "/accounts").is_empty());
+}
+
+#[tokio::test]
+async fn whoami_without_a_company_moves_to_the_next_one_when_me_is_a_404() {
+    let (server, seen) = multi().await;
+    let (error, text) = server.call_as(ME_404, "whoami", json!({})).await;
+    assert!(!error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["member"]["name"], "Ana");
+    assert_eq!(
+        headers_of(&seen, "/me"),
+        [Some(COMPANY.to_owned()), Some(COMPANY_B.to_owned())]
+    );
+}
+
+#[tokio::test]
+async fn whoami_without_a_company_stops_after_three_tries_and_says_so() {
+    let (server, seen) = multi().await;
+    let (error, text) = server.call_as(CROWD, "whoami", json!({})).await;
+    assert!(!error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(headers_of(&seen, "/me").len(), 3);
+    assert!(body["member"].get("name").is_none());
+    assert_eq!(body["note"], "Não foi possível ler os dados do membro.");
+    assert!(body["companies"].is_array());
 }

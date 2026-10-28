@@ -27,6 +27,8 @@ const MULTI: &str = "sca_multi";
 const FLAKY: &str = "sca_flaky";
 const ABSENT: &str = "sca_absent";
 const DOWN: &str = "sca_down";
+const ME_404: &str = "sca_me_404";
+const CROWD: &str = "sca_crowd";
 const BROKEN: &str = "sca_broken";
 const BOTH: &str = "sca_both";
 const NO_COMPANIES: &str = "sca_no_companies";
@@ -44,7 +46,7 @@ static FLAKY_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUs
 fn authorized(headers: &HeaderMap) -> bool {
     let bearer = headers.get("authorization").and_then(|v| v.to_str().ok());
     [
-        TOKEN, WRITER, FULL, MULTI, FLAKY, ABSENT, DOWN, BOTH, BROKEN,
+        TOKEN, WRITER, FULL, MULTI, FLAKY, ABSENT, DOWN, BOTH, BROKEN, ME_404, CROWD,
     ]
     .iter()
     .any(|token| bearer == Some(&format!("Bearer {token}")))
@@ -91,7 +93,18 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                         }))
                         .into_response();
                     }
-                    if let Some(token) = token.filter(|t| [MULTI, FLAKY, ABSENT, DOWN, BOTH, BROKEN].contains(t)) {
+                    if token == Some(CROWD) {
+                        let companies: Vec<Value> = std::iter::once(COMPANY.to_owned())
+                            .chain((0..4).map(|_| uuid::Uuid::now_v7().to_string()))
+                            .map(|id| json!({ "company_id": id, "scope": "read" }))
+                            .collect();
+                        return Json(json!({
+                            "active": true, "sub": USER, "connection_id": CONNECTION,
+                            "aud": resource, "companies": companies,
+                        }))
+                        .into_response();
+                    }
+                    if let Some(token) = token.filter(|t| [MULTI, FLAKY, ABSENT, DOWN, BOTH, BROKEN, ME_404].contains(t)) {
                         let second = if token == BOTH { "full" } else { "read" };
                         return Json(json!({
                             "active": true, "sub": USER, "connection_id": CONNECTION,
@@ -119,7 +132,24 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
         )
         .route(
             "/me",
-            get(|| async { Json(json!({ "data": { "name": "Ana", "email": "ana@example.com" } })) }),
+            get(|headers: HeaderMap| async move {
+                let bearer = headers
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_owned();
+                let company = headers.get("x-company-id").and_then(|v| v.to_str().ok());
+                if bearer == format!("Bearer {CROWD}")
+                    || (bearer == format!("Bearer {ME_404}") && company == Some(COMPANY))
+                {
+                    return (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({ "error": { "code": "not_found", "message": "Registro não encontrado." } })),
+                    )
+                        .into_response();
+                }
+                Json(json!({ "data": { "name": "Ana", "email": "ana@example.com" } })).into_response()
+            }),
         )
         .route(
             "/company",

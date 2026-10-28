@@ -19,6 +19,7 @@ use crate::operations::Class;
 use crate::privacy::{self, Employees};
 use crate::writes::{self, WRITE_TOOLS};
 
+const ME_TRIES: usize = 3;
 const ASK_COMPANY: &str =
     "Pergunte ao membro em qual empresa. Use list_companies para ver as empresas desta conexão.";
 const NOT_IN_CONNECTION: &str = "Esta empresa não está nesta conexão. Use list_companies.";
@@ -235,9 +236,8 @@ impl Assistant {
         company: Option<&str>,
     ) -> Result<Value, ToolFailure> {
         let Some(name) = company else {
-            let mut failure = ToolFailure::new(NOT_IN_CONNECTION);
             let mut user = None;
-            for company in identity.companies.iter() {
+            for company in identity.companies.iter().take(ME_TRIES) {
                 let Some(scoped) = identity.in_company(company.company_id) else {
                     continue;
                 };
@@ -246,13 +246,18 @@ impl Assistant {
                         user = Some(found);
                         break;
                     }
-                    Err(error) if error.status == Some(StatusCode::NOT_FOUND) => failure = error,
+                    Err(error) if error.status == Some(StatusCode::NOT_FOUND) => {}
                     Err(error) => return Err(error),
                 }
             }
-            let user = user.ok_or(failure)?;
             let mut answer = self.list_companies(identity).await?;
-            answer["member"] = json!({ "id": identity.user_id, "name": user["data"]["name"] });
+            answer["member"] = match &user {
+                Some(user) => json!({ "id": identity.user_id, "name": user["data"]["name"] }),
+                None => json!({ "id": identity.user_id }),
+            };
+            if user.is_none() {
+                answer["note"] = json!("Não foi possível ler os dados do membro.");
+            }
             answer["connection"] = json!({ "id": identity.connection_id });
             return Ok(answer);
         };
