@@ -2,6 +2,7 @@
 # class: read, full_read, write_pt, write, write_s, purge, closed, internal.
 # delete: soft, physical or - ; filled for every DELETE and every remove, cancel, revert, reverse operation.
 # label: pt-BR text shown in previews; - for closed, purge and internal lines without one.
+# A sensitive write whose enricher does not exist yet stays closed, with its label and delete kind, until its slice makes it write_s.
 app_health_get                             closed     -        -
 app_permission_list                        full_read  -        Listar permissões
 audit_change_record_get                    full_read  -        Consultar registro de alteração
@@ -21,16 +22,16 @@ auth_assistant_revoke                      closed     -        -
 auth_assistant_token                       closed     -        -
 auth_integration_key_get                   full_read  -        Consultar chave de integração
 auth_integration_key_list                  full_read  -        Listar chaves de integração
-auth_integration_key_register              write_s    -        Criar chave de integração
-auth_integration_key_remove                write_s    soft     Revogar chave de integração
-auth_integration_key_update                write_s    -        Atualizar chave de integração
+auth_integration_key_register              closed     -        Criar chave de integração
+auth_integration_key_remove                closed     soft     Revogar chave de integração
+auth_integration_key_update                closed     -        Atualizar chave de integração
 auth_login_code_confirm_company_purge      purge      physical -
 auth_login_code_confirm_contact_change     closed     -        -
 auth_login_code_register                   closed     -        -
 auth_session_list                          full_read  -        Listar sessões
 auth_session_register                      closed     -        -
-auth_session_remove                        write_s    soft     Encerrar sessão
-auth_session_remove_all                    write_s    soft     Encerrar todas as sessões
+auth_session_remove                        closed     soft     Encerrar sessão
+auth_session_remove_all                    closed     soft     Encerrar todas as sessões
 auth_session_remove_current                closed     soft     -
 data_export_company_export_download        closed     -        -
 data_export_company_export_list            full_read  -        Listar exportações da empresa
@@ -120,10 +121,10 @@ finance_contract_next_number               read       -        Consultar próxim
 finance_contract_register                  write      -        Cadastrar contrato
 finance_contract_remove                    write      soft     Remover contrato
 finance_contract_update                    write      -        Atualizar contrato
-finance_employee_payment_cancel            write_s    soft     Cancelar pagamento de funcionário
+finance_employee_payment_cancel            closed     soft     Cancelar pagamento de funcionário
 finance_employee_payment_get               full_read  -        Consultar pagamento de funcionário
 finance_employee_payment_list              full_read  -        Listar pagamentos de funcionários
-finance_employee_payment_register          write_s    -        Cadastrar pagamento de funcionário
+finance_employee_payment_register          closed     -        Cadastrar pagamento de funcionário
 finance_employee_payment_summary           full_read  -        Resumo dos pagamentos de funcionários
 finance_fixation_get                       read       -        Consultar fixação
 finance_fixation_list                      read       -        Listar fixações
@@ -184,15 +185,15 @@ finance_withholding_tax_register           write      -        Cadastrar imposto
 finance_withholding_tax_remove             write      soft     Remover imposto retido
 finance_withholding_tax_update             write      -        Atualizar imposto retido
 fiscal_invoice_attach                      closed     -        -
-fiscal_invoice_cancel                      write_s    soft     Cancelar nota fiscal
+fiscal_invoice_cancel                      closed     soft     Cancelar nota fiscal
 fiscal_invoice_download                    closed     -        -
 fiscal_invoice_download_pdf                closed     -        -
 fiscal_invoice_get                         read       -        Consultar nota fiscal
-fiscal_invoice_issue                       write_s    -        Emitir nota fiscal
+fiscal_invoice_issue                       closed     -        Emitir nota fiscal
 fiscal_invoice_list                        read       -        Listar notas fiscais
 fiscal_invoice_purge                       purge      physical Excluir nota fiscal de vez
 fiscal_invoice_remove                      write      soft     Remover nota fiscal
-fiscal_invoice_retry                       write_s    -        Reenviar nota fiscal rejeitada
+fiscal_invoice_retry                       closed     -        Reenviar nota fiscal rejeitada
 fiscal_invoice_update                      write      -        Atualizar nota fiscal
 fiscal_partner_tax_profile_get             read       -        Consultar perfil fiscal do parceiro
 fiscal_partner_tax_profile_list            read       -        Listar perfis fiscais dos parceiros
@@ -248,16 +249,16 @@ party_company_update_assistant             write_s    -        Ligar ou desligar
 party_member_get                           full_read  -        Consultar membro
 party_member_list                          full_read  -        Listar membros
 party_member_purge                         purge      physical Excluir membro de vez
-party_member_register                      write_s    -        Cadastrar membro
-party_member_remove                        write_s    soft     Remover membro
-party_member_update                        write_s    -        Atualizar membro
+party_member_register                      closed     -        Cadastrar membro
+party_member_remove                        closed     soft     Remover membro
+party_member_update                        closed     -        Atualizar membro
 party_partner_get                          read       -        Consultar parceiro
 party_partner_list                         read       -        Listar parceiros
 party_partner_payment_account_get          full_read  -        Consultar conta de pagamento do parceiro
 party_partner_payment_account_list         full_read  -        Listar contas de pagamento do parceiro
-party_partner_payment_account_register     write_s    -        Cadastrar conta de pagamento do parceiro
-party_partner_payment_account_remove       write_s    soft     Remover conta de pagamento do parceiro
-party_partner_payment_account_update       write_s    -        Atualizar conta de pagamento do parceiro
+party_partner_payment_account_register     closed     -        Cadastrar conta de pagamento do parceiro
+party_partner_payment_account_remove       closed     soft     Remover conta de pagamento do parceiro
+party_partner_payment_account_update       closed     -        Atualizar conta de pagamento do parceiro
 party_partner_purge                        purge      physical Excluir parceiro de vez
 party_partner_register                     write_pt   -        Cadastrar parceiro
 party_partner_remove                       write      soft     Remover parceiro
