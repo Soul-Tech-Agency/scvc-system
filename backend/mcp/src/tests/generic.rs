@@ -810,3 +810,63 @@ async fn the_preview_takes_exactly_one_hundred_billion_reais_and_refuses_one_cen
     }
     assert_eq!(ledger.lock().unwrap().previews.len(), 2);
 }
+
+#[tokio::test]
+async fn a_preview_names_the_company_on_line_one_and_in_every_item_and_binds_apply_to_it() {
+    let (server, _) = full().await;
+    let (error, answer) = preview(&server, FULL, json!([settlement(100)])).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["summary"][0], "Empresa: Fazenda Boa");
+    assert_eq!(answer["items"][0]["lines"][0], "Empresa: Fazenda Boa");
+    assert_eq!(answer["company"]["name"], "Fazenda Boa");
+    assert_eq!(answer["apply"]["company_id"], super::COMPANY);
+}
+
+#[tokio::test]
+async fn every_write_tool_needs_company_id_even_with_one_company() {
+    let (server, ledger) = full().await;
+    for (tool, arguments) in [
+        ("preview_write", json!({ "items": [settlement(100)] })),
+        ("party_preview_partners", json!({ "items": [] })),
+        ("finance_preview_titles", json!({ "items": [] })),
+        (
+            "apply_confirmed",
+            json!({ "confirmation": "scc_test", "items": [] }),
+        ),
+    ] {
+        let (error, text) = server.call_raw_as(FULL, tool, arguments).await;
+        assert!(error, "{tool}");
+        assert!(
+            text.starts_with("Pergunte ao membro em qual empresa"),
+            "{tool}: {text}"
+        );
+    }
+    let ledger = ledger.lock().unwrap();
+    assert!(ledger.previews.is_empty() && ledger.runs == 0);
+}
+
+#[tokio::test]
+async fn an_apply_of_another_company_is_refused_before_sending() {
+    let (server, ledger) = full().await;
+    let (_, answer) = preview(&server, FULL, json!([settlement(100)])).await;
+    let mut apply = answer["apply"].clone();
+    apply["company_id"] = json!(super::COMPANY_B);
+    let (error, text) = server
+        .call_raw_as(
+            FULL,
+            "apply_confirmed",
+            json!({
+                "company_id": super::COMPANY,
+                "confirmation": apply["confirmation"],
+                "items": apply["items"],
+                "apply": apply,
+            }),
+        )
+        .await;
+    assert!(error);
+    assert_eq!(
+        text,
+        "A confirmação é de outra empresa. Gere uma nova prévia."
+    );
+    assert_eq!(ledger.lock().unwrap().runs, 0);
+}

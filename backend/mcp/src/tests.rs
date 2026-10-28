@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
 
+mod companies;
 mod generic;
 mod writes;
 
@@ -21,6 +22,9 @@ const FULL: &str = "sca_full";
 const USER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000001";
 const COMPANY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000002";
 const CONNECTION: &str = "0190a8a8-7b1c-7c3e-8f00-000000000003";
+const COMPANY_B: &str = "0190a8a8-7b1c-7c3e-8f00-000000000005";
+const MULTI: &str = "sca_multi";
+const NO_COMPANIES: &str = "sca_no_companies";
 const EMPLOYEE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000004";
 
 async fn listen(router: Router) -> SocketAddr {
@@ -32,7 +36,7 @@ async fn listen(router: Router) -> SocketAddr {
 
 fn authorized(headers: &HeaderMap) -> bool {
     let bearer = headers.get("authorization").and_then(|v| v.to_str().ok());
-    [TOKEN, WRITER, FULL]
+    [TOKEN, WRITER, FULL, MULTI]
         .iter()
         .any(|token| bearer == Some(&format!("Bearer {token}")))
         && headers.get("x-mcp-secret").and_then(|v| v.to_str().ok()) == Some(SECRET)
@@ -71,6 +75,24 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                         Some(FULL) => "full",
                         _ => "read",
                     };
+                    if token == Some(NO_COMPANIES) {
+                        return Json(json!({
+                            "active": true, "sub": USER, "connection_id": CONNECTION,
+                            "company_id": COMPANY, "scope": "read", "aud": resource,
+                        }))
+                        .into_response();
+                    }
+                    if token == Some(MULTI) {
+                        return Json(json!({
+                            "active": true, "sub": USER, "connection_id": CONNECTION,
+                            "aud": resource,
+                            "companies": [
+                                { "company_id": COMPANY, "scope": "full" },
+                                { "company_id": COMPANY_B, "scope": "read" },
+                            ],
+                        }))
+                        .into_response();
+                    }
                     let aud = match token {
                         Some(TOKEN) | Some(WRITER) | Some(FULL) => resource,
                         Some("sca_other") => "https://other.example.com/mcp".to_owned(),
@@ -79,6 +101,7 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                     Json(json!({
                         "active": true, "sub": USER, "company_id": COMPANY,
                         "connection_id": CONNECTION, "scope": scope, "aud": aud,
+                        "companies": [{ "company_id": COMPANY, "scope": scope }],
                     }))
                     .into_response()
                 }
@@ -108,6 +131,19 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                     "membership": { "role": role, "permissions": ["partner:read"] },
                     "purge": { "status": "scheduled", "purge_at": "2026-10-29T12:00:00Z", "requested_by_name": "Ana Souza" },
                 }}))
+                .into_response()
+            }),
+        )
+        .route(
+            "/assistant/companies",
+            get(|headers: HeaderMap| async move {
+                if !authorized(&headers) {
+                    return StatusCode::UNAUTHORIZED.into_response();
+                }
+                Json(json!({ "data": [
+                    { "id": COMPANY, "name": "Fazenda Boa", "kind": "farm", "owner": true },
+                    { "id": COMPANY_B, "name": "Armazém Norte", "kind": "grain_merchant", "owner": false },
+                ] }))
                 .into_response()
             }),
         )
@@ -218,7 +254,16 @@ impl Server {
         self.call_as(TOKEN, tool, arguments).await
     }
 
-    async fn call_as(&self, token: &str, tool: &str, arguments: Value) -> (bool, String) {
+    async fn call_as(&self, token: &str, tool: &str, mut arguments: Value) -> (bool, String) {
+        let writing = matches!(tool, "preview_write" | "apply_confirmed")
+            || crate::writes::WRITE_TOOLS.iter().any(|t| t.name == tool);
+        if writing && arguments.get("company_id").is_none() {
+            arguments["company_id"] = json!(COMPANY);
+        }
+        self.call_raw_as(token, tool, arguments).await
+    }
+
+    async fn call_raw_as(&self, token: &str, tool: &str, arguments: Value) -> (bool, String) {
         let response = self
             .rpc(
                 Some(token),
@@ -231,8 +276,10 @@ impl Server {
         let result = &body["result"];
         (
             result["isError"].as_bool().unwrap_or(false),
-            result["content"][0]["text"]
-                .as_str()
+            result["content"]
+                .as_array()
+                .and_then(|blocks| blocks.last())
+                .and_then(|block| block["text"].as_str())
                 .unwrap_or_default()
                 .to_owned(),
         )
@@ -306,6 +353,7 @@ async fn lists_the_read_only_tools() {
         names,
         [
             "whoami",
+            "list_companies",
             "list_read_operations",
             "read",
             "list_operations",
@@ -322,7 +370,9 @@ async fn lists_the_read_only_tools() {
 #[tokio::test]
 async fn whoami_names_the_member_company_and_connection_without_personal_data() {
     let server = server().await;
-    let (is_error, text) = server.call("whoami", json!({})).await;
+    let (is_error, text) = server
+        .call("whoami", json!({ "company_id": COMPANY }))
+        .await;
     assert!(!is_error, "{text}");
     let body: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(body["member"], json!({ "id": USER, "name": "Ana" }));
@@ -857,6 +907,7 @@ fn an_identity_debug_hides_the_token() {
         company_id: uuid::Uuid::nil(),
         connection_id: uuid::Uuid::nil(),
         scope: "read".to_owned(),
+        companies: Default::default(),
     };
     assert!(!format!("{identity:?}").contains(TOKEN));
 }

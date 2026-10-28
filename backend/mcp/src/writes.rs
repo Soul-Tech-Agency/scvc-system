@@ -59,7 +59,17 @@ pub const WRITE_TOOLS: [&WriteTool; 2] = [&PARTNERS, &TITLES];
 
 pub fn can_write(identity: &Identity) -> bool {
     identity
-        .scope
+        .companies
+        .iter()
+        .any(|company| allows_writes(&company.scope))
+}
+
+pub fn can_write_here(identity: &Identity) -> bool {
+    allows_writes(&identity.scope)
+}
+
+fn allows_writes(scope: &str) -> bool {
+    scope
         .split(' ')
         .any(|scope| scope == WRITE_SCOPE || scope == "full")
 }

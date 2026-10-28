@@ -568,6 +568,7 @@ mod tests {
             company_id: uuid::Uuid::now_v7(),
             connection_id: uuid::Uuid::now_v7(),
             scope: "full".to_owned(),
+            companies: Default::default(),
         }
     }
 
