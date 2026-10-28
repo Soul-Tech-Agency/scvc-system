@@ -2,7 +2,7 @@
 
 **Route:** `/assistentes` · **Layout:** App · **Users:** every member (own connections); the owner also sees the company's · **Permission to open:** any member of the company; no permission in the matrix (a member always manages his own connections; the owner manages all)
 
-Rules: `docs/adr/0001-mcp-server.md` (Decision 2: revocation; storage `auth.assistant_connections`), `backend/docs/authorization.md`. Feature: `docs/product/features/mcp-assistant.md` (AC-1, AC-6, AC-7, US-6). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.8, 8, 9; `patterns-phone-first.md`.
+Rules: `docs/adr/0001-mcp-server.md` (Decision 2: revocation; storage `auth.assistant_connections`), `docs/adr/0004-mcp-full-access.md` (Decision 2: scopes), `backend/docs/authorization.md`. Feature: `docs/product/features/mcp-assistant.md` (AC-1, AC-6, AC-7, US-6). Patterns: `design-system.md` 6.1, 6.5, 6.6, 6.8, 8, 9; `patterns-phone-first.md`.
 
 ## Purpose
 
@@ -29,7 +29,7 @@ Owner, desktop:
 +------------------------------------------------------------------------------+
 ```
 
-A member without the owner role has no tabs and no "Membro" column: the list is his own. Phone (360 px): each connection is a list item: "Claude" and the scope badge ("Somente consultar" or "Consultar e cadastrar parceiros e contas") on the first line, "Ana Souza" (owner view), "Conectado em 10/10/2026" and "Último uso: hoje, 08:12" below in `text-muted-foreground`, and `Revogar` (`outline`, `sm`, 44 px) at the end of the item.
+A member without the owner role has no tabs and no "Membro" column: the list is his own. Phone (360 px): each connection is a list item: "Claude" and the scope badge ("Somente consultar", "Consultar e cadastrar parceiros e contas" or "Acesso completo") on the first line, "Ana Souza" (owner view), "Conectado em 10/10/2026" and "Último uso: hoje, 08:12" below in `text-muted-foreground`, and `Revogar` (`outline`, `sm`, 44 px) at the end of the item.
 
 When the assistant is off for the company, the page shows an `Alert` `info` above the list: "O assistente está desativado nesta companhia. Nenhuma conexão funciona." with, for the owner, a link "Ativar em Dados da companhia".
 
@@ -43,7 +43,7 @@ When the assistant is off for the company, the page shows an `Alert` `info` abov
 |---|---|---|---|
 | Assistente | the client's name ("Claude") | left | `client_name` |
 | Membro | the member's name; owner's "Da companhia" view only; the member's own row says "Você" | left | `user_name` (or the name from `GET /members`; see Open points) |
-| Pode | `Badge` `outline` with the scope's label, the same as on the consent: `read` → "Somente consultar", `partners_titles` → "Consultar e cadastrar parceiros e contas" (PROVISÓRIA, decisions 2026-10-27); an unknown value shows as it comes | left | `scope` |
+| Pode | `Badge` `outline` with the scope's label, the same as on the consent: `read` → "Somente consultar"; `partners_titles` → "Consultar e cadastrar parceiros e contas" (**retired**: no new connection gets it, but the existing ones keep it and are shown with this label, PROVISÓRIA, decisions 2026-10-27); `full` → "Acesso completo"; an unknown value shows as it comes. The badge of "Acesso completo" is `Badge` `outline` like the others, with no warning color: the word is the information | left | `scope` |
 | Conectado em | `DateTime` (date) | right | `created_at` |
 | Último uso | "Hoje, 08:12", "Ontem, 17:40", or the date and time; "Nunca usado" in `text-muted-foreground` when there is none | right | `last_used_at` |
 | (Ações) | `Revogar` | right | — |
@@ -54,8 +54,8 @@ Order: last used first, never-used last. Revoked connections are not listed (lik
 
 | Action | What it does | Call |
 |---|---|---|
-| Open | loads the connections of the active company; the owner's "Da companhia" tab asks for all, the other view for his own | assumed, to be fixed by S2: `GET /auth/assistant/connections?scope=own\|company&per_page=100` → `{ data: [{ id, client_name, user_id, user_name, scope, created_at, last_used_at }], meta }` |
-| Revogar | `ConfirmDialog` `simple`, then the revocation; the row leaves the list; toast "Assistente revogado." | assumed: `DELETE /auth/assistant/connections/{id}` → 200 |
+| Open | loads the connections of the active company; the owner's "Da companhia" tab asks for all, the other view for his own | `GET /assistant-connections?view=own\|company&per_page=100` (`auth_assistant_connection_list`) → `{ data: [{ id, client_name, user_id, scope, created_at, last_used_at, revoked_at }], meta }` (no `user_name` in `openapi.json`: the owner's list matches `user_id` with `GET /members`) |
+| Revogar | `ConfirmDialog` `simple`, then the revocation; the row leaves the list; toast "Assistente revogado." | `DELETE /assistant-connections/{id}` |
 
 **Revogar confirmation (`simple`):** title "Revogar o assistente de {nome}?" (own connection: "Revogar o assistente?"); text "O {assistente} perde o acesso à {companhia} na hora. Para voltar, é preciso conectar de novo no Claude." Buttons "Cancelar" and "Revogar" (`destructive`). Focus starts on `Cancelar`. On the owner's view of another member's connection the text adds "O assistente de {nome} para de funcionar."
 
@@ -97,3 +97,5 @@ AC-1 (the connection shows the member, the date, the company, and what it may do
 - **Member's name.** `user_name` on the connection avoids another call to `party`; if the API will not embed it, the owner's list reads `GET /members` and matches `user_id` (members the owner can read).
 - **Other companies.** The page lists only the active company's connections; a member connected in two companies switches the company to see the other. Recommendation: keep it (a connection is per company); add a row to the company switcher later if it hurts.
 - **Connecting from the app.** Connecting starts in Claude, so there is no "Conectar" button. Recommendation: the empty state tells the steps in one sentence; the address of the MCP server (`MCP_PUBLIC_URL`) shows in a `font-mono` line with a copy button once S10 gives it; until then the line is omitted.
+- **Widening a connection.** A connection never changes its scope (AC-32): to go from "Somente consultar" or "Consultar e cadastrar parceiros e contas" to "Acesso completo", the member connects again in Claude and consents again. The page has no "Ampliar" button; the `Revogar` dialog does not mention it. For `partners_titles` connections, a `text-muted-foreground` line under the badge is **not** added (no new element); say if the PO wants a hint "Para dar acesso completo, conecte de novo no Claude."
+- **Audit link.** Each connection could link to the audit lists filtered by it (`assistant_connection_id`, see `audit/change-records.md`). It is not specified here: the owner reaches it through the filter "Assistente" on the audit screens (AC-40: "o dono encontra, por conexão, o que o assistente fez"). Say if a row action "Ver o que fez" is wanted.

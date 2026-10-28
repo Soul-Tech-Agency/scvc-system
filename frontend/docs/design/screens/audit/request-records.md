@@ -22,7 +22,7 @@ Not here: requests with no active company (sign-up, login, a person's own profil
 | Consultar esta página também fica registrado.                                |
 |                                                                              |
 | [ Período: Hoje v ] [ Quem fez: Todos v ] [ Tipo: Todos v ]                  |
-| [ Resultado: Todos v ] [ Rota: ______________ ]  Limpar filtros              |
+| [ Resultado: Todos v ] [ Assistente: Todos v ]  [ Rota: ______ ]  Limpar filtros             |
 | +--------------------------------------------------------------------------+ |
 | | O que foi pedido      Quem fez         Resultado        Duração   Quando | |
 | |--------------------------------------------------------------------------| |
@@ -35,7 +35,7 @@ Not here: requests with no active company (sign-up, login, a person's own profil
 +------------------------------------------------------------------------------+
 ```
 
-Phone (360 px): the period and "Quem fez" inline, the other three in the "Filtros" sheet; each row is a list item: the method in words as a link, the route below it, "Quem fez" and the date in `text-muted-foreground`, the result badge at the end.
+Phone (360 px): the period and "Quem fez" inline, the other four in the "Filtros" sheet; each row is a list item: the method in words as a link, the route below it, "Quem fez" and the date in `text-muted-foreground`, the result badge at the end.
 
 ## Components
 
@@ -51,6 +51,7 @@ The default view is today, newest first (`occurred_at DESC, id DESC`), 20 per pa
 | Quem fez | "Quem fez: Todos" | as in `change-records.md` | `quem` | `actor_id` |
 | Tipo | "Tipo: Todos" | Todos; Consulta (`GET`); Envio (`POST`); Alteração (`PATCH`); Remoção (`DELETE`) | `metodo` (the HTTP verb) | `method` |
 | Resultado | "Resultado: Todos" | Todos; the common results, each as "{palavra} ({código})": Concluída (200), Criada (201), Aceita (202), Pedido inválido (400), Sem login (401), Sem permissão (403), Não encontrada (404), Conflito (409), Dados recusados (422), Muitas tentativas (429), Erro interno (500), Serviço externo (502). Searchable ("Buscar resultado"; its small texts, "Nada encontrado." and "12 opções", are the ones of `change-records.md`) | `resultado` (the code) | `status` |
+| Assistente | "Assistente: Todos" | Todos; the assistant connections the viewer can see, each as "{membro} · {assistente}" with the hint "conectado em {data}" and, when `revoked_at` is set, "revogada em {data}" (a revoked connection stays filterable: its records remain). Searchable ("Buscar assistente"; small texts as in `change-records.md`). Source: `GET /assistant-connections?view=company` for the owner, `view=own` for anyone else, `per_page=100` (`auth_assistant_connection_list`); the member's name comes from `GET /members` matched by `user_id`, as in `assistant-connections.md`. A viewer who is not the owner sees only his own connections | `assistente` (the connection's id) | `assistant_connection_id` (uuid, optional; `openapi.json`) |
 | Rota | label "Rota"; placeholder "Ex.: /partners/{id}" | free text, 300 ms debounce | `rota` | `route` |
 
 A change in a filter goes back to page 1. The route is compared as the API stores it, the whole template (`/partners/{id}`), trimmed, up to 200 characters, with no partial match (`openapi.json`), so the helper under the field says: "Use o caminho como aparece na lista." `metodo` is the verb in any case. Only one result code can be chosen at a time (the API takes one `status`, an integer from 100 to 599; a range such as "todos os erros" is not offered, see the open points).
@@ -74,7 +75,7 @@ None in a menu: the first column is the link.
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; change filters or page | changes the URL, then the query | `GET /request-records?page=&per_page=&from=&to=&actor_id=&route=&method=&status=` (`audit_request_record_list`) → `{ data, meta }`, newest first, each item without the IP, the user agent, and the parameters. Errors: 422 `invalid` on `to` before `from`, or on a filter; 400 `bad_request` for a time without its offset; 403 without `request_record:read` |
+| Open the list; change filters or page | changes the URL, then the query | `GET /request-records?page=&per_page=&from=&to=&actor_id=&route=&method=&status=&assistant_connection_id=` (`audit_request_record_list`) → `{ data, meta }`, newest first, each item without the IP, the user agent, and the parameters. Errors: 422 `invalid` on `to` before `from`, or on a filter; 400 `bad_request` for a time without its offset; 403 without `request_record:read` |
 | Limpar filtros | clears every filter but the period, which goes back to Hoje; page 1 | same list call |
 | Open a record | goes to its detail | none |
 
