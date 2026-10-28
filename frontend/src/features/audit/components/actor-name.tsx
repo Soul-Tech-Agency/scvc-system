@@ -32,21 +32,30 @@ export function actorText(actor: ActorFields): string {
   }
 }
 
+function ViaAssistantBadge() {
+  return (
+    <Badge variant="outline">
+      <Bot aria-hidden="true" />
+      {VIA_ASSISTANT_TEXT}
+    </Badge>
+  );
+}
+
 export function ActorName({ actor, meId }: { actor: ActorFields; meId: string | null }) {
   if (actor.actor_kind === "user" && actor.actor_name === null) {
-    return <span title={REMOVED_ACCOUNT_TITLE}>{REMOVED_ACCOUNT_TEXT}</span>;
+    return (
+      <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+        <span title={REMOVED_ACCOUNT_TITLE}>{REMOVED_ACCOUNT_TEXT}</span>
+        {actor.assistant_connection_id ? <ViaAssistantBadge /> : null}
+      </span>
+    );
   }
   const isMe = actor.actor_kind === "user" && meId !== null && actor.actor_id === meId;
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
       <span className="min-w-0 wrap-anywhere">{actorText(actor)}</span>
       {isMe ? <Badge variant="outline">{YOU_TEXT}</Badge> : null}
-      {actor.assistant_connection_id ? (
-        <Badge variant="outline">
-          <Bot aria-hidden="true" />
-          {VIA_ASSISTANT_TEXT}
-        </Badge>
-      ) : null}
+      {actor.assistant_connection_id ? <ViaAssistantBadge /> : null}
     </span>
   );
 }

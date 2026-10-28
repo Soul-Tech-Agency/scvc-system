@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AssistantConnection } from "@/lib/assistant-connections";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
@@ -140,5 +142,71 @@ describe("audit and the assistant", () => {
 
     await screen.findByRole("region", { name: "Quem e quando" });
     expect(screen.queryByText("Assistente")).not.toBeInTheDocument();
+  });
+
+  it("keeps the via assistente mark on a removed account", async () => {
+    serveChangeRecords(() => [
+      aChangeRecord({ actor_id: null, actor_name: null, assistant_connection_id: CONNECTION_ID }),
+    ]);
+    renderPage(<ChangeRecordsPage />);
+
+    const table = await screen.findByRole("table", { name: "Registros de alterações" });
+    expect(within(table).getByText("Conta removida")).toBeInTheDocument();
+    expect(within(table).getByText("via assistente")).toBeInTheDocument();
+  });
+
+  it("names only the assistant when the viewer cannot read members", async () => {
+    const members = vi.fn();
+    server.use(
+      http.get("/members", ({ response }) => {
+        members();
+        return response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } });
+      }),
+    );
+    serveChangeRecord(aChangeRecord({ assistant_connection_id: CONNECTION_ID }));
+    serveAssistantConnections([connection]);
+    renderPage(<ChangeRecordPage id="cr1" />, { membership: restrictedTo("change_record:read") });
+
+    expect(await screen.findByText("via assistente · Claude")).toBeInTheDocument();
+    expect(members).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the plain mark when the connections fail to load", async () => {
+    serveRequestRecord(aRequestRecord({ assistant_connection_id: CONNECTION_ID }));
+    server.use(http.get("/assistant-connections", ({ response }) => response(500).json({ error: { code: "internal", message: "Erro." } })));
+    renderPage(<RequestRecordPage id="rr1" />);
+
+    expect(await screen.findByRole("link", { name: "Ver tudo desta conexão" })).toBeInTheDocument();
+    expect(screen.getAllByText("via assistente").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/conexão encerrada/)).not.toBeInTheDocument();
+  });
+
+  it("shows the assistant on the request detail", async () => {
+    serveRequestRecord(aRequestRecord({ assistant_connection_id: CONNECTION_ID }));
+    serveAssistantConnections([connection]);
+    renderPage(<RequestRecordPage id="rr1" />);
+
+    expect(await screen.findByText("via assistente · Claude de Ana Souza")).toBeInTheDocument();
+  });
+
+  it("clears the assistant filter with Limpar filtros", async () => {
+    const served = serveChangeRecords(() => [aChangeRecord()]);
+    serveAssistantConnections([connection]);
+    renderPage(<ChangeRecordsPage />, { searchParams: `?assistente=${CONNECTION_ID}` });
+
+    await screen.findByRole("combobox", { name: "Assistente: Ana Souza · Claude" });
+    expect(lastQuery(served).get("assistant_connection_id")).toBe(CONNECTION_ID);
+    await userEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
+    await waitFor(() => expect(lastQuery(served).has("assistant_connection_id")).toBe(false));
+    expect(await screen.findByRole("combobox", { name: "Assistente: Todos" })).toBeInTheDocument();
+  });
+
+  it("never says Conexão encerrada while the connections load", async () => {
+    serveChangeRecords(() => [aChangeRecord()]);
+    server.use(http.get("/assistant-connections", () => new Promise(() => {})));
+    renderPage(<ChangeRecordsPage />, { searchParams: `?assistente=${CONNECTION_ID}` });
+
+    await screen.findByRole("table", { name: "Registros de alterações" });
+    expect(screen.queryByText(/Conexão encerrada/)).not.toBeInTheDocument();
   });
 });

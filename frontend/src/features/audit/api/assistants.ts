@@ -1,19 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { useActiveCompany } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { assistantConnectionsQueryOptions, type AssistantConnectionView } from "@/lib/assistant-connections";
 
-import { useActorLists } from "./actors";
+import { fetchMembers } from "./actors";
+import { auditActorKeys } from "./keys";
 
 export function useAssistantConnections({ enabled }: { enabled: boolean }) {
   const view: AssistantConnectionView = useActiveCompany()?.membership.role === "owner" ? "company" : "own";
+  const canReadMembers = useCan("member:read");
   const connections = useQuery({ ...assistantConnectionsQueryOptions(view), enabled });
-  const lists = useActorLists({ enabled });
-  const memberNames = new Map(lists.members.map((member) => [member.user_id, member.name]));
+  const members = useQuery({
+    queryKey: auditActorKeys.members(),
+    queryFn: ({ signal }) => fetchMembers(signal),
+    enabled: enabled && canReadMembers,
+  });
+  const memberNames = new Map((members.data ?? []).map((member) => [member.user_id, member.name]));
   return {
     connections: connections.data?.data ?? [],
     memberNames,
-    isLoading: enabled && (connections.isPending || lists.isLoading),
+    isLoading: enabled && (connections.isPending || (canReadMembers && members.isPending)),
     isError: connections.isError,
     refetch: () => void connections.refetch(),
   };

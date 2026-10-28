@@ -16,11 +16,11 @@ export function AssistantDetail({
   connectionId: string | null;
   listPath: typeof CHANGE_RECORDS_PATH | typeof REQUEST_RECORDS_PATH;
 }) {
-  const { connections, memberNames, isLoading } = useAssistantConnections({ enabled: connectionId !== null });
+  const { connections, memberNames, isLoading, isError } = useAssistantConnections({ enabled: connectionId !== null });
   if (connectionId === null) return null;
   const connection = connections.find((item) => item.id === connectionId);
   const member = connection ? memberNames.get(connection.user_id) : undefined;
-  const text = isLoading
+  const text = isLoading || isError
     ? "via assistente"
     : connection
       ? `via assistente · ${connection.client_name}${member ? ` de ${member}` : ""}`

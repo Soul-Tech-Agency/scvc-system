@@ -176,6 +176,11 @@ describe("AssistantConsentPage", { timeout: 20_000 }, () => {
     renderPage();
     await userEvent.click(await screen.findByRole("radio", { name: "Acesso completo" }));
     expect(screen.getByText(FULL_ACCESS_TITLE)).toBeInTheDocument();
+    expect(screen.getByText("Dar acesso completo ao assistente")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dar acesso completo" })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Fica de fora: apagar de forma definitiva, criar companhia, mudar seu contato de login/),
+    ).toBeInTheDocument();
     for (const point of FULL_ACCESS_POINTS) expect(screen.getByText(point)).toBeInTheDocument();
     expect(screen.getByText(FULL_ACCESS_OUT_OF_SCOPE)).toBeInTheDocument();
     expect(screen.getByRole("group", { name: FULL_ACCESS_TITLE })).toBeInTheDocument();
