@@ -1,0 +1,16 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Fixture#Pass123"
+    ports:
+      - "127.0.0.1:14333:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'Fixture#Pass123' -Q 'SELECT 1' || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P 'Fixture#Pass123' -Q 'SELECT 1'"]
+      interval: 5s
+      retries: 30
+    volumes:
+      - ./schema.sql:/fixtures/schema.sql:ro
+      - ./seed.sql:/fixtures/seed.sql:ro
+      - ../../crates/source-bj/sql/create-readonly-login.sql:/fixtures/create-readonly-login.sql:ro
