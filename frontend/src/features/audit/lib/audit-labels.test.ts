@@ -90,3 +90,10 @@ describe("audit labels", () => {
     expect(foundCountText(21)).toBe("21 registros encontrados");
   });
 });
+
+describe("assistant connection actions", () => {
+  it("labels the removal of a company and the revocation of an assistant", () => {
+    expect(actionLabel("auth.assistant_connection.remove_company")).toBe("Remoção de empresa do assistente");
+    expect(actionLabel("auth.assistant_connection.revoke")).toBe("Revogação do assistente");
+  });
+});

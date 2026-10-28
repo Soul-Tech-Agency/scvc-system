@@ -27,6 +27,8 @@ function serveAuthorization() {
           client: { id: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude", redirect_host: "claude.ai" },
           companies: [{ id: MERCHANT, name: "Cerealista Boa Safra", owner: true, assistant_enabled: true }],
           scopes: ["read"],
+          multi_company: true,
+          replaces_connection: null,
           expires_at: "2026-10-26T12:10:00Z",
         },
       }),
@@ -50,17 +52,18 @@ describe("AssistantConsentPage (QA)", { timeout: 20_000 }, () => {
 
   afterEach(() => leaveTo.mockRestore());
 
-  it("preselects the only enabled company", async () => {
+  it("treats the only enabled company as already chosen", async () => {
     serveAuthorization();
     renderPage();
-    expect(await screen.findByRole("radio", { name: "Cerealista Boa Safra" })).toBeChecked();
+    expect(await screen.findByText("O que o assistente pode fazer em Cerealista Boa Safra")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("shows Permitindo… and disables the choices while the consent is sent", async () => {
     serveAuthorization();
     server.use(
       http.post("/auth/assistant/authorizations/{id}/consent", async ({ response }) => {
-        await delay(300);
+        await delay(1_000);
         return response(200).json({ data: { redirect_to: REDIRECT } });
       }),
     );
@@ -68,7 +71,6 @@ describe("AssistantConsentPage (QA)", { timeout: 20_000 }, () => {
     await userEvent.click(await screen.findByRole("button", { name: "Permitir" }));
     expect(await screen.findByRole("button", { name: /Permitindo…/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
-    expect(screen.getByRole("radio", { name: "Cerealista Boa Safra" })).toBeDisabled();
     await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
   });
 

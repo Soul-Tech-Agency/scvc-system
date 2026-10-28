@@ -31,7 +31,7 @@ import { notify } from "@/lib/notify";
 import { useUpdateCompanyAssistant } from "../api/companies";
 
 export const ASSISTANT_SECTION_TITLE = "Assistente de IA";
-export const ACKNOWLEDGE_LABEL = "Entendi que os dados vão para o provedor de IA de cada membro que conectar.";
+export const ACKNOWLEDGE_LABEL = "Entendi que os dados vão para o provedor de IA de cada membro que conectar, inclusive junto com os de outras companhias dele.";
 export const ACKNOWLEDGE_ERROR = "Marque para ativar.";
 
 export function connectedCountText(count: number): string {
@@ -39,10 +39,10 @@ export function connectedCountText(count: number): string {
   return count === 1 ? "1 assistente conectado." : `${count} assistentes conectados.`;
 }
 
-export function disableDescription(count: number): string {
+export function disableDescription(count: number, companyName: string): string {
   if (count === 0) return "Ninguém poderá conectar o assistente até você ativar de novo.";
   const lead = count === 1 ? "1 assistente conectado perde" : `${count} assistentes conectados perdem`;
-  return `${lead} o acesso na hora, e ninguém consegue conectar de novo até você ativar. Os dados que já foram enviados ao provedor de IA não voltam.`;
+  return `${lead} o acesso a ${companyName} na hora, e ninguém consegue conectar de novo até você ativar. Os dados que já foram enviados ao provedor de IA não voltam.`;
 }
 
 function EnableDialog({
@@ -116,6 +116,15 @@ function EnableDialog({
           <p>
             Cada membro escolhe se conecta; você pode desativar quando quiser e todas as conexões
             acabam na hora.
+          </p>
+          <p>
+            Um membro que trabalha em várias companhias pode conectar um só assistente a todas. O
+            que o assistente lê aqui vai ao provedor de IA do membro, na mesma conversa em que ele
+            lê os dados das outras companhias dele. Você não vê quais são.
+          </p>
+          <p>
+            Você não pode impedir uma conexão com várias companhias, mas pode remover a{" "}
+            {company.name} de qualquer conexão ou desativar o assistente.
           </p>
           <div className="flex items-start gap-3">
             <Checkbox
@@ -254,7 +263,7 @@ export function CompanyAssistantSection({ company, isOwner }: { company: Company
             open={disabling}
             onOpenChange={setDisabling}
             title="Desativar o assistente?"
-            description={disableDescription(count)}
+            description={disableDescription(count, company.name)}
             confirmLabel="Desativar"
             pendingLabel="Desativando…"
             codes={["forbidden", "conflict"]}

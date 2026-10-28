@@ -33,6 +33,8 @@ function authorization(list = companies, scopes = ["read"]) {
     companies: list,
     scopes,
     expires_at: "2099-10-26T12:10:00Z",
+    multi_company: true,
+    replaces_connection: null,
   };
 }
 
@@ -64,7 +66,7 @@ async function catchExternal(page: Page): Promise<string[]> {
 }
 
 test.describe("Conectar o assistente", () => {
-  test("is accessible, starts on the heading, and follows Tab order radios, Cancelar, Permitir", async ({ page }) => {
+  test("is accessible, starts on the heading, and follows Tab order checkboxes, Cancelar, Permitir", async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(page, consentApi());
     await page.goto(CONSENT_URL);
@@ -72,7 +74,7 @@ test.describe("Conectar o assistente", () => {
     const heading = page.getByRole("heading", { level: 1, name: "Conectar o Claude ao SCVC Sistemas" });
     await expect(heading).toBeFocused();
     await expect(page).toHaveTitle("Conectar o assistente · SCVC Sistemas");
-    await expect(page.getByRole("radio", { name: "Cerealista Boa Safra" })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: /Cerealista Boa Safra/ })).not.toBeChecked();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
@@ -86,7 +88,7 @@ test.describe("Conectar o assistente", () => {
         }),
       );
     }
-    const radio = order.findIndex((stop) => stop.startsWith("radio:"));
+    const radio = order.findIndex((stop) => stop.startsWith("checkbox:"));
     const cancel = order.indexOf("button:Cancelar");
     const allow = order.indexOf("button:Permitir");
     expect(radio).toBeGreaterThanOrEqual(0);
@@ -100,10 +102,10 @@ test.describe("Conectar o assistente", () => {
     await mockApi(page, consentApi());
     await page.goto(CONSENT_URL);
 
-    const merchant = page.getByRole("radio", { name: "Cerealista Boa Safra" });
-    await tabTo(page, merchant);
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("radio", { name: "Fazenda Três Marias" })).toBeChecked();
+    const farm = page.getByRole("checkbox", { name: /Fazenda Três Marias/ });
+    await tabTo(page, farm);
+    await page.keyboard.press("Space");
+    await expect(farm).toBeChecked();
     await tabTo(page, page.getByRole("button", { name: "Permitir" }));
     await page.keyboard.press("Enter");
 
@@ -111,7 +113,7 @@ test.describe("Conectar o assistente", () => {
     expect(visited).toEqual([ALLOW_REDIRECT]);
   });
 
-  test("chooses full access with the keyboard and sends it", async ({ page }) => {
+  test("chooses a scope per company with the keyboard and sends them", async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await catchExternal(page);
     const sent: unknown[] = [];
@@ -130,22 +132,66 @@ test.describe("Conectar o assistente", () => {
     );
     await page.goto(CONSENT_URL);
 
-    const scopes = page.getByRole("radiogroup", { name: "O que o assistente pode fazer" });
-    const read = scopes.getByRole("radio", { name: "Somente consultar" });
-    await expect(read).toBeChecked();
+    const merchant = page.getByRole("checkbox", { name: /Cerealista Boa Safra/ });
+    const farm = page.getByRole("checkbox", { name: /Fazenda Três Marias/ });
+    await tabTo(page, merchant);
+    await page.keyboard.press("Space");
+    await tabTo(page, farm);
+    await page.keyboard.press("Space");
+    const farmScopes = page.getByRole("radiogroup", { name: "O que o assistente pode fazer em Fazenda Três Marias" });
+    const farmRead = farmScopes.getByRole("radio", { name: "Somente consultar" });
+    await expect(farmRead).toBeChecked();
     await expect(page.getByRole("group", { name: "Dar acesso completo ao assistente" })).toHaveCount(0);
     expect(await wcagViolations(page)).toEqual([]);
 
-    await tabTo(page, read);
+    await tabTo(page, farmRead);
     await page.keyboard.press("ArrowDown");
-    await expect(scopes.getByRole("radio", { name: "Acesso completo" })).toBeChecked();
-    await expect(page.getByRole("group", { name: "Dar acesso completo ao assistente" })).toBeVisible();
+    await expect(farmScopes.getByRole("radio", { name: "Acesso completo" })).toBeChecked();
+    const consent = page.getByRole("group", { name: "Dar acesso completo ao assistente" });
+    await expect(consent).toContainText("Acesso completo em: Fazenda Três Marias.");
+    await expect(consent).toContainText("Em Cerealista Boa Safra, o assistente só consulta.");
     expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
     await tabTo(page, page.getByRole("button", { name: "Dar acesso completo" }));
     await page.keyboard.press("Enter");
     await page.waitForURL(ALLOW_REDIRECT);
-    expect(sent).toEqual([{ company_id: "c1", scope: "full" }]);
+    expect(sent).toEqual([
+      {
+        companies: [
+          { company_id: "c1", scope: "read" },
+          { company_id: "c2", scope: "full" },
+        ],
+      },
+    ]);
+  });
+
+  test("ticks the companies of the replaced connection and says it replaces it", async ({ page }) => {
+    await storeActiveCompany(page, owner.id);
+    await mockApi(
+      page,
+      consentApi({
+        "GET /auth/assistant/authorizations/*": () => ({
+          status: 200,
+          body: {
+            data: {
+              ...authorization(companies, ["read", "full"]),
+              replaces_connection: {
+                companies: [{ company_id: "c2", company_name: "Fazenda Três Marias", scope: "full" }],
+              },
+            },
+          },
+        }),
+      }),
+    );
+    await page.goto(CONSENT_URL);
+
+    await expect(page.getByText("Substitui a conexão atual deste assistente.")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /Fazenda Três Marias/ })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: /Cerealista Boa Safra/ })).not.toBeChecked();
+    await expect(page.getByRole("button", { name: "Dar acesso completo" })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
   test("Cancelar leaves for the API's refusal redirect", async ({ page }) => {
@@ -230,11 +276,16 @@ test.describe("Conectar o assistente", () => {
     );
     await page.goto(CONSENT_URL);
 
+    await page.getByRole("checkbox", { name: /Cerealista Boa Safra/ }).check();
     await page.getByRole("button", { name: "Permitir" }).click();
     await expect(
-      page.getByRole("alert").filter({ hasText: "O assistente foi desativado nesta companhia. Escolha outra." }),
+      page
+        .getByRole("alert")
+        .filter({ hasText: "O assistente foi desativado em Cerealista Boa Safra. Confira a escolha e permita de novo." }),
     ).toBeVisible();
-    await expect(page.getByRole("radio", { name: /Cerealista Boa Safra/ })).toBeDisabled();
+    await expect(
+      page.getByText("O assistente não está ativado em Cerealista Boa Safra. Ative em Dados da companhia."),
+    ).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
   });
 
@@ -253,13 +304,42 @@ test.describe("Conectar o assistente", () => {
 });
 
 const MEMBER_ID = "01960000-0000-7000-8000-000000000002";
+const ROW_A = "01960000-0000-7000-8000-0000000000d1";
+const ROW_B = "01960000-0000-7000-8000-0000000000d2";
+const ROW_C = "01960000-0000-7000-8000-0000000000d3";
+const ROW_BETO = "01960000-0000-7000-8000-0000000000d9";
 
-function aConnection(overrides: Record<string, unknown> = {}) {
+function aRow(overrides: Record<string, unknown> = {}) {
+  return {
+    row_id: ROW_A,
+    company_id: "c1",
+    company_name: "Cerealista Boa Safra",
+    scope: "full",
+    added_at: "2026-10-10T13:00:00Z",
+    last_used_at: "2026-10-20T11:12:00Z",
+    removed_at: null,
+    removed_reason: null,
+    ...overrides,
+  };
+}
+
+type ConnectionFixture = {
+  id: string;
+  client_name: string;
+  user_id: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  row_id?: string;
+  companies?: Record<string, unknown>[];
+  [key: string]: unknown;
+};
+
+function aConnection(overrides: Record<string, unknown> = {}): ConnectionFixture {
   return {
     id: "01960000-0000-7000-8000-0000000000e1",
     client_name: "Claude",
-    user_id: MEMBER_ID,
-    scope: "read",
+    user_id: ME.id,
     created_at: "2026-10-10T13:00:00Z",
     last_used_at: "2026-10-20T11:12:00Z",
     revoked_at: null,
@@ -268,9 +348,33 @@ function aConnection(overrides: Record<string, unknown> = {}) {
 }
 
 function connectionsApi(enabledCompany = aCompany({ id: "c1", assistant_enabled: true })): Handlers {
-  let connections = [
-    aConnection(),
-    aConnection({ id: "01960000-0000-7000-8000-0000000000e2", user_id: ME.id, last_used_at: null }),
+  let own = [
+    aConnection({
+      companies: [
+        aRow(),
+        aRow({ row_id: ROW_B, company_id: "c2", company_name: "Fazenda Três Marias", scope: "read" }),
+        aRow({
+          row_id: ROW_C,
+          company_id: "c9",
+          company_name: null,
+          last_used_at: null,
+          removed_at: "2026-10-22T10:00:00Z",
+          removed_reason: "membership_lost",
+        }),
+      ],
+    }),
+  ];
+  let company = [
+    aConnection({ id: "01960000-0000-7000-8000-0000000000e2", companies: undefined, scope: "full", row_id: ROW_A, other_companies: 1 }),
+    aConnection({
+      id: "01960000-0000-7000-8000-0000000000e3",
+      user_id: MEMBER_ID,
+      companies: undefined,
+      scope: "read",
+      row_id: ROW_BETO,
+      last_used_at: null,
+      other_companies: 2,
+    }),
   ];
   return {
     ...signedIn({ user: ME, companies: [enabledCompany] }),
@@ -280,48 +384,97 @@ function connectionsApi(enabledCompany = aCompany({ id: "c1", assistant_enabled:
     }),
     "GET /assistant-connections": (request) => {
       const view = new URL(request.url()).searchParams.get("view");
-      const list = view === "company" ? connections : connections.filter((item) => item.user_id === ME.id);
-      return { status: 200, body: pageOf(list) };
+      return { status: 200, body: pageOf(view === "company" ? company : own) };
+    },
+    "DELETE /assistant-connections/*/companies/*": (_request, [id, rowId]) => {
+      company = company.filter((item) => item.row_id !== rowId);
+      own = own.map((item) => ({
+        ...item,
+        companies: item.companies?.map((row) =>
+          row["row_id"] === rowId ? { ...row, removed_at: "2026-10-27T10:00:00Z", removed_reason: "member" } : row,
+        ),
+      }));
+      return { status: 200, body: { data: aConnection({ id }) } };
     },
     "DELETE /assistant-connections/*": (_request, [id]) => {
-      const removed = connections.find((item) => item.id === id);
-      connections = connections.filter((item) => item.id !== id);
-      return { status: 200, body: { data: { ...removed, revoked_at: "2026-10-27T10:00:00Z" } } };
+      own = own.filter((item) => item.id !== id);
+      return { status: 200, body: { data: aConnection({ id, revoked_at: "2026-10-27T10:00:00Z" }) } };
     },
   };
 }
 
 test.describe("Assistentes conectados", () => {
-  test("shows the owner's company tab, revokes with the keyboard, and stays accessible", async ({ page }) => {
+  test("shows each company of the connection with its scope and the cause of a lost access", async ({ page }) => {
     await storeActiveCompany(page, "c1");
     await mockApi(page, connectionsApi());
     await page.goto("/assistentes");
 
     await expect(page).toHaveTitle("Assistentes conectados · SCVC Sistemas");
-    await expect(page.getByText("Nunca usado").first()).toBeVisible();
-    expect(await wcagViolations(page)).toEqual([]);
-
-    await tabTo(page, page.getByRole("tab", { name: "Meus" }));
-    await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("tab", { name: "Da companhia" })).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/ver=companhia/);
-    await expect(page.getByText("Beto Lima").first()).toBeVisible();
+    const block = page.getByRole("region", { name: "Claude, conectado em 10/10/2026" });
+    await expect(block.getByText("Cerealista Boa Safra")).toBeVisible();
+    await expect(block.getByText("Acesso completo")).toBeVisible();
+    await expect(block.getByText("Somente consultar")).toBeVisible();
+    await expect(block.getByText("Empresa que você não acessa mais")).toBeVisible();
+    await expect(block.getByText("Você saiu da empresa")).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
 
-    const revoke = page.getByRole("button", { name: "Revogar o assistente de Beto Lima" });
-    await tabTo(page, revoke);
+  test("removes one company with the keyboard, then it reads Sem acesso", async ({ page }) => {
+    await storeActiveCompany(page, "c1");
+    await mockApi(page, connectionsApi());
+    await page.goto("/assistentes");
+
+    const remove = page.getByRole("button", {
+      name: "Remover Fazenda Três Marias do assistente Claude, conectado em 10/10/2026",
+    });
+    await tabTo(page, remove);
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("alertdialog", { name: "Revogar o assistente de Beto Lima?" });
+    const dialog = page.getByRole("alertdialog", { name: "Remover Fazenda Três Marias deste assistente?" });
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
-    await tabTo(page, dialog.getByRole("button", { name: "Revogar" }));
+    await tabTo(page, dialog.getByRole("button", { name: "Remover" }));
     await page.keyboard.press("Enter");
 
+    await expect(page.getByText("Empresa removida do assistente.")).toBeVisible();
+    await expect(page.getByText("Removida por você")).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("revokes the whole connection", async ({ page }) => {
+    await storeActiveCompany(page, "c1");
+    await mockApi(page, connectionsApi());
+    await page.goto("/assistentes");
+
+    await page.getByRole("button", { name: /^Revogar tudo/ }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Revogar o assistente?" });
+    await expect(dialog).toContainText("perde o acesso a 2 empresas na hora");
+    await dialog.getByRole("button", { name: "Revogar" }).click();
+
     await expect(page.getByText("Assistente revogado.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Revogar o assistente de Beto Lima" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^Revogar o assistente Claude, conectado em/ })).toBeFocused();
+    await expect(page.getByText("Nenhum assistente conectado")).toBeVisible();
+  });
+
+  test("lets the owner remove only his company from a connection, with a count of the others", async ({ page }) => {
+    await storeActiveCompany(page, "c1");
+    await mockApi(page, connectionsApi());
+    await page.goto("/assistentes?ver=companhia");
+
+    await expect(page.getByText("Beto Lima").first()).toBeVisible();
+    await expect(page.getByText("e outras 2 empresas").first()).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    const remove = page.getByRole("button", { name: "Remover o assistente de Beto Lima desta empresa" });
+    await tabTo(page, remove);
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog", { name: "Remover o assistente de Beto Lima desta empresa?" });
+    await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
+    expect(await wcagViolations(page)).toEqual([]);
+    await tabTo(page, dialog.getByRole("button", { name: "Remover" }));
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByText("Assistente removido desta empresa.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remover o assistente de Beto Lima desta empresa" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Remover o assistente de .* desta empresa$/ }).first()).toBeFocused();
   });
 
   test("warns that the assistant is off for the company", async ({ page }) => {
@@ -372,7 +525,7 @@ test.describe("Assistente de IA em Dados da companhia", () => {
 
     const dialog = page.getByRole("dialog", { name: "Ativar o assistente de IA?" });
     const acknowledge = dialog.getByRole("checkbox", {
-      name: "Entendi que os dados vão para o provedor de IA de cada membro que conectar.",
+      name: "Entendi que os dados vão para o provedor de IA de cada membro que conectar, inclusive junto com os de outras companhias dele.",
     });
     await expect(acknowledge).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
