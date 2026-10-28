@@ -101,7 +101,7 @@ pub async fn metadata(State(usecases): AssistantState) -> Json<AuthorizationServ
         code_challenge_methods_supported: vec!["S256"],
         token_endpoint_auth_methods_supported: vec!["none"],
         revocation_endpoint_auth_methods_supported: vec!["none"],
-        scopes_supported: AssistantScope::ALL
+        scopes_supported: AssistantScope::OFFERED
             .iter()
             .map(AssistantScope::as_str)
             .collect(),

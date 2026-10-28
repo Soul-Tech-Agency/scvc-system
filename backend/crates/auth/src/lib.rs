@@ -35,6 +35,11 @@ pub fn assistant_scope_permissions() -> Vec<(&'static str, &'static [&'static st
         .collect()
 }
 
+pub fn assistant_scope_follows_the_member(scope: &str) -> bool {
+    enterprise::value_objects::assistant_scope::AssistantScope::parse(scope)
+        .is_ok_and(|scope| scope.follows_the_member())
+}
+
 pub const PERMISSIONS: &[&str] = &[
     "integration_key:create",
     "integration_key:read",

@@ -421,6 +421,31 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_full_connection_is_stored_and_carries_no_fixed_permission(pool: PgPool) {
+        migrate(&pool).await;
+        let (connection_id, access, _) = assistant_connection(&pool, false).await;
+        sqlx::query("UPDATE auth.assistant_connections SET scope = 'full' WHERE id = $1")
+            .bind(connection_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let narrowed =
+            sqlx::query("UPDATE auth.assistant_connections SET scope = 'write' WHERE id = $1")
+                .bind(connection_id)
+                .execute(&pool)
+                .await;
+
+        let identity = authenticate_assistant_token(&pool, &access)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert!(narrowed.is_err());
+        assert_eq!(identity.scope, "full");
+        assert!(identity.permissions.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_last_use_is_written_at_most_once_a_minute(pool: PgPool) {
         migrate(&pool).await;
         let (connection_id, access, _) = assistant_connection(&pool, false).await;

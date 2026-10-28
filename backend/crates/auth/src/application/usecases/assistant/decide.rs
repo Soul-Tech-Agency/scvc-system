@@ -64,7 +64,7 @@ impl DecideAuthorizationUseCase {
 
         let (pairs, action) = match request.decision {
             Decision::Allow { company_id, scope } => {
-                let scope = AssistantScope::parse(&scope)?;
+                let scope = AssistantScope::parse_offered(&scope)?;
                 let company = self
                     .companies
                     .companies_of(user_id)
