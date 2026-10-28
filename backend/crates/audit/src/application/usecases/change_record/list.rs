@@ -24,6 +24,7 @@ pub struct ListChangeRecordsRequest {
     pub entity: Option<String>,
     pub entity_id: Option<Uuid>,
     pub request_id: Option<Uuid>,
+    pub assistant_connection_id: Option<Uuid>,
 }
 
 pub struct ListChangeRecordsResponse {
@@ -61,6 +62,7 @@ impl ListChangeRecordsUseCase {
             entity: filter::text("entity", request.entity.as_deref())?,
             entity_id: request.entity_id,
             request_id: request.request_id,
+            assistant_connection_id: request.assistant_connection_id,
         };
 
         let records = self
@@ -111,6 +113,7 @@ mod tests {
             entity: None,
             entity_id: None,
             request_id: None,
+            assistant_connection_id: None,
         }
     }
 
@@ -234,6 +237,47 @@ mod tests {
             .await,
             expected
         );
+    }
+
+    #[tokio::test]
+    async fn filters_by_the_assistant_connection_that_made_the_change() {
+        let (company_id, connection_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.assistant_connection_id = Some(connection_id);
+        let target = ChangeRecord::new(fields).unwrap();
+        let by_hand = change_record(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(2),
+        );
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(3),
+        );
+        fields.assistant_connection_id = Some(Uuid::now_v7());
+        let other_connection = ChangeRecord::new(fields).unwrap();
+        let expected = vec![target.id()];
+        let usecase = usecase(
+            vec![target, by_hand, other_connection],
+            FakeActorDirectory::default(),
+        );
+
+        let found = ids(
+            &usecase,
+            &owner_of(company_id),
+            ListChangeRecordsRequest {
+                assistant_connection_id: Some(connection_id),
+                ..everything()
+            },
+        )
+        .await;
+
+        assert_eq!(found, expected);
     }
 
     #[tokio::test]

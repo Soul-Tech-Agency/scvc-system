@@ -140,6 +140,7 @@ pub struct RequestRecordListQuery {
     method: Option<String>,
     #[param(minimum = 100, maximum = 599, example = 403)]
     status: Option<u16>,
+    assistant_connection_id: Option<Uuid>,
 }
 
 #[utoipa::path(
@@ -178,6 +179,7 @@ pub async fn list(
                 route: query.route,
                 method: query.method,
                 status: query.status,
+                assistant_connection_id: query.assistant_connection_id,
             },
         )
         .await?;

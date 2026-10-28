@@ -119,4 +119,7 @@ fn matches(filter: &RequestRecordFilter, record: &RequestRecord) -> bool {
             .as_deref()
             .is_none_or(|method| record.method() == method)
         && filter.status.is_none_or(|status| record.status() == status)
+        && filter
+            .assistant_connection_id
+            .is_none_or(|id| record.assistant_connection_id() == Some(id))
 }
