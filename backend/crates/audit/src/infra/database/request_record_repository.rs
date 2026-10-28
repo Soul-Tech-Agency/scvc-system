@@ -86,6 +86,11 @@ fn push_filter(query: &mut QueryBuilder<Postgres>, company_id: Uuid, filter: &Re
     if let Some(status) = filter.status {
         query.push(" AND status = ").push_bind(status);
     }
+    if let Some(connection_id) = filter.assistant_connection_id {
+        query
+            .push(" AND assistant_connection_id = ")
+            .push_bind(connection_id);
+    }
 }
 
 pub struct PgRequestRecordRepository {
@@ -497,6 +502,20 @@ mod tests {
             .map(|item| item.assistant_connection_id())
             .collect();
         assert_eq!(marks, [Some(connection_id), None]);
+
+        let only = repository
+            .list(
+                company_id,
+                &RequestRecordFilter {
+                    assistant_connection_id: Some(connection_id),
+                    ..RequestRecordFilter::default()
+                },
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(only.total, 1);
+        assert_eq!(only.items[0].id(), record.id());
     }
 
     #[sqlx::test(migrations = false)]
@@ -556,6 +575,7 @@ mod tests {
                     route: Some("/partners".to_string()),
                     method: Some("GET".to_string()),
                     status: Some(200),
+                    assistant_connection_id: None,
                 },
                 &page,
             )

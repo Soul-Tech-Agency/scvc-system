@@ -45,4 +45,4 @@ After the route answers, `auth::finish_confirmed_item(pool, actor, run, status, 
 
 Rows expired over 24 hours ago are deleted by the assistant's clean-up job, with the tokens.
 
-The down migration of `20261027130000_create_assistant_confirmations` drops these two tables but keeps the scope `CHECK`s of `auth.assistant_codes` and `auth.assistant_connections` widened to `read` and `partners_titles` (provisional decision): narrowing them back would fail once a `partners_titles` row exists.
+The down migration of `20261027130000_create_assistant_confirmations` drops these two tables but keeps the scope `CHECK`s of `auth.assistant_codes` and `auth.assistant_connections` widened to `read` and `partners_titles` (provisional decision): narrowing them back would fail once a `partners_titles` row exists. The migration `20261028120000_widen_assistant_scope_to_full` widens them again to `read`, `partners_titles` and `full`; its down changes nothing, for the same reason.

@@ -15,6 +15,7 @@ pub struct ChangeRecordFilter {
     pub entity: Option<String>,
     pub entity_id: Option<Uuid>,
     pub request_id: Option<Uuid>,
+    pub assistant_connection_id: Option<Uuid>,
 }
 
 #[async_trait]

@@ -3977,6 +3977,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "assistant_connection_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -31389,6 +31398,15 @@
               "minimum": 100
             },
             "example": 403
+          },
+          {
+            "name": "assistant_connection_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {

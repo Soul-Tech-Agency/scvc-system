@@ -91,6 +91,11 @@ fn push_filter(query: &mut QueryBuilder<Postgres>, company_id: Uuid, filter: &Ch
     if let Some(request_id) = filter.request_id {
         query.push(" AND request_id = ").push_bind(request_id);
     }
+    if let Some(connection_id) = filter.assistant_connection_id {
+        query
+            .push(" AND assistant_connection_id = ")
+            .push_bind(connection_id);
+    }
 }
 
 pub struct PgChangeRecordRepository {
@@ -272,6 +277,45 @@ mod tests {
         );
         assert_eq!(found.assistant_connection_id(), Some(connection_id));
         assert_eq!(found.anonymized_at(), None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_only_the_changes_of_one_assistant_connection(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let (company_id, connection_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.assistant_connection_id = Some(connection_id);
+        let marked = ChangeRecord::new(fields).unwrap();
+        let plain = change_record(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(2),
+        );
+        for item in [marked.clone(), plain] {
+            repository
+                .register(item, Utc::now(), &inbox())
+                .await
+                .unwrap();
+        }
+
+        let only = repository
+            .list(
+                company_id,
+                &ChangeRecordFilter {
+                    assistant_connection_id: Some(connection_id),
+                    ..ChangeRecordFilter::default()
+                },
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(only.total, 1);
+        assert_eq!(only.items[0].id(), marked.id());
     }
 
     #[sqlx::test(migrations = false)]

@@ -22,6 +22,7 @@ pub struct ListRequestRecordsRequest {
     pub route: Option<String>,
     pub method: Option<String>,
     pub status: Option<u16>,
+    pub assistant_connection_id: Option<Uuid>,
 }
 
 pub struct ListRequestRecordsResponse {
@@ -58,6 +59,7 @@ impl ListRequestRecordsUseCase {
             route: filter::text("route", request.route.as_deref())?,
             method: filter::method(request.method.as_deref())?,
             status: filter::status(request.status)?,
+            assistant_connection_id: request.assistant_connection_id,
         };
 
         let records = self
@@ -101,6 +103,7 @@ mod tests {
             route: None,
             method: None,
             status: None,
+            assistant_connection_id: None,
         }
     }
 
@@ -274,6 +277,37 @@ mod tests {
             ids(&usecase, &owner_of(company_id), request).await,
             expected
         );
+    }
+
+    #[tokio::test]
+    async fn filters_by_the_assistant_connection_that_made_the_request() {
+        let (company_id, connection_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut fields = request_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.assistant_connection_id = Some(connection_id);
+        let target = RequestRecord::new(fields).unwrap();
+        let by_hand = request_record(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(2),
+        );
+        let expected = vec![target.id()];
+        let usecase = usecase(vec![target, by_hand], FakeActorDirectory::default());
+
+        let found = ids(
+            &usecase,
+            &owner_of(company_id),
+            ListRequestRecordsRequest {
+                assistant_connection_id: Some(connection_id),
+                ..everything()
+            },
+        )
+        .await;
+
+        assert_eq!(found, expected);
     }
 
     #[tokio::test]
