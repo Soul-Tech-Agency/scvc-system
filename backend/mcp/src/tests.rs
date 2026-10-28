@@ -24,6 +24,11 @@ const COMPANY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000002";
 const CONNECTION: &str = "0190a8a8-7b1c-7c3e-8f00-000000000003";
 const COMPANY_B: &str = "0190a8a8-7b1c-7c3e-8f00-000000000005";
 const MULTI: &str = "sca_multi";
+const FLAKY: &str = "sca_flaky";
+const ABSENT: &str = "sca_absent";
+const DOWN: &str = "sca_down";
+const BROKEN: &str = "sca_broken";
+const BOTH: &str = "sca_both";
 const NO_COMPANIES: &str = "sca_no_companies";
 const EMPLOYEE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000004";
 
@@ -34,11 +39,15 @@ async fn listen(router: Router) -> SocketAddr {
     address
 }
 
+static FLAKY_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn authorized(headers: &HeaderMap) -> bool {
     let bearer = headers.get("authorization").and_then(|v| v.to_str().ok());
-    [TOKEN, WRITER, FULL, MULTI]
-        .iter()
-        .any(|token| bearer == Some(&format!("Bearer {token}")))
+    [
+        TOKEN, WRITER, FULL, MULTI, FLAKY, ABSENT, DOWN, BOTH, BROKEN,
+    ]
+    .iter()
+    .any(|token| bearer == Some(&format!("Bearer {token}")))
         && headers.get("x-mcp-secret").and_then(|v| v.to_str().ok()) == Some(SECRET)
 }
 
@@ -82,13 +91,14 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                         }))
                         .into_response();
                     }
-                    if token == Some(MULTI) {
+                    if let Some(token) = token.filter(|t| [MULTI, FLAKY, ABSENT, DOWN, BOTH, BROKEN].contains(t)) {
+                        let second = if token == BOTH { "full" } else { "read" };
                         return Json(json!({
                             "active": true, "sub": USER, "connection_id": CONNECTION,
                             "aud": resource,
                             "companies": [
                                 { "company_id": COMPANY, "scope": "full" },
-                                { "company_id": COMPANY_B, "scope": "read" },
+                                { "company_id": COMPANY_B, "scope": second },
                             ],
                         }))
                         .into_response();
@@ -140,11 +150,29 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                 if !authorized(&headers) {
                     return StatusCode::UNAUTHORIZED.into_response();
                 }
-                Json(json!({ "data": [
-                    { "id": COMPANY, "name": "Fazenda Boa", "kind": "farm", "owner": true },
-                    { "id": COMPANY_B, "name": "Armazém Norte", "kind": "grain_merchant", "owner": false },
-                ] }))
-                .into_response()
+                let bearer = headers
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_owned();
+                let a = json!({ "id": COMPANY, "name": "Fazenda Boa", "kind": "farm", "scope": "full", "owner": true });
+                let b = json!({ "id": COMPANY_B, "name": "Armazém Norte", "kind": "grain_merchant", "scope": "read", "owner": false });
+                let data = if bearer == format!("Bearer {DOWN}") {
+                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                } else if bearer == format!("Bearer {BROKEN}") {
+                    vec![json!({ "id": COMPANY, "name": "Fazenda Boa", "kind": "farm" })]
+                } else if bearer == format!("Bearer {ABSENT}") {
+                    vec![a]
+                } else if bearer == format!("Bearer {FLAKY}")
+                    && FLAKY_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 1
+                {
+                    vec![b]
+                } else if bearer == format!("Bearer {TOKEN}") || bearer == format!("Bearer {WRITER}") || bearer == format!("Bearer {FULL}") {
+                    vec![a]
+                } else {
+                    vec![a, b]
+                };
+                Json(json!({ "data": data })).into_response()
             }),
         )
         .route("/assistant/employees", employees)

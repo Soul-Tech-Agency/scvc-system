@@ -15,6 +15,7 @@ const REJECTED_TTL: Duration = Duration::from_secs(60);
 enum Key {
     Member(Uuid, Uuid),
     Company(Uuid),
+    Everywhere(Uuid),
     Address(IpAddr),
 }
 
@@ -42,6 +43,10 @@ impl Limiter {
             &[Key::Member(company_id, user_id), Key::Company(company_id)],
             now,
         )
+    }
+
+    pub fn allow_member(&self, user_id: Uuid) -> bool {
+        self.take(&[Key::Everywhere(user_id)], Instant::now())
     }
 
     pub fn address_blocked(&self, address: IpAddr) -> bool {
@@ -138,6 +143,15 @@ mod tests {
         assert!(limiter.allow_at(user, company, now));
         assert!(!limiter.allow_at(user, company, now));
         assert!(limiter.allow_at(user, company, now + Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn the_member_bucket_is_apart_from_every_company_budget() {
+        let limiter = Limiter::new(1, Duration::from_secs(60));
+        let (user, company) = (Uuid::now_v7(), Uuid::now_v7());
+        assert!(limiter.allow_member(user));
+        assert!(!limiter.allow_member(user));
+        assert!(limiter.allow(user, company));
     }
 
     #[test]

@@ -844,29 +844,3 @@ async fn every_write_tool_needs_company_id_even_with_one_company() {
     let ledger = ledger.lock().unwrap();
     assert!(ledger.previews.is_empty() && ledger.runs == 0);
 }
-
-#[tokio::test]
-async fn an_apply_of_another_company_is_refused_before_sending() {
-    let (server, ledger) = full().await;
-    let (_, answer) = preview(&server, FULL, json!([settlement(100)])).await;
-    let mut apply = answer["apply"].clone();
-    apply["company_id"] = json!(super::COMPANY_B);
-    let (error, text) = server
-        .call_raw_as(
-            FULL,
-            "apply_confirmed",
-            json!({
-                "company_id": super::COMPANY,
-                "confirmation": apply["confirmation"],
-                "items": apply["items"],
-                "apply": apply,
-            }),
-        )
-        .await;
-    assert!(error);
-    assert_eq!(
-        text,
-        "A confirmação é de outra empresa. Gere uma nova prévia."
-    );
-    assert_eq!(ledger.lock().unwrap().runs, 0);
-}

@@ -24,7 +24,6 @@ const ASK_COMPANY: &str =
 const NOT_IN_CONNECTION: &str = "Esta empresa não está nesta conexão. Use list_companies.";
 const READ_ONLY_COMPANY: &str =
     "Esta empresa está conectada só para consulta. O assistente não grava nela.";
-const WRONG_CONFIRMATION: &str = "A confirmação é de outra empresa. Gere uma nova prévia.";
 
 const INSTRUCTIONS: &str = "Ferramentas do sistema de armazenagem e comercialização de grãos, \
 para as empresas da conexão. Use list_companies para ver as empresas e passe company_id em cada chamada; \
@@ -193,10 +192,20 @@ impl Assistant {
             .api
             .get_json(&unscoped, "/assistant/companies")
             .await?;
-        body["data"]
-            .as_array()
-            .cloned()
-            .ok_or_else(|| ToolFailure::new("O sistema respondeu algo inesperado."))
+        let unexpected = || ToolFailure::new("O sistema respondeu algo inesperado.");
+        let listed = body["data"].as_array().cloned().ok_or_else(unexpected)?;
+        let complete = listed.iter().all(|entry| {
+            entry["id"]
+                .as_str()
+                .is_some_and(|id| Uuid::parse_str(id).is_ok())
+                && entry["name"].is_string()
+                && entry["owner"].is_boolean()
+        });
+        if complete {
+            Ok(listed)
+        } else {
+            Err(unexpected())
+        }
     }
 
     async fn list_companies(&self, identity: &Identity) -> Result<Value, ToolFailure> {
@@ -213,7 +222,7 @@ impl Assistant {
                     "name": entry["name"],
                     "kind": entry["kind"],
                     "scope": scope_label(&company.scope),
-                    "owner": entry["owner"].as_bool().unwrap_or(false),
+                    "owner": entry["owner"],
                 }))
             })
             .collect();
@@ -226,12 +235,22 @@ impl Assistant {
         company: Option<&str>,
     ) -> Result<Value, ToolFailure> {
         let Some(name) = company else {
-            let first = identity
-                .companies
-                .first()
-                .and_then(|first| identity.in_company(first.company_id))
-                .ok_or_else(|| ToolFailure::new(NOT_IN_CONNECTION))?;
-            let user = self.state.api.get_json(&first, "/me").await?;
+            let mut failure = ToolFailure::new(NOT_IN_CONNECTION);
+            let mut user = None;
+            for company in identity.companies.iter() {
+                let Some(scoped) = identity.in_company(company.company_id) else {
+                    continue;
+                };
+                match self.state.api.get_json(&scoped, "/me").await {
+                    Ok(found) => {
+                        user = Some(found);
+                        break;
+                    }
+                    Err(error) if error.status == Some(StatusCode::NOT_FOUND) => failure = error,
+                    Err(error) => return Err(error),
+                }
+            }
+            let user = user.ok_or(failure)?;
             let mut answer = self.list_companies(identity).await?;
             answer["member"] = json!({ "id": identity.user_id, "name": user["data"]["name"] });
             answer["connection"] = json!({ "id": identity.connection_id });
@@ -451,9 +470,16 @@ fn wrap(value: Value, company: &Company) -> Value {
         Value::Object(map) => map,
         other => Map::from_iter([("data".to_owned(), other)]),
     };
-    object
-        .entry("company")
-        .or_insert_with(|| json!({ "id": company.id, "name": company.name }));
+    let label = json!({ "id": company.id, "name": company.name });
+    match object.get_mut("company").and_then(Value::as_object_mut) {
+        Some(existing) => {
+            existing.insert("id".to_owned(), label["id"].clone());
+            existing.insert("name".to_owned(), label["name"].clone());
+        }
+        None => {
+            object.insert("company".to_owned(), label);
+        }
+    }
     Value::Object(object)
 }
 
@@ -477,21 +503,35 @@ impl Assistant {
         identity: &Identity,
         arguments: &Map<String, Value>,
         mode: Pick,
+        writing: bool,
     ) -> Result<Option<(Identity, Company)>, ToolFailure> {
+        let refuse = |failure: ToolFailure| {
+            if self.state.limiter.allow_member(identity.user_id) {
+                failure
+            } else {
+                too_many(None)
+            }
+        };
         let id = match arguments.get("company_id") {
             None | Some(Value::Null) => match mode {
                 Pick::OnlyIfGiven => return Ok(None),
                 Pick::Optional if identity.companies.len() == 1 => identity.companies[0].company_id,
-                _ => return Err(ToolFailure::new(ASK_COMPANY)),
+                _ => return Err(refuse(ToolFailure::new(ASK_COMPANY))),
             },
-            Some(value) => value
-                .as_str()
-                .and_then(|text| Uuid::parse_str(text).ok())
-                .ok_or_else(|| ToolFailure::new("company_id deve ser um UUID."))?,
+            Some(value) => match value.as_str().and_then(|text| Uuid::parse_str(text).ok()) {
+                Some(id) => id,
+                None => return Err(refuse(ToolFailure::new("company_id deve ser um UUID."))),
+            },
         };
-        let scoped = identity
-            .in_company(id)
-            .ok_or_else(|| ToolFailure::new(NOT_IN_CONNECTION))?;
+        let Some(scoped) = identity.in_company(id) else {
+            return Err(refuse(ToolFailure::new(NOT_IN_CONNECTION)));
+        };
+        if writing && !writes::can_write_here(&scoped) {
+            return Err(refuse(ToolFailure::new(READ_ONLY_COMPANY)));
+        }
+        if !self.state.limiter.allow(scoped.user_id, id) {
+            return Err(too_many(None));
+        }
         let name = self
             .companies(identity)
             .await?
@@ -529,30 +569,21 @@ impl Assistant {
             _ => Pick::Optional,
         };
         if name == "list_companies" {
-            let allowed = self
-                .state
-                .limiter
-                .allow(identity.user_id, identity.connection_id);
-            return Some((
-                None,
-                if allowed {
-                    self.list_companies(identity).await
-                } else {
-                    Err(too_many(None))
-                },
-            ));
+            if !self.state.limiter.allow_member(identity.user_id) {
+                return Some((None, Err(too_many(None))));
+            }
+            return Some((None, self.list_companies(identity).await));
         }
-        let (scoped, company) = match self.pick(identity, arguments, mode).await {
+        let (scoped, company) = match self.pick(identity, arguments, mode, writing).await {
             Ok(Some((scoped, company))) => (scoped, Some(company)),
-            Ok(None) => (identity.clone(), None),
+            Ok(None) => {
+                if !self.state.limiter.allow_member(identity.user_id) {
+                    return Some((None, Err(too_many(None))));
+                }
+                (identity.clone(), None)
+            }
             Err(failure) => return Some((None, Err(failure))),
         };
-        if !self.state.limiter.allow(scoped.user_id, scoped.company_id) {
-            return Some((None, Err(too_many(company.as_ref()))));
-        }
-        if writing && !writes::can_write_here(&scoped) {
-            return Some((None, Err(ToolFailure::new(READ_ONLY_COMPANY))));
-        }
         let shown = company.as_ref().map(|company| company.name.as_str());
         let result = match name {
             "whoami" => self.whoami(&scoped, shown).await,
@@ -561,16 +592,7 @@ impl Assistant {
             "list_operations" => self.list_operations(&scoped, arguments).await,
             "describe_operation" => self.describe_operation(&scoped, arguments).await,
             "preview_write" => self.preview_write(&scoped, arguments).await,
-            "apply_confirmed" => {
-                let own = scoped.company_id.to_string();
-                match arguments
-                    .get("apply")
-                    .and_then(|apply| apply["company_id"].as_str())
-                {
-                    Some(other) if other != own => Err(ToolFailure::new(WRONG_CONFIRMATION)),
-                    _ => self.apply_confirmed(&scoped, arguments).await,
-                }
-            }
+            "apply_confirmed" => self.apply_confirmed(&scoped, arguments).await,
             other => match WRITE_TOOLS.iter().find(|tool| tool.name == other) {
                 Some(tool) => self.preview(&scoped, tool, arguments).await,
                 None => return None,
