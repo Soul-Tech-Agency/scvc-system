@@ -43,6 +43,17 @@ import { SaveButton } from "./save-button";
 
 export const UNPROVEN_EMAIL_BADGE = "Não confirmado";
 export const UNPROVEN_EMAIL_HELP = 'Confirme o e-mail para também poder entrar com ele. Não é seu? Use "Alterar e-mail".';
+export const UNPROVEN_PHONE_HELP = 'Confirme o celular para também poder entrar com ele. Não é seu? Use "Alterar celular".';
+
+const UNPROVEN_HELP: Readonly<Record<ContactChannel, string>> = {
+  email: UNPROVEN_EMAIL_HELP,
+  phone: UNPROVEN_PHONE_HELP,
+};
+
+const CONFIRM_LABEL: Readonly<Record<ContactChannel, string>> = {
+  email: "Confirmar e-mail",
+  phone: "Confirmar celular",
+};
 
 const CONTACT_CHANGE_HELP =
   "Ao trocar o e-mail ou o celular, enviamos um código para o novo contato. Você sai dos outros aparelhos.";
@@ -106,12 +117,14 @@ function ChangeContactButton({
   );
 }
 
-function UnprovenEmail({
-  email,
+function UnprovenContact({
+  channel,
+  value,
   waiting,
   onChangeContact,
 }: {
-  email: string;
+  channel: ContactChannel;
+  value: ReactNode;
   waiting: boolean;
   onChangeContact: (channel: ContactChannel, mode?: ContactChangeMode) => void;
 }) {
@@ -120,14 +133,14 @@ function UnprovenEmail({
   return (
     <>
       <span className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 break-words">{email}</span>
+        <span className="min-w-0 break-words">{value}</span>
         <Badge variant="warning">
           <Clock aria-hidden="true" />
           {UNPROVEN_EMAIL_BADGE}
         </Badge>
       </span>
       <span id={helpId} className="mt-1 block text-sm text-muted-foreground">
-        {UNPROVEN_EMAIL_HELP}
+        {UNPROVEN_HELP[channel]}
       </span>
       <span className="mt-2 flex flex-wrap gap-2">
         <Button
@@ -136,11 +149,11 @@ function UnprovenEmail({
           aria-describedby={helpId}
           aria-disabled={waiting || undefined}
           onClick={() => {
-            if (!waiting) onChangeContact("email", "confirm");
+            if (!waiting) onChangeContact(channel, "confirm");
           }}
           className={buttonClasses}
         >
-          Confirmar e-mail
+          {CONFIRM_LABEL[channel]}
         </Button>
         <Button
           type="button"
@@ -149,11 +162,11 @@ function UnprovenEmail({
           aria-describedby={helpId}
           aria-disabled={waiting || undefined}
           onClick={() => {
-            if (!waiting) onChangeContact("email", "change");
+            if (!waiting) onChangeContact(channel, "change");
           }}
           className={buttonClasses}
         >
-          Alterar e-mail
+          {CHANGE_LABEL[channel]}
         </Button>
       </span>
     </>
@@ -162,13 +175,21 @@ function UnprovenEmail({
 
 function ContactRows({ me, applying, onChangeContact, onRetry }: ContactRowsProps) {
   const unproven = me.email !== null && !me.email_proven;
+  const phoneUnproven = !me.phone_proven;
   const emailButton = useRef<HTMLButtonElement>(null);
+  const phoneButton = useRef<HTMLButtonElement>(null);
   const wasUnproven = useRef(unproven);
+  const wasPhoneUnproven = useRef(phoneUnproven);
 
   useEffect(() => {
     if (wasUnproven.current && !unproven) emailButton.current?.focus();
     wasUnproven.current = unproven;
   }, [unproven]);
+
+  useEffect(() => {
+    if (wasPhoneUnproven.current && !phoneUnproven) phoneButton.current?.focus();
+    wasPhoneUnproven.current = phoneUnproven;
+  }, [phoneUnproven]);
 
   const row = (channel: ContactChannel, label: string, value: ReactNode, withAction = true) => {
     const change = applying[channel];
@@ -185,7 +206,7 @@ function ContactRows({ me, applying, onChangeContact, onRetry }: ContactRowsProp
                   waiting={change !== null && !change.stalled}
                   adding={contactOf(me, channel) === null}
                   onChangeContact={onChangeContact}
-                  buttonRef={channel === "email" ? emailButton : undefined}
+                  buttonRef={channel === "email" ? emailButton : phoneButton}
                 />
               ) : null
             }
@@ -209,8 +230,9 @@ function ContactRows({ me, applying, onChangeContact, onRetry }: ContactRowsProp
         ? row(
             "email",
             "E-mail",
-            <UnprovenEmail
-              email={me.email}
+            <UnprovenContact
+              channel="email"
+              value={me.email}
               waiting={emailChange !== null && !emailChange.stalled}
               onChangeContact={onChangeContact}
             />,
@@ -226,7 +248,19 @@ function ContactRows({ me, applying, onChangeContact, onRetry }: ContactRowsProp
               </>
             ),
           )}
-      {row("phone", "Celular", <span className="tabular-nums">{formatPhone(me.phone)}</span>)}
+      {phoneUnproven
+        ? row(
+            "phone",
+            "Celular",
+            <UnprovenContact
+              channel="phone"
+              value={<span className="tabular-nums">{formatPhone(me.phone)}</span>}
+              waiting={applying.phone !== null && !applying.phone.stalled}
+              onChangeContact={onChangeContact}
+            />,
+            false,
+          )
+        : row("phone", "Celular", <span className="tabular-nums">{formatPhone(me.phone)}</span>)}
       <LabeledValueList>
         <LabeledValue
           label={documentTypeLabel(me.document)}
@@ -369,7 +403,7 @@ export function ProfilePage() {
           open={confirming}
           onOpenChange={setConfirming}
           title="Remover sua conta?"
-          description={`Você perde o acesso a todas as companhias e não consegue mais entrar com ${me.data.email === null || !me.data.email_proven ? "este celular" : "este e-mail ou celular"}.`}
+          description={`Você perde o acesso a todas as companhias e não consegue mais entrar com ${me.data.email === null || !me.data.email_proven ? "este celular" : !me.data.phone_proven ? "este e-mail" : "este e-mail ou celular"}.`}
           confirmText="REMOVER"
           confirmLabel="Remover minha conta"
           pendingLabel="Removendo…"

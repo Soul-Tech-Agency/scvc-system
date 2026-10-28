@@ -10,7 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatContact } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 
-import { hasContact, hasProvenEmail, type ContactChannel } from "../api/contact-changes";
+import { hasContact, hasProvenContact, type ContactChannel } from "../api/contact-changes";
 import type { ContactChangeMode } from "./contact-change-dialog";
 
 export const POLL_INTERVAL_MS = 1_500;
@@ -36,6 +36,12 @@ const UPDATED_TO: Readonly<Record<ContactChannel, string>> = {
 
 export const EMAIL_ADDED_TOAST = "E-mail adicionado.";
 export const EMAIL_CONFIRMED_TOAST = "E-mail confirmado. Agora você também pode entrar com ele.";
+export const PHONE_CONFIRMED_TOAST = "Celular confirmado. Agora você também pode entrar com ele.";
+
+const CONFIRMED_TOAST: Readonly<Record<ContactChannel, string>> = {
+  email: EMAIL_CONFIRMED_TOAST,
+  phone: PHONE_CONFIRMED_TOAST,
+};
 
 export type ApplyingChange = { destination: string; stalled: boolean; mode: ContactChangeMode };
 
@@ -70,12 +76,12 @@ export function useContactChangeProgress() {
 
   const check = async (channel: ContactChannel, destination: string, mode: ContactChangeMode): Promise<boolean> => {
     const changed =
-      mode === "confirm" ? await hasProvenEmail(queryClient) : await hasContact(queryClient, channel, destination);
+      mode === "confirm" ? await hasProvenContact(queryClient, channel) : await hasContact(queryClient, channel, destination);
     if (!changed || !alive.current) return changed;
     settle(channel, destination, null);
     if (mode === "confirm") {
-      setAnnouncement(EMAIL_CONFIRMED_TOAST);
-      notify.success(EMAIL_CONFIRMED_TOAST);
+      setAnnouncement(CONFIRMED_TOAST[channel]);
+      notify.success(CONFIRMED_TOAST[channel]);
     } else {
       setAnnouncement(mode === "add" ? `E-mail adicionado: ${destination}` : `${UPDATED_TO[channel]} ${formatContact(destination)}`);
       notify.success(mode === "add" ? EMAIL_ADDED_TOAST : CONTACT_CHANGED_TOAST[channel]);
@@ -135,17 +141,17 @@ export function ContactChangeStatus({
     return (
       <Alert variant="warning" role="status">
         <TriangleAlert aria-hidden="true" />
-        <AlertTitle>Seu e-mail ainda não foi confirmado</AlertTitle>
+        <AlertTitle>{`Seu ${noun} ainda não foi confirmado`}</AlertTitle>
         <AlertDescription className="flex flex-col items-start gap-3">
           <p>
-            Confirmamos o código, mas o e-mail continua sem confirmação. Pode ser só uma demora. Se não mudar, você pode ter pedido outra troca de e-mail depois desta: peça a confirmação de novo.
+            {`Confirmamos o código, mas o ${noun} continua sem confirmação. Pode ser só uma demora. Se não mudar, você pode ter pedido outra troca de ${noun} depois desta: peça a confirmação de novo.`}
           </p>
           <span className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRetry}>
               Atualizar
             </Button>
             <Button type="button" variant="outline" className="text-foreground max-sm:h-11" onClick={onRestart}>
-              Confirmar e-mail
+              {`Confirmar ${noun}`}
             </Button>
           </span>
         </AlertDescription>
