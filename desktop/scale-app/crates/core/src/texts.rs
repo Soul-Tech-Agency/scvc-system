@@ -54,6 +54,9 @@ pub fn skipped(reason: &SkipReason, scale_code: Option<&str>, external_id: &str)
 
 pub fn note(note: &ReadNote, scale_code: &str) -> String {
     match note {
+        ReadNote::ProductIgnored { product_id } => {
+            format!("Ticket {scale_code}: linha do produto {product_id} ignorada.")
+        }
         ReadNote::DiscountNotSent { discount_id } => {
             format!("Ticket {scale_code}: desconto {discount_id} não é enviado.")
         }
