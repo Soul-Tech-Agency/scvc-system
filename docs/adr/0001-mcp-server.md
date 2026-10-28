@@ -1,6 +1,6 @@
 # ADR 0001: MCP server for the AI assistant
 
-**Amended by:** [ADR 0004](0004-mcp-full-access.md) (full access, 2026-10-28) · **Status:** accepted (2026-10-26, user; [decisions](../delivery/decisions.md), "2026-10-26 (afternoon, user): MCP assistant (#57)"), not built · **Author:** Software Architect · **Backlog:** #57 · **Behavior spec:** [mcp-assistant](../product/features/mcp-assistant.md) (Product Owner; its questions Q-1 to Q-10 are referenced below)
+**Amended by:** [ADR 0004](0004-mcp-full-access.md) (full access, 2026-10-28), [ADR 0005](0005-mcp-multi-company-connection.md) (several companies per connection, proposed) · **Status:** accepted (2026-10-26, user; [decisions](../delivery/decisions.md), "2026-10-26 (afternoon, user): MCP assistant (#57)"), not built · **Author:** Software Architect · **Backlog:** #57 · **Behavior spec:** [mcp-assistant](../product/features/mcp-assistant.md) (Product Owner; its questions Q-1 to Q-10 are referenced below)
 
 Rules this proposal keeps: [authorization](../../backend/docs/authorization.md), [http](../../backend/docs/http.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [middleware](../../backend/app/docs/middleware.md), [integration keys](../../backend/crates/auth/docs/integration-keys.md), [production data](../../backend/docs/production-data.md).
 
