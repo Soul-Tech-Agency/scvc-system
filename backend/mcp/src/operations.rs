@@ -121,6 +121,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_embedded_copy_equals_the_api_classification() {
+        assert!(
+            FILE == include_str!("../../assistant-operations.txt"),
+            "mcp/src/fixtures/assistant-operations.txt differs from backend/assistant-operations.txt: \
+             resync the copy with `cp backend/assistant-operations.txt backend/mcp/src/fixtures/assistant-operations.txt`"
+        );
+    }
+
+    #[test]
     fn parses_the_adr_format() {
         let operations = Operations::parse(
             "# comment\n\nfarming_field_list   read  -  Listar talhões\n\
