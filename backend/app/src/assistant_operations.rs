@@ -107,34 +107,36 @@ mod tests {
     ];
     const COMPANY_PURGE_CONFIRMATION: &str = "auth_login_code_confirm_company_purge";
     const REMOVING_WORDS: [&str; 4] = ["remove", "cancel", "revert", "reverse"];
-    const SENSITIVE: [&str; 27] = [
+    const SENSITIVE: [&str; 11] = [
         "auth_assistant_connection_remove",
-        "auth_integration_key_register",
-        "auth_integration_key_remove",
-        "auth_integration_key_update",
-        "auth_session_remove",
-        "auth_session_remove_all",
         "finance_account_transfer",
-        "finance_employee_payment_cancel",
-        "finance_employee_payment_register",
         "finance_settings_update",
         "finance_settlement_register",
         "finance_settlement_remove",
-        "fiscal_invoice_cancel",
-        "fiscal_invoice_issue",
-        "fiscal_invoice_retry",
         "fiscal_profile_set_environment",
         "fiscal_profile_update",
         "party_company_remove",
         "party_company_update",
         "party_company_update_assistant",
+        "procurement_settings_update",
+    ];
+    const WAITING_FOR_AN_ENRICHER: [&str; 16] = [
+        "auth_integration_key_register",
+        "auth_integration_key_remove",
+        "auth_integration_key_update",
+        "auth_session_remove",
+        "auth_session_remove_all",
+        "finance_employee_payment_cancel",
+        "finance_employee_payment_register",
+        "fiscal_invoice_cancel",
+        "fiscal_invoice_issue",
+        "fiscal_invoice_retry",
         "party_member_register",
         "party_member_remove",
         "party_member_update",
         "party_partner_payment_account_register",
         "party_partner_payment_account_remove",
         "party_partner_payment_account_update",
-        "procurement_settings_update",
     ];
 
     struct Operation {
@@ -387,6 +389,16 @@ mod tests {
             .collect();
 
         assert_eq!(sensitive, BTreeSet::from(SENSITIVE));
+    }
+
+    #[test]
+    fn a_sensitive_write_without_its_enricher_stays_closed_until_its_slice() {
+        let lines = lines();
+
+        for id in WAITING_FOR_AN_ENRICHER {
+            assert_eq!(lines[id].class, Class::Closed, "{id}");
+            assert_ne!(lines[id].label, "-", "{id} keeps its label for the slice");
+        }
     }
 
     #[test]
