@@ -253,7 +253,7 @@ async fn a_call_without_a_token_gets_401_with_the_resource_metadata() {
         .replace("/mcp", "/.well-known/oauth-protected-resource/mcp");
     assert_eq!(
         challenge,
-        format!("Bearer resource_metadata=\"{metadata_url}\", scope=\"read partners_titles\"")
+        format!("Bearer resource_metadata=\"{metadata_url}\", scope=\"read full\"")
     );
 
     let metadata: Value = server
@@ -270,10 +270,7 @@ async fn a_call_without_a_token_gets_401_with_the_resource_metadata() {
         metadata["authorization_servers"],
         json!(["https://api.example.com"])
     );
-    assert_eq!(
-        metadata["scopes_supported"],
-        json!(["read", "partners_titles"])
-    );
+    assert_eq!(metadata["scopes_supported"], json!(["read", "full"]));
 }
 
 #[tokio::test]

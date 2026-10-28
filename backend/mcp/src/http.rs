@@ -56,7 +56,7 @@ pub fn router(config: Config, tools: ToolState, shutdown: CancellationToken) -> 
         .route("/.well-known/oauth-protected-resource", metadata)
 }
 
-const SCOPES: &str = "read partners_titles";
+const SCOPES: &str = "read full";
 
 async fn protected_resource_metadata(State(config): State<Arc<Config>>) -> Response {
     Json(json!({
@@ -138,5 +138,35 @@ async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next
             tracing::error!(error = %error.without_url(), "introspection failed");
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SCOPES;
+
+    #[test]
+    fn the_advertised_scopes_are_the_ones_the_api_offers() {
+        let source =
+            include_str!("../../crates/auth/src/enterprise/value_objects/assistant_scope.rs");
+        let offered = source
+            .lines()
+            .find(|line| line.contains("pub const OFFERED"))
+            .expect("AssistantScope::OFFERED");
+        let names: Vec<String> = offered
+            .split("AssistantScope::")
+            .skip(1)
+            .map(|part| {
+                part.chars()
+                    .take_while(|c| c.is_ascii_alphabetic())
+                    .collect::<String>()
+                    .to_lowercase()
+            })
+            .collect();
+        assert_eq!(
+            names.join(" "),
+            SCOPES,
+            "SCOPES in mcp/src/http.rs differs from AssistantScope::OFFERED in the auth crate: update it"
+        );
     }
 }
