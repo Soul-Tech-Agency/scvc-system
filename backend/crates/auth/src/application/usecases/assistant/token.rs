@@ -1094,4 +1094,53 @@ mod tests {
         assert_eq!(opened.revoked_reason, Some(RevokeReason::TokenReuse));
         assert!(!repository.connection(other.id).unwrap().is_revoked());
     }
+
+    struct BrokenDirectory;
+
+    #[async_trait::async_trait]
+    impl AssistantCompanyDirectory for BrokenDirectory {
+        async fn companies_of(
+            &self,
+            _: Uuid,
+        ) -> Result<
+            Vec<crate::application::ports::assistant_companies::AssistantCompany>,
+            UseCaseError,
+        > {
+            Err(UseCaseError::Repository(RepositoryError::Conflict(
+                "party.members".to_string(),
+            )))
+        }
+
+        async fn company_names(
+            &self,
+            _: &[Uuid],
+        ) -> Result<
+            Vec<crate::application::ports::assistant_companies::AssistantCompanyName>,
+            UseCaseError,
+        > {
+            Ok(vec![])
+        }
+    }
+
+    #[tokio::test]
+    async fn a_directory_error_on_refresh_removes_nothing_and_spends_nothing() {
+        let (repository, _, refresh_token, connection) = connected();
+        let usecase = TokenUseCase::new(repository.clone(), Arc::new(BrokenDirectory));
+
+        let result = usecase
+            .handle(&anonymous(), refresh_request(&refresh_token))
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::Repository(_))));
+        let after = repository.connection(connection.id).unwrap();
+        assert!(!after.is_revoked());
+        assert!(after.companies.iter().all(|company| company.is_active()));
+        assert!(
+            repository
+                .tokens()
+                .iter()
+                .all(|token| token.spent_at.is_none())
+        );
+        assert!(repository.actions().is_empty());
+    }
 }

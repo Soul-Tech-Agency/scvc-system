@@ -1117,6 +1117,275 @@ mod tests {
                 .unwrap()
         }
 
+        async fn act(app: &Router, actor: Actor, method: Method, uri: &str) -> (StatusCode, Value) {
+            let mut request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .body(Body::empty())
+                .unwrap();
+            request.extensions_mut().insert(actor.caller().clone());
+            request.extensions_mut().insert(actor);
+            let response = app.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (
+                status,
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            )
+        }
+
+        async fn connect(app: &Router, user_id: Uuid, companies: Value) -> (Uuid, Value, Value) {
+            let user = CallerKind::User(user_id);
+            let query = form(&[
+                ("response_type", "code"),
+                ("client_id", CLIENT_ID),
+                ("redirect_uri", REDIRECT_URI),
+                ("code_challenge", CHALLENGE),
+                ("code_challenge_method", "S256"),
+                ("scope", "read full"),
+                ("resource", RESOURCE),
+            ]);
+            let (_, headers, _) = send(
+                app,
+                CallerKind::Anonymous,
+                Method::GET,
+                &format!("/oauth/authorize?{query}"),
+                "text/plain",
+                String::new(),
+                None,
+            )
+            .await;
+            let request: Uuid = headers[LOCATION]
+                .to_str()
+                .unwrap()
+                .rsplit_once('=')
+                .unwrap()
+                .1
+                .parse()
+                .unwrap();
+            let (_, _, shown) = send(
+                app,
+                user,
+                Method::GET,
+                &format!("/auth/assistant/authorizations/{request}"),
+                "text/plain",
+                String::new(),
+                None,
+            )
+            .await;
+            let (status, _, allowed) = send(
+                app,
+                user,
+                Method::POST,
+                &format!("/auth/assistant/authorizations/{request}/consent"),
+                "application/json",
+                json!({ "companies": companies }).to_string(),
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{allowed}");
+            let redirect_to = allowed["data"]["redirect_to"].as_str().unwrap();
+            let pairs: Vec<(String, String)> =
+                serde_urlencoded::from_str(redirect_to.split_once('?').unwrap().1).unwrap();
+            let code = &pairs.iter().find(|(name, _)| name == "code").unwrap().1;
+            let (status, issued) = token(
+                app,
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("code", code),
+                    ("redirect_uri", REDIRECT_URI),
+                    ("client_id", CLIENT_ID),
+                    ("code_verifier", VERIFIER),
+                ],
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{issued}");
+            (request, shown, issued)
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn connects_several_companies_and_shows_each_party_only_its_share(pool: PgPool) {
+            migrate(&pool).await;
+            let (user_id, farm, merchant) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+            let directory = FakeAssistantCompanyDirectory::with(
+                user_id,
+                vec![
+                    assistant_company(farm, true, true),
+                    assistant_company(merchant, false, true),
+                ],
+            );
+            directory.name(farm, "Fazenda Boa Vista");
+            directory.name(merchant, "Cerealista Boa Safra");
+            let app = assistant_router(
+                pool.clone(),
+                AssistantSettings {
+                    issuer: "https://api.example.com".to_string(),
+                    app_url: "https://app.example.com".to_string(),
+                    resource: RESOURCE.to_string(),
+                    redirect_uris: vec![REDIRECT_URI.to_string()],
+                    introspection_secret: SECRET.to_string(),
+                    multi_company: true,
+                },
+                Arc::new(directory),
+                Arc::new(FakeClientMetadataGateway::with(vec![client_metadata()])),
+            )
+            .unwrap();
+
+            let (_, shown, first) = connect(
+                &app,
+                user_id,
+                json!([
+                    { "company_id": farm, "scope": "full" },
+                    { "company_id": merchant, "scope": "read" },
+                ]),
+            )
+            .await;
+            assert_eq!(shown["data"]["multi_company"], true);
+            assert_eq!(shown["data"]["replaces_connection"], Value::Null);
+            assert_eq!(first["scope"], "read full");
+            let access = first["access_token"].as_str().unwrap().to_string();
+            let (_, active) = introspect(&app, &access, SECRET).await;
+            assert_eq!(
+                active["companies"],
+                json!([
+                    { "company_id": farm, "scope": "full" },
+                    { "company_id": merchant, "scope": "read" },
+                ])
+            );
+            assert!(active.get("company_id").is_none());
+            assert!(active.get("scope").is_none());
+
+            let owner_of_merchant =
+                Actor::user(None, Uuid::now_v7(), merchant, true, Default::default());
+            let (status, owner_view) = act(
+                &app,
+                owner_of_merchant.clone(),
+                Method::GET,
+                "/assistant-connections?view=company",
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            let listed = &owner_view["data"][0];
+            assert_eq!(listed["scope"], "read");
+            assert_eq!(listed["other_companies"], 1);
+            assert!(listed.get("companies").is_none());
+            assert!(!owner_view.to_string().contains(&farm.to_string()));
+
+            let member = Actor::user(None, user_id, farm, true, Default::default());
+            let (_, own) = act(&app, member.clone(), Method::GET, "/assistant-connections").await;
+            let connection_id = own["data"][0]["id"].as_str().unwrap().to_string();
+            assert_eq!(
+                own["data"][0]["companies"][0]["company_name"],
+                "Fazenda Boa Vista"
+            );
+            assert!(own["data"][0].get("scope").is_none());
+            let merchant_row = listed["row_id"].as_str().unwrap().to_string();
+
+            let (status, removed) = act(
+                &app,
+                owner_of_merchant,
+                Method::DELETE,
+                &format!("/assistant-connections/{connection_id}"),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(removed["data"]["row_id"], merchant_row.as_str());
+            assert_eq!(removed["data"]["other_companies"], 1);
+            let (_, active) = introspect(&app, &access, SECRET).await;
+            assert_eq!(
+                active["companies"],
+                json!([{ "company_id": farm, "scope": "full" }])
+            );
+            assert_eq!(active["company_id"], json!(farm));
+            assert_eq!(active["scope"], "full");
+            let (_, own) = act(&app, member, Method::GET, "/assistant-connections").await;
+            assert_eq!(own["data"][0]["companies"][1]["removed_reason"], "owner");
+            assert_eq!(own["data"][0]["scope"], "full");
+
+            let (_, shown, second) = connect(
+                &app,
+                user_id,
+                json!([{ "company_id": merchant, "scope": "read" }]),
+            )
+            .await;
+            assert_eq!(
+                shown["data"]["replaces_connection"],
+                json!({ "companies": [
+                    { "company_id": farm, "company_name": "Fazenda Boa Vista", "scope": "full" }
+                ] })
+            );
+            let (_, replaced) = introspect(&app, &access, SECRET).await;
+            assert_eq!(replaced, json!({ "active": false }));
+            let (_, current) =
+                introspect(&app, second["access_token"].as_str().unwrap(), SECRET).await;
+            assert_eq!(current["company_id"], json!(merchant));
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_member_removes_one_company_by_its_row_id(pool: PgPool) {
+            migrate(&pool).await;
+            let (user_id, farm, merchant) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+            let app = assistant_router(
+                pool.clone(),
+                AssistantSettings {
+                    issuer: "https://api.example.com".to_string(),
+                    app_url: "https://app.example.com".to_string(),
+                    resource: RESOURCE.to_string(),
+                    redirect_uris: vec![REDIRECT_URI.to_string()],
+                    introspection_secret: SECRET.to_string(),
+                    multi_company: true,
+                },
+                Arc::new(FakeAssistantCompanyDirectory::with(
+                    user_id,
+                    vec![
+                        assistant_company(farm, true, true),
+                        assistant_company(merchant, false, true),
+                    ],
+                )),
+                Arc::new(FakeClientMetadataGateway::with(vec![client_metadata()])),
+            )
+            .unwrap();
+            connect(
+                &app,
+                user_id,
+                json!([
+                    { "company_id": farm, "scope": "read" },
+                    { "company_id": merchant, "scope": "read" },
+                ]),
+            )
+            .await;
+            let member = Actor::user(None, user_id, farm, true, Default::default());
+            let (_, own) = act(&app, member.clone(), Method::GET, "/assistant-connections").await;
+            let id = own["data"][0]["id"].as_str().unwrap().to_string();
+            let row = own["data"][0]["companies"][1]["row_id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let assistant = member
+                .clone()
+                .with_assistant_connection(id.parse().unwrap());
+
+            let (refused, _) = act(
+                &app,
+                assistant,
+                Method::DELETE,
+                &format!("/assistant-connections/{id}/companies/{row}"),
+            )
+            .await;
+            let (status, removed) = act(
+                &app,
+                member,
+                Method::DELETE,
+                &format!("/assistant-connections/{id}/companies/{row}"),
+            )
+            .await;
+
+            assert_eq!(refused, StatusCode::NOT_FOUND);
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(removed["data"]["companies"][1]["removed_reason"], "member");
+            assert!(removed["data"]["revoked_at"].is_null());
+        }
+
         #[sqlx::test(migrations = false)]
         async fn connects_refreshes_introspects_and_revokes(pool: PgPool) {
             migrate(&pool).await;

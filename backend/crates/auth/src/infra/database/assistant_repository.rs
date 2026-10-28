@@ -1720,3 +1720,222 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod migration_tests {
+    use sqlx::AssertSqlSafe;
+
+    use super::*;
+    use crate::infra::database::testing::migrate;
+
+    const UP: &str = include_str!(
+        "../../../migrations/20261028180000_create_assistant_connection_companies.up.sql"
+    );
+    const DOWN: &str = include_str!(
+        "../../../migrations/20261028180000_create_assistant_connection_companies.down.sql"
+    );
+
+    async fn run(pool: &PgPool, sql: &str) -> Result<(), sqlx::Error> {
+        sqlx::raw_sql(AssertSqlSafe(sql.to_string()))
+            .execute(pool)
+            .await
+            .map(|_| ())
+    }
+
+    async fn old_connection(
+        pool: &PgPool,
+        scope: &str,
+        last_used: bool,
+        revoked: bool,
+    ) -> (Uuid, Uuid) {
+        let (id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO auth.assistant_connections
+               (id, user_id, company_id, client_id, client_name, scope, resource, created_at,
+                last_used_at, revoked_at)
+             VALUES ($1, $2, $3, 'https://claude.ai/c', 'Claude', $4, 'https://mcp',
+                     now() - interval '1 day',
+                     CASE WHEN $5 THEN now() - interval '1 hour' END,
+                     CASE WHEN $6 THEN now() END)",
+        )
+        .bind(id)
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(scope)
+        .bind(last_used)
+        .bind(revoked)
+        .execute(pool)
+        .await
+        .unwrap();
+        (id, company_id)
+    }
+
+    async fn old_code(pool: &PgPool, scope: &str, connection_id: Option<Uuid>) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO auth.assistant_authorizations
+               (id, client_id, client_name, redirect_uri, code_challenge, scopes, resource,
+                created_at, expires_at, decided_by, decided_at)
+             VALUES ($1, 'https://claude.ai/c', 'Claude', 'https://claude.ai/cb', 'x',
+                     ARRAY['read'], 'https://mcp', now(), now() + interval '10 minutes',
+                     $2, now())",
+        )
+        .bind(id)
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO auth.assistant_codes
+               (authorization_id, company_id, scope, code_hash, expires_at, used_at, connection_id)
+             VALUES ($1, $2, $3, $4, now() + interval '1 minute',
+                     CASE WHEN $5::uuid IS NULL THEN NULL ELSE now() END, $5)",
+        )
+        .bind(id)
+        .bind(Uuid::now_v7())
+        .bind(scope)
+        .bind(id.to_string())
+        .bind(connection_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn count(pool: &PgPool, sql: &str) -> i64 {
+        sqlx::query_scalar(AssertSqlSafe(sql.to_string()))
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_backfill_gives_each_connection_one_row_with_its_values(pool: PgPool) {
+        migrate(&pool).await;
+        run(&pool, DOWN).await.unwrap();
+        let read = old_connection(&pool, "read", true, false).await;
+        let partners = old_connection(&pool, "partners_titles", false, false).await;
+        let full_revoked = old_connection(&pool, "full", true, true).await;
+        let pending = old_code(&pool, "read", None).await;
+        let retired = old_code(&pool, "partners_titles", None).await;
+        let used = old_code(&pool, "read", Some(read.0)).await;
+
+        run(&pool, UP).await.unwrap();
+
+        for ((id, company_id), scope) in [
+            (read, "read"),
+            (partners, "partners_titles"),
+            (full_revoked, "full"),
+        ] {
+            let row: (Uuid, String, bool, bool) = sqlx::query_as(
+                "SELECT r.company_id, r.scope,
+                        r.added_at = c.created_at,
+                        r.last_used_at IS NOT DISTINCT FROM c.last_used_at
+                 FROM auth.assistant_connection_companies r
+                 JOIN auth.assistant_connections c ON c.id = r.connection_id
+                 WHERE r.connection_id = $1 AND r.removed_at IS NULL",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(row, (company_id, scope.to_string(), true, true));
+        }
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM auth.assistant_connection_companies"
+            )
+            .await,
+            3
+        );
+        let codes: Vec<Uuid> =
+            sqlx::query_scalar("SELECT authorization_id FROM auth.assistant_code_companies")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(codes, [pending]);
+        assert!(!codes.contains(&retired) && !codes.contains(&used));
+        let redirect: Option<String> =
+            sqlx::query_scalar("SELECT redirect_uri FROM auth.assistant_connections WHERE id = $1")
+                .bind(read.0)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(redirect.as_deref(), Some("https://claude.ai/cb"));
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM auth.assistant_connections WHERE revoked_reason IS NOT NULL"
+            )
+            .await,
+            0
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_down_refuses_while_a_connection_has_several_rows_or_a_null_mirror(pool: PgPool) {
+        migrate(&pool).await;
+        let (id, _) = old_connection(&pool, "read", false, false).await;
+        for _ in 0..2 {
+            sqlx::query(
+                "INSERT INTO auth.assistant_connection_companies
+                   (id, connection_id, company_id, scope, added_at)
+                 VALUES ($1, $2, $3, 'read', now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(id)
+            .bind(Uuid::now_v7())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        assert!(run(&pool, DOWN).await.is_err());
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM auth.assistant_connection_companies"
+            )
+            .await,
+            2
+        );
+
+        sqlx::query("DELETE FROM auth.assistant_connection_companies")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE auth.assistant_connections
+             SET company_id = NULL, scope = NULL, revoked_at = now(), revoked_reason = 'no_company'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(run(&pool, DOWN).await.is_err());
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM auth.assistant_connections WHERE revoked_reason IS NOT NULL"
+            )
+            .await,
+            1
+        );
+
+        sqlx::query("DELETE FROM auth.assistant_connections")
+            .execute(&pool)
+            .await
+            .unwrap();
+        run(&pool, DOWN).await.unwrap();
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM information_schema.tables
+                 WHERE table_schema = 'auth' AND table_name LIKE 'assistant_%_companies'"
+            )
+            .await,
+            0
+        );
+        run(&pool, UP).await.unwrap();
+    }
+}
