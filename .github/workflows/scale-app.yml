@@ -73,6 +73,12 @@ jobs:
             echo "::notice::$WORKSPACE_DIR/Cargo.toml does not exist yet: skeleton run, nothing to test."
           fi
 
+      - name: Install system packages
+        if: steps.ws.outputs.present == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+
       - name: Install Rust
         if: steps.ws.outputs.present == 'true'
         run: |
