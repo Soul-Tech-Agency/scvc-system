@@ -1655,7 +1655,7 @@
             }
           },
           "403": {
-            "description": "An item outside the connection's scope, a closed or purge operation, or one refused by the assistant's deny rules (`forbidden`, checked by the API's gate before this route); nothing is registered",
+            "description": "Checked by the API's gate before this route (`forbidden`): an item outside the connection's scope, a read, a closed or purge operation, one refused by the assistant's deny rules, one needing a permission or the owner the member lacks, or a body the gate can't read (not JSON, no `items`, an item without a text `method` and `path`); nothing is registered",
             "content": {
               "application/json": {
                 "schema": {
@@ -1675,7 +1675,7 @@
             }
           },
           "422": {
-            "description": "No item, an item that isn't a write, a body on an operation that takes none, or no tool (`invalid`, with `field`)",
+            "description": "No item, a body on an operation that takes none, or no tool (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1685,7 +1685,7 @@
             }
           },
           "429": {
-            "description": "More than 100 items (`too_many_requests`); nothing is registered",
+            "description": "More than 100 items (`too_many_requests`, refused by the API's gate before any item is looked up); nothing is registered",
             "content": {
               "application/json": {
                 "schema": {

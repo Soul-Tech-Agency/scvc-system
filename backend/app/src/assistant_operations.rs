@@ -113,26 +113,41 @@ pub enum Requirement {
     Owner,
 }
 
+const UNCONDITIONAL_AFTER: [&str; 3] = [",", " (", " here"];
+const OWNER_ONLY: [&str; 3] = ["Only an owner", "Only the owner", "Only owner"];
+
 impl Requirement {
     fn of(forbidden: Option<&str>) -> Self {
         let Some(description) = forbidden else {
             return Self::Nothing;
         };
-        if let Some(permission) = description
-            .split('`')
-            .skip(1)
-            .step_by(2)
-            .find(|part| part.contains(':') && !part.contains(' '))
+        if let Some((permission, after)) = description
+            .strip_prefix("Missing `")
+            .and_then(|rest| rest.split_once('`'))
+            && permission.contains(':')
+            && !permission.contains(' ')
+            && UNCONDITIONAL_AFTER
+                .iter()
+                .any(|start| after.starts_with(start))
         {
             return Self::Permission(permission.to_string());
         }
-        if ["Only an owner", "Only the owner", "Only owner"]
+        if OWNER_ONLY
             .iter()
             .any(|start| description.starts_with(start))
         {
             return Self::Owner;
         }
         Self::Nothing
+    }
+
+    #[cfg(test)]
+    fn label(&self) -> String {
+        match self {
+            Self::Nothing => "usecase".to_string(),
+            Self::Permission(permission) => permission.clone(),
+            Self::Owner => "owner".to_string(),
+        }
     }
 }
 
@@ -710,6 +725,9 @@ mod tests {
                     "auth_assistant_connection_remove",
                     "party_company_link_register",
                     "party_user_update",
+                    "tasks_attachment_remove",
+                    "tasks_observation_register",
+                    "tasks_task_change_status",
                 ]
                 .map(str::to_string)
             )
@@ -744,6 +762,69 @@ mod tests {
             Requirement::Nothing
         );
         assert_eq!(Requirement::of(None), Requirement::Nothing);
+    }
+
+    #[test]
+    fn a_403_with_another_way_in_is_left_to_the_usecase() {
+        for description in [
+            "Not its sender nor holding `observation:update`, or an integration key (`forbidden`)",
+            "Without `task:update`: a task he isn't responsible for, one that doesn't exist, or canceling or reopening (`forbidden`)",
+            "Missing `observation:create` and, on a task, not its responsible, or an integration key (`forbidden`)",
+            "Missing `partner:create`or anything else",
+            "Missing `partner create` (`forbidden`)",
+        ] {
+            assert_eq!(
+                Requirement::of(Some(description)),
+                Requirement::Nothing,
+                "{description}"
+            );
+        }
+        for (description, permission) in [
+            ("Missing `partner:create` (`forbidden`)", "partner:create"),
+            (
+                "Missing `observation:update`, also for its author (`forbidden`)",
+                "observation:update",
+            ),
+            (
+                "Missing `movement:create` here or in the destination company (`forbidden`)",
+                "movement:create",
+            ),
+        ] {
+            assert_eq!(
+                Requirement::of(Some(description)),
+                Requirement::Permission(permission.to_string()),
+                "{description}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_requirement_of_every_write_is_the_reviewed_snapshot() {
+        let index = index();
+        let mut lines: Vec<String> = operations()
+            .into_iter()
+            .filter_map(|operation| {
+                let (found, _) = index
+                    .of_route(
+                        &operation.method,
+                        &operation.path,
+                        &concrete_uuid(&operation.path),
+                    )
+                    .unwrap();
+                matches!(found.class, Class::WritePt | Class::Write | Class::WriteS)
+                    .then(|| format!("{} {}", found.id, found.requires.label()))
+            })
+            .collect();
+        lines.sort();
+
+        let snapshot: Vec<&str> = include_str!("fixtures/assistant-requirements.txt")
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .collect();
+        assert_eq!(
+            lines, snapshot,
+            "a write's 403 changed what the assistant's registration requires: review it and update app/src/fixtures/assistant-requirements.txt"
+        );
     }
 
     #[test]

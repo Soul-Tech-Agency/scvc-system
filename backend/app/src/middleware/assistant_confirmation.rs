@@ -18,7 +18,6 @@ use crate::assistant_operations::{Class, Operations};
 use crate::middleware::caller::AssistantCall;
 
 const MAX_BODY: usize = 1024 * 1024;
-const MAX_ITEMS: usize = 100;
 
 pub async fn employee_partner_ids(
     pool: &PgPool,
@@ -117,7 +116,7 @@ fn check_items(
     body: &Value,
 ) -> Result<(), Refusal> {
     let items = body["items"].as_array().ok_or(Refusal::Closed)?;
-    if items.len() > MAX_ITEMS {
+    if items.len() > auth::ASSISTANT_CONFIRMATION_MAX_ITEMS {
         return Err(Refusal::TooManyItems);
     }
     for item in items {
