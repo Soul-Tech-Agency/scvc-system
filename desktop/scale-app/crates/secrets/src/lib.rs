@@ -4,6 +4,10 @@ use std::sync::Mutex;
 
 use zeroize::Zeroizing;
 
+mod credential;
+
+pub use credential::CredentialSecretStore;
+
 pub const SERVICE: &str = "SCVC Balança";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

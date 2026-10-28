@@ -1,0 +1,26 @@
+[package]
+name = "scale-app"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2.7.4", features = [] }
+
+[dependencies]
+chrono.workspace = true
+chrono-tz.workspace = true
+scale-core = { path = "../../crates/core" }
+scale-secrets = { path = "../../crates/secrets" }
+scale-shell = { path = "../../crates/shell" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2.12.5", features = ["tray-icon"] }
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-dialog = "2.8.4"
+tauri-plugin-single-instance = "2.5.5"
+tauri-plugin-updater = "2.14.1"
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true

@@ -661,90 +661,7 @@ impl Engine {
     }
 
     pub fn status(&self, now: DateTime<Utc>) -> Result<Status, EngineError> {
-        let state = self.store.sender_state()?;
-        let counts = self.store.counts()?;
-        let position = self.store.read_position()?;
-        let mut errors: Vec<ErrorLine> = self
-            .store
-            .items(&[ItemState::Failed, ItemState::Blocked])?
-            .into_iter()
-            .map(|i| ErrorLine {
-                text: texts::answer(
-                    i.last_status.unwrap_or(0),
-                    i.last_code.as_deref(),
-                    i.last_message.as_deref(),
-                    &i.scale_code,
-                ),
-                blocked: i.state == ItemState::Blocked,
-                external_id: i.external_id,
-                scale_code: i.scale_code,
-                second_weighing_at: i.second_weighing_at,
-            })
-            .collect();
-        errors.reverse();
-        let paused = state.paused_until.is_some_and(|until| until > now);
-        let overall = if state.manual_pause {
-            Overall::Paused(texts::pause(PauseCause::Manual).into())
-        } else if let Some(error) = &state.last_read_error {
-            Overall::SourceDown(error.clone())
-        } else {
-            match (state.pause_cause, paused) {
-                (Some(PauseCause::Offline), _) => Overall::Offline,
-                (
-                    Some(
-                        cause @ (PauseCause::KeyRejected
-                        | PauseCause::KeyForbidden
-                        | PauseCause::ScaleNotFound),
-                    ),
-                    _,
-                ) => Overall::Paused(texts::pause(cause).into()),
-                _ if counts.pending == 0
-                    && counts.failed == 0
-                    && counts.blocked == 0
-                    && counts.invalid == 0 =>
-                {
-                    Overall::AllClear
-                }
-                _ => Overall::Working,
-            }
-        };
-        Ok(Status {
-            overall,
-            counts,
-            last_sent: self.store.last_sent()?,
-            last_read_at: state.last_read_at,
-            backlog: match position {
-                ReadPosition::Backlog { since, .. } => Some(Backlog {
-                    since,
-                    total: self
-                        .store
-                        .setting(BACKLOG_TOTAL)?
-                        .and_then(|t| t.parse().ok()),
-                    sent: self.store.sent_since(since)?,
-                }),
-                _ => None,
-            },
-            clock_wrong: state
-                .clock_skew_seconds
-                .is_some_and(|s| s.abs() > CLOCK_TOLERANCE_SECONDS),
-            errors,
-            cancelled: self
-                .store
-                .cancelled_tickets()?
-                .into_iter()
-                .map(|c| CancelledLine {
-                    text: if c.was_sent {
-                        texts::CANCELLED_KEPT.to_string()
-                    } else {
-                        texts::cancelled(c.scale_code.as_deref(), &c.external_id)
-                    },
-                    external_id: c.external_id,
-                    scale_code: c.scale_code,
-                    second_weighing_at: c.second_weighing_at,
-                    was_sent: c.was_sent,
-                })
-                .collect(),
-        })
+        status_of(&self.store, now)
     }
 
     pub async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
@@ -865,4 +782,86 @@ impl Engine {
             }
         }
     }
+}
+
+pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineError> {
+    let state = store.sender_state()?;
+    let counts = store.counts()?;
+    let position = store.read_position()?;
+    let mut errors: Vec<ErrorLine> = store
+        .items(&[ItemState::Failed, ItemState::Blocked])?
+        .into_iter()
+        .map(|i| ErrorLine {
+            text: texts::answer(
+                i.last_status.unwrap_or(0),
+                i.last_code.as_deref(),
+                i.last_message.as_deref(),
+                &i.scale_code,
+            ),
+            blocked: i.state == ItemState::Blocked,
+            external_id: i.external_id,
+            scale_code: i.scale_code,
+            second_weighing_at: i.second_weighing_at,
+        })
+        .collect();
+    errors.reverse();
+    let paused = state.paused_until.is_some_and(|until| until > now);
+    let overall = if state.manual_pause {
+        Overall::Paused(texts::pause(PauseCause::Manual).into())
+    } else if let Some(error) = &state.last_read_error {
+        Overall::SourceDown(error.clone())
+    } else {
+        match (state.pause_cause, paused) {
+            (Some(PauseCause::Offline), _) => Overall::Offline,
+            (
+                Some(
+                    cause @ (PauseCause::KeyRejected
+                    | PauseCause::KeyForbidden
+                    | PauseCause::ScaleNotFound),
+                ),
+                _,
+            ) => Overall::Paused(texts::pause(cause).into()),
+            _ if counts.pending == 0
+                && counts.failed == 0
+                && counts.blocked == 0
+                && counts.invalid == 0 =>
+            {
+                Overall::AllClear
+            }
+            _ => Overall::Working,
+        }
+    };
+    Ok(Status {
+        overall,
+        counts,
+        last_sent: store.last_sent()?,
+        last_read_at: state.last_read_at,
+        backlog: match position {
+            ReadPosition::Backlog { since, .. } => Some(Backlog {
+                since,
+                total: store.setting(BACKLOG_TOTAL)?.and_then(|t| t.parse().ok()),
+                sent: store.sent_since(since)?,
+            }),
+            _ => None,
+        },
+        clock_wrong: state
+            .clock_skew_seconds
+            .is_some_and(|s| s.abs() > CLOCK_TOLERANCE_SECONDS),
+        errors,
+        cancelled: store
+            .cancelled_tickets()?
+            .into_iter()
+            .map(|c| CancelledLine {
+                text: if c.was_sent {
+                    texts::CANCELLED_KEPT.to_string()
+                } else {
+                    texts::cancelled(c.scale_code.as_deref(), &c.external_id)
+                },
+                external_id: c.external_id,
+                scale_code: c.scale_code,
+                second_weighing_at: c.second_weighing_at,
+                was_sent: c.was_sent,
+            })
+            .collect(),
+    })
 }
