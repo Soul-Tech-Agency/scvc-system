@@ -44,3 +44,39 @@ pub const DISCOUNT_MOISTURE: i32 = 1;
 pub const DISCOUNT_IMPURITY: i32 = 2;
 
 pub const DEFAULT_SKIPPED_PRODUCTS: [&str; 1] = ["2"];
+
+pub const OPEN_LOOKBACK_DAYS: i32 = 2;
+
+pub fn read_columns() -> Vec<(&'static str, Vec<&'static str>)> {
+    let mut tables = vec![
+        (
+            TICKETS,
+            vec![
+                TICKET_ID,
+                TICKET_CODE,
+                TICKET_TYPE,
+                TICKET_GROSS,
+                TICKET_TARE,
+                TICKET_NET,
+                TICKET_PLATE,
+                TICKET_PRODUCER,
+                TICKET_CUSTOMER,
+                TICKET_GROSS_AT,
+                TICKET_TARE_AT,
+            ],
+        ),
+        (
+            PRODUCT_LINK,
+            vec![PRODUCT_LINK_ID, PRODUCT_LINK_TICKET, PRODUCT_LINK_PRODUCT],
+        ),
+        (PEOPLE, vec![PERSON_ID, PERSON_NAME]),
+        (
+            DISCOUNTS,
+            vec![DISCOUNT_TICKET, DISCOUNT_KIND, DISCOUNT_PERCENTAGE],
+        ),
+    ];
+    if let Some(names) = PRODUCT_NAMES {
+        tables.push((names.table, vec![names.id, names.name]));
+    }
+    tables
+}

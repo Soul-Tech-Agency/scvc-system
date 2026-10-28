@@ -20,7 +20,7 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 | `first_weighing_at`, `second_weighing_at` | inbound: `DataPesoBruto` then `DataPesoTara`; outbound: `DataPesoTara` then `DataPesoBruto`; `datetime` read as local time of the setup's IANA zone (Decision 8), second never before first | **ASSUMED** column names and type (SA-2) |
 | `tractor_plate` | `Tickets.PlacaCavalo`, empty → none | from the n8n |
 | `trailer_plates` | none sent | SA-3 open |
-| `product` | `ProdutoTicket.ProdutosId` where `TicketsId = Tickets.Id` (first row by `Id`); name from `Produtos.Nome` | id from the n8n; name table **ASSUMED** (SA-3) |
+| `product` | `ProdutoTicket` rows of the ticket, distinct ids (AC-13a): all excluded → skipped; excluded + exactly one other → that product plus a `ProductIgnored` note; more than one other → invalid "tem mais de um produto"; none → no product. Name from `Produtos.Nome` | id from the n8n; name table **ASSUMED** (SA-3) |
 | `participants` producer | `Pessoas` where `Id = Tickets.ProdutorId`, `external_id = Id`, `name = Nome`; no id → none; id without row or empty `Nome` → code only (AC-20) | from the n8n |
 | `participants` customer | same with `Tickets.ClienteFornecedorId` | role for inbound is SA-4 (Q-5 provisional) |
 | `discounts` | inbound only: `DescontoGraoTickets` where `TicketId = Tickets.Id`; ids 1 "Umidade", 2 "Impureza"; highest `Porcentagem` per id → `discount_percentage`; `weight_kg` = `Porcentagem` / 100 × `PesoLiquido` in exact decimal, rounded half up to 3 places when longer and the rounding reported (Q-11); other ids not sent and reported (AC-17); total above net → error (AC-18) | from the n8n; no stored kg column assumed (SA-7a), no `measured_value` (SA-7c) |
@@ -44,24 +44,26 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 - `read_one`: a ticket by `Id`, for "Reenviar".
 - Child rows are loaded with the batch (`IN` lists of the batch's ids), not one query per ticket.
 
-## Read-only login
-
-`crates/source-bj/sql/create-readonly-login.sql`: creates `scvc_leitura` (or a Windows login) with `SELECT` on `Tickets`, `ProdutoTicket`, `Pessoas`, `DescontoGraoTickets` and `Produtos` only. Run once by whoever holds the SQL admin password; the password is a `sqlcmd` variable, never in the file. Without admin access the pilot uses the n8n's credentials (Q-12).
-
 ## Fixtures and tests
 
 `tests/fixtures/bj/` has the assumed schema (`schema.sql`), anonymized rows (`seed.sql`), and a Docker Compose SQL Server with `load.sh` for a machine that has Docker. Cases: finished inbound with several discount rows (highest wins), finished outbound (tare first), open ticket, product 2, no `Codigo`, no product row and no people, net mismatch, empty person name, unknown type, customer without a `Pessoas` row, discount needing rounding, other discount id.
 
 - `tests/mapping.rs`: pure mapping tests (`map_ticket` on plain rows); run everywhere, no database.
-- `tests/mssql.rs`: one test against a real SQL Server, for GitHub Actions. It runs only when `SCALE_TEST_MSSQL_HOST`, `_PORT`, `_USER` and `_PASSWORD` are set (an admin login, e.g. `sa`); otherwise it prints a skip line and passes. It drops and recreates database `bj`, loads `schema.sql` and `seed.sql`, runs `create-readonly-login.sql` (with the `sqlcmd` variables substituted), then reads as `scvc_leitura`: window order and paging, `read_since` with the open set, `start_cursor`, `read_one`, wrong password (`Config`), a write refused to the reader, a child-table edit changing the output, and a lock held by another session (`LockTimeout` in about 2 s). It must not share a SQL Server with a database named `bj` that matters.
+- `tests/mssql.rs`: one test against a real SQL Server, for GitHub Actions. It runs only when `SCALE_TEST_MSSQL_HOST`, `_PORT`, `_USER` and `_PASSWORD` are set (an admin login, e.g. `sa`); otherwise it prints a skip line and passes. It drops and recreates database `scale_test_bj` (only if it carries the test's own marker; it refuses a non-loopback host unless `SCALE_TEST_MSSQL_ALLOW_REMOTE=1`), loads `schema.sql` and `seed.sql`, runs the login script (variables substituted) for `scale_test_bj_reader`, then reads as it: window order and paging, `read_since` with the open set, `start_cursor`, `read_one`, wrong password (`Config`), a write refused to the reader, a child-table edit changing the output, and a lock held by another session (`LockTimeout` in about 2 s). It must not share a SQL Server with a database named `bj` that matters.
 
 ## Behaviors to know
 
-- Connection: a new connection per call, TCP (host and port, or a named instance through SQL Browser), encryption login-only unless the server requires it, `trust_server_certificate` off by default; each connection sets `LOCK_TIMEOUT 2000` and `READ COMMITTED`.
-- `read_window` ties on the same second weighing are ordered by the numeric `Tickets.Id`, not the text of `external_id` (they differ only for ids of different lengths, e.g. 9 and 10); the `after` token is `"<second weighing, ms>|<Id>"`.
-- `start_cursor` is the lowest `Id` that is unfinished or finished on/after the start date, minus 1 (or the highest `Id` when none). Old unfinished tickets that never complete (test weighings) pull it back; the core drops what is before the start date, so this costs reads, not wrong sends. Revisit with the real data volume.
-- A ticket with a product row of an excluded id is skipped before the type, net and time checks; with several product rows, the lowest `ProdutoTicket.Id` row decides.
-- A discount whose kg is zero is not sent. `discount_percentage` and `weight_kg` are normalized (no trailing zeros) so the column's scale does not change the fingerprint.
+- Connection: a new connection per call, TCP (host and port, or a named instance through SQL Browser), `EncryptionLevel::On`, 10 s connect timeout and 15 s per query (session dropped on expiry); `trust_server_certificate` is accepted only for `localhost`, `127.0.0.1`, `::1` (else a `Config` error). Each session sets `LOCK_TIMEOUT 2000`, `DEADLOCK_PRIORITY LOW`, `READ COMMITTED`; every query ends with `OPTION (MAXDOP 1)`; limits are clamped to 500.
+- A row that cannot be decoded (NULL `TicketType`, bigint/float where an int is expected, float `Porcentagem`) becomes `Invalid` with the fixed message "linha do banco da balança em formato inesperado" and the batch goes on; a row whose `Id` cannot be read is skipped with a log line without data.
+- `read_window` finds the lowest `Id` that can matter (first weighing within 2 days before the start date, or second weighing on or after it) and bounds the page query with `Id >=` that value. A ticket opened more than 2 days before the start date and still unfinished is not watched by `start_cursor`; the edit scan catches it once finished. Ties on the same second weighing are ordered by numeric `Id`; the `after` token is `"<second weighing, ms>|<Id>"`. If a full page has no row with a readable token the call fails with a `Query` error.
+- `read_since` returns a fresh read of every open id that still exists, also beyond `limit`; the next cursor is the highest `Id` of the page after the cursor.
+- `count_window(since)` counts the finished tickets `read_window` would return.
+- The finished test (weights above 0 with NULL as 0, `Codigo` not empty after trimming spaces) is the same in SQL and in Rust, so `read_window` never returns `Open`.
+- A discount percentage below 0 or above 100 makes the ticket `Invalid` (`DiscountOutOfRange`); a discount whose kg is zero is not sent; percentages and kg are normalized so the column scale does not change the fingerprint.
+
+## Read-only login
+
+`sql/create-readonly-login-windows.sql` (preferred, no password) or `sql/create-readonly-login.sql` (SQL login, `CHECK_POLICY = ON`; admin password in `SQLCMDPASSWORD`, reader password in the `READER_PASSWORD` environment variable, never `-v`/`-P`). Both include `sql/readonly-grants.sql`: column-level `SELECT` on exactly the columns listed in `schema.rs::read_columns()` (a test keeps them equal). A value with a quote or bracket breaks the script on purpose.
 
 ## Open (needs the scale computer)
 

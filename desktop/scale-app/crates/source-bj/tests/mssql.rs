@@ -3,7 +3,7 @@ use scale_core::{
     ReadNote, ScaleSource, SkipReason, SourceCursor, SourceError, SourceRead, TicketProblem,
 };
 use scale_secrets::Secret;
-use scale_source_bj::{BjConfig, BjSource, Connection, SqlAuth};
+use scale_source_bj::{BjConfig, BjSource, Connection, SqlAuth, is_loopback};
 use tiberius::{AuthMethod, Client, Config};
 use tokio::net::TcpStream;
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
@@ -11,8 +11,13 @@ use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 const SCHEMA: &str = include_str!("../../../tests/fixtures/bj/schema.sql");
 const SEED: &str = include_str!("../../../tests/fixtures/bj/seed.sql");
 const LOGIN: &str = include_str!("../sql/create-readonly-login.sql");
-const READER: &str = "scvc_leitura";
+const GRANTS: &str = include_str!("../sql/readonly-grants.sql");
+const DB: &str = "scale_test_bj";
+const MARKER: &str = "scale_test_marker";
+const READER: &str = "scale_test_bj_reader";
 const READER_PASSWORD: &str = "Reader#Pass123";
+
+type Admin = Client<Compat<TcpStream>>;
 
 struct Env {
     host: String,
@@ -23,15 +28,21 @@ struct Env {
 
 fn env() -> Option<Env> {
     let host = std::env::var("SCALE_TEST_MSSQL_HOST").ok()?;
-    Some(Env {
+    let env = Env {
         host,
         port: std::env::var("SCALE_TEST_MSSQL_PORT").ok()?.parse().ok()?,
         user: std::env::var("SCALE_TEST_MSSQL_USER").ok()?,
         password: std::env::var("SCALE_TEST_MSSQL_PASSWORD").ok()?,
-    })
+    };
+    let remote_ok = std::env::var("SCALE_TEST_MSSQL_ALLOW_REMOTE").is_ok_and(|v| v == "1");
+    assert!(
+        is_loopback(&env.host) || remote_ok,
+        "refusing to run against a non-loopback host; set SCALE_TEST_MSSQL_ALLOW_REMOTE=1 to allow it"
+    );
+    Some(env)
 }
 
-async fn admin(env: &Env) -> Client<Compat<TcpStream>> {
+async fn admin(env: &Env) -> Admin {
     let mut config = Config::new();
     config.host(&env.host);
     config.port(env.port);
@@ -42,23 +53,19 @@ async fn admin(env: &Env) -> Client<Compat<TcpStream>> {
     Client::connect(config, tcp.compat_write()).await.unwrap()
 }
 
-async fn run_script(client: &mut Client<Compat<TcpStream>>, script: &str) {
-    let mut batch = String::new();
-    let flush = |batch: &mut String| {
-        let sql = std::mem::take(batch);
-        (!sql.trim().is_empty()).then_some(sql)
-    };
+async fn run_script(client: &mut Admin, script: &str) {
     let mut batches = Vec::new();
+    let mut batch = String::new();
     for line in script.lines() {
         if line.trim().eq_ignore_ascii_case("GO") {
-            batches.extend(flush(&mut batch));
+            batches.push(std::mem::take(&mut batch));
         } else {
             batch.push_str(line);
             batch.push('\n');
         }
     }
-    batches.extend(flush(&mut batch));
-    for sql in batches {
+    batches.push(batch);
+    for sql in batches.into_iter().filter(|b| !b.trim().is_empty()) {
         client
             .simple_query(sql)
             .await
@@ -69,29 +76,92 @@ async fn run_script(client: &mut Client<Compat<TcpStream>>, script: &str) {
     }
 }
 
+async fn scalar(client: &mut Admin, sql: &str) -> Option<i32> {
+    client
+        .simple_query(sql)
+        .await
+        .unwrap()
+        .into_first_result()
+        .await
+        .unwrap()
+        .first()
+        .and_then(|r| r.get::<i32, _>(0))
+}
+
+fn fixture(script: &str) -> String {
+    script.replace("$(DB_NAME)", DB)
+}
+
 fn login_script() -> String {
     LOGIN
         .lines()
         .filter(|l| !l.starts_with(":on error"))
+        .map(|l| {
+            if l.starts_with(":r ") {
+                GRANTS.to_owned()
+            } else {
+                l.to_owned()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
-        .replace("$(DB_NAME)", "bj")
+        .replace("$(DB_NAME)", DB)
         .replace("$(READER_LOGIN)", READER)
         .replace("$(READER_PASSWORD)", READER_PASSWORD)
 }
 
-fn source(env: &Env) -> BjSource {
-    BjSource::new(BjConfig::new(Connection {
+async fn create_fresh(sa: &mut Admin) {
+    if scalar(sa, &format!("SELECT DB_ID(N'{DB}')"))
+        .await
+        .is_some()
+    {
+        let marked = scalar(
+            sa,
+            &format!(
+                "SELECT COUNT(*) FROM [{DB}].sys.extended_properties WHERE class = 0 AND name = N'{MARKER}'"
+            ),
+        )
+        .await;
+        assert_eq!(
+            marked,
+            Some(1),
+            "database {DB} exists and was not created by this test: refusing to drop it"
+        );
+        drop_test_objects(sa).await;
+    }
+    run_script(sa, &fixture(SCHEMA)).await;
+    run_script(
+        sa,
+        &format!("USE [{DB}]; EXEC sys.sp_addextendedproperty @name = N'{MARKER}', @value = N'1';"),
+    )
+    .await;
+    run_script(sa, &fixture(SEED)).await;
+    run_script(sa, &login_script()).await;
+}
+
+async fn drop_test_objects(sa: &mut Admin) {
+    run_script(
+        sa,
+        &format!(
+            "USE master; IF DB_ID(N'{DB}') IS NOT NULL BEGIN ALTER DATABASE [{DB}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{DB}]; END;
+IF EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'{READER}') DROP LOGIN [{READER}];"
+        ),
+    )
+    .await;
+}
+
+fn connection(env: &Env, password: &str) -> Connection {
+    Connection {
         host: env.host.clone(),
         port: Some(env.port),
         instance: None,
-        database: "bj".to_owned(),
+        database: DB.to_owned(),
         auth: SqlAuth::Sql {
             user: READER.to_owned(),
-            password: Secret::new(READER_PASSWORD),
+            password: Secret::new(password),
         },
         trust_server_certificate: true,
-    }))
+    }
 }
 
 fn ids(items: &[SourceRead]) -> Vec<&str> {
@@ -109,21 +179,17 @@ async fn bj_adapter_against_sql_server() {
         return;
     };
     let mut sa = admin(&env).await;
-    run_script(
-        &mut sa,
-        "IF DB_ID(N'bj') IS NOT NULL BEGIN ALTER DATABASE bj SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE bj; END",
-    )
-    .await;
-    run_script(&mut sa, SCHEMA).await;
-    run_script(&mut sa, SEED).await;
-    run_script(&mut sa, &login_script()).await;
+    create_fresh(&mut sa).await;
 
-    let bj = source(&env);
+    let bj = BjSource::new(BjConfig::new(connection(&env, READER_PASSWORD)));
     assert_eq!(bj.brand(), "bj");
     bj.check().await.unwrap();
 
     let all = bj.read_window(local(1), 200, None).await.unwrap();
-    assert_eq!(ids(&all.items), ["1", "2", "4", "6", "7", "8", "9", "10"]);
+    assert_eq!(
+        ids(&all.items),
+        ["1", "2", "4", "6", "7", "8", "9", "10", "11", "12"]
+    );
     assert_eq!(all.next_after, None);
     match &all.items[0] {
         SourceRead::Finished { ticket, notes } => {
@@ -202,6 +268,22 @@ async fn bj_adapter_against_sql_server() {
         }
         other => panic!("{other:?}"),
     }
+    match &all.items[8] {
+        SourceRead::Finished { ticket, notes } => {
+            assert_eq!(ticket.product.as_ref().unwrap().external_id, "3");
+            assert_eq!(
+                notes,
+                &[ReadNote::ProductIgnored {
+                    product_id: "2".to_owned()
+                }]
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        &all.items[9],
+        SourceRead::Invalid { problem: TicketProblem::Other { message }, .. } if message == "tem mais de um produto"
+    ));
 
     let mut paged = Vec::new();
     let mut after: Option<String> = None;
@@ -215,28 +297,43 @@ async fn bj_adapter_against_sql_server() {
             break;
         }
     }
-    assert_eq!(pages, 3);
-    assert_eq!(paged, ["1", "2", "4", "6", "7", "8", "9", "10"]);
+    assert_eq!(pages, 4);
+    assert_eq!(paged, ["1", "2", "4", "6", "7", "8", "9", "10", "11", "12"]);
 
     let recent = bj.read_window(local(15), 200, None).await.unwrap();
-    assert_eq!(ids(&recent.items), ["4", "6", "7", "8", "9", "10"]);
+    assert_eq!(
+        ids(&recent.items),
+        ["4", "6", "7", "8", "9", "10", "11", "12"]
+    );
+    let future = bj.read_window(local(30), 200, None).await.unwrap();
+    assert!(future.items.is_empty() && future.next_after.is_none());
+
+    assert_eq!(bj.count_window(local(1)).await.unwrap(), Some(10));
+    assert_eq!(bj.count_window(local(15)).await.unwrap(), Some(8));
+    assert_eq!(bj.count_window(local(30)).await.unwrap(), Some(0));
 
     assert_eq!(
         bj.start_cursor(local(15)).await.unwrap(),
-        SourceCursor::new("2")
+        SourceCursor::new("0")
+    );
+    assert_eq!(
+        bj.start_cursor(local(18)).await.unwrap(),
+        SourceCursor::new("8")
+    );
+    assert_eq!(
+        bj.start_cursor(local(30)).await.unwrap(),
+        SourceCursor::new("13")
     );
 
     let from_zero = bj
         .read_since(&SourceCursor::new("0"), &[], 200)
         .await
         .unwrap();
-    assert_eq!(
-        ids(&from_zero.items),
-        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
-    );
-    assert_eq!(from_zero.next_cursor, SourceCursor::new("10"));
-    assert!(matches!(&from_zero.items[2], SourceRead::Open { .. }));
-    assert!(matches!(&from_zero.items[4], SourceRead::Open { .. }));
+    assert_eq!(from_zero.items.len(), 13);
+    assert_eq!(from_zero.next_cursor, SourceCursor::new("13"));
+    for index in [2, 4, 12] {
+        assert!(matches!(&from_zero.items[index], SourceRead::Open { .. }));
+    }
 
     let limited = bj
         .read_since(&SourceCursor::new("0"), &[], 2)
@@ -245,23 +342,33 @@ async fn bj_adapter_against_sql_server() {
     assert_eq!(ids(&limited.items), ["1", "2"]);
     assert_eq!(limited.next_cursor, SourceCursor::new("2"));
 
+    let beyond = bj
+        .read_since(&SourceCursor::new("0"), &["12".to_owned()], 2)
+        .await
+        .unwrap();
+    assert_eq!(ids(&beyond.items), ["1", "2", "12"]);
+    assert_eq!(beyond.next_cursor, SourceCursor::new("2"));
+
     let with_open = bj
         .read_since(
             &SourceCursor::new("5"),
-            &["3".to_owned(), "x".to_owned()],
+            &["3".to_owned(), "x".to_owned(), "999".to_owned()],
             200,
         )
         .await
         .unwrap();
-    assert_eq!(ids(&with_open.items), ["3", "6", "7", "8", "9", "10"]);
-    assert_eq!(with_open.next_cursor, SourceCursor::new("10"));
+    assert_eq!(
+        ids(&with_open.items),
+        ["3", "6", "7", "8", "9", "10", "11", "12", "13"]
+    );
+    assert_eq!(with_open.next_cursor, SourceCursor::new("13"));
 
     let none = bj
-        .read_since(&SourceCursor::new("10"), &[], 200)
+        .read_since(&SourceCursor::new("13"), &[], 200)
         .await
         .unwrap();
     assert!(none.items.is_empty());
-    assert_eq!(none.next_cursor, SourceCursor::new("10"));
+    assert_eq!(none.next_cursor, SourceCursor::new("13"));
 
     assert!(matches!(
         bj.read_one("1").await.unwrap(),
@@ -274,43 +381,38 @@ async fn bj_adapter_against_sql_server() {
     assert!(bj.read_one("999").await.unwrap().is_none());
     assert!(bj.read_one("abc").await.unwrap().is_none());
 
-    let wrong = BjSource::new(BjConfig::new(Connection {
-        host: env.host.clone(),
-        port: Some(env.port),
-        instance: None,
-        database: "bj".to_owned(),
-        auth: SqlAuth::Sql {
-            user: READER.to_owned(),
-            password: Secret::new("wrong"),
-        },
-        trust_server_certificate: true,
-    }));
+    let wrong = BjSource::new(BjConfig::new(connection(&env, "wrong")));
     assert!(matches!(wrong.check().await, Err(SourceError::Config(_))));
 
     let mut reader_config = Config::new();
     reader_config.host(&env.host);
     reader_config.port(env.port);
-    reader_config.database("bj");
+    reader_config.database(DB);
     reader_config.authentication(AuthMethod::sql_server(READER, READER_PASSWORD));
     reader_config.trust_cert();
     let tcp = TcpStream::connect(reader_config.get_addr()).await.unwrap();
     let mut reader = Client::connect(reader_config, tcp.compat_write())
         .await
         .unwrap();
-    assert!(
-        reader
-            .simple_query("UPDATE dbo.Tickets SET Codigo = N'x' WHERE Id = 1")
-            .await
-            .is_err()
-    );
-    assert!(
-        reader
-            .simple_query("DELETE FROM dbo.DescontoGraoTickets")
-            .await
-            .is_err()
-    );
+    for refused in [
+        "UPDATE dbo.Tickets SET Codigo = N'x' WHERE Id = 1",
+        "DELETE FROM dbo.DescontoGraoTickets",
+        "SELECT Observacao FROM dbo.Tickets",
+        "SELECT * FROM dbo.Tickets",
+    ] {
+        let attempt = reader.simple_query(refused).await;
+        let denied = match attempt {
+            Err(_) => true,
+            Ok(stream) => stream.into_results().await.is_err(),
+        };
+        assert!(denied, "{refused}");
+    }
 
-    run_script(&mut sa, "USE bj; UPDATE dbo.DescontoGraoTickets SET Porcentagem = 19 WHERE TicketId = 1 AND Porcentagem = 18").await;
+    run_script(
+        &mut sa,
+        &format!("USE [{DB}]; UPDATE dbo.DescontoGraoTickets SET Porcentagem = 19 WHERE TicketId = 1 AND Porcentagem = 18"),
+    )
+    .await;
     match bj.read_one("1").await.unwrap() {
         Some(SourceRead::Finished { ticket, .. }) => {
             assert_eq!(ticket.discounts[0].weight_kg.to_string(), "6080");
@@ -320,7 +422,9 @@ async fn bj_adapter_against_sql_server() {
 
     run_script(
         &mut sa,
-        "USE bj; BEGIN TRAN; UPDATE dbo.Tickets SET PlacaCavalo = N'ZZZ9Z99' WHERE Id = 1",
+        &format!(
+            "USE [{DB}]; BEGIN TRAN; UPDATE dbo.Tickets SET PlacaCavalo = N'ZZZ9Z99' WHERE Id = 1"
+        ),
     )
     .await;
     let started = std::time::Instant::now();
@@ -329,4 +433,7 @@ async fn bj_adapter_against_sql_server() {
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
     run_script(&mut sa, "ROLLBACK").await;
     assert!(bj.read_window(local(1), 200, None).await.is_ok());
+
+    drop(reader);
+    drop_test_objects(&mut sa).await;
 }

@@ -14,3 +14,4 @@ services:
       - ./schema.sql:/fixtures/schema.sql:ro
       - ./seed.sql:/fixtures/seed.sql:ro
       - ../../crates/source-bj/sql/create-readonly-login.sql:/fixtures/create-readonly-login.sql:ro
+      - ../../crates/source-bj/sql/readonly-grants.sql:/fixtures/readonly-grants.sql:ro
