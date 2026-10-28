@@ -134,7 +134,18 @@ struct Prepared<'a> {
     operation: &'a Operation,
     path_args: Map<String, Value>,
     path: String,
+    query: Vec<(String, String)>,
     body: Value,
+}
+
+fn with_query(path: &str, query: &[(String, String)]) -> String {
+    if query.is_empty() {
+        return path.to_owned();
+    }
+    match reqwest::Url::parse_with_params("http://localhost/", query) {
+        Ok(url) => format!("{path}?{}", url.query().unwrap_or_default()),
+        Err(_) => path.to_owned(),
+    }
 }
 
 impl Assistant {
@@ -166,10 +177,7 @@ impl Assistant {
         let operation = self.write_operation(identity, id)?;
         let empty = Map::new();
         let path_args = args(item, "path_params", &empty)?;
-        if !args(item, "query", &empty)?.is_empty() {
-            return Err("esta ferramenta não aceita query em gravações.".to_owned());
-        }
-        let (path, _) = operation.build_request(path_args, &empty)?;
+        let (path, query) = operation.build_request(path_args, args(item, "query", &empty)?)?;
         let body = match &operation.body {
             Some(schema) => {
                 let body = item.get("body").cloned().unwrap_or_else(|| json!({}));
@@ -183,7 +191,7 @@ impl Assistant {
                 {
                     return Err("esta operação não recebe body.".to_owned());
                 }
-                json!({})
+                Value::Null
             }
         };
         if !identity.scope.split(' ').any(|scope| scope == "full") {
@@ -203,6 +211,7 @@ impl Assistant {
             operation,
             path_args: path_args.clone(),
             path,
+            query,
             body,
         })
     }
@@ -268,6 +277,13 @@ impl Assistant {
         {
             return Err(ToolFailure::new(ALONE));
         }
+        if prepared.iter().any(sensitive)
+            && prepared
+                .iter()
+                .any(|item| item.operation.id != prepared[0].operation.id)
+        {
+            return Err(ToolFailure::new(ALONE));
+        }
         let mut writes = Vec::with_capacity(prepared.len());
         let mut shown = Vec::with_capacity(prepared.len());
         let mut enriched = Vec::with_capacity(prepared.len());
@@ -296,6 +312,18 @@ impl Assistant {
                 && !version.is_null()
             {
                 item.body["version"] = version;
+            }
+            let wants_version = operation
+                .params
+                .iter()
+                .any(|param| param.location == "query" && param.name == "version");
+            if wants_version
+                && !item.query.iter().any(|(name, _)| name == "version")
+                && let Some(version) = before
+                    .as_ref()
+                    .and_then(|before| before["version"].as_i64())
+            {
+                item.query.push(("version".to_owned(), version.to_string()));
             }
             let extra = self
                 .enrich(
@@ -350,7 +378,7 @@ impl Assistant {
             shown.push(entry);
             writes.push(json!({
                 "method": operation.method.to_uppercase(),
-                "path": item.path,
+                "path": with_query(&item.path, &item.query),
                 "body": item.body,
             }));
             enriched.push(extra);

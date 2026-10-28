@@ -422,3 +422,229 @@ fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_removal_has_no_body_and_shows_the_record_it_removes() {
+    let (server, _) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": "party_partner_remove", "path_params": { "id": TITLE } }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["apply"]["items"][0]["body"], Value::Null);
+    assert_eq!(answer["items"][0]["before"]["name"], "X");
+    assert!(
+        answer["items"][0]["lines"]
+            .to_string()
+            .contains("será removido")
+    );
+    assert!(answer["items"][0].get("after").is_none());
+}
+
+async fn full_with_settlement() -> (super::Server, Shared) {
+    let ledger = Shared::default();
+    let shared = Arc::clone(&ledger);
+    let server = server_with(move |resource| {
+        write_api(resource, shared)
+            .route(
+                "/accounts/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": { "id": id, "name": "Banco A", "balance": 500_000 } }))
+                }),
+            )
+            .route(
+                "/settlements/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": {
+                        "id": id, "title_id": TITLE, "installment_number": 1, "amount": 300,
+                        "settled_on": "2026-10-20", "account_name": "Banco A",
+                    } }))
+                }),
+            )
+    })
+    .await;
+    (server, ledger)
+}
+
+fn estorno() -> Value {
+    json!({
+        "operation_id": "finance_settlement_remove",
+        "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000030" },
+    })
+}
+
+#[tokio::test]
+async fn an_estorno_shows_the_settlement_and_the_open_amount_after() {
+    let (server, ledger) = full_with_settlement().await;
+
+    let (error, answer) = preview(&server, FULL, json!([estorno()])).await;
+
+    assert!(!error, "{answer}");
+    let item = &answer["items"][0];
+    assert!(
+        item["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line == "será removido (não é apagado de forma definitiva)"),
+        "{item}"
+    );
+    assert_eq!(item["detail"]["partner"], "Produtor");
+    assert_eq!(item["detail"]["settled"], 300);
+    assert_eq!(item["detail"]["open_after"], 1300);
+    assert!(
+        answer["summary"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line == "Total estornado: R$ 3,00 em 1 itens"),
+        "{answer}"
+    );
+    assert_eq!(ledger.lock().unwrap().previews.len(), 1);
+}
+
+#[tokio::test]
+async fn a_batch_never_adds_baixas_and_estornos_into_one_total() {
+    let (server, _) = full_with_settlement().await;
+
+    let (error, answer) = preview(&server, FULL, json!([settlement(600), estorno()])).await;
+
+    let totals = answer["summary"]
+        .as_array()
+        .map(|lines| {
+            lines
+                .iter()
+                .filter(|line| line.as_str().is_some_and(|line| line.starts_with("Total")))
+                .count()
+        })
+        .unwrap_or_default();
+    assert!(error || totals != 1, "{answer}");
+}
+
+#[tokio::test]
+async fn numbers_the_preview_computes_never_overflow_into_a_crash() {
+    let (server, ledger) = full_with_settlement().await;
+    let transfer = |amount: i64| {
+        json!({
+            "operation_id": "finance_account_transfer",
+            "path_params": { "id": ACCOUNT },
+            "body": {
+                "to_account_id": OTHER_ACCOUNT, "amount": amount,
+                "occurred_on": "2026-10-28", "description": "Ajuste",
+            },
+        })
+    };
+    for items in [
+        json!([settlement(i64::MAX), settlement(i64::MAX)]),
+        json!([settlement(i64::MIN)]),
+        json!([transfer(i64::MAX)]),
+        json!([transfer(i64::MIN)]),
+    ] {
+        let (is_error, text) = server
+            .call_as(FULL, "preview_write", json!({ "items": items }))
+            .await;
+        eprintln!("PROBE {items} => {is_error} {text}");
+    }
+    let (error, answer) = preview(&server, FULL, json!([settlement(100)])).await;
+    assert!(
+        !error,
+        "the server still answers after the big numbers: {answer}"
+    );
+    assert!(!ledger.lock().unwrap().previews.is_empty());
+}
+
+#[test]
+fn no_purge_closed_internal_or_read_route_is_ever_accepted_as_a_confirmed_write() {
+    use crate::operations::Class;
+    let doc = super::openapi();
+    let catalog = crate::catalog::Catalog::embedded().unwrap();
+    let classes = crate::operations::Operations::embedded().unwrap();
+    let uuid = "0190a8a8-7b1c-7c3e-8f00-0000000000aa";
+    let mut checked = 0;
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for method in ["get", "post", "put", "patch", "delete"] {
+            let Some(id) = item[method]["operationId"].as_str() else {
+                continue;
+            };
+            let Some(entry) = classes.get(id) else {
+                continue;
+            };
+            if entry.class.is_write() {
+                continue;
+            }
+            let concrete = path
+                .split('/')
+                .map(|segment| {
+                    if segment.starts_with('{') {
+                        uuid
+                    } else {
+                        segment
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/");
+            assert!(
+                !catalog.write_route(method, &concrete, "full"),
+                "{method} {concrete} ({id}, {:?}) is accepted as a write",
+                entry.class
+            );
+            checked += 1;
+            let _ = Class::Purge;
+        }
+    }
+    assert!(checked > 100, "{checked}");
+}
+
+#[test]
+fn the_full_scope_reaches_no_assistant_protocol_operation_and_no_purge() {
+    let catalog = crate::catalog::Catalog::embedded().unwrap();
+    for operation in catalog.reachable("full") {
+        let id = operation.id.as_str();
+        if id.starts_with("auth_assistant_") {
+            assert!(
+                matches!(
+                    id,
+                    "auth_assistant_connection_list" | "auth_assistant_connection_remove"
+                ),
+                "{id} is reachable by full"
+            );
+        }
+        if id == "party_company_cancel_purge" {
+            continue;
+        }
+        assert!(
+            !id.ends_with("_purge")
+                && !id.contains("_purge_")
+                && !operation.path.contains("purge/"),
+            "{id} is reachable by full"
+        );
+    }
+    for id in [
+        "auth_assistant_authorization_deny",
+        "auth_assistant_confirmation_register",
+        "auth_assistant_introspect",
+        "auth_assistant_revoke",
+        "auth_assistant_token",
+    ] {
+        assert!(catalog.get(id).is_none(), "{id}");
+    }
+}
+
+#[tokio::test]
+async fn a_settlement_batch_does_not_mix_registers_and_removals_and_ids_must_be_uuids() {
+    let (server, _) = full().await;
+    let removal =
+        json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": TITLE } });
+    let (error, _) = preview(&server, FULL, json!([settlement(100), removal])).await;
+    assert!(error);
+    let mut bad = settlement(100);
+    bad["body"]["title_id"] = json!("../members");
+    let (error, answer) = preview(&server, FULL, json!([bad])).await;
+    assert!(error);
+    assert!(
+        answer.as_str().unwrap().contains("Identificador inválido"),
+        "{answer}"
+    );
+}

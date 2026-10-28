@@ -268,15 +268,27 @@ impl Catalog {
     }
 
     pub fn write_route(&self, method: &str, path: &str, scope: &str) -> bool {
-        if path.contains(['?', '#']) {
+        if path.contains('#') {
             return false;
         }
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let keys: Vec<String> = reqwest::Url::parse(&format!("http://localhost/?{query}"))
+            .map(|url| url.query_pairs().map(|(key, _)| key.into_owned()).collect())
+            .unwrap_or_default();
         let segments: Vec<&str> = path.split('/').collect();
         self.reachable(scope)
             .filter(|operation| operation.is_write())
             .filter(|operation| operation.method.eq_ignore_ascii_case(method))
             .filter(|operation| {
                 operation.class != Class::WriteS || crate::enrichers::has(&operation.id)
+            })
+            .filter(|operation| {
+                keys.iter().all(|key| {
+                    operation
+                        .params
+                        .iter()
+                        .any(|param| param.location == "query" && &param.name == key)
+                })
             })
             .any(|operation| {
                 let template: Vec<&str> = operation.path.split('/').collect();
@@ -466,6 +478,17 @@ mod tests {
         ] {
             assert!(catalog.get(id).is_none(), "{id} is reachable");
         }
+    }
+
+    #[test]
+    fn a_write_route_accepts_only_the_declared_query() {
+        let catalog = catalog();
+        let id = Uuid::now_v7();
+        let route = format!("/purchase-requests/{id}/quotes/{}", Uuid::now_v7());
+        assert!(catalog.write_route("DELETE", &format!("{route}?version=3"), "full"));
+        assert!(catalog.write_route("DELETE", &route, "full"));
+        assert!(!catalog.write_route("DELETE", &format!("{route}?other=3"), "full"));
+        assert!(!catalog.write_route("DELETE", &format!("{route}?version=3"), "read"));
     }
 
     #[test]

@@ -146,11 +146,13 @@ impl Api {
         body: &Value,
         confirmation: &str,
     ) -> Result<ApiResponse, ApiError> {
-        let request = self
+        let mut request = self
             .client
             .request(method, format!("{}{path}", self.base))
-            .header("assistant-confirmation", confirmation)
-            .json(body);
+            .header("assistant-confirmation", confirmation);
+        if !body.is_null() {
+            request = request.json(body);
+        }
         self.send(identity, request).await
     }
 

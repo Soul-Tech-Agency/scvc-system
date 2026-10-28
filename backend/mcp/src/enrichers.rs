@@ -1,4 +1,5 @@
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use crate::api::{Identity, ToolFailure};
 use crate::catalog::Operation;
@@ -87,6 +88,13 @@ pub fn total_line(operation_id: &str, items: &[Enriched]) -> Option<String> {
     Some(format!("{what}: {} em {} itens", brl(total), amounts.len()))
 }
 
+fn record_path(collection: &str, id: &Value) -> Result<String, ToolFailure> {
+    id.as_str()
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .map(|id| format!("/{collection}/{id}"))
+        .ok_or_else(|| ToolFailure::new("Identificador inválido."))
+}
+
 fn text(value: &Value) -> &str {
     value.as_str().unwrap_or("?")
 }
@@ -147,7 +155,7 @@ impl Assistant {
         body: &Value,
     ) -> Result<Enriched, ToolFailure> {
         let title = self
-            .record(identity, &format!("/titles/{}", text(&body["title_id"])))
+            .record(identity, &record_path("titles", &body["title_id"])?)
             .await?;
         let account = self
             .record(
@@ -239,7 +247,7 @@ impl Assistant {
         body: &Value,
     ) -> Result<Enriched, ToolFailure> {
         let from = self
-            .record(identity, &format!("/accounts/{}", text(&path_args["id"])))
+            .record(identity, &record_path("accounts", &path_args["id"])?)
             .await?;
         let to = self
             .record(

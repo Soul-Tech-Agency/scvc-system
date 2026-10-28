@@ -163,7 +163,7 @@ pub fn apply_schema() -> Value {
                     "properties": {
                         "method": { "type": "string" },
                         "path": { "type": "string" },
-                        "body": { "type": "object" },
+                        "body": { "type": ["object", "null"] },
                     },
                 },
             },

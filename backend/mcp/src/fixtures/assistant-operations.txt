@@ -7,16 +7,16 @@ audit_change_record_list                  full_read -        audit change record
 audit_request_record_get                  full_read -        audit request record get
 audit_request_record_list                 full_read -        audit request record list
 auth_assistant_authorization_consent      closed    -        -
-auth_assistant_authorization_deny         write     -        auth assistant authorization deny
+auth_assistant_authorization_deny         closed     -        -
 auth_assistant_authorization_get          closed    -        -
 auth_assistant_authorize                  closed    -        -
-auth_assistant_confirmation_register      write     -        auth assistant confirmation register
+auth_assistant_confirmation_register      internal     -        -
 auth_assistant_connection_list            full_read -        auth assistant connection list
 auth_assistant_connection_remove          write_s   soft     auth assistant connection remove
-auth_assistant_introspect                 write     -        auth assistant introspect
+auth_assistant_introspect                 closed     -        -
 auth_assistant_metadata                   closed    -        -
-auth_assistant_revoke                     write     -        auth assistant revoke
-auth_assistant_token                      write     -        auth assistant token
+auth_assistant_revoke                     closed     -        -
+auth_assistant_token                      closed     -        -
 auth_integration_key_get                  full_read -        auth integration key get
 auth_integration_key_list                 full_read -        auth integration key list
 auth_integration_key_register             write_s   -        auth integration key register
@@ -230,7 +230,7 @@ inventory_product_register                write     -        inventory product r
 inventory_product_remove                  write     soft     inventory product remove
 inventory_product_update                  write     -        inventory product update
 inventory_stock_balance_list              read      -        inventory stock balance list
-party_company_cancel_purge                write     soft     party company cancel purge
+party_company_cancel_purge                write     -        party company cancel purge
 party_company_cancel_purge_removed        closed    -        -
 party_company_get                         read      -        party company get
 party_company_link_list                   read      -        party company link list
