@@ -1,6 +1,6 @@
 # ADR 0006: The scale desktop app (replaces the n8n flow)
 
-**Status:** proposed (2026-10-28), not built · **Author:** Software Architect · **Intake:** [scale-app-intake](../product/scale-app-intake.md) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "scale desktop app" · **Contract it calls:** [weighing: scales and import](../../backend/crates/weighing/docs/scales-and-import.md) (`POST /tickets`), specs [scale-resend-by-event](../product/features/scale-resend-by-event.md), [stock-final-weight](../product/features/stock-final-weight.md), [third-party-weighing](../product/features/third-party-weighing.md)
+**Status:** accepted (2026-10-28; user: Q-1, Q-3, Q-10, the technology and the process model; provisional, Maestro: Q-2, Q-4 to Q-9, Q-11 to Q-13), not built · **Author:** Software Architect · **Intake:** [scale-app-intake](../product/scale-app-intake.md) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "scale desktop app" · **Contract it calls:** [weighing: scales and import](../../backend/crates/weighing/docs/scales-and-import.md) (`POST /tickets`), specs [scale-resend-by-event](../product/features/scale-resend-by-event.md), [stock-final-weight](../product/features/stock-final-weight.md), [third-party-weighing](../product/features/third-party-weighing.md)
 
 ## Context
 
@@ -147,14 +147,14 @@ The weighing times are taken from the BJ columns as the scale program wrote them
 
 ## Decision 10: screens
 
-pt-BR, in the Tauri window (opened from the tray): **Configuração** (API address, key, scale chosen by its id and shown by name, SQL connection with "Testar", start point, window), **Status** (link and SQL state, last ticket sent, the queue with counts by state, errors with their message, "Reenviar" per ticket and "Reenviar ticket nº" by code), and the tray icon's state (ok, sending, paused, error) and menu (Abrir, Pausar envio, Sair). Strict CSP, no remote content, only the app's own Tauri commands enabled in its capabilities, devtools off in release. The designer specifies them (D3a).
+pt-BR, in the Tauri window (opened from the tray): **Configuração** (API address, key, scale chosen by its id and shown by name, SQL connection with "Testar", start date, window), with the backlog's progress ("Enviando tickets desde {data}: 120 de 1.430") on the status screen, **Status** (link and SQL state, last ticket sent, the queue with counts by state, errors with their message, "Reenviar" per ticket and "Reenviar ticket nº" by code), and the tray icon's state (ok, sending, paused, error) and menu (Abrir, Pausar envio, Sair). Strict CSP, no remote content, only the app's own Tauri commands enabled in its capabilities, devtools off in release. The designer specifies them (D3a).
 
 ## Decision 11: install and update
 
 - **Installer:** Tauri's NSIS, **per-user** (no admin, `%LOCALAPPDATA%\Programs`), WebView2 bootstrapper embedded, unsigned (the user accepted the SmartScreen warning). Downloaded only from our domain over HTTPS, its SHA-256 published next to it.
-- **First run:** the setup screen; nothing is read until it is saved and tested. The **start point** (Q-1) decides which tickets are sent: by default those whose second weighing is from the setup's day on; older ones only if the user asks (the import accepts them oldest first).
-- **Updates:** Tauri updater, checking once a day and on "Verificar atualização"; the update package is **signed with the updater's key** (minisign; private key only in CI secrets, public key built into the app), served over HTTPS from our infrastructure (Q-3), installed when the queue is idle. A failed or unsigned update is refused and logged. Authenticode signing later replaces only the SmartScreen warning.
-- **Cutover:** stop the n8n flow the day the app is set up (Q-10), so nothing else writes for this scale.
+- **First run:** the setup screen; nothing is read until it is saved and tested. The setup asks a **start date** (required, Q-1, user): the app sends **every finished ticket whose second weighing is on or after that date, oldest first** (the import's retroactive rule), then follows new ones. The BJ adapter's first cursor is the lowest `Id` with a second weighing on or after the date; the backlog is read in pages of 200 per cycle and queued in second-weighing order, so a long backlog never holds a large query or a large request. Tickets before the date are never read. Changing the date later only widens: an earlier date sends the older tickets (already sent ones repeat harmlessly, Decision 4); a later date stops nothing already queued.
+- **Updates:** Tauri updater, checking once a day and on "Verificar atualização"; the update package is **signed with the updater's key** (minisign; private key only in CI secrets, public key built into the app), served over HTTPS from our own host (Q-3, user: checked once a day and on demand), installed when the queue is idle. A failed or unsigned update is refused and logged. Authenticode signing later replaces only the SmartScreen warning.
+- **Cutover** (Q-10, user): the n8n flow is stopped the day the app is set up; no parallel run.
 
 ## Decision 12: where the code lives, CI, and tests
 
@@ -233,20 +233,22 @@ Parallel start: **D0, D1, D3a, D4 (skeleton), and the D5 plan start now**; D2 st
 - **Costs:** a Windows build and an update host to run; WebView2 as a dependency; an unsigned installer until Authenticode; a desktop app the team must support remotely ("Copiar diagnóstico").
 - **Reversibility:** the n8n flow can be restarted (it writes only the sheet); the app sends through the public import, so stopping it loses nothing already sent.
 
-## Questions for the user (recommendations first)
+## Answers (2026-10-28)
 
-| # | Question | Recommendation |
-|---|---|---|
-| Q-1 | First run: which tickets are sent? | From the setup day on; older ones only on request (the import takes them oldest first) |
-| Q-2 | Who operates the scale PC: one Windows account or several? | One account; per-user install (no admin) |
-| Q-3 | Automatic updates, and where to host them? | Yes, checked daily, signed packages on our own domain (the storage bucket or the API's host) |
-| Q-4 | The key's permissions | A dedicated key with `ticket:create` and `scale:read` (setup shows the scale's name) |
-| Q-5 | Roles: `ProdutorId` = producer, `ClienteFornecedorId` = customer in both directions? | Yes, unless the facts show `ClienteFornecedor` is the supplier on inbound tickets |
-| Q-6 | How BJ marks a pesagem avulsa | Send `third_party` from that flag once known; `false` until then |
-| Q-7 | Product 2: what is it? (still skipped, the user's decision) | Keep skipped; name it on the status screen |
-| Q-8 | A ticket deleted or cancelled at the scale | Not sent, nothing removed in the system; the status screen shows it; a user removes it on the system's screen |
-| Q-9 | How old an edit is caught automatically | 30 days; older through "Reenviar" |
-| Q-10 | Cutover | Stop the n8n the day the app is set up; no parallel run |
-| Q-11 | A computed discount with more than 3 decimals | Use the scale's stored kg if it has one; else round half up to 3 places (grams) and log it |
-| Q-12 | If no SQL admin access exists for a read-only login | Use the n8n's credentials for the pilot, create the login within the first month |
-| Q-13 | Authenticode signing | Later, before a second customer installs the app |
+| # | Question | Answer | By |
+|---|---|---|---|
+| Q-1 | Which tickets the first run sends | every finished ticket since a date chosen at setup, oldest first (Decision 11) | user |
+| Q-2 | Windows accounts | one account; per-user install | Maestro, provisional |
+| Q-3 | Updates | automatic, checked once a day, signed packages from our own host | user |
+| Q-4 | The key's permissions | a dedicated key with `ticket:create` and `scale:read` | Maestro, provisional |
+| Q-5 | Roles | `ProdutorId` = producer, `ClienteFornecedorId` = customer in both directions, unless the schema shows otherwise | Maestro, provisional |
+| Q-6 | Pesagem avulsa | `third_party` `false` until BJ's flag is known | Maestro, provisional |
+| Q-7 | Product 2 | stays skipped; named on the status screen | Maestro, provisional |
+| Q-8 | Deleted or cancelled at the scale | not sent; nothing removed in the system; shown on the status screen | Maestro, provisional |
+| Q-9 | Edit window | 30 days automatically; older through "Reenviar" | Maestro, provisional |
+| Q-10 | Cutover | the n8n stopped the day the app is set up; no parallel run | user |
+| Q-11 | Discount with more than 3 decimals | the scale's stored kg if any; else round half up to 3 places and log | Maestro, provisional |
+| Q-12 | No SQL admin access | the n8n's credentials for the pilot; a read-only login within the first month | Maestro, provisional |
+| Q-13 | Authenticode | before a second customer | Maestro, provisional |
+
+Technology (Decision 1 A, Tauri 2 with a Rust core) and process model (Decision 2 A, tray app in the operator's session): user.
