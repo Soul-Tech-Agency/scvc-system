@@ -64,7 +64,7 @@ The public half of the key is not a secret: D3 puts it in `tauri.conf.json` (`pl
 
 The first installer for a new computer is the `*-setup.exe` of the latest release, downloaded from the host with its SHA-256 shown next to it (ADR Decision 11).
 
-## Update host: proposal (needs the user's approval, Q-3)
+## Update host: approved proposal (Q-3)
 
 The ADR asks for signed packages served over HTTPS from our infrastructure. The repository is private, so GitHub Releases cannot serve an unauthenticated app, and serving files from the API couples the scale's updates to the API's deploys.
 
@@ -79,6 +79,45 @@ The updater verifies the Tauri signature against the baked-in public key, so a c
 
 Alternatives rejected: GitHub Releases (private repo); the API's host (coupling); a separate VPS (new infrastructure to run).
 
+## Passo a passo para o dono (pt-BR)
+
+Decidido pelo usuário: o host de atualização acima foi aprovado; o usuário cria o bucket, o domínio e o environment, e guarda o backup da chave. Faça nesta ordem. Nada daqui vai para o repositório.
+
+### 1. Bucket
+
+1. No storage S3 da stack (RustFS ou o bucket externo do `S3_ENDPOINT`), crie um bucket novo chamado `scvc-downloads`, separado do bucket de arquivos da API.
+2. Deixe o bucket privado e libere **leitura pública só do prefixo** `scale-app/` (política de leitura anônima de `scale-app/*`). Nada mais pode ser público nem listável.
+3. Crie uma credencial própria (chave de acesso e segredo) com permissão de **só gravar** nesse bucket. Guarde no gerenciador de senhas. Ela só será usada quando a publicação for automatizada; por enquanto o envio é manual.
+
+### 2. Domínio
+
+1. No DNS, crie `downloads.<domínio>` apontando para o servidor do EasyPanel.
+2. No EasyPanel, crie o domínio `downloads.<domínio>` com HTTPS, encaminhando para o bucket `scvc-downloads`.
+3. Confira no navegador: `https://downloads.<domínio>/scale-app/` não deve listar arquivos, e um arquivo de teste dentro de `scale-app/` deve abrir.
+
+### 3. Chave de assinatura das atualizações (no seu computador)
+
+1. Instale a ferramenta, se ainda não tiver: `cargo install tauri-cli --version 2.12.4 --locked`.
+2. Gere a chave: `cargo tauri signer generate -w scale-app-updater.key`. Escolha uma senha forte quando pedir.
+3. Serão criados `scale-app-updater.key` (privada) e `scale-app-updater.key.pub` (pública). Envie o **conteúdo** da `.pub` ao Maestro, para ir no `tauri.conf.json`.
+4. **Backup, antes de qualquer outra coisa:** guarde o arquivo da chave privada e a senha no gerenciador de senhas e, de preferência, uma segunda cópia offline (pendrive guardado). Se a chave se perder, os computadores já instalados não recebem mais atualizações e precisam ser reinstalados à mão.
+5. Depois de cadastrar a chave no GitHub (passo 4), apague `scale-app-updater.key` do computador. Nunca coloque a chave no repositório, em conversa ou e-mail.
+
+### 4. Environment `scale-release` no GitHub
+
+1. No repositório: **Settings → Environments → New environment** e o nome `scale-release`.
+2. Marque **Required reviewers** e escolha quem aprova cada release (pelo menos você).
+3. Em **Deployment branches and tags**, escolha **Selected branches and tags** e adicione a regra de tag `scale-app-v*`.
+4. Em **Environment secrets**, crie:
+   - `TAURI_SIGNING_PRIVATE_KEY`: o conteúdo inteiro do arquivo `scale-app-updater.key`.
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: a senha escolhida no passo 3.
+5. Em **Environment variables**, crie `SCALE_UPDATE_BASE_URL` com o valor `https://downloads.<domínio>/scale-app` (sem barra no final).
+
+### 5. Conferência
+
+- Avise o Maestro quando os passos 1 a 4 estiverem prontos. A primeira release de teste é uma tag `scale-app-vX.Y.Z` depois que o app (D3) existir; o job espera sua aprovação no environment antes de usar a chave.
+- A publicação dos arquivos no bucket é manual até a etapa de upload automático ser adicionada (veja "Releasing a version", passo 6).
+
 ## Rollback and recovery
 
 - **Bad release (app still starts):** publish a new higher version with the fix; the app only moves forward. Quick brake: restore the previous `latest.json` (kept in the version folder), so computers that have not updated yet stay on the old version. Computers already on the bad version need the fixed higher version.
@@ -88,8 +127,8 @@ Alternatives rejected: GitHub Releases (private repo); the API's host (coupling)
 
 ## Open questions
 
-1. Approve the update host above (Q-3), or choose another; who creates the bucket, the domain, and the environment `scale-release` with its reviewers.
-2. Who holds the updater key's backup.
+1. Resolved by the user: the update host above is approved; the user creates the bucket, the domain, and the environment `scale-release` with its two secrets, and keeps the updater key backup (steps in "Passo a passo para o dono").
+2. Resolved: see 1.
 3. D3: confirm the `src-tauri` package name, the config path, and the `app/ui` layout the workflow assumes.
 4. D2/D0: the SQL Server version to use in CI (facts item 2) and the environment variable names for the test database.
 5. A repository update bot for the SHA-pinned actions and the Tauri CLI version: none exists in the repo today (`.github/` is new); asking whether to add Dependabot or Renovate config.
