@@ -111,7 +111,7 @@ test.describe("Conectar o assistente", () => {
     expect(visited).toEqual([ALLOW_REDIRECT]);
   });
 
-  test("chooses the partners and accounts scope with the keyboard and sends it", async ({ page }) => {
+  test("chooses full access with the keyboard and sends it", async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await catchExternal(page);
     const sent: unknown[] = [];
@@ -120,7 +120,7 @@ test.describe("Conectar o assistente", () => {
       consentApi({
         "GET /auth/assistant/authorizations/*": () => ({
           status: 200,
-          body: { data: authorization(companies, ["read", "partners_titles"]) },
+          body: { data: authorization(companies, ["read", "full"]) },
         }),
         "POST /auth/assistant/authorizations/*/consent": (request) => {
           sent.push(request.postDataJSON());
@@ -133,19 +133,19 @@ test.describe("Conectar o assistente", () => {
     const scopes = page.getByRole("radiogroup", { name: "O que o assistente pode fazer" });
     const read = scopes.getByRole("radio", { name: "Somente consultar" });
     await expect(read).toBeChecked();
-    await expect(page.getByText("Nunca remove nem faz baixa")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Dar acesso completo ao assistente" })).toHaveCount(0);
     expect(await wcagViolations(page)).toEqual([]);
 
     await tabTo(page, read);
     await page.keyboard.press("ArrowDown");
-    await expect(scopes.getByRole("radio", { name: "Consultar e cadastrar parceiros e contas" })).toBeChecked();
-    await expect(page.getByRole("listitem").filter({ hasText: "Nunca remove nem faz baixa" })).toBeVisible();
+    await expect(scopes.getByRole("radio", { name: "Acesso completo" })).toBeChecked();
+    await expect(page.getByRole("group", { name: "Dar acesso completo ao assistente" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
 
-    await tabTo(page, page.getByRole("button", { name: "Permitir" }));
+    await tabTo(page, page.getByRole("button", { name: "Dar acesso completo" }));
     await page.keyboard.press("Enter");
     await page.waitForURL(ALLOW_REDIRECT);
-    expect(sent).toEqual([{ company_id: "c1", scope: "partners_titles" }]);
+    expect(sent).toEqual([{ company_id: "c1", scope: "full" }]);
   });
 
   test("Cancelar leaves for the API's refusal redirect", async ({ page }) => {

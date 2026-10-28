@@ -20,9 +20,9 @@ import {
   DISABLED_NOW_TEXT,
   INVALID_TITLE,
   NOT_ENABLED_HINT,
-  WRITE_LIMIT,
   browser,
 } from "./assistant-consent-page";
+import { FULL_ACCESS_OUT_OF_SCOPE, FULL_ACCESS_POINTS, FULL_ACCESS_TITLE } from "./assistant-scopes";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -157,13 +157,13 @@ describe("AssistantConsentPage", { timeout: 20_000 }, () => {
     expect(consents).toEqual([{ company_id: MERCHANT, scope: "read" }]);
   });
 
-  it("offers the partners and accounts scope when the client asks it, with read only checked by default", async () => {
-    const { consents } = serve(anAuthorization({ scopes: ["read", "partners_titles"] }));
+  it("offers full access when the client asks it, with read only checked by default", async () => {
+    const { consents } = serve(anAuthorization({ scopes: ["read", "full"] }));
     renderPage();
     const scopes = await screen.findByRole("radiogroup", { name: "O que o assistente pode fazer" });
     expect(within(scopes).getByRole("radio", { name: "Somente consultar" })).toBeChecked();
-    expect(within(scopes).getByRole("radio", { name: "Consultar e cadastrar parceiros e contas" })).not.toBeChecked();
-    expect(screen.queryByText(WRITE_LIMIT)).not.toBeInTheDocument();
+    expect(within(scopes).getByRole("radio", { name: "Acesso completo" })).not.toBeChecked();
+    expect(screen.queryByText(FULL_ACCESS_TITLE)).not.toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
     await userEvent.click(screen.getByRole("radio", { name: "Cerealista Boa Safra" }));
     await userEvent.click(screen.getByRole("button", { name: "Permitir" }));
@@ -171,16 +171,39 @@ describe("AssistantConsentPage", { timeout: 20_000 }, () => {
     expect(consents).toEqual([{ company_id: MERCHANT, scope: "read" }]);
   });
 
-  it("sends the partners and accounts scope when the person chooses it", async () => {
+  it("shows the full access consent text and sends the full scope when the person chooses it", async () => {
+    const { consents } = serve(anAuthorization({ scopes: ["read", "full"] }));
+    renderPage();
+    await userEvent.click(await screen.findByRole("radio", { name: "Acesso completo" }));
+    expect(screen.getByText(FULL_ACCESS_TITLE)).toBeInTheDocument();
+    expect(screen.getByText("Dar acesso completo ao assistente")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dar acesso completo" })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Fica de fora: apagar de forma definitiva, criar companhia, mudar seu contato de login/),
+    ).toBeInTheDocument();
+    for (const point of FULL_ACCESS_POINTS) expect(screen.getByText(point)).toBeInTheDocument();
+    expect(screen.getByText(FULL_ACCESS_OUT_OF_SCOPE)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: FULL_ACCESS_TITLE })).toBeInTheDocument();
+    expect(screen.queryByText("Funcionários e ponto")).not.toBeInTheDocument();
+    expect(screen.queryByText(DATA_NOTICE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Permitir" })).not.toBeInTheDocument();
+    expect(await seriousAxeViolations()).toEqual([]);
+    await userEvent.click(screen.getByRole("radio", { name: "Cerealista Boa Safra" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dar acesso completo" }));
+    await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
+    expect(consents).toEqual([{ company_id: MERCHANT, scope: "full" }]);
+  });
+
+  it("never offers the retired partners and accounts scope, even if the client asks it", async () => {
     const { consents } = serve(anAuthorization({ scopes: ["read", "partners_titles"] }));
     renderPage();
-    await userEvent.click(await screen.findByRole("radio", { name: "Consultar e cadastrar parceiros e contas" }));
-    expect(screen.getByRole("list")).toHaveTextContent(WRITE_LIMIT);
-    expect(await seriousAxeViolations()).toEqual([]);
+    await screen.findByRole("radiogroup", { name: COMPANY_QUESTION });
+    expect(screen.getAllByRole("radiogroup")).toHaveLength(1);
+    expect(screen.queryByText("Consultar e cadastrar parceiros e contas")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "Cerealista Boa Safra" }));
     await userEvent.click(screen.getByRole("button", { name: "Permitir" }));
     await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
-    expect(consents).toEqual([{ company_id: MERCHANT, scope: "partners_titles" }]);
+    expect(consents).toEqual([{ company_id: MERCHANT, scope: "read" }]);
   });
 
   it("shows only read when the client asks only read", async () => {
@@ -191,18 +214,17 @@ describe("AssistantConsentPage", { timeout: 20_000 }, () => {
     expect(screen.queryByText("Consultar e cadastrar parceiros e contas")).not.toBeInTheDocument();
   });
 
-  it("shows a fixed partners and accounts block, with its limit, when the client asks only that scope", async () => {
-    const { consents } = serve(anAuthorization({ scopes: ["partners_titles"] }));
+  it("shows a fixed full access block when the client asks only that scope", async () => {
+    const { consents } = serve(anAuthorization({ scopes: ["full"] }));
     renderPage();
     await screen.findByRole("radiogroup", { name: COMPANY_QUESTION });
     expect(screen.getAllByRole("radiogroup")).toHaveLength(1);
-    expect(screen.getByText("Consultar e cadastrar parceiros e contas")).toBeInTheDocument();
-    expect(screen.queryByText("Somente consultar")).not.toBeInTheDocument();
-    expect(screen.getByRole("list")).toHaveTextContent(WRITE_LIMIT);
+    expect(screen.getByText("Acesso completo")).toBeInTheDocument();
+    expect(screen.getByText(FULL_ACCESS_TITLE)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "Cerealista Boa Safra" }));
-    await userEvent.click(screen.getByRole("button", { name: "Permitir" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dar acesso completo" }));
     await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
-    expect(consents).toEqual([{ company_id: MERCHANT, scope: "partners_titles" }]);
+    expect(consents).toEqual([{ company_id: MERCHANT, scope: "full" }]);
   });
 
   it("never offers a scope the system does not serve", async () => {
@@ -218,13 +240,22 @@ describe("AssistantConsentPage", { timeout: 20_000 }, () => {
     expect(consents).toEqual([{ company_id: MERCHANT, scope: "read" }]);
   });
 
-  it("drops the write limit again when the person goes back to read only", async () => {
-    serve(anAuthorization({ scopes: ["read", "partners_titles"] }));
+  it("drops the full access text again when the person goes back to read only", async () => {
+    serve(anAuthorization({ scopes: ["read", "full"] }));
     renderPage();
-    await userEvent.click(await screen.findByRole("radio", { name: "Consultar e cadastrar parceiros e contas" }));
-    expect(screen.getByText(WRITE_LIMIT)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("radio", { name: "Acesso completo" }));
+    expect(screen.getByText(FULL_ACCESS_TITLE)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "Somente consultar" }));
-    expect(screen.queryByText(WRITE_LIMIT)).not.toBeInTheDocument();
+    expect(screen.queryByText(FULL_ACCESS_TITLE)).not.toBeInTheDocument();
+    expect(screen.getByText(DATA_NOTICE)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Permitir" })).toBeInTheDocument();
+  });
+
+  it("says a read-only request only asks to consult, with what stays out", async () => {
+    serve(anAuthorization());
+    renderPage();
+    expect(await screen.findByText("Este pedido só pede consulta.")).toBeInTheDocument();
+    expect(screen.getByText("Cadastrar, alterar, remover ou dar baixa")).toBeInTheDocument();
   });
 
   it("offers the link to continue when the redirect takes more than 3 seconds", async () => {

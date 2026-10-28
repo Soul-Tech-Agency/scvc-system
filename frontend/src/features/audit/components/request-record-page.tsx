@@ -25,6 +25,7 @@ import {
 } from "../lib/audit-params";
 import { methodType, methodWord, paramPairs, requestTitle, statusText } from "../lib/request-labels";
 import { ActorName } from "./actor-name";
+import { AssistantDetail } from "./assistant-detail";
 import { Anonymized } from "./anonymized";
 import { Duration, RequestStatusBadge } from "./request-parts";
 import { TextLink } from "@/components/shared/text-link";
@@ -130,6 +131,7 @@ function RequestRecordDetail({ id }: { id: string }) {
         <LabeledValueList>
           <LabeledValue label="Quando" value={<DateTime value={data.occurred_at} format="seconds" />} />
           <LabeledValue label="Quem fez" value={<ActorName actor={data} meId={meId} />} />
+          <AssistantDetail connectionId={data.assistant_connection_id} listPath={REQUEST_RECORDS_PATH} />
           <LabeledValue label="Tipo" value={methodType(data.method)} />
           <LabeledValue label="Rota" value={<span className="break-all">{data.route}</span>} />
           <LabeledValue label="Parâmetros" value={<Params params={data.params} />} />
