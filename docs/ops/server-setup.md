@@ -5,8 +5,43 @@ Layout under `/srv/www/scvc-sistemas/`:
 | Path | What |
 |---|---|
 | `repo/` | main checkout, branch `build/first-round` (integration) |
-| `wt/<name>/` | one worktree per task (`barter-fe`, `harvest-records`, `brand-name`, `unproven-phone`) |
+| `wt/<name>/` | one worktree per task (`harvest-fe`, `phone-fe`, `fe-text-align`) |
 | `env.sh` | shell env for cargo/sccache/Postgres; `. /srv/www/scvc-sistemas/env.sh <name>` |
+| `pg.sh` | `start`, `stop`, `status` for the local Postgres 16 |
+| `write-backend-env.sh` | creates a worktree's `backend/.env` |
+| `logs/` | baseline logs |
+
+## Git
+
+The repo-local identity is the repo owner (`user.name` and `user.email` set with `git config` in the main checkout) (shared by every worktree). Commits stay local until the Maestro authorizes a push.
+
+## Cargo
+
+`/opt/rust/cargo/registry` is owned by group `devs`, and agents run as `dev5` (no write access). Use a per-user cargo home; the toolchain stays in `/opt/rust`. `env.sh` exports:
+
+```bash
+export CARGO_HOME=$HOME/.cargo-scvc
+export RUSTUP_HOME=/opt/rust/rustup
+export RUSTC_WRAPPER=sccache SCCACHE_DIR=/srv/www/scvc-sistemas/sccache SCCACHE_CACHE_SIZE=20G
+export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=6
+export CARGO_TARGET_DIR=/srv/www/scvc-sistemas/target/<worktree-name>   # one per worktree
+export DATABASE_URL=postgres://postgres@127.0.0.1:<port of the worktree>/scvc_<name>   # set by env.sh
+```
+
+`CARGO_HOME` must be set in every shell that runs cargo (the `/opt/rust/cargo/bin` proxies stay on `PATH`). Cargo builds on this machine are shared with other projects: keep `CARGO_BUILD_JOBS` at 6 or less per run.
+
+## Postgres
+
+Docker is not available. Postgres 16 (extracted from the Ubuntu package, no root) runs as **one cluster per worktree**, so parallel `cargo test` runs never delete each other's `_sqlx_test_*` databases. Superuser `postgres`, trust auth on loopback only, data in `/srv/www/scvc-sistemas/pg/<name>`. Clusters are not started by systemd: after a reboot run `/srv/www/scvc-sistemas/pgw.sh <name> start`.
+
+| Worktree | Port | Database |
+|---|---|---|
+| `repo` (main, `pg.sh`) | 57432 | `scvc_dev` |
+| `harvest-fe` | 57433 | `scvc_harvest_fe` |
+| `phone-fe` | 57434 | `scvc_phone_fe` |
+| `fe-text-align` | 57435 | `scvc_fe_text_align` |
+
+`. /srv/www/scvc-sistemas/env.sh <name>` |
 | `pg.sh` | `start`, `stop`, `status` for the local Postgres 16 |
 | `write-backend-env.sh` | creates a worktree's `backend/.env` |
 | `logs/` | baseline logs |
