@@ -1,11 +1,11 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
-use shared_kernel::UseCaseError;
 use shared_kernel::http::error_response;
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::assistant_operations::{Class, Operation, Parameters};
+use crate::assistant_operations::{Class, Operation, Parameters, Requirement};
 
 pub const CONFIRMATION_REGISTER: &str = "auth_assistant_confirmation_register";
 const PARTNERS_TITLES: &str = "partners_titles";
@@ -59,17 +59,24 @@ pub enum Refusal {
     EnablesTheAssistant,
     GrantsOwnerOrMembers,
     BodyNotTaken,
+    NotAllowed,
+    TooManyItems,
 }
 
 impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
         let forbidden = |message| error_response(StatusCode::FORBIDDEN, "forbidden", message);
         match self {
-            Self::Closed => UseCaseError::Forbidden("assistant").into_response(),
+            Self::Closed | Self::NotAllowed => UseCaseError::Forbidden("assistant").into_response(),
             Self::Purge => forbidden(PURGE_MESSAGE),
             Self::OtherConnection => forbidden(OTHER_CONNECTION_MESSAGE),
             Self::EnablesTheAssistant => forbidden(ENABLE_MESSAGE),
             Self::GrantsOwnerOrMembers => forbidden(GRANT_MESSAGE),
+            Self::TooManyItems => error_response(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too_many_requests",
+                crate::middleware::ASSISTANT_TOO_MANY,
+            ),
             Self::BodyNotTaken => UseCaseError::Domain(shared_kernel::DomainError::Invalid {
                 field: "body",
                 message: BODY_MESSAGE.to_string(),
@@ -88,6 +95,19 @@ pub fn admits(scope: Scope, operation: Option<&Operation>) -> Result<(), Refusal
         Some(operation) if operation.class == Class::Purge => Err(Refusal::Purge),
         Some(operation) if scope.reaches(operation.class) => Ok(()),
         _ => Err(Refusal::Closed),
+    }
+}
+
+pub fn check_member(actor: &Actor, operation: &Operation) -> Result<(), Refusal> {
+    let allowed = match &operation.requires {
+        Requirement::Nothing => true,
+        Requirement::Permission(permission) => actor.has(permission),
+        Requirement::Owner => actor.is_owner(),
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err(Refusal::NotAllowed)
     }
 }
 
@@ -166,6 +186,7 @@ mod tests {
             class,
             delete: Delete::None,
             takes_body,
+            requires: Requirement::Nothing,
         }
     }
 
@@ -177,6 +198,34 @@ mod tests {
             &Parameters::new(),
             body,
         )
+    }
+
+    #[test]
+    fn a_member_registers_only_what_they_may_do_and_an_owner_everything() {
+        let company = Uuid::now_v7();
+        let member = Actor::user(
+            None,
+            Uuid::now_v7(),
+            company,
+            false,
+            ["partner:create".to_string()].into(),
+        );
+        let owner = Actor::user(None, Uuid::now_v7(), company, true, Default::default());
+        let needs = |requires| Operation {
+            requires,
+            ..operation("x", Class::Write, true)
+        };
+        let create = needs(Requirement::Permission("partner:create".to_string()));
+        let update = needs(Requirement::Permission("partner:update".to_string()));
+        let owner_only = needs(Requirement::Owner);
+
+        assert!(check_member(&member, &create).is_ok());
+        assert_eq!(check_member(&member, &update), Err(Refusal::NotAllowed));
+        assert_eq!(check_member(&member, &owner_only), Err(Refusal::NotAllowed));
+        assert!(check_member(&member, &needs(Requirement::Nothing)).is_ok());
+        for operation in [&create, &update, &owner_only] {
+            assert!(check_member(&owner, operation).is_ok());
+        }
     }
 
     #[test]

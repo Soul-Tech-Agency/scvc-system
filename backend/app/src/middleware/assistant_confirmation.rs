@@ -9,7 +9,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 use shared_kernel::http::error_response;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -18,6 +18,7 @@ use crate::assistant_operations::{Class, Operations};
 use crate::middleware::caller::AssistantCall;
 
 const MAX_BODY: usize = 1024 * 1024;
+const MAX_ITEMS: usize = 100;
 
 pub async fn employee_partner_ids(
     pool: &PgPool,
@@ -26,12 +27,6 @@ pub async fn employee_partner_ids(
     let mut former_ids = staff::find_employee_partner_ids(pool, company_id).await?;
     former_ids.extend(finance::find_employee_payment_partner_ids(pool, company_id).await?);
     party::find_employee_partners(pool, company_id, &former_ids).await
-}
-
-fn assistant_of(request: &Request) -> Option<Actor> {
-    let actor = request.extensions().get::<Actor>()?;
-    actor.caller().assistant_connection_id()?;
-    Some(actor.clone())
 }
 
 async fn refused(
@@ -116,27 +111,31 @@ fn json_of(bytes: &[u8]) -> Option<Value> {
 
 fn check_items(
     operations: &Operations,
+    actor: &Actor,
     scope: Scope,
     connection_id: Uuid,
     body: &Value,
 ) -> Result<(), Refusal> {
-    let Some(items) = body["items"].as_array() else {
-        return Ok(());
-    };
+    let items = body["items"].as_array().ok_or(Refusal::Closed)?;
+    if items.len() > MAX_ITEMS {
+        return Err(Refusal::TooManyItems);
+    }
     for item in items {
         let (Some(method), Some(path)) = (item["method"].as_str(), item["path"].as_str()) else {
-            continue;
+            return Err(Refusal::Closed);
         };
         let route = path.split_once('?').map_or(path, |(route, _)| route);
         let (operation, parameters) = operations.of_path(method, route).ok_or(Refusal::Closed)?;
         let body = item.get("body").unwrap_or(&Value::Null);
         assistant_gate::check_write(scope, connection_id, &operation, &parameters, body)?;
+        assistant_gate::check_member(actor, &operation)?;
     }
     Ok(())
 }
 
 async fn register(
     gate: &ConfirmationGate,
+    actor: &Actor,
     call: &AssistantCall,
     connection_id: Uuid,
     request: Request,
@@ -145,9 +144,10 @@ async fn register(
     let Some((parts, bytes)) = read_body(request).await else {
         return too_large();
     };
-    if let Ok(body) = serde_json::from_slice::<Value>(&bytes)
-        && let Err(refusal) = check_items(&gate.operations, call.scope, connection_id, &body)
-    {
+    let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
+        return Refusal::Closed.into_response();
+    };
+    if let Err(refusal) = check_items(&gate.operations, actor, call.scope, connection_id, &body) {
         return refusal.into_response();
     }
     next.run(Request::from_parts(parts, Body::from(bytes)))
@@ -155,17 +155,21 @@ async fn register(
 }
 
 pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: Next) -> Response {
-    let Some(actor) = assistant_of(&request) else {
+    let Some(connection_id) = request
+        .extensions()
+        .get::<Caller>()
+        .and_then(Caller::assistant_connection_id)
+    else {
         return next.run(request).await;
     };
-    let Some(connection_id) = actor.caller().assistant_connection_id() else {
-        return next.run(request).await;
+    let Some(actor) = request.extensions().get::<Actor>().cloned() else {
+        return Refusal::Closed.into_response();
     };
     let Some(call) = request.extensions().get::<AssistantCall>().cloned() else {
         return Refusal::Closed.into_response();
     };
     if call.operation.class == Class::Internal && call.operation.id == CONFIRMATION_REGISTER {
-        return register(&gate, &call, connection_id, request, next).await;
+        return register(&gate, &actor, &call, connection_id, request, next).await;
     }
     if !assistant_gate::is_write(call.operation.class) {
         return next.run(request).await;

@@ -103,6 +103,37 @@ pub struct Operation {
     pub class: Class,
     pub delete: Delete,
     pub takes_body: bool,
+    pub requires: Requirement,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Requirement {
+    Nothing,
+    Permission(String),
+    Owner,
+}
+
+impl Requirement {
+    fn of(forbidden: Option<&str>) -> Self {
+        let Some(description) = forbidden else {
+            return Self::Nothing;
+        };
+        if let Some(permission) = description
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .find(|part| part.contains(':') && !part.contains(' '))
+        {
+            return Self::Permission(permission.to_string());
+        }
+        if ["Only an owner", "Only the owner", "Only owner"]
+            .iter()
+            .any(|start| description.starts_with(start))
+        {
+            return Self::Owner;
+        }
+        Self::Nothing
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,6 +230,9 @@ impl Operations {
                     class: line.class,
                     delete: line.delete,
                     takes_body: item[method].get("requestBody").is_some(),
+                    requires: Requirement::of(
+                        item[method]["responses"]["403"]["description"].as_str(),
+                    ),
                 });
                 let routes = operations.routes.entry(method.to_string()).or_default();
                 operations
@@ -646,6 +680,70 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("/")
+    }
+
+    #[test]
+    fn every_write_names_what_the_member_needs_except_the_ones_its_usecase_decides() {
+        let index = index();
+        let mut decided_by_the_usecase = BTreeSet::new();
+
+        for operation in operations() {
+            let (found, _) = index
+                .of_route(
+                    &operation.method,
+                    &operation.path,
+                    &concrete_uuid(&operation.path),
+                )
+                .unwrap();
+            if !matches!(found.class, Class::WritePt | Class::Write | Class::WriteS) {
+                continue;
+            }
+            if found.requires == Requirement::Nothing {
+                decided_by_the_usecase.insert(found.id.clone());
+            }
+        }
+
+        assert_eq!(
+            decided_by_the_usecase,
+            BTreeSet::from(
+                [
+                    "auth_assistant_connection_remove",
+                    "party_company_link_register",
+                    "party_user_update",
+                ]
+                .map(str::to_string)
+            )
+        );
+        let found =
+            |method: &str, path: &str| index.of_path(method, path).unwrap().0.requires.clone();
+        assert_eq!(
+            found("POST", "/partners"),
+            Requirement::Permission("partner:create".to_string())
+        );
+        assert_eq!(found("PUT", "/company/assistant"), Requirement::Owner);
+    }
+
+    #[test]
+    fn a_requirement_is_the_first_permission_of_the_403_or_an_owner_only_route() {
+        assert_eq!(
+            Requirement::of(Some(
+                "Missing `employee:create`, or `time_punch:update` with `user_id` (`forbidden`)"
+            )),
+            Requirement::Permission("employee:create".to_string())
+        );
+        assert_eq!(
+            Requirement::of(Some("Only owner (`forbidden`)")),
+            Requirement::Owner
+        );
+        assert_eq!(
+            Requirement::of(Some("Only an owner changes it (`forbidden`)")),
+            Requirement::Owner
+        );
+        assert_eq!(
+            Requirement::of(Some("Not an owner cerealista (`forbidden`)")),
+            Requirement::Nothing
+        );
+        assert_eq!(Requirement::of(None), Requirement::Nothing);
     }
 
     #[test]

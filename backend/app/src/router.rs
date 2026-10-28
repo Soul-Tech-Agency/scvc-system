@@ -6519,6 +6519,229 @@ mod tests {
         assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     }
 
+    async fn confirmations_stored(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM auth.assistant_confirmations")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn make_restricted(pool: &PgPool, permissions: &[&str]) {
+        let member: Uuid =
+            sqlx::query_scalar("UPDATE party.members SET role = 'restricted' RETURNING id")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        for permission in permissions {
+            sqlx::query(
+                "INSERT INTO party.member_permissions (member_id, permission) VALUES ($1, $2)",
+            )
+            .bind(member)
+            .bind(permission)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    async fn send_raw(
+        router: &Router,
+        method: &str,
+        path: &str,
+        access: &str,
+        body: impl Into<Body>,
+    ) -> StatusCode {
+        router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("authorization", format!("Bearer {access}"))
+                    .header("x-mcp-secret", MCP_SECRET)
+                    .header("content-type", "application/json")
+                    .body(body.into())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+    }
+
+    #[sqlx::test]
+    async fn a_full_member_gets_no_confirmation_for_a_write_they_lack(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
+        make_restricted(&api.pool, &["partner:read", "partner:create"]).await;
+        let partner = new_partner("Ana Produtora", "529.982.247-25");
+
+        for items in [
+            json!([{ "method": "PATCH", "path": "/partners/0190a8a8-7b1c-7c3e-8f00-000000000001", "body": { "name": "Bia" } }]),
+            json!([{ "method": "POST", "path": "/titles", "body": {} }]),
+            json!([{ "method": "PUT", "path": "/company/assistant", "body": { "enabled": false } }]),
+            json!([
+                { "method": "POST", "path": "/partners", "body": partner },
+                { "method": "POST", "path": "/fields", "body": {} }
+            ]),
+        ] {
+            let (status, answer) = register_items(&api, &access, items.clone()).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{items} {answer}");
+        }
+        assert_eq!(confirmations_stored(&api.pool).await, 0);
+
+        let (status, answer) = register_items(
+            &api,
+            &access,
+            json!([{ "method": "POST", "path": "/partners", "body": partner }]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+    }
+
+    #[sqlx::test]
+    async fn a_full_non_owner_cannot_grant_through_the_assistant_what_they_lack(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
+        make_restricted(
+            &api.pool,
+            &[
+                "member:create",
+                "member:update",
+                "partner:read",
+                "partner:create",
+            ],
+        )
+        .await;
+
+        for (method, path) in [
+            ("POST", "/members".to_string()),
+            (
+                "PATCH",
+                "/members/0190a8a8-7b1c-7c3e-8f00-000000000001".to_string(),
+            ),
+        ] {
+            let body = json!({ "contact": "ana@example.com", "role": "restricted", "permissions": ["title:create"] });
+            let (status, answer) = register_items(
+                &api,
+                &access,
+                json!([{ "method": method, "path": path, "body": body }]),
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
+            let (status, answer) =
+                send_with_another_item_s_confirmation(&api, &access, method, &path, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
+        }
+        assert_eq!(confirmations_stored(&api.pool).await, 2);
+        let members: i64 = sqlx::query_scalar("SELECT count(*) FROM party.members")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(members, 1);
+    }
+
+    #[sqlx::test]
+    async fn a_malformed_or_oversized_registration_is_refused_and_registers_nothing(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
+        let partner = new_partner("Ana Produtora", "529.982.247-25");
+
+        for body in [
+            Body::from("{ not json"),
+            Body::from(
+                json!({ "tool": "preview_write", "items": [{ "method": "POST" }] }).to_string(),
+            ),
+            Body::from(
+                json!({ "tool": "preview_write", "items": [{ "path": "/partners" }] }).to_string(),
+            ),
+            Body::from(
+                json!({ "tool": "preview_write", "items": [{ "method": 1, "path": "/partners" }] })
+                    .to_string(),
+            ),
+            Body::from(json!({ "tool": "preview_write" }).to_string()),
+            Body::empty(),
+        ] {
+            let status = send_raw(
+                &api.router,
+                "POST",
+                "/assistant/confirmations",
+                &access,
+                body,
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
+        let items: Vec<Value> = (0..101)
+            .map(|_| json!({ "method": "POST", "path": "/partners", "body": partner }))
+            .collect();
+        let (status, answer) = register_items(&api, &access, Value::Array(items)).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{answer}");
+        assert_eq!(answer["error"]["code"], "too_many_requests");
+        assert_eq!(confirmations_stored(&api.pool).await, 0);
+    }
+
+    #[sqlx::test]
+    async fn a_write_body_that_is_not_json_is_400_and_one_over_1_mib_is_413(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
+
+        let status = send_raw(&api.router, "POST", "/partners", &access, "{ not json").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let large = format!("{{\"name\":\"{}\"}}", "a".repeat(1024 * 1024));
+        let status = send_raw(&api.router, "POST", "/partners", &access, large).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 0);
+    }
+
+    #[sqlx::test]
+    async fn a_percent_encoded_path_parameter_is_refused_at_register_and_on_the_route(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let (status, _, partner) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(new_partner("Ana Produtora", "529.982.247-25")),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+        let encoded = partner["data"]["id"].as_str().unwrap().replace('-', "%2D");
+        let path = format!("/partners/{encoded}");
+        let body = json!({ "name": "Bia Produtora" });
+
+        let (status, answer) = register_items(
+            &api,
+            &access,
+            json!([{ "method": "PATCH", "path": path, "body": body }]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(confirmations_stored(&api.pool).await, 0);
+        let (status, answer) =
+            send_with_another_item_s_confirmation(&api, &access, "PATCH", &path, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 1);
+    }
+
+    #[sqlx::test]
+    async fn a_head_on_a_write_only_route_is_closed_to_the_assistant(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
+
+        for path in ["/company/purge/cancel", "/titles", "/partners"] {
+            let status = send_raw(&api.router, "HEAD", path, &access, Body::empty()).await;
+            let expected = if path == "/company/purge/cancel" {
+                StatusCode::FORBIDDEN
+            } else {
+                StatusCode::OK
+            };
+            assert_eq!(status, expected, "{path}");
+        }
+    }
+
     #[sqlx::test]
     async fn the_assistant_connects_reads_through_the_mcp_and_stops_after_the_revocation(
         pool: PgPool,
