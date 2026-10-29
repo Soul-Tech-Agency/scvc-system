@@ -10,7 +10,9 @@ use crate::api::TicketApi;
 use crate::body;
 use crate::source::{ReadNote, ScaleSource, SkipReason, SourceError, SourceRead};
 use crate::start::{ReadPosition, StartPoint};
-use crate::store::{Activity, Counts, ItemState, LastSent, Offer, OfferResult, Store, StoreError};
+use crate::store::{
+    Activity, Counts, ItemState, LastSent, ListKind, Offer, OfferResult, Store, StoreError,
+};
 use crate::texts;
 
 pub const PAGE_SIZE: u32 = 200;
@@ -19,6 +21,8 @@ pub const SCAN_EVERY: Duration = Duration::from_secs(5 * 60);
 pub const HOUSEKEEPING_EVERY: Duration = Duration::from_secs(60 * 60);
 pub const DEFAULT_WINDOW_DAYS: i64 = 30;
 pub const CLOCK_TOLERANCE_SECONDS: i64 = 5 * 60;
+pub const SEND_ERROR_PAUSE: Duration = Duration::from_secs(5);
+pub const SEND_ERROR_PAUSE_MAX: Duration = Duration::from_secs(5 * 60);
 const BACKLOG_TOTAL: &str = "backlog_total";
 
 #[derive(Debug, Clone)]
@@ -50,6 +54,27 @@ pub enum EngineError {
     NotFound,
     #[error("{0}")]
     Refused(String),
+}
+
+impl EngineError {
+    pub fn code(&self) -> String {
+        match self {
+            EngineError::Store(e) => format!("store_{}", e.code()),
+            EngineError::Source(e) => format!("source_{}", e.kind()),
+            EngineError::NotFound => "not_found".into(),
+            EngineError::Refused(_) => "refused".into(),
+        }
+    }
+}
+
+pub type Fault = std::sync::Arc<std::sync::Mutex<Option<String>>>;
+
+pub const LOCAL_DB_FAULT: &str = "Erro no banco local do aplicativo";
+
+enum Handled {
+    Nothing,
+    Queued(String),
+    NotQueued(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,8 +128,78 @@ pub struct Status {
     pub last_read_at: Option<DateTime<Utc>>,
     pub backlog: Option<Backlog>,
     pub clock_wrong: bool,
+    pub manual_pause: bool,
+    pub pause_cause: Option<PauseCause>,
+    pub paused_until: Option<DateTime<Utc>>,
     pub errors: Vec<ErrorLine>,
     pub cancelled: Vec<CancelledLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListRow {
+    pub external_id: String,
+    pub scale_code: String,
+    pub second_weighing_at: Option<DateTime<Utc>>,
+    pub sent_at: Option<DateTime<Utc>>,
+    pub text: Option<String>,
+    pub blocked: bool,
+    pub next_try_at: Option<DateTime<Utc>>,
+    pub corrected: bool,
+    pub cancelled: bool,
+    pub can_resend: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListPage {
+    pub rows: Vec<ListRow>,
+    pub total: u64,
+}
+
+pub fn list_of(
+    store: &Store,
+    kind: ListKind,
+    offset: u32,
+    limit: u32,
+) -> Result<ListPage, EngineError> {
+    let (entries, total) = store.list(kind, offset, limit)?;
+    let rows = entries
+        .into_iter()
+        .map(|e| {
+            let code = e
+                .scale_code
+                .clone()
+                .unwrap_or_else(|| e.external_id.clone());
+            let text = match kind {
+                ListKind::Errors => Some(e.problem.clone().unwrap_or_else(|| {
+                    texts::answer(
+                        e.last_status.unwrap_or(0),
+                        e.last_code.as_deref(),
+                        e.last_message.as_deref(),
+                        &code,
+                    )
+                })),
+                ListKind::Sent => None,
+                ListKind::Ignored if e.cancelled && e.was_sent => {
+                    Some(texts::CANCELLED_KEPT.to_string())
+                }
+                ListKind::Ignored if e.cancelled => Some(texts::CANCELLED_NOT_SENT.to_string()),
+                ListKind::Ignored => e.problem.clone(),
+            };
+            ListRow {
+                can_resend: kind != ListKind::Ignored,
+                external_id: e.external_id,
+                scale_code: code,
+                second_weighing_at: e.second_weighing_at,
+                sent_at: e.sent_at,
+                text,
+                blocked: e.blocked,
+                next_try_at: e.next_attempt_at,
+                corrected: e.corrected,
+                cancelled: e.cancelled,
+            }
+        })
+        .collect();
+    Ok(ListPage { rows, total })
 }
 
 pub enum Command {
@@ -118,6 +213,7 @@ pub enum Command {
     },
     SetPaused(bool),
     SetupSaved,
+    TryNow,
     Shutdown,
 }
 
@@ -126,6 +222,10 @@ pub struct Engine {
     source: Box<dyn ScaleSource>,
     api: Box<dyn TicketApi>,
     config: EngineConfig,
+    read_now: bool,
+    fault: Fault,
+    send_failures: u32,
+    send_hold_until: Option<DateTime<Utc>>,
 }
 
 fn later(at: DateTime<Utc>, d: Duration) -> DateTime<Utc> {
@@ -144,6 +244,29 @@ impl Engine {
             source,
             api,
             config,
+            read_now: false,
+            fault: Fault::default(),
+            send_failures: 0,
+            send_hold_until: None,
+        }
+    }
+
+    pub fn fault(&self) -> Fault {
+        self.fault.clone()
+    }
+
+    fn note(&self, what: &str, result: Result<(), EngineError>, clears: bool) {
+        let fault = match result {
+            Ok(()) if clears => None,
+            Ok(()) | Err(EngineError::Source(_)) => return,
+            Err(e) => {
+                let code = e.code();
+                tracing::error!(error = %code, step = what, "engine step failed");
+                Some(code)
+            }
+        };
+        if let Ok(mut slot) = self.fault.lock() {
+            *slot = fault;
         }
     }
 
@@ -173,7 +296,7 @@ impl Engine {
         match &result {
             Ok(()) => self.store.record_read(now, None)?,
             Err(EngineError::Source(e)) => {
-                tracing::warn!(error = %e, "scale read failed");
+                tracing::warn!(error = e.kind(), "scale read failed");
                 self.store.record_read(now, Some(texts::source_error(e)))?;
             }
             Err(_) => {}
@@ -191,7 +314,7 @@ impl Engine {
             let total = match self.source.count_window(since).await {
                 Ok(total) => total,
                 Err(e) => {
-                    tracing::warn!(error = %e, "backlog count failed");
+                    tracing::warn!(error = e.kind(), "backlog count failed");
                     None
                 }
             };
@@ -288,7 +411,7 @@ impl Engine {
             {
                 Ok(page) => page,
                 Err(e) => {
-                    tracing::warn!(error = %e, "edit scan failed");
+                    tracing::warn!(error = e.kind(), "edit scan failed");
                     self.store.record_read(now, Some(texts::source_error(&e)))?;
                     return Err(e.into());
                 }
@@ -311,11 +434,11 @@ impl Engine {
         item: SourceRead,
         now: DateTime<Utc>,
         manual: bool,
-    ) -> Result<Option<String>, EngineError> {
+    ) -> Result<Handled, EngineError> {
         match item {
             SourceRead::Open { external_id } => {
                 self.store.mark_open(&external_id, now)?;
-                Ok(None)
+                Ok(Handled::Nothing)
             }
             SourceRead::Skipped {
                 external_id,
@@ -341,7 +464,7 @@ impl Engine {
                         text.clone(),
                     )?;
                 }
-                Ok(Some(text))
+                Ok(Handled::NotQueued(text))
             }
             SourceRead::Invalid {
                 external_id,
@@ -351,7 +474,7 @@ impl Engine {
                 self.store.clear_open(&external_id)?;
                 let text = texts::problem(&problem, scale_code.as_deref(), &external_id);
                 self.invalid(&external_id, scale_code.as_deref(), &text, now)?;
-                Ok(Some(text))
+                Ok(Handled::NotQueued(text))
             }
             SourceRead::Finished { ticket, notes } => {
                 self.store.clear_open(&ticket.external_id)?;
@@ -360,13 +483,13 @@ impl Engine {
                     .start
                     .includes(ticket.second_weighing_at.with_timezone(&Utc))
                 {
-                    return Ok(None);
+                    return Ok(Handled::Nothing);
                 }
                 if let Err(problem) = body::validate(&ticket) {
                     let text =
                         texts::problem(&problem, Some(&ticket.scale_code), &ticket.external_id);
                     self.invalid(&ticket.external_id, Some(&ticket.scale_code), &text, now)?;
-                    return Ok(Some(text));
+                    return Ok(Handled::NotQueued(text));
                 }
                 let content = body::content(&ticket);
                 let fp = body::fingerprint(&ticket);
@@ -399,10 +522,11 @@ impl Engine {
                     }
                 }
                 Ok(match result {
-                    OfferResult::Enqueued { .. } => {
-                        Some(format!("Ticket {}: na fila para envio.", ticket.scale_code))
-                    }
-                    _ => None,
+                    OfferResult::Enqueued { .. } => Handled::Queued(format!(
+                        "Ticket {}: na fila para envio.",
+                        ticket.scale_code
+                    )),
+                    _ => Handled::Nothing,
                 })
             }
         }
@@ -456,7 +580,7 @@ impl Engine {
             Err(error) => {
                 tracing::warn!(external_id = %item.external_id, event_id = %item.event_id, error = %error, elapsed_ms, "send failed");
                 return self
-                    .offline(&item, &state, now, None)
+                    .offline(&item, &state, now, None, PauseCause::Offline)
                     .map(|_| SendStep::Offline);
             }
         };
@@ -542,7 +666,10 @@ impl Engine {
                 Ok(SendStep::Paused)
             }
             Outcome::Offline => self
-                .offline(&item, &state, now, Some(&answer))
+                .offline(&item, &state, now, Some(&answer), PauseCause::Offline)
+                .map(|_| SendStep::Offline),
+            Outcome::ServerError => self
+                .offline(&item, &state, now, Some(&answer), PauseCause::ServerError)
                 .map(|_| SendStep::Offline),
         }
     }
@@ -565,7 +692,11 @@ impl Engine {
             next,
             now,
         )?;
-        if state != ItemState::Pending && state != ItemState::Blocked {
+        let link_was_down = matches!(
+            self.store.sender_state()?.pause_cause,
+            Some(PauseCause::Offline | PauseCause::ServerError)
+        );
+        if link_was_down || (state != ItemState::Pending && state != ItemState::Blocked) {
             self.store.set_pause(None, None, 0)?;
         }
         Ok(())
@@ -577,6 +708,7 @@ impl Engine {
         state: &crate::store::SenderState,
         now: DateTime<Utc>,
         answer: Option<&answer::ApiAnswer>,
+        cause: PauseCause,
     ) -> Result<(), EngineError> {
         let step = state.backoff_step.saturating_add(1);
         let until = later(now, answer::backoff(step - 1, rand::random()));
@@ -590,17 +722,16 @@ impl Engine {
             now,
             now,
         )?;
-        if state.pause_cause != Some(PauseCause::Offline) {
-            self.activity(
-                now,
-                "offline",
-                None,
-                None,
-                texts::pause(PauseCause::Offline).to_string(),
-            )?;
+        if state.pause_cause != Some(cause) {
+            if cause == PauseCause::ServerError {
+                tracing::warn!(
+                    status = answer.map(|a| a.status),
+                    "unexpected answer from the system"
+                );
+            }
+            self.activity(now, "offline", None, None, texts::pause(cause).to_string())?;
         }
-        self.store
-            .set_pause(Some(PauseCause::Offline), Some(until), step)?;
+        self.store.set_pause(Some(cause), Some(until), step)?;
         Ok(())
     }
 
@@ -609,11 +740,32 @@ impl Engine {
         external_id: &str,
         now: DateTime<Utc>,
     ) -> Result<String, EngineError> {
+        if self.store.in_queue(external_id)? {
+            return Err(EngineError::Refused(texts::ALREADY_QUEUED.into()));
+        }
         let read = self
             .source
             .read_one(external_id)
             .await?
             .ok_or(EngineError::NotFound)?;
+        let code = match &read {
+            SourceRead::Skipped { scale_code, .. } | SourceRead::Invalid { scale_code, .. } => {
+                scale_code.clone()
+            }
+            SourceRead::Finished { ticket, .. } => Some(ticket.scale_code.clone()),
+            SourceRead::Open { .. } => None,
+        }
+        .or(self.store.ticket_scale_code(external_id)?)
+        .unwrap_or_else(|| external_id.to_string());
+        if let SourceRead::Skipped {
+            reason: SkipReason::ExcludedProduct { product_id },
+            ..
+        } = &read
+        {
+            let text = format!("O ticket {code} é do produto {product_id} e não é enviado.");
+            self.handle(read, now, true)?;
+            return Err(EngineError::Refused(text));
+        }
         if let SourceRead::Finished { ticket, .. } = &read
             && !self
                 .config
@@ -627,19 +779,17 @@ impl Engine {
         }
         if let SourceRead::Open { .. } = &read {
             self.handle(read, now, true)?;
-            return Err(EngineError::Refused(
-                "O ticket ainda não foi finalizado na balança.".into(),
-            ));
+            return Err(EngineError::Refused(format!(
+                "O ticket {code} ainda não foi finalizado na balança."
+            )));
         }
-        let finished = matches!(read, SourceRead::Finished { .. });
-        let text = self.handle(read, now, true)?;
-        match (finished, text) {
-            (true, Some(text)) if text.ends_with("na fila para envio.") => {
+        match self.handle(read, now, true)? {
+            Handled::Queued(text) => {
                 self.store.set_pause(None, None, 0)?;
                 Ok(text)
             }
-            (_, Some(text)) => Err(EngineError::Refused(text)),
-            (_, None) => Err(EngineError::NotFound),
+            Handled::NotQueued(text) => Err(EngineError::Refused(text)),
+            Handled::Nothing => Err(EngineError::NotFound),
         }
     }
 
@@ -648,11 +798,43 @@ impl Engine {
         scale_code: &str,
         now: DateTime<Utc>,
     ) -> Result<String, EngineError> {
+        let code = scale_code.trim();
+        let not_found =
+            || EngineError::Refused(format!("Não encontramos o ticket {code} na balança."));
         let external_id = self
             .store
-            .ticket_external_id_by_code(scale_code.trim())?
-            .ok_or(EngineError::NotFound)?;
-        self.resend(&external_id, now).await
+            .ticket_external_id_by_code(code)?
+            .ok_or_else(not_found)?;
+        match self.resend(&external_id, now).await {
+            Err(EngineError::NotFound) => Err(not_found()),
+            other => other,
+        }
+    }
+
+    pub fn housekeeping(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
+        let done = self.store.housekeeping(now)?;
+        for (external_id, scale_code) in &done.expired {
+            tracing::warn!(external_id = %external_id, "queue item expired");
+            self.activity(
+                now,
+                "expired",
+                Some(external_id),
+                Some(scale_code),
+                texts::answer(0, Some(crate::store::EXPIRED_CODE), None, scale_code),
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn try_now(&mut self) -> Result<(), EngineError> {
+        let state = self.store.sender_state()?;
+        if matches!(
+            state.pause_cause,
+            Some(PauseCause::Offline | PauseCause::ServerError)
+        ) {
+            self.store.set_pause(None, None, state.backoff_step)?;
+        }
+        Ok(())
     }
 
     pub fn setup_saved(&mut self) -> Result<(), EngineError> {
@@ -669,19 +851,23 @@ impl Engine {
         let mut next_scan = later(Utc::now(), SCAN_EVERY);
         let mut next_housekeeping = Utc::now();
         loop {
+            if std::mem::take(&mut self.read_now) {
+                next_read = Utc::now();
+            }
             let now = Utc::now();
             if now >= next_read {
-                let _ = self.read_cycle(now).await;
+                let result = self.read_cycle(now).await;
+                self.note("read", result, true);
                 next_read = later(Utc::now(), READ_EVERY);
             }
             if now >= next_scan {
-                let _ = self.edit_scan(now).await;
+                let result = self.edit_scan(now).await;
+                self.note("edit_scan", result, false);
                 next_scan = later(Utc::now(), SCAN_EVERY);
             }
             if now >= next_housekeeping {
-                if let Err(e) = self.store.housekeeping(now) {
-                    tracing::error!(error = %e, "housekeeping failed");
-                }
+                let result = self.housekeeping(now);
+                self.note("housekeeping", result, false);
                 next_housekeeping = later(now, HOUSEKEEPING_EVERY);
             }
             loop {
@@ -690,20 +876,26 @@ impl Engine {
                         if !self.command(command).await {
                             return;
                         }
+                        if self.read_now {
+                            break;
+                        }
                     }
                     Err(mpsc::error::TryRecvError::Empty) => {}
                     Err(mpsc::error::TryRecvError::Disconnected) => return,
                 }
-                if Utc::now() >= next_read {
+                let now = Utc::now();
+                if now >= next_read || self.send_hold_until.is_some_and(|h| h > now) {
                     break;
                 }
-                match self.send_next(Utc::now()).await {
-                    Ok(SendStep::Sent | SendStep::Answered) => continue,
-                    Ok(_) => break,
-                    Err(e) => {
-                        tracing::error!(error = %e, "send step failed");
-                        break;
-                    }
+                let step = self.send_next(now).await;
+                let flow = match &step {
+                    Ok(SendStep::Sent | SendStep::Answered) => true,
+                    Ok(_) => false,
+                    Err(_) => false,
+                };
+                self.after_send(now, step.map(|_| ()));
+                if !flow {
+                    break;
                 }
             }
             let wait = self.wait_until(next_read);
@@ -721,6 +913,34 @@ impl Engine {
         }
     }
 
+    fn after_send(&mut self, now: DateTime<Utc>, result: Result<(), EngineError>) {
+        match result {
+            Ok(()) => {
+                if self.send_failures > 0 {
+                    self.note("send", Ok(()), true);
+                }
+                self.send_failures = 0;
+                self.send_hold_until = None;
+            }
+            Err(e) => {
+                self.send_failures = self.send_failures.saturating_add(1);
+                let wait = SEND_ERROR_PAUSE
+                    .saturating_mul(2u32.saturating_pow(self.send_failures.min(16) - 1))
+                    .min(SEND_ERROR_PAUSE_MAX);
+                self.send_hold_until = Some(later(now, wait));
+                self.note("send", Err(e), false);
+            }
+        }
+    }
+
+    pub fn send_hold_until(&self) -> Option<DateTime<Utc>> {
+        self.send_hold_until
+    }
+
+    pub fn record_send_result(&mut self, now: DateTime<Utc>, result: Result<(), EngineError>) {
+        self.after_send(now, result);
+    }
+
     fn wait_until(&self, next_read: DateTime<Utc>) -> Duration {
         let now = Utc::now();
         let mut target = next_read;
@@ -730,6 +950,7 @@ impl Engine {
             let after_pause = state.paused_until.filter(|u| *u > now);
             if let Ok(Some(due)) = self.store.next_attempt_at() {
                 let due = after_pause.map_or(due, |p| p.max(due));
+                let due = self.send_hold_until.map_or(due, |h| h.max(due));
                 target = target.min(due);
             }
         }
@@ -765,6 +986,12 @@ impl Engine {
                 if let Err(e) = self.setup_saved() {
                     tracing::error!(error = %e, "resume failed");
                 }
+            }
+            Command::TryNow => {
+                if let Err(e) = self.try_now() {
+                    tracing::error!(error = %e, "try now failed");
+                }
+                self.read_now = true;
             }
             Command::Shutdown => return false,
         }
@@ -806,13 +1033,14 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
         .collect();
     errors.reverse();
     let paused = state.paused_until.is_some_and(|until| until > now);
+    let pause_cause = state.pause_cause.filter(|_| paused);
     let overall = if state.manual_pause {
         Overall::Paused(texts::pause(PauseCause::Manual).into())
     } else if let Some(error) = &state.last_read_error {
         Overall::SourceDown(error.clone())
     } else {
-        match (state.pause_cause, paused) {
-            (Some(PauseCause::Offline), _) => Overall::Offline,
+        match (pause_cause, paused) {
+            (Some(PauseCause::Offline | PauseCause::ServerError), _) => Overall::Offline,
             (
                 Some(
                     cause @ (PauseCause::KeyRejected
@@ -847,6 +1075,9 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
         clock_wrong: state
             .clock_skew_seconds
             .is_some_and(|s| s.abs() > CLOCK_TOLERANCE_SECONDS),
+        manual_pause: state.manual_pause,
+        pause_cause,
+        paused_until: state.paused_until.filter(|until| *until > now),
         errors,
         cancelled: store
             .cancelled_tickets()?

@@ -1,14 +1,15 @@
 use std::io::Write;
 
-use chrono::{NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use scale_core::answer::PauseCause;
 use scale_core::engine::{Overall, Status};
 use scale_core::store::{Activity, Counts, Store};
 use scale_core::{ReadPosition, SourceCursor};
 use scale_secrets::{MemorySecretStore, Secret, SecretKey, SecretStore};
 use scale_shell::paths::AppPaths;
-use scale_shell::settings::{self, DbAuth, SaveResult, SetupForm};
-use scale_shell::tray::{self, TrayState};
-use scale_shell::{diagnostics, logging};
+use scale_shell::settings::{self, Confirm, DbAuth, SaveResult, SetupForm};
+use scale_shell::tray::{self, Health, TrayState};
+use scale_shell::{diagnostics, icon, logging, sources};
 
 const SCALE: &str = "7b0d3c8e-2f4a-4d1e-9a6b-1c2d3e4f5a6b";
 
@@ -16,34 +17,60 @@ fn today() -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 10, 29).unwrap()
 }
 
+fn now() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 10, 29, 15, 0, 0).unwrap()
+}
+
 fn form() -> SetupForm {
     SetupForm {
-        api_url: "https://api.exemplo.com.br".into(),
+        api_url: "https://api.exemplo.com.br/".into(),
         api_key: Some("k1.s3cretvalue".into()),
         scale_id: SCALE.into(),
-        db_host: "localhost".into(),
-        db_instance: Some("SQLEXPRESS".into()),
+        db_server: "localhost\\SQLEXPRESS".into(),
         db_name: "Pesagem".into(),
         db_auth: Some(DbAuth::Sql),
         db_user: Some("scvc_leitura".into()),
         db_password: Some("pw-very-secret".into()),
-        start_date: "2026-10-01".into(),
+        start_date: "01/10/2026".into(),
+        confirmed_start: true,
         ..SetupForm::default()
     }
 }
 
+fn saved(store: &mut Store, secrets: &MemorySecretStore) {
+    assert!(matches!(
+        settings::save(store, secrets, &form(), today()).unwrap(),
+        SaveResult::Saved {
+            first_run: true,
+            ..
+        }
+    ));
+}
+
 #[test]
-fn a_valid_setup_is_saved_with_secrets_apart() {
+fn the_first_save_confirms_the_start_date_then_keeps_secrets_apart() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
-    let r = settings::save(&mut store, &secrets, &form(), today()).unwrap();
-    assert_eq!(
-        r,
-        SaveResult::Saved {
-            source_changed: false,
-            backlog_restarted: false
-        }
+    let mut f = form();
+    f.confirmed_start = false;
+    let SaveResult::NeedsConfirmation {
+        confirm,
+        title,
+        message,
+    } = settings::save(&mut store, &secrets, &f, today()).unwrap()
+    else {
+        panic!("expected the start confirmation");
+    };
+    assert_eq!(confirm, Confirm::Start);
+    assert_eq!(title, "Começar a enviar os tickets desde 01/10/2026?");
+    assert!(message.contains("n8n"));
+    assert!(settings::load(&store).unwrap().is_none());
+    assert!(
+        !secrets.has(SecretKey::ApiKey).unwrap(),
+        "nothing written before the confirmation"
     );
+
+    saved(&mut store, &secrets);
     let raw = store.setting(settings::SETUP_KEY).unwrap().unwrap();
     assert!(!raw.contains("s3cretvalue") && !raw.contains("pw-very-secret"));
     assert_eq!(
@@ -51,28 +78,28 @@ fn a_valid_setup_is_saved_with_secrets_apart() {
         "k1.s3cretvalue"
     );
     let s = settings::load(&store).unwrap().unwrap();
+    assert_eq!(s.api_url, "https://api.exemplo.com.br");
     assert_eq!(s.brand, "bj");
     assert_eq!(s.window_days, 30);
-    assert_eq!(s.time_zone, chrono_tz::America::Sao_Paulo);
+    assert_eq!(s.source.host, "localhost");
+    assert_eq!(s.source.instance.as_deref(), Some("SQLEXPRESS"));
     assert_eq!(
         s.start().since(),
         Utc.with_ymd_and_hms(2026, 10, 1, 3, 0, 0).unwrap()
     );
-    let v = settings::view(&store, &secrets).unwrap();
-    assert!(v.configured && v.key_saved && v.password_saved);
+    let v = settings::view(&store, &secrets, now()).unwrap();
+    assert!(v.configured && v.key_saved && v.password_saved && v.start_locked);
+    assert_eq!(v.db_server, "localhost\\SQLEXPRESS");
+    assert_eq!(v.start_date.as_deref(), Some("01/10/2026"));
     assert!(!serde_json::to_string(&v).unwrap().contains("s3cret"));
 }
 
 #[test]
-fn the_setup_lists_every_missing_field() {
+fn the_setup_lists_every_missing_field_with_the_spec_texts() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
-    let empty = SetupForm {
-        db_auth: Some(DbAuth::Sql),
-        ..SetupForm::default()
-    };
     let SaveResult::Invalid { errors } =
-        settings::save(&mut store, &secrets, &empty, today()).unwrap()
+        settings::save(&mut store, &secrets, &SetupForm::default(), today()).unwrap()
     else {
         panic!("expected invalid");
     };
@@ -83,34 +110,59 @@ fn the_setup_lists_every_missing_field() {
             "api_url",
             "api_key",
             "scale_id",
-            "db_host",
+            "db_server",
             "db_name",
             "db_user",
             "db_password",
             "start_date"
         ]
     );
+    assert_eq!(errors[0].message, "Informe o endereço do sistema.");
+    assert_eq!(errors[7].message, "Escolha a data inicial.");
     let mut f = form();
     f.api_url = "http://api.exemplo.com.br".into();
-    f.start_date = "2026-10-30".into();
-    f.db_port = Some("70000".into());
+    f.api_key = Some("semponto".into());
+    f.scale_id = "123".into();
+    f.start_date = "30/10/2026".into();
+    f.db_server = "localhost,70000".into();
     f.time_zone = Some("Marte/Base".into());
-    f.window_days = Some(0);
+    f.window_days = Some("91".into());
     let SaveResult::Invalid { errors } = settings::save(&mut store, &secrets, &f, today()).unwrap()
     else {
         panic!("expected invalid");
     };
-    let fields: Vec<&str> = errors.iter().map(|e| e.field).collect();
+    let got: Vec<(&str, &str)> = errors.iter().map(|e| (e.field, e.message)).collect();
     assert_eq!(
-        fields,
+        got,
         [
-            "api_url",
-            "db_port",
-            "start_date",
-            "time_zone",
-            "window_days"
+            ("api_url", "O endereço deve começar com https://."),
+            ("api_key", "Cole a chave inteira, como o sistema mostrou."),
+            (
+                "scale_id",
+                "O identificador tem o formato 00000000-0000-0000-0000-000000000000."
+            ),
+            (
+                "db_server",
+                "Digite o servidor como localhost\\SQLEXPRESS ou servidor,1433."
+            ),
+            ("start_date", "A data não pode ser no futuro."),
+            ("time_zone", "Fuso horário inválido."),
+            ("window_days", "Digite de 1 a 90 dias."),
         ]
     );
+    for (date, message) in [
+        ("31/02/2026", "Digite uma data válida, como 01/10/2026."),
+        ("31/12/1999", "Digite uma data válida."),
+    ] {
+        f = form();
+        f.start_date = date.into();
+        let SaveResult::Invalid { errors } =
+            settings::save(&mut store, &secrets, &f, today()).unwrap()
+        else {
+            panic!("expected invalid");
+        };
+        assert_eq!(errors[0].message, message);
+    }
     assert!(settings::load(&store).unwrap().is_none());
     assert!(
         !secrets.has(SecretKey::ApiKey).unwrap(),
@@ -119,16 +171,43 @@ fn the_setup_lists_every_missing_field() {
 }
 
 #[test]
+fn the_server_field_takes_an_instance_or_a_port() {
+    let p = settings::parse_server;
+    assert_eq!(
+        p("localhost\\SQLEXPRESS"),
+        Some(("localhost".into(), Some("SQLEXPRESS".into()), None))
+    );
+    assert_eq!(
+        p(" servidor,1433 "),
+        Some(("servidor".into(), None, Some(1433)))
+    );
+    assert_eq!(
+        p("srv\\BAL,1500"),
+        Some(("srv".into(), Some("BAL".into()), Some(1500)))
+    );
+    for bad in ["", "a b", "x,abc", "x,0", "x\\", "\\inst", "a\\b\\c"] {
+        assert_eq!(p(bad), None, "{bad}");
+    }
+    assert_eq!(
+        settings::parse_date("2026-10-01"),
+        settings::parse_date("01/10/2026")
+    );
+}
+
+#[test]
 fn saved_secrets_need_not_be_typed_again_and_windows_auth_drops_the_password() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
-    settings::save(&mut store, &secrets, &form(), today()).unwrap();
+    saved(&mut store, &secrets);
     let mut f = form();
     f.api_key = None;
     f.db_password = None;
     assert!(matches!(
         settings::save(&mut store, &secrets, &f, today()).unwrap(),
-        SaveResult::Saved { .. }
+        SaveResult::Saved {
+            first_run: false,
+            ..
+        }
     ));
     assert_eq!(
         secrets.get(SecretKey::ApiKey).unwrap().unwrap().expose(),
@@ -141,10 +220,29 @@ fn saved_secrets_need_not_be_typed_again_and_windows_auth_drops_the_password() {
 }
 
 #[test]
+fn the_start_date_is_read_only_after_the_first_run() {
+    let mut store = Store::open_in_memory().unwrap();
+    let secrets = MemorySecretStore::new();
+    saved(&mut store, &secrets);
+    let following = ReadPosition::Following {
+        cursor: SourceCursor::new("9"),
+    };
+    store.set_read_position(&following).unwrap();
+    let mut f = form();
+    f.start_date = "01/09/2026".into();
+    settings::save(&mut store, &secrets, &f, today()).unwrap();
+    assert_eq!(
+        settings::load(&store).unwrap().unwrap().start_date,
+        NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()
+    );
+    assert_eq!(store.read_position().unwrap(), following);
+}
+
+#[test]
 fn changing_the_scale_or_the_database_asks_first_and_resets_the_local_state() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
-    settings::save(&mut store, &secrets, &form(), today()).unwrap();
+    saved(&mut store, &secrets);
     store
         .set_read_position(&ReadPosition::Following {
             cursor: SourceCursor::new("9"),
@@ -152,28 +250,29 @@ fn changing_the_scale_or_the_database_asks_first_and_resets_the_local_state() {
         .unwrap();
     let mut f = form();
     f.db_name = "Outro".into();
-    assert_eq!(
+    assert!(matches!(
         settings::save(&mut store, &secrets, &f, today()).unwrap(),
         SaveResult::NeedsConfirmation {
-            message: settings::CONFIRM_SOURCE_CHANGE
+            confirm: Confirm::SourceChange,
+            ..
         }
-    );
+    ));
     assert_eq!(
         settings::load(&store).unwrap().unwrap().source.database,
         "Pesagem"
     );
-    f.confirmed = true;
+    f.confirmed_source_change = true;
     assert_eq!(
         settings::save(&mut store, &secrets, &f, today()).unwrap(),
         SaveResult::Saved {
+            first_run: false,
             source_changed: true,
-            backlog_restarted: true
         }
     );
     assert_eq!(store.read_position().unwrap(), ReadPosition::NotStarted);
     let mut same = f.clone();
-    same.db_host = " LOCALHOST ".into();
-    same.confirmed = false;
+    same.db_server = " LOCALHOST\\sqlexpress ".into();
+    same.confirmed_source_change = false;
     assert!(matches!(
         settings::save(&mut store, &secrets, &same, today()).unwrap(),
         SaveResult::Saved {
@@ -184,33 +283,66 @@ fn changing_the_scale_or_the_database_asks_first_and_resets_the_local_state() {
 }
 
 #[test]
-fn an_earlier_start_date_reads_the_backlog_again_a_later_one_does_not() {
+fn saving_lifts_a_setup_pause_but_not_the_manual_one() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
+    saved(&mut store, &secrets);
+    store
+        .set_pause(Some(PauseCause::KeyRejected), Some(now()), 0)
+        .unwrap();
+    store.set_manual_pause(true).unwrap();
     settings::save(&mut store, &secrets, &form(), today()).unwrap();
-    let following = ReadPosition::Following {
-        cursor: SourceCursor::new("9"),
-    };
-    store.set_read_position(&following).unwrap();
+    let state = store.sender_state().unwrap();
+    assert_eq!(state.pause_cause, None);
+    assert!(state.manual_pause);
+}
+
+#[test]
+fn a_failed_save_leaves_the_secrets_as_they_were() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::under(dir.path());
+    drop(Store::open(&paths.database).unwrap());
+    let mut reader = Store::open_reader(&paths.database).unwrap();
+    let secrets = MemorySecretStore::new();
+    secrets
+        .set(SecretKey::SqlPassword, &Secret::new("old-pw"))
+        .unwrap();
+    let error = settings::save(&mut reader, &secrets, &form(), today()).unwrap_err();
+    assert_eq!(
+        settings::save_failed_text(&error),
+        "Não foi possível salvar as configurações: o banco local do aplicativo não respondeu. Tente de novo."
+    );
+    assert!(!secrets.has(SecretKey::ApiKey).unwrap());
+    assert_eq!(
+        secrets
+            .get(SecretKey::SqlPassword)
+            .unwrap()
+            .unwrap()
+            .expose(),
+        "old-pw"
+    );
+}
+
+#[test]
+fn the_brand_registry_builds_the_bj_reader() {
+    let mut store = Store::open_in_memory().unwrap();
+    let secrets = MemorySecretStore::new();
+    saved(&mut store, &secrets);
+    let mut s = settings::load(&store).unwrap().unwrap();
+    let source = sources::source_for(&s, Some(Secret::new("pw"))).unwrap();
+    assert_eq!(source.brand(), "bj");
+    assert_eq!(
+        sources::source_for(&s, None).err().as_deref(),
+        Some("A senha do banco não está salva.")
+    );
+    s.brand = "toledo".into();
+    assert!(sources::source_for(&s, None).is_err());
     let mut f = form();
-    f.start_date = "2026-10-10".into();
-    assert_eq!(
+    f.brand = "toledo".into();
+    assert!(matches!(
         settings::save(&mut store, &secrets, &f, today()).unwrap(),
-        SaveResult::Saved {
-            source_changed: false,
-            backlog_restarted: false
-        }
-    );
-    assert_eq!(store.read_position().unwrap(), following);
-    f.start_date = "2026-09-01".into();
-    assert_eq!(
-        settings::save(&mut store, &secrets, &f, today()).unwrap(),
-        SaveResult::Saved {
-            source_changed: false,
-            backlog_restarted: true
-        }
-    );
-    assert_eq!(store.read_position().unwrap(), ReadPosition::NotStarted);
+        SaveResult::Invalid { .. }
+    ));
 }
 
 fn status(overall: Overall, counts: Counts) -> Status {
@@ -221,49 +353,96 @@ fn status(overall: Overall, counts: Counts) -> Status {
         last_read_at: None,
         backlog: None,
         clock_wrong: false,
+        manual_pause: false,
+        pause_cause: None,
+        paused_until: None,
         errors: vec![],
         cancelled: vec![],
     }
 }
 
-#[test]
-fn tray_state_and_tooltip() {
-    let c = |pending, failed| Counts {
+fn c(pending: u64, failed: u64) -> Counts {
+    Counts {
         pending,
         failed,
         ..Counts::default()
-    };
+    }
+}
+
+#[test]
+fn tray_states_from_the_most_urgent() {
+    let zone = chrono_tz::America::Sao_Paulo;
+    let run = |s: &Status| tray::state(&Health::Running(s));
     assert_eq!(
-        tray::state(&status(Overall::AllClear, c(0, 0))),
-        TrayState::Ok
+        tray::state(&Health::NotConfigured),
+        TrayState::NotConfigured
+    );
+    assert_eq!(tray::state(&Health::StartFailed("x")), TrayState::Stopped);
+    assert_eq!(
+        run(&status(Overall::AllClear, c(0, 0))),
+        TrayState::AllClear
+    );
+    assert_eq!(run(&status(Overall::Working, c(3, 0))), TrayState::Sending);
+    assert_eq!(
+        run(&status(Overall::Working, c(3, 1))),
+        TrayState::Attention
     );
     assert_eq!(
-        tray::state(&status(Overall::Working, c(3, 0))),
-        TrayState::Sending
+        run(&status(Overall::Offline, c(3, 0))),
+        TrayState::Attention
+    );
+    let mut paused = status(Overall::Offline, c(3, 0));
+    paused.manual_pause = true;
+    assert_eq!(run(&paused), TrayState::Paused);
+    let mut stopped = paused.clone();
+    stopped.pause_cause = Some(PauseCause::KeyRejected);
+    assert_eq!(run(&stopped), TrayState::Stopped);
+    assert_eq!(
+        tray::tooltip(&Health::Running(&stopped), zone),
+        "Balança: envio parado — chave de integração recusada\nAguardando: 3 · Com erro: 0"
     );
     assert_eq!(
-        tray::state(&status(Overall::Working, c(3, 1))),
-        TrayState::Error
+        tray::tooltip(&Health::Running(&status(Overall::Working, c(3, 1))), zone),
+        "Balança: 1 tickets com erro\nAguardando: 3 · Com erro: 1"
+    );
+    let mut clear = status(Overall::AllClear, c(0, 0));
+    clear.last_sent = Some(scale_core::store::LastSent {
+        external_id: "9".into(),
+        scale_code: Some("48213".into()),
+        sent_at: Utc.with_ymd_and_hms(2026, 10, 29, 17, 5, 0).unwrap(),
+    });
+    assert_eq!(
+        tray::tooltip(&Health::Running(&clear), zone),
+        "Balança: tudo em dia · último ticket às 14:05\nAguardando: 0 · Com erro: 0"
     );
     assert_eq!(
-        tray::state(&status(Overall::Offline, c(3, 0))),
-        TrayState::Error
+        tray::stop_notice(&Health::Running(&stopped)).unwrap().1,
+        "Balança: envio parado. Chave de integração recusada. Abra o aplicativo para ver o que fazer."
     );
-    assert_eq!(
-        tray::state(&status(Overall::Paused("x".into()), c(3, 0))),
-        TrayState::Paused
-    );
-    assert_eq!(
-        tray::tooltip(&status(Overall::Working, c(3, 1))),
-        "Balança: funcionando · Aguardando envio: 3 · Com erro: 1"
-    );
+    assert!(tray::stop_notice(&Health::Running(&clear)).is_none());
+    assert_eq!(tray::header(TrayState::AllClear), "Balança — Em dia");
+    assert!(tray::quit_text(0).ends_with("fechado."));
+    assert!(tray::quit_text(4).contains("Há 4 tickets na fila."));
+}
+
+#[test]
+fn every_tray_state_has_its_own_icon() {
+    let icons: Vec<Vec<u8>> = TrayState::ALL.iter().map(|s| icon::rgba(*s)).collect();
+    for (i, a) in icons.iter().enumerate() {
+        assert_eq!(a.len(), (icon::SIZE * icon::SIZE * 4) as usize);
+        let corner = ((23 * icon::SIZE + 23) * 4 + 3) as usize;
+        assert_eq!(a[corner], 255, "the badge is opaque");
+        for b in &icons[i + 1..] {
+            assert_ne!(a, b);
+        }
+    }
 }
 
 #[test]
 fn the_diagnostic_carries_no_secret() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
-    settings::save(&mut store, &secrets, &form(), today()).unwrap();
+    saved(&mut store, &secrets);
     store
         .log_activity(&Activity {
             at: Utc::now(),
@@ -311,14 +490,48 @@ fn connection_checks_name_the_cause() {
     use scale_core::answer::ApiAnswer;
     use scale_core::api::{ScaleInfo, TransportError};
     use scale_shell::checks;
-    assert_eq!(
-        checks::database(&Ok(())).message,
-        "Conectou ao banco da balança."
-    );
-    let db = checks::database(&Err(SourceError::Unavailable(
+    let db = |r: Result<(), SourceError>| checks::database(&r, "srv\\BAL", "Pesagem");
+    assert_eq!(db(Ok(())).message, "Conectou ao banco da balança.");
+    let down = db(Err(SourceError::Unavailable(
         "tcp 10.0.0.5:1433 user=sa".into(),
     )));
-    assert!(!db.ok && !db.message.contains("10.0.0.5") && !db.message.contains("sa"));
+    assert!(!down.ok && !down.message.contains("10.0.0.5") && !down.message.contains("sa"));
+    assert_eq!(
+        down.message,
+        "Não foi possível conectar ao banco da balança: não encontramos o servidor srv\\BAL."
+    );
+    assert_eq!(
+        db(Err(SourceError::Config(
+            "o banco recusou o usuário ou a senha".into()
+        )))
+        .message,
+        "Não foi possível conectar ao banco da balança: usuário ou senha recusados."
+    );
+    assert_eq!(
+        db(Err(SourceError::Query(
+            "Cannot open database \"Pesagem\" requested by the login. (4060)".into()
+        )))
+        .message,
+        "Não foi possível conectar ao banco da balança: o banco Pesagem não existe nesse servidor."
+    );
+    let grant = db(Err(SourceError::Query(
+        "The SELECT permission was denied on the object 'DescontoGraoTickets', database 'Pesagem', schema 'dbo'. (229)".into(),
+    )));
+    assert_eq!(
+        grant.message,
+        "Não foi possível conectar ao banco da balança: o usuário não consegue ler a tabela DescontoGraoTickets."
+    );
+    assert_eq!(
+        grant.todo.as_deref(),
+        Some("Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário.")
+    );
+    assert_eq!(
+        db(Err(SourceError::Unavailable(
+            "tempo esgotado ao conectar ao banco".into()
+        )))
+        .message,
+        "Não foi possível conectar ao banco da balança: sem resposta em 10 segundos."
+    );
     let info = |status| {
         Ok(ScaleInfo {
             answer: ApiAnswer::status(status),
@@ -326,23 +539,46 @@ fn connection_checks_name_the_cause() {
         })
     };
     let ok = checks::system(&info(200));
-    assert!(ok.ok);
+    assert!(ok.ok && ok.todo.is_none());
     assert_eq!(ok.scale_name.as_deref(), Some("Balança da matriz"));
+    let refused = checks::system(&info(401));
+    assert_eq!(refused.message, "A chave de integração não foi aceita.");
     assert_eq!(
-        checks::system(&info(401)).message,
-        "A chave de integração não foi aceita."
+        refused.todo.as_deref(),
+        Some("Peça uma chave nova ao dono da empresa e use Trocar.")
+    );
+    assert_eq!(
+        checks::system(&info(403)).message,
+        "A chave não tem permissão para enviar tickets."
     );
     assert_eq!(
         checks::system(&info(404)).message,
         "Esta balança não existe na empresa da chave."
     );
-    assert!(!checks::system(&Err(TransportError::Connect("x".into()))).ok);
+    assert_eq!(
+        checks::system(&Err(TransportError::Connect("x".into()))).message,
+        "Não foi possível conectar ao sistema: o endereço não respondeu."
+    );
+    assert_eq!(
+        checks::system(&Err(TransportError::Timeout)).message,
+        "Não houve resposta em 10 segundos."
+    );
+    let mut other = ApiAnswer::status(500);
+    other.message = Some("Erro interno.".into());
+    let other = checks::system(&Ok(ScaleInfo {
+        answer: other,
+        name: None,
+    }));
+    assert_eq!(other.message, "Erro interno.");
+    assert_eq!(other.todo.as_deref(), Some("Tente de novo em instantes."));
 }
 
 #[test]
-fn status_view_texts() {
+fn status_view_card_and_texts() {
     use scale_core::engine::Backlog;
     use scale_core::store::LastSent;
+    use scale_shell::view::{self, CardAction, Variant};
+    let zone = chrono_tz::America::Sao_Paulo;
     let mut s = status(
         Overall::Working,
         Counts {
@@ -361,17 +597,137 @@ fn status_view_texts() {
         scale_code: Some("48213".into()),
         sent_at: Utc.with_ymd_and_hms(2026, 10, 29, 17, 5, 0).unwrap(),
     });
-    let v = scale_shell::view::status(&s, chrono_tz::America::Sao_Paulo);
-    assert_eq!(v.state, "Funcionando");
+    let v = view::status(&s, true, None, None, zone, now());
+    assert_eq!(v.card.title, "Funcionando");
+    assert_eq!(v.card.sentence, "Enviando 1.310 tickets…");
+    assert_eq!(v.card.variant, Variant::Info);
+    assert_eq!(v.card.action, Some(CardAction::Pause));
     assert_eq!(
         v.backlog.as_deref(),
-        Some("Enviando tickets desde 01/10/2026: 120 de 1.430")
+        Some("Enviando os tickets desde 01/10/2026: 120 de 1.430")
+    );
+    assert_eq!(v.last_sent, "Último ticket enviado: 48213 · 29/10 14:05");
+    assert_eq!(v.last_read, "Ainda não leu o banco.");
+    assert_eq!(v.tray, TrayState::Sending);
+
+    let clear = status(Overall::AllClear, c(0, 0));
+    let v = view::status(&clear, true, None, None, zone, now());
+    assert_eq!(
+        (v.card.variant, v.card.sentence.as_str()),
+        (Variant::Success, "Tudo em dia.")
+    );
+    assert_eq!(v.last_sent, "Nenhum ticket enviado ainda.");
+
+    let v = view::status(&clear, false, None, None, zone, now());
+    assert_eq!(v.card.title, "Não configurado");
+    assert_eq!(v.card.action, Some(CardAction::OpenSettings));
+
+    let v = view::status(
+        &clear,
+        true,
+        Some("A senha do banco não está salva."),
+        None,
+        zone,
+        now(),
+    );
+    assert_eq!(v.card.title, "Envio parado: configuração inválida");
+    assert_eq!(v.card.sentence, "A senha do banco não está salva.");
+    assert!(v.card.alert);
+
+    let mut down = status(Overall::SourceDown("x".into()), c(2, 0));
+    let v = view::status(&down, true, None, None, zone, now());
+    assert_eq!(v.card.title, "Sem conexão com o banco da balança");
+    assert_eq!(v.card.action, Some(CardAction::TryNow));
+    down.manual_pause = true;
+    let v = view::status(&down, true, None, None, zone, now());
+    assert_eq!(v.card.title, "Pausado por você");
+    assert_eq!(v.card.action, Some(CardAction::Resume));
+    assert!(v.paused);
+
+    let mut limited = status(Overall::Working, c(2, 0));
+    limited.pause_cause = Some(PauseCause::RateLimited);
+    limited.paused_until = Some(now() + chrono::Duration::seconds(90));
+    let v = view::status(&limited, true, None, None, zone, now());
+    assert_eq!(
+        v.card.sentence,
+        "O sistema pediu para esperar. O envio volta sozinho em 2 minutos."
+    );
+    assert_eq!(v.card.variant, Variant::Warning);
+
+    let mut gone = status(Overall::Paused("x".into()), c(2, 0));
+    gone.pause_cause = Some(PauseCause::ScaleNotFound);
+    let v = view::status(&gone, true, None, None, zone, now());
+    assert_eq!(
+        v.card.title,
+        "Envio parado: a balança não existe ou foi removida no sistema"
+    );
+    assert!(v.notice.is_some());
+
+    let v = view::status(
+        &clear,
+        true,
+        None,
+        Some("store_sqlite_diskfull"),
+        zone,
+        now(),
+    );
+    assert_eq!(v.tray, TrayState::Stopped);
+    assert!(v.card.sentence.ends_with("Código: store_sqlite_diskfull."));
+
+    let mut wrong = status(Overall::Offline, c(2, 0));
+    wrong.pause_cause = Some(PauseCause::ServerError);
+    let v = view::status(&wrong, true, None, None, zone, now());
+    assert_eq!(v.card.action, Some(CardAction::OpenSettings));
+}
+
+#[test]
+fn list_rows_carry_the_dates_the_next_try_and_the_copy_text() {
+    use scale_core::engine::{ListPage, ListRow};
+    let zone = chrono_tz::America::Sao_Paulo;
+    let row = ListRow {
+        external_id: "7".into(),
+        scale_code: "1488".into(),
+        second_weighing_at: Some(Utc.with_ymd_and_hms(2026, 10, 14, 17, 30, 0).unwrap()),
+        sent_at: None,
+        text: Some("Ticket 1488: já está lançado no estoque.".into()),
+        blocked: true,
+        next_try_at: Some(Utc.with_ymd_and_hms(2026, 10, 29, 16, 0, 0).unwrap()),
+        corrected: false,
+        cancelled: false,
+        can_resend: true,
+    };
+    let sent = ListRow {
+        external_id: "8".into(),
+        scale_code: "1520".into(),
+        sent_at: Some(Utc.with_ymd_and_hms(2026, 10, 14, 17, 31, 0).unwrap()),
+        text: None,
+        blocked: false,
+        next_try_at: None,
+        corrected: true,
+        ..row.clone()
+    };
+    let page = ListPage {
+        rows: vec![row, sent],
+        total: 3,
+    };
+    let v = scale_shell::view::list(&page, 0, zone);
+    assert!(v.more);
+    assert_eq!(v.rows[0].title, "Ticket 1488");
+    assert_eq!(
+        v.rows[0].detail.as_deref(),
+        Some("pesado em 14/10/2026 14:30")
     );
     assert_eq!(
-        v.last_sent.as_deref(),
-        Some("Último ticket enviado: 48213 · 29/10/2026 14:05")
+        v.rows[0].next_try.as_deref(),
+        Some("Nova tentativa automática às 13:00.")
     );
-    assert_eq!(v.tray, TrayState::Sending);
+    assert_eq!(
+        v.rows[0].copy.as_deref(),
+        Some("Ticket 1488: já está lançado no estoque.")
+    );
+    assert_eq!(v.rows[1].detail.as_deref(), Some("enviado às 14/10 14:31"));
+    assert!(v.rows[1].corrected && v.rows[1].copy.is_none());
+    assert!(!scale_shell::view::list(&page, 1, zone).more);
 }
 
 #[test]
@@ -380,13 +736,26 @@ fn the_screens_read_through_a_read_only_connection() {
     let paths = AppPaths::under(dir.path());
     let mut writer = Store::open(&paths.database).unwrap();
     let secrets = MemorySecretStore::new();
-    settings::save(&mut writer, &secrets, &form(), today()).unwrap();
+    saved(&mut writer, &secrets);
     let reader = Store::open_reader(&paths.database).unwrap();
     assert!(settings::load(&reader).unwrap().is_some());
     let s = scale_core::engine::status_of(&reader, Utc::now()).unwrap();
     assert_eq!(s.overall, Overall::AllClear);
     assert!(
+        scale_core::engine::list_of(&reader, scale_core::store::ListKind::Errors, 0, 20).is_ok()
+    );
+    assert!(
         reader.set_setting("x", "y").is_err(),
         "the reader cannot write"
     );
+}
+
+#[test]
+fn a_typed_secret_is_never_printed_or_serialized() {
+    let f: SetupForm =
+        serde_json::from_str(r#"{"api_key":"k1.s3cretvalue","db_password":"pw-very-secret"}"#)
+            .unwrap();
+    assert_eq!(settings::typed_key(&f), Some("k1.s3cretvalue"));
+    let debug = format!("{f:?}");
+    assert!(!debug.contains("s3cret") && !debug.contains("pw-very"));
 }

@@ -4,8 +4,8 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use common::{FakeApi, FakeSource, brt, finished, scale_id, start, ticket};
 use scale_core::answer::{ApiAnswer, PauseCause};
 use scale_core::api::TransportError;
-use scale_core::engine::{Engine, EngineConfig, Overall, SendStep};
-use scale_core::store::{ItemState, Store};
+use scale_core::engine::{Engine, EngineConfig, Overall, SendStep, list_of};
+use scale_core::store::{ItemState, ListKind, Store};
 use scale_core::{ReadPosition, SkipReason, SourceRead, StartPoint, TicketProblem};
 
 fn now() -> DateTime<Utc> {
@@ -180,7 +180,7 @@ async fn the_queue_survives_a_killed_process_mid_send() {
         e.store().mark_sending(item.id).unwrap();
     }
     let store = Store::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 1);
+    assert_eq!(store.schema_version().unwrap(), 2);
     let pending = store.items(&[ItemState::Pending]).unwrap();
     assert_eq!(pending.len(), 1, "a send cut off is pending again");
     let event = pending[0].event_id.clone();
@@ -528,7 +528,7 @@ async fn the_run_loop_sends_answers_commands_and_stops() {
     .unwrap();
     assert_eq!(
         answer.await.unwrap(),
-        Err("Ticket não encontrado no programa da balança.".to_string())
+        Err("Não encontramos o ticket nao-existe na balança.".to_string())
     );
     tx.send(scale_core::engine::Command::Shutdown)
         .await
@@ -676,4 +676,310 @@ async fn an_ignored_product_row_is_sent_and_noted_once() {
         .collect();
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0].message, "Ticket C1: linha do produto 2 ignorada.");
+}
+
+#[tokio::test]
+async fn the_lists_show_errors_sent_and_ignored_newest_first_in_pages() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(
+        1,
+        SourceRead::Skipped {
+            external_id: "1".into(),
+            scale_code: Some("C1".into()),
+            reason: SkipReason::ExcludedProduct {
+                product_id: "2".into(),
+            },
+        },
+    );
+    source.put(
+        2,
+        SourceRead::Invalid {
+            external_id: "2".into(),
+            scale_code: Some("C2".into()),
+            problem: TicketProblem::DiscountsExceedNet,
+        },
+    );
+    for id in 3..=5 {
+        source.put(id, finished(ticket(id, brt(2026, 10, 20, 8, id))));
+    }
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(422, Some("invalid"));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Answered);
+    api.status(201, None);
+    drain(&mut e, now() + Duration::minutes(1)).await;
+
+    let errors = list_of(e.store(), ListKind::Errors, 0, 20).unwrap();
+    assert_eq!(errors.total, 2);
+    let texts: Vec<&str> = errors
+        .rows
+        .iter()
+        .filter_map(|r| r.text.as_deref())
+        .collect();
+    assert!(texts.contains(&"Ticket C2: os descontos passam do peso líquido."));
+    assert!(texts.contains(&"Ticket C3: o sistema recusou (mensagem invalid)."));
+    assert!(errors.rows.iter().all(|r| r.can_resend && !r.blocked));
+    assert_eq!(e.status(now()).unwrap().counts.failed, 1);
+
+    let sent = list_of(e.store(), ListKind::Sent, 0, 1).unwrap();
+    assert_eq!(sent.total, 2);
+    assert_eq!(sent.rows.len(), 1);
+    let rest = list_of(e.store(), ListKind::Sent, 1, 1).unwrap();
+    assert_ne!(sent.rows[0].external_id, rest.rows[0].external_id);
+    assert!(!sent.rows[0].corrected);
+
+    e.resend("4", now() + Duration::minutes(2)).await.unwrap();
+    drain(&mut e, now() + Duration::minutes(2)).await;
+    let sent = list_of(e.store(), ListKind::Sent, 0, 20).unwrap();
+    assert_eq!(sent.rows[0].external_id, "4", "newest sent first");
+    assert!(sent.rows[0].corrected);
+
+    let ignored = list_of(e.store(), ListKind::Ignored, 0, 20).unwrap();
+    assert_eq!(ignored.total, 1);
+    assert_eq!(ignored.rows[0].scale_code, "C1");
+    assert!(!ignored.rows[0].can_resend);
+}
+
+#[tokio::test]
+async fn a_failed_ticket_that_becomes_invalid_is_listed_once() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(422, Some("invalid"));
+    drain(&mut e, now()).await;
+    source.put(
+        1,
+        SourceRead::Invalid {
+            external_id: "1".into(),
+            scale_code: Some("C1".into()),
+            problem: TicketProblem::SecondBeforeFirst,
+        },
+    );
+    e.edit_scan(now()).await.unwrap();
+    let errors = list_of(e.store(), ListKind::Errors, 0, 20).unwrap();
+    assert_eq!(errors.total, 1);
+    let counts = e.status(now()).unwrap().counts;
+    assert_eq!(counts.failed + counts.invalid, 1);
+}
+
+#[tokio::test]
+async fn try_now_lifts_the_offline_wait_and_keeps_the_manual_pause() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.answer(Err(TransportError::Timeout));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Offline);
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Paused);
+    e.try_now().unwrap();
+    api.status(201, None);
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Sent);
+
+    e.store().set_manual_pause(true).unwrap();
+    e.try_now().unwrap();
+    let status = e.status(now()).unwrap();
+    assert!(status.manual_pause);
+    assert!(
+        e.store().manual_pause().unwrap(),
+        "the pause is kept in the store"
+    );
+}
+
+#[tokio::test]
+async fn a_404_without_not_found_is_a_server_error_retried_with_backoff() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(404, None);
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Offline);
+    let state = e.store().sender_state().unwrap();
+    assert_eq!(state.pause_cause, Some(PauseCause::ServerError));
+    let until = state.paused_until.unwrap();
+    assert!(until >= now() + Duration::seconds(2) && until <= now() + Duration::seconds(10));
+    let status = e.status(now()).unwrap();
+    assert_eq!(status.overall, Overall::Offline);
+    assert_eq!(status.counts.pending, 1, "nothing is discarded");
+    let activity = e.store().recent_activity(5).unwrap();
+    assert!(
+        activity[0]
+            .message
+            .contains("respondeu de um jeito inesperado")
+    );
+
+    api.status(404, Some("not_found"));
+    assert_eq!(e.send_next(until).await.unwrap(), SendStep::Paused);
+    assert_eq!(
+        e.store().sender_state().unwrap().pause_cause,
+        Some(PauseCause::ScaleNotFound)
+    );
+}
+
+#[tokio::test]
+async fn resend_texts_for_a_queued_a_skipped_an_open_and_an_unknown_ticket() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    source.put(
+        2,
+        SourceRead::Skipped {
+            external_id: "2".into(),
+            scale_code: Some("C2".into()),
+            reason: SkipReason::ExcludedProduct {
+                product_id: "2".into(),
+            },
+        },
+    );
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    let text = |r: Result<String, scale_core::engine::EngineError>| match r {
+        Err(scale_core::engine::EngineError::Refused(t)) => t,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        text(e.resend("1", now()).await),
+        "Este ticket já está na fila."
+    );
+    assert_eq!(
+        text(e.resend_code("C2", now()).await),
+        "O ticket C2 é do produto 2 e não é enviado."
+    );
+    assert_eq!(
+        text(e.resend_code("C9", now()).await),
+        "Não encontramos o ticket C9 na balança."
+    );
+    drain(&mut e, now()).await;
+    source.put(
+        1,
+        SourceRead::Open {
+            external_id: "1".into(),
+        },
+    );
+    assert_eq!(
+        text(e.resend_code("C1", now()).await),
+        "O ticket C1 ainda não foi finalizado na balança."
+    );
+}
+
+#[tokio::test]
+async fn items_waiting_over_90_days_fail_and_failed_rows_are_purged_after_30_days() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(422, Some("invalid"));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Answered);
+
+    let later = now() + Duration::days(91);
+    e.housekeeping(later).unwrap();
+    assert_eq!(
+        e.store().bodies_held().unwrap(),
+        0,
+        "no plaintext body kept"
+    );
+    let errors = list_of(e.store(), ListKind::Errors, 0, 20).unwrap();
+    assert_eq!(
+        errors.total, 1,
+        "the 422 from day 0 is older than 30 days and purged"
+    );
+    assert_eq!(
+        errors.rows[0].text.as_deref(),
+        Some("Ticket C2: ficou mais de 90 dias sem ser enviado e saiu da fila. Use Reenviar.")
+    );
+    let activity = e.store().recent_activity(5).unwrap();
+    assert_eq!(activity[0].kind, "expired");
+
+    e.housekeeping(later + Duration::days(31)).unwrap();
+    assert_eq!(
+        list_of(e.store(), ListKind::Errors, 0, 20).unwrap().total,
+        0
+    );
+    assert!(e.store().items(&[ItemState::Failed]).unwrap().is_empty());
+    e.edit_scan(later).await.unwrap();
+    assert_eq!(
+        e.status(later).unwrap().counts.pending,
+        0,
+        "a purged failure still keeps the same content out of the queue"
+    );
+    assert!(e.resend("1", later).await.is_ok(), "Reenviar still works");
+}
+
+#[tokio::test]
+async fn reenviar_after_a_lost_answer_is_a_correction_not_a_second_ticket() {
+    // The system keeps external_id unique per scale; a new event_id with the same
+    // external_id updates that ticket (backend scales-and-import.md), so n+1 never
+    // duplicates stock. Here: the body keeps the same external_id and only n changes.
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.answer(Err(TransportError::Timeout));
+    e.send_next(now()).await.unwrap();
+    api.status(201, None);
+    drain(&mut e, now() + Duration::minutes(5)).await;
+    e.resend("1", now() + Duration::minutes(6)).await.unwrap();
+    drain(&mut e, now() + Duration::minutes(6)).await;
+    let bodies = api.received();
+    let ids = api.event_ids();
+    assert!(ids[1].starts_with("fake:1:1:") && ids[2].starts_with("fake:1:2:"));
+    assert_eq!(bodies[1]["external_id"], bodies[2]["external_id"]);
+}
+
+#[tokio::test]
+async fn any_http_answer_clears_the_offline_state_and_an_expired_pause_is_not_shown() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.answer(Err(TransportError::Timeout));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Offline);
+    let until = e.store().sender_state().unwrap().paused_until.unwrap();
+    assert_eq!(e.status(now()).unwrap().overall, Overall::Offline);
+    let after = until + Duration::seconds(1);
+    let status = e.status(after).unwrap();
+    assert_ne!(
+        status.overall,
+        Overall::Offline,
+        "an expired pause is ignored"
+    );
+    assert_eq!(status.pause_cause, None);
+
+    api.status(409, Some("ticket_in_stock"));
+    assert_eq!(e.send_next(after).await.unwrap(), SendStep::Answered);
+    assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
+    assert_eq!(e.status(after).unwrap().counts.blocked, 1);
+}
+
+#[test]
+fn a_failing_send_step_backs_off_and_raises_a_fault() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = engine(&source, &api);
+    let fault = e.fault();
+    let err = || {
+        Err(scale_core::engine::EngineError::Store(
+            scale_core::store::StoreError::Corrupt("x".into()),
+        ))
+    };
+    e.record_send_result(now(), err());
+    assert_eq!(e.send_hold_until(), Some(now() + Duration::seconds(5)));
+    assert_eq!(fault.lock().unwrap().as_deref(), Some("store_corrupt"));
+    e.record_send_result(now(), err());
+    assert_eq!(e.send_hold_until(), Some(now() + Duration::seconds(10)));
+    for _ in 0..20 {
+        e.record_send_result(now(), err());
+    }
+    assert_eq!(e.send_hold_until(), Some(now() + Duration::minutes(5)));
+    e.record_send_result(now(), Ok(()));
+    assert_eq!(e.send_hold_until(), None);
+    assert_eq!(*fault.lock().unwrap(), None);
 }

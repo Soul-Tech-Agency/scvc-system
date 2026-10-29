@@ -104,3 +104,16 @@ fn weights_out_of_range() {
     t.tare_weight_kg = -20;
     assert_eq!(validate(&t), Err(TicketProblem::WeightOutOfRange));
 }
+
+#[test]
+fn gross_below_tare_is_a_weight_problem_not_a_discount_one() {
+    let mut t = base();
+    t.discounts.clear();
+    t.gross_weight_kg = 10_000;
+    t.tare_weight_kg = 12_000;
+    assert_eq!(validate(&t), Err(TicketProblem::WeightOutOfRange));
+    let mut t = base();
+    t.gross_weight_kg = 10_000;
+    t.tare_weight_kg = 12_000;
+    assert_eq!(validate(&t), Err(TicketProblem::WeightOutOfRange));
+}

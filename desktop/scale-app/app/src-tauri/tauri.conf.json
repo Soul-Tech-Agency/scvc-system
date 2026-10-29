@@ -5,38 +5,55 @@
   "version": "0.1.0",
   "identifier": "br.com.scvc.balanca",
   "build": {
-    "frontendDist": "../ui/dist"
+    "frontendDist": "../ui/dist",
+    "beforeBuildCommand": "pnpm --dir ui build",
+    "beforeDevCommand": "pnpm --dir ui dev",
+    "devUrl": "http://localhost:1420"
   },
   "app": {
     "withGlobalTauri": false,
     "windows": [
       {
         "label": "main",
-        "title": "SCVC Balança",
-        "width": 960,
+        "title": "Balança · SCVC Sistemas",
+        "width": 520,
         "height": 680,
-        "minWidth": 720,
+        "minWidth": 440,
         "minHeight": 520,
         "visible": false,
-        "center": true
+        "center": true,
+        "maximizable": true
       }
     ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       "freezePrototype": true,
-      "capabilities": ["main"]
+      "capabilities": [
+        "main"
+      ]
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "createUpdaterArtifacts": true,
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
     "windows": {
-      "webviewInstallMode": { "type": "embedBootstrapper", "silent": true },
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["PortugueseBR"],
+        "languages": [
+          "PortugueseBR"
+        ],
         "displayLanguageSelector": false
       }
     }
@@ -44,8 +61,12 @@
   "plugins": {
     "updater": {
       "pubkey": "SET_BY_RELEASE_PIPELINE",
-      "endpoints": ["https://SET_BY_RELEASE_PIPELINE/scale-app/{{target}}-{{arch}}/{{current_version}}/latest.json"],
-      "windows": { "installMode": "passive" }
+      "endpoints": [
+        "https://SET_BY_RELEASE_PIPELINE/scale-app/{{target}}-{{arch}}/{{current_version}}/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

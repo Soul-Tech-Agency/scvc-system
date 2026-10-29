@@ -141,12 +141,36 @@ pub fn answer_from(
     }
 }
 
+pub const MAX_ANSWER_BYTES: usize = 1024 * 1024;
+
+async fn limited_body(mut response: reqwest::Response) -> Result<Option<Vec<u8>>, TransportError> {
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_ANSWER_BYTES as u64)
+    {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(transport)? {
+        if bytes.len() + chunk.len() > MAX_ANSWER_BYTES {
+            return Ok(None);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(Some(bytes))
+}
+
 async fn read(response: reqwest::Response) -> Result<(ApiAnswer, Value), TransportError> {
     let status = response.status();
     let retry = retry_after(response.headers());
     let date = server_date(response.headers());
-    let bytes = response.bytes().await.map_err(transport)?;
-    let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    let body = match limited_body(response).await? {
+        Some(bytes) => serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        None => {
+            tracing::warn!(status = status.as_u16(), "answer body too large; ignored");
+            Value::Null
+        }
+    };
     Ok((answer_from(status.as_u16(), retry, date, &body), body))
 }
 

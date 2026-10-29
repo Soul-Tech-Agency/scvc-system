@@ -133,3 +133,24 @@ async fn a_dead_link_is_a_transport_error_without_the_url() {
         other => panic!("{other:?}"),
     }
 }
+
+#[tokio::test]
+async fn an_oversized_answer_body_is_not_read() {
+    let server = MockServer::start().await;
+    let huge = format!(
+        "{{\"error\":{{\"code\":\"invalid\",\"message\":\"{}\"}}}}",
+        "x".repeat(scale_core::api::MAX_ANSWER_BYTES)
+    );
+    Mock::given(method("POST"))
+        .and(path("/tickets"))
+        .respond_with(ResponseTemplate::new(422).set_body_string(huge))
+        .mount(&server)
+        .await;
+    let api = HttpTicketApi::new(
+        &format!("http://127.0.0.1:{}", server.address().port()),
+        Secret::new("a.b"),
+    )
+    .unwrap();
+    let a = api.post_ticket(&json!({})).await.unwrap();
+    assert_eq!((a.status, a.code, a.message), (422, None, None));
+}

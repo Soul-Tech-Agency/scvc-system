@@ -128,6 +128,17 @@ pub enum SourceError {
     Config(String),
 }
 
+impl SourceError {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            SourceError::Unavailable(_) => "unavailable",
+            SourceError::LockTimeout => "lock_timeout",
+            SourceError::Query(_) => "query",
+            SourceError::Config(_) => "config",
+        }
+    }
+}
+
 #[async_trait]
 pub trait ScaleSource: Send + Sync {
     fn brand(&self) -> &'static str;
