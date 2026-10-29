@@ -24,6 +24,8 @@ pub use mapping::{
 const IN_LIST_CHUNK: usize = 500;
 const MAX_PAGE: u32 = 500;
 const AFTER_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.9f";
+/// Parsing takes any number of fraction digits, so a token written with `%.3f` by an older build still reads.
+const AFTER_PARSE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.f";
 
 #[derive(Debug, Clone)]
 pub struct BjConfig {
@@ -141,17 +143,9 @@ impl BjSource {
                 else {
                     continue;
                 };
-                match (
-                    db::small_int(&row, "Kind"),
-                    db::decimal(&row, "Percentage"),
-                    db::decimal(&row, "IndexValue"),
-                ) {
-                    (Ok(Some(kind)), Ok(Some(percentage)), Ok(index)) => {
-                        entry.discounts.push(RawDiscount {
-                            kind,
-                            percentage,
-                            index,
-                        })
+                match (db::small_int(&row, "Kind"), db::decimal(&row, "Percentage")) {
+                    (Ok(Some(kind)), Ok(Some(percentage))) => {
+                        entry.discounts.push(RawDiscount { kind, percentage })
                     }
                     _ => entry.undecodable = true,
                 }
@@ -269,7 +263,7 @@ pub fn parse_after(after: &str) -> Result<(NaiveDateTime, i64), SourceError> {
     let bad = || SourceError::Config("página de leitura inválida".to_owned());
     let (moment, id) = after.split_once('|').ok_or_else(bad)?;
     Ok((
-        NaiveDateTime::parse_from_str(moment, AFTER_FORMAT).map_err(|_| bad())?,
+        NaiveDateTime::parse_from_str(moment, AFTER_PARSE_FORMAT).map_err(|_| bad())?,
         id.parse().map_err(|_| bad())?,
     ))
 }
@@ -455,6 +449,12 @@ mod tests {
         let token = after_token(at, 11);
         assert_eq!(token, "2026-10-16T08:20:00.003000300|11");
         assert_eq!(parse_after(&token).unwrap(), (at, 11));
+        let old = NaiveDateTime::parse_from_str("2026-10-16 08:20:00.003", "%Y-%m-%d %H:%M:%S%.f")
+            .unwrap();
+        assert_eq!(
+            parse_after("2026-10-16T08:20:00.003|11").unwrap(),
+            (old, 11)
+        );
         assert!(parse_after("garbage").is_err());
         assert!(parse_after("2026-10-16T08:20:00.000|x").is_err());
     }

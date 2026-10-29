@@ -23,10 +23,12 @@ INSERT dbo.Tickets (Id, Codigo, TicketType, PesoBruto, PesoTara, PesoLiquido, Pe
  (15, 1015, 4, 44000, 14000, 30000, 30000,          N'UVW0X12', NULL,      NULL,       10, 11, '2026-10-18 09:00:00', '2026-10-18 09:20:00'), -- type 4: skipped
  (16, 1016, 0, 36000, 16000, 20000, 19990,          N'YZA3B45', NULL,      NULL,       10, 11, '2026-10-18 10:00:00', '2026-10-18 10:20:00'), -- inbound, final total 10 kg off: held
  (17, 1017, 0, 36000, 16000, 20000, -20000,         N'CDE6F78', NULL,      NULL,       10, 11, '2026-10-18 11:00:00', '2026-10-18 11:20:00'), -- inbound reversal, negative final total: held
- (18, 1018, 1, 50000, 15000, 35000, 34000,          N'GHI9J01', NULL,      NULL,       10, 11, '2026-10-18 12:30:00', '2026-10-18 12:10:00'), -- outbound, final total differs from the net: held
- (19, 1019, 0, 60000, 20000, 40000, 34500.5,        N'KLM2N34', NULL,      NULL,       10, 11, '2026-10-18 13:00:00', '2026-10-18 13:20:00'); -- five discounts, final total 0.5 kg off: accepted
+ (18, 1018, 1, 50000, 15000, 35000, 34000,          N'GHI9J01', NULL,      NULL,       10, 11, '2026-10-18 12:30:00', '2026-10-18 12:10:00'), -- outbound, final total differs from the net: not compared (AC-18a), finished
+ (19, 1019, 0, 60000, 20000, 40000, 34500.5,        N'KLM2N34', NULL,      NULL,       10, 11, '2026-10-18 13:00:00', '2026-10-18 13:20:00'), -- five discounts, final total 0.5 kg off: accepted
+ (20, 1020, 3, 44000.5, 14000, 30000.5, NULL,       N'NOP5Q67', NULL,      NULL,       10, 11, '2026-10-19 08:00:00', '2026-10-19 08:20:00'), -- type 3 with fractional weights: skipped, not unreadable
+ (21, NULL, 4, 44000.5, 14000, 0,        NULL,       N'RST8U90', NULL,      NULL,       10, 11, '2026-10-19 09:00:00', '2026-10-19 09:20:00'); -- type 4 without Codigo: skipped (seen by read_since only)
 SET IDENTITY_INSERT dbo.Tickets OFF;
-INSERT dbo.ProdutoTicket (TicketsId, ProdutosId) VALUES (1,1),(2,1),(3,1),(4,2),(5,1),(7,3),(8,1),(9,1),(10,3),(11,2),(11,3),(12,1),(12,3),(13,1),(14,1),(15,1),(16,1),(17,1),(18,1),(19,1);
+INSERT dbo.ProdutoTicket (TicketsId, ProdutosId) VALUES (1,1),(2,1),(3,1),(4,2),(5,1),(7,3),(8,1),(9,1),(10,3),(11,2),(11,3),(12,1),(12,3),(13,1),(14,1),(15,1),(16,1),(17,1),(18,1),(19,1),(20,1),(21,1);
 INSERT dbo.DescontoGraoTickets (TicketId, DescontoGraoId, Porcentagem, Indice) VALUES
  (1, 1, 14.000, 14.2), (1, 1, 18.000, 18.1), (1, 2, 1.000, 1.0), (1, 2, 0.500, 0.5),   -- highest per id wins: 18 and 1 (19% in all)
  (9, 1, 13.333, 13.4), (9, 2, 0.777, 0.8),                                              -- 31000 x 13.333% = 4133.23 kg; 0.777% = 240.87 kg exactly

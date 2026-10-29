@@ -39,8 +39,6 @@ pub struct RawProduct {
 pub struct RawDiscount {
     pub kind: i32,
     pub percentage: Decimal,
-    /// `DescontoGraoTickets.Indice`: read but not sent yet (maybe the measured value, SA-7c).
-    pub index: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -58,6 +56,7 @@ pub struct MapOptions {
 }
 
 pub const UNREADABLE_ROW: &str = "linha do banco da balança em formato inesperado";
+pub const NUMBER_OVERFLOW: &str = "valor numérico fora do limite";
 pub const SEVERAL_PRODUCTS: &str = "tem mais de um produto";
 
 fn trim_code(value: &Option<String>) -> Option<String> {
@@ -77,7 +76,16 @@ fn clean(value: &Option<String>) -> Option<String> {
 }
 
 pub fn is_finished(ticket: &RawTicket) -> bool {
-    ticket.gross > 0 && ticket.tare > 0 && ticket.net > 0 && trim_code(&ticket.code).is_some()
+    ticket.gross > 0
+        && ticket.tare > 0
+        && ticket.net > 0
+        && trim_code(&ticket.code).is_some()
+        && !waits_for_final_total(ticket)
+}
+
+/// An inbound ticket without `PesoFinalTotal` is not closed yet (BJ may fill it at the end): it waits.
+fn waits_for_final_total(ticket: &RawTicket) -> bool {
+    ticket.ticket_type == Some(schema::TYPE_INBOUND) && ticket.final_total.is_none()
 }
 
 fn localize(zone: Tz, value: NaiveDateTime) -> Option<DateTime<FixedOffset>> {
@@ -97,6 +105,14 @@ fn participant(
         external_id: id.to_string(),
         name: people.get(&id).and_then(clean),
     })
+}
+
+const PERCENTAGE_PLACES: u32 = 3;
+
+fn overflow() -> TicketProblem {
+    TicketProblem::Other {
+        message: NUMBER_OVERFLOW.to_owned(),
+    }
 }
 
 fn discount_name(kind: i32) -> Option<&'static str> {
@@ -121,14 +137,18 @@ fn map_discounts(
             ignored.insert(row.kind);
             continue;
         }
-        if row.percentage < Decimal::ZERO || row.percentage > Decimal::from(100) {
+        // `Porcentagem` is a float: 13.000000000000002 must reach the backend as 13 (3 places at most).
+        let percentage = row
+            .percentage
+            .round_dp_with_strategy(PERCENTAGE_PLACES, RoundingStrategy::MidpointAwayFromZero);
+        if percentage < Decimal::ZERO || percentage > Decimal::from(100) {
             return Err(TicketProblem::DiscountOutOfRange {
                 discount_id: row.kind.to_string(),
             });
         }
-        let entry = highest.entry(row.kind).or_insert(row.percentage);
-        if row.percentage > *entry {
-            *entry = row.percentage;
+        let entry = highest.entry(row.kind).or_insert(percentage);
+        if percentage > *entry {
+            *entry = percentage;
         }
     }
     let mut kinds: Vec<i32> = highest.keys().copied().collect();
@@ -138,8 +158,12 @@ fn map_discounts(
     let mut total_kg = Decimal::ZERO;
     for kind in kinds {
         let percentage = highest[&kind];
-        let computed = (Decimal::from(net) * percentage / Decimal::from(100)).normalize();
-        total_kg += computed;
+        let computed = Decimal::from(net)
+            .checked_mul(percentage)
+            .and_then(|v| v.checked_div(Decimal::from(100)))
+            .ok_or_else(overflow)?
+            .normalize();
+        total_kg = total_kg.checked_add(computed).ok_or_else(overflow)?;
         if computed.is_zero() {
             continue;
         }
@@ -169,28 +193,26 @@ fn map_discounts(
     Ok((discounts, notes, total_kg))
 }
 
-/// `PesoFinalTotal` must equal the net minus the discounts sent (the net itself on outbound), within
-/// `FINAL_TOTAL_TOLERANCE_KG`; a negative value (reversal) or a missing one holds the ticket.
-fn check_final_total(
-    final_total: Option<Decimal>,
-    net: i32,
-    discounts_kg: Decimal,
-) -> Result<(), String> {
-    let Some(actual) = final_total else {
-        return Err("peso final total ausente".to_owned());
-    };
+/// Inbound only (AC-18a). `PesoFinalTotal` must be the net minus the discount kg as computed (not
+/// rounded, not the kg sent), within `FINAL_TOTAL_TOLERANCE_KG`; a negative value holds the ticket.
+/// The caller has already made sure the value exists.
+fn check_final_total(actual: Decimal, net: i32, discounts_kg: Decimal) -> Result<(), String> {
     if actual < Decimal::ZERO {
         return Err(format!(
-            "peso final total negativo ({} kg)",
+            "peso final negativo na balança ({} kg)",
             actual.normalize()
         ));
     }
-    let expected = Decimal::from(net) - discounts_kg;
-    if (actual - expected).abs() > Decimal::from(schema::FINAL_TOTAL_TOLERANCE_KG) {
+    let off_limits = || NUMBER_OVERFLOW.to_owned();
+    let expected = Decimal::from(net)
+        .checked_sub(discounts_kg)
+        .ok_or_else(off_limits)?;
+    let difference = actual.checked_sub(expected).ok_or_else(off_limits)?.abs();
+    if difference > Decimal::from(schema::FINAL_TOTAL_TOLERANCE_KG) {
         return Err(format!(
-            "peso final total ({} kg) difere do esperado ({} kg)",
-            actual.normalize(),
-            expected.round_dp(3).normalize()
+            "o peso final não bate com o da balança (sistema {} kg, balança {} kg)",
+            expected.round_dp(3).normalize(),
+            actual.normalize()
         ));
     }
     Ok(())
@@ -253,23 +275,24 @@ fn choose_product(products: &[RawProduct], skip: &[String]) -> ProductChoice {
 
 pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -> SourceRead {
     let external_id = ticket.id.to_string();
-    let Some(scale_code) = trim_code(&ticket.code) else {
-        return SourceRead::Open { external_id };
-    };
-    if ticket.gross <= 0 || ticket.tare <= 0 || ticket.net <= 0 {
-        return SourceRead::Open { external_id };
-    }
+    // AC-16a: the type comes first; a type 3 or 4 ticket is skipped whatever else is wrong with it.
     if let Some(kind) = ticket
         .ticket_type
         .filter(|t| schema::SKIPPED_TYPES.contains(t))
     {
         return SourceRead::Skipped {
             external_id,
-            scale_code: Some(scale_code),
+            scale_code: trim_code(&ticket.code),
             reason: SkipReason::UnsupportedTicketType {
                 ticket_type: kind.to_string(),
             },
         };
+    }
+    let Some(scale_code) = trim_code(&ticket.code) else {
+        return SourceRead::Open { external_id };
+    };
+    if ticket.gross <= 0 || ticket.tare <= 0 || ticket.net <= 0 || waits_for_final_total(ticket) {
+        return SourceRead::Open { external_id };
     }
     let invalid = |problem| SourceRead::Invalid {
         external_id: external_id.clone(),
@@ -348,19 +371,25 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
         &related.people,
     ));
 
-    let (discounts, discounts_kg) = match direction {
-        Direction::Inbound => match map_discounts(ticket.net, &related.discounts) {
-            Ok((discounts, discount_notes, total_kg)) => {
-                notes.extend(discount_notes);
-                (discounts, total_kg)
+    let discounts = match direction {
+        Direction::Inbound => {
+            let (discounts, discount_notes, discounts_kg) =
+                match map_discounts(ticket.net, &related.discounts) {
+                    Ok(mapped) => mapped,
+                    Err(problem) => return invalid(problem),
+                };
+            notes.extend(discount_notes);
+            // `waits_for_final_total` already returned `Open` for a missing value.
+            if let Some(actual) = ticket.final_total
+                && let Err(message) = check_final_total(actual, ticket.net, discounts_kg)
+            {
+                return other(&message);
             }
-            Err(problem) => return invalid(problem),
-        },
-        Direction::Outbound => (Vec::new(), Decimal::ZERO),
+            discounts
+        }
+        // AC-18a: PesoFinalTotal is not compared on outbound tickets.
+        Direction::Outbound => Vec::new(),
     };
-    if let Err(message) = check_final_total(ticket.final_total, ticket.net, discounts_kg) {
-        return other(&message);
-    }
 
     SourceRead::Finished {
         ticket: ScaleTicket {

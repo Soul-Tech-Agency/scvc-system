@@ -14,9 +14,9 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 |---|---|---|
 | `external_id` | `Tickets.Id` as text | from the n8n |
 | `scale_code` | `Tickets.Codigo`; empty → waits | from the n8n |
-| `direction` | `Tickets.TicketType`: 0 inbound, 1 outbound; **3 and 4 → `Skipped` (`UnsupportedTicketType`, never sent, counted)**; other → error "tipo de ticket desconhecido ({valor})" (AC-16) | from the n8n |
+| `direction` | `Tickets.TicketType`: 0 inbound, 1 outbound; **3 and 4 → `Skipped` (`UnsupportedTicketType`, never sent, counted), tested first of all (AC-16a): before `Codigo`, the weights and the other columns, and the row decode reads only `TicketType` and `Codigo` for them, so a fractional weight or a missing code does not matter**; other → error "tipo de ticket desconhecido ({valor})" (AC-16) | from the n8n |
 | `gross_weight_kg`, `tare_weight_kg` | `Tickets.PesoBruto`, `Tickets.PesoTara`, whole kg | unit **CONFIRMED** kg (SA-1, 2026-10-29: 3540 × 13% = 460,2 kg); the integer type of `PesoBruto`/`PesoTara` is not stated by the tests |
-| (check) | `Tickets.PesoLiquido` > 0 and `= PesoBruto − PesoTara`, else error (AC-14). **`PesoFinalTotal` check (user decision):** expected = `PesoLiquido` minus the discount kg actually sent (inbound) or `PesoLiquido` itself (outbound, no discounts); a difference **> 1 kg**, a **negative** value or a **NULL** holds the ticket as `Invalid` ("peso final total ({x} kg) difere do esperado ({y} kg)" / "negativo" / "ausente"), read again on change. Relation confirmed 2026-10-29: `PesoFinalTotal = PesoLiquido × (1 − Σ Porcentagem / 100)`, with float noise (825,599999999999) | from the n8n / spec |
+| (check) | `Tickets.PesoLiquido` > 0 and `= PesoBruto − PesoTara`, else error (AC-14). **`PesoFinalTotal` check (AC-18a), inbound only:** expected = `PesoLiquido` minus the discount kg **as computed (not rounded, not the kg sent)**; a difference **> 1 kg** holds the ticket as `Invalid` "o peso final não bate com o da balança (sistema {x} kg, balança {y} kg)"; a **negative** value (even within 1 kg of the expected) holds it as "peso final negativo na balança ({y} kg)"; a **NULL** value makes the ticket `Open` (watched; BJ may fill it at closing), in SQL and in Rust. **Outbound: never compared** (AC-18a), NULL or negative included. The tolerance is fixed at 1 kg for now. Relation confirmed 2026-10-29: `PesoFinalTotal = PesoLiquido × (1 − Σ Porcentagem / 100)`, with float noise (825,599999999999) | from the n8n / spec |
 | `first_weighing_at`, `second_weighing_at` | inbound: `DataPesoBruto` then `DataPesoTara`; outbound: `DataPesoTara` then `DataPesoBruto`; `datetime` read as local time of the setup's IANA zone (Decision 8), second never before first | order **CONFIRMED** (SA-2, 2026-10-29): inbound gross before tare (653 of 655), outbound tare before gross (382 of 387); the few reversed tickets (1 + 1) are expected to fail "second never before first"; column names, type and zone as in the SA-2 line of "Open" |
 | `tractor_plate` | `Tickets.PlacaCavalo`, empty → none | from the n8n |
 | `trailer_plates` | `PlacaCarreta` then `PlacaCarreta2`, trimmed, blank dropped | from the survey (`PlacaVagao` not read) |
@@ -34,7 +34,7 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 | product id in `skip_product_ids` (default `[2]`) | `Skipped` (reason shown on the status screen) |
 | no product row | `Finished` without product (SA-3, until answered) |
 | `TicketType` 3 or 4 | `Skipped` (reason `UnsupportedTicketType`) |
-| unknown `TicketType`, net mismatch, `PesoFinalTotal` off by more than 1 kg / negative / NULL, discounts above net | not sent; reported as an error with the spec's pt-BR text |
+| unknown `TicketType`, net mismatch, inbound `PesoFinalTotal` off by more than 1 kg or negative, discounts above net | not sent; reported as an error with the spec's pt-BR text |
 | otherwise | `Finished(ScaleTicket)` |
 
 ## Reading rules
@@ -47,7 +47,7 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 
 ## Schema facts reflected in the code
 
-`PesoBruto`, `PesoTara`, `PesoLiquido`, `PesoFinalTotal`, `Porcentagem`, `Indice` are `float` (weights must be whole kg, else the row is unreadable; floats become the shortest decimal, 12.7 stays 12.7); `Codigo` is `int` (text accepted); times are `datetime2` without zone (queries cast to `datetime2`, the "missing time" sentinel is `datetime2`, the paging token keeps 100 ns). `Indice` is read but not sent (SA-7c).
+`PesoBruto`, `PesoTara`, `PesoLiquido`, `PesoFinalTotal`, `Porcentagem` are `float` (weights must be whole kg, else the row is unreadable; floats become the shortest decimal, 12.7 stays 12.7); `Codigo` is `int` (text accepted); times are `datetime2` without zone (queries cast to `datetime2`, the "missing time" sentinel is `datetime2`, the paging token keeps 100 ns). `DescontoGraoTickets.Indice` is not read and not granted until SA-7c; a weight within 1e-6 of a whole number (31999.999999999996) is that number, any other fraction is unreadable; `Porcentagem` is rounded to 3 places, half up, before the kg is computed and sent (13.000000000000002 → 13), because the backend refuses more than 3.
 
 ## Fixtures and tests
 
@@ -66,8 +66,8 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 - The window sort key (second weighing, with a `1753-01-01` sentinel for NULL) is computed once per row in a `CROSS APPLY`. The key is an expression over two columns, so it cannot use an index; the `Id >=` bound limits the scan. Measure paging in the pilot.
 - `count_window(since)` counts the finished tickets in the window that `read_window` would return, product-2 (skipped) and invalid ones included; it is not a count of tickets that will be sent.
 - The lowest-`Id` lookup is computed once per scan and cached for 5 minutes per start date (`start_cursor` and the first page refresh it; later pages and `count_window` reuse it). A finished ticket with no second-weighing time is included (sorted first) and mapped to `Invalid` (horário ausente) while its `Id` is at or above that bound; one older than the bound is not found.
-- The finished test (weights above 0 with NULL as 0, `Codigo` not empty after trimming spaces) is the same in SQL and in Rust, so `read_window` never returns `Open`.
-- A discount percentage below 0 or above 100 makes the ticket `Invalid` (`DiscountOutOfRange`); a discount whose kg is zero is not sent; percentages and kg are normalized so the column scale does not change the fingerprint.
+- The finished test (weights above 0 with NULL as 0, `Codigo` not empty after trimming spaces) (and, for an inbound ticket, a non-NULL `PesoFinalTotal`) is the same in SQL and in Rust, so `read_window` never returns `Open`.
+- A discount percentage below 0 or above 100 makes the ticket `Invalid` (`DiscountOutOfRange`); a discount whose kg is zero is not sent; percentages and kg are normalized so the column scale does not change the fingerprint. Where BJ has two rows of the same discount id it sums them in `PesoFinalTotal`, the app sends the highest, so the check holds that ticket (covered by a test).
 
 ## Read-only login
 
