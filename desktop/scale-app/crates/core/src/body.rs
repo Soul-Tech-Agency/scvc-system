@@ -27,7 +27,10 @@ impl Fingerprint {
 }
 
 pub fn validate(ticket: &ScaleTicket) -> Result<(), TicketProblem> {
-    if ticket.tare_weight_kg < 0 || ticket.gross_weight_kg <= 0 {
+    if ticket.tare_weight_kg < 0
+        || ticket.gross_weight_kg <= 0
+        || ticket.gross_weight_kg < ticket.tare_weight_kg
+    {
         return Err(TicketProblem::WeightOutOfRange);
     }
     if ticket.second_weighing_at < ticket.first_weighing_at {

@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use scale_core::StartPoint;
 use scale_core::engine::{DEFAULT_WINDOW_DAYS, EngineConfig};
@@ -6,12 +6,16 @@ use scale_core::store::{Store, StoreError};
 use scale_secrets::{Secret, SecretError, SecretKey, SecretStore};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::sources;
 
 pub const SETUP_KEY: &str = "setup";
+pub const WINDOW_DAYS_MAX: i64 = 90;
+pub const BULK_WARNING_DAYS: i64 = 30;
 pub const CONFIRM_SOURCE_CHANGE: &str =
     "Mudar a balança ou o banco muda quais tickets são enviados. Continuar?";
-pub const CONFIRM_SAVE_FAILING: &str =
-    "Salvar mesmo assim? O envio não vai funcionar até as conexões responderem.";
+pub const CONFIRM_START_TEXT: &str = "O aplicativo vai enviar ao sistema todos os tickets finalizados desde essa data, do mais antigo para o mais novo. Eles entram no estoque e isso não se desfaz por aqui. Antes de continuar, confirme que o fluxo antigo (n8n) está desligado.";
 pub const QUEUE_NOT_EMPTY: &str =
     "Há tickets aguardando envio. Espere o envio terminar antes de mudar a balança ou o banco.";
 
@@ -40,6 +44,19 @@ impl SourceSettings {
             && self.port == other.port
             && norm(&self.database) == norm(&other.database)
     }
+
+    pub fn server(&self) -> String {
+        let mut out = self.host.clone();
+        if let Some(instance) = &self.instance {
+            out.push('\\');
+            out.push_str(instance);
+        }
+        if let Some(port) = self.port {
+            out.push(',');
+            out.push_str(&port.to_string());
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,24 +82,50 @@ impl Settings {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct FormSecret(Zeroizing<String>);
+
+impl FormSecret {
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for FormSecret {
+    fn from(value: &str) -> Self {
+        FormSecret(Zeroizing::new(value.to_string()))
+    }
+}
+
+impl std::fmt::Debug for FormSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FormSecret(***)")
+    }
+}
+
+impl<'de> Deserialize<'de> for FormSecret {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(|s| FormSecret(Zeroizing::new(s)))
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct SetupForm {
     pub api_url: String,
-    pub api_key: Option<String>,
+    pub api_key: Option<FormSecret>,
     pub scale_id: String,
     pub brand: String,
-    pub db_host: String,
-    pub db_instance: Option<String>,
-    pub db_port: Option<String>,
+    pub db_server: String,
     pub db_name: String,
     pub db_auth: Option<DbAuth>,
     pub db_user: Option<String>,
-    pub db_password: Option<String>,
+    pub db_password: Option<FormSecret>,
     pub start_date: String,
     pub time_zone: Option<String>,
-    pub window_days: Option<i64>,
-    pub confirmed: bool,
+    pub window_days: Option<String>,
+    pub confirmed_source_change: bool,
+    pub confirmed_start: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -91,14 +134,23 @@ pub struct FieldError {
     pub message: &'static str,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Confirm {
+    SourceChange,
+    Start,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SaveResult {
     Saved {
+        first_run: bool,
         source_changed: bool,
-        backlog_restarted: bool,
     },
     NeedsConfirmation {
+        confirm: Confirm,
+        title: String,
         message: &'static str,
     },
     Refused {
@@ -119,6 +171,24 @@ pub enum SettingsError {
     Corrupt(String),
 }
 
+impl SettingsError {
+    pub fn reason(&self) -> &'static str {
+        match self {
+            SettingsError::Secret(_) => "o Gerenciador de Credenciais do Windows não respondeu",
+            SettingsError::Store(_) | SettingsError::Corrupt(_) => {
+                "o banco local do aplicativo não respondeu"
+            }
+        }
+    }
+}
+
+pub fn save_failed_text(error: &SettingsError) -> String {
+    format!(
+        "Não foi possível salvar as configurações: {}. Tente de novo.",
+        error.reason()
+    )
+}
+
 pub fn load(store: &Store) -> Result<Option<Settings>, SettingsError> {
     store
         .setting(SETUP_KEY)?
@@ -130,78 +200,147 @@ fn filled(v: &Option<String>) -> Option<&str> {
     v.as_deref().map(str::trim).filter(|s| !s.is_empty())
 }
 
+pub fn typed_key(form: &SetupForm) -> Option<&str> {
+    form.api_key
+        .as_ref()
+        .map(|k| k.text().trim())
+        .filter(|k| !k.is_empty())
+}
+
+pub fn typed_password(form: &SetupForm) -> Option<&str> {
+    form.db_password
+        .as_ref()
+        .map(FormSecret::text)
+        .filter(|p| !p.is_empty())
+}
+
+pub fn format_date(date: NaiveDate) -> String {
+    date.format("%d/%m/%Y").to_string()
+}
+
+pub fn parse_date(value: &str) -> Option<NaiveDate> {
+    let value = value.trim();
+    NaiveDate::parse_from_str(value, "%d/%m/%Y")
+        .or_else(|_| NaiveDate::parse_from_str(value, "%Y-%m-%d"))
+        .ok()
+}
+
+pub fn parse_server(value: &str) -> Option<(String, Option<String>, Option<u16>)> {
+    let value = value.trim();
+    let (rest, port) = match value.rsplit_once(',') {
+        Some((rest, port)) => match port.trim().parse::<u16>() {
+            Ok(p) if p > 0 => (rest.trim(), Some(p)),
+            _ => return None,
+        },
+        None => (value, None),
+    };
+    let (host, instance) = match rest.split_once('\\') {
+        Some((host, instance)) => {
+            let instance = instance.trim();
+            if instance.is_empty() || instance.contains('\\') {
+                return None;
+            }
+            (host.trim(), Some(instance.to_string()))
+        }
+        None => (rest, None),
+    };
+    if host.is_empty() || host.contains(char::is_whitespace) {
+        return None;
+    }
+    Some((host.to_string(), instance, port))
+}
+
+pub fn earliest_start() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2000, 1, 1).expect("valid date")
+}
+
 pub fn parse(
     form: &SetupForm,
     today: NaiveDate,
     has_key: bool,
     has_password: bool,
+    locked_start: Option<NaiveDate>,
 ) -> Result<Settings, Vec<FieldError>> {
     let mut errors = vec![];
     let mut err = |field, message| errors.push(FieldError { field, message });
 
-    if scale_core::api::parse_base_url(&form.api_url).is_err() {
-        err(
-            "api_url",
-            "Informe o endereço do sistema, começando com https://.",
-        );
+    let api_url = form.api_url.trim().trim_end_matches('/').to_string();
+    if api_url.is_empty() {
+        err("api_url", "Informe o endereço do sistema.");
+    } else if scale_core::api::parse_base_url(&api_url).is_err() {
+        err("api_url", "O endereço deve começar com https://.");
     }
-    if filled(&form.api_key).is_none() && !has_key {
+    if typed_key(form).is_none() && !has_key {
         err("api_key", "Informe a chave de integração.");
     }
-    if let Some(key) = filled(&form.api_key)
+    if let Some(key) = typed_key(form)
         && scale_secrets::validate(SecretKey::ApiKey, &Secret::new(key)).is_err()
     {
-        err(
-            "api_key",
-            "A chave de integração não tem o formato esperado.",
-        );
+        err("api_key", "Cole a chave inteira, como o sistema mostrou.");
     }
     let scale_id = Uuid::parse_str(form.scale_id.trim());
-    if scale_id.is_err() {
+    if form.scale_id.trim().is_empty() {
+        err("scale_id", "Informe o identificador da balança.");
+    } else if scale_id.is_err() {
         err(
             "scale_id",
-            "Informe o identificador da balança copiado do sistema.",
+            "O identificador tem o formato 00000000-0000-0000-0000-000000000000.",
         );
     }
     let brand = if form.brand.trim().is_empty() {
-        "bj".to_string()
+        sources::DEFAULT_BRAND.to_string()
     } else {
         form.brand.trim().to_lowercase()
     };
-    if form.db_host.trim().is_empty() {
-        err("db_host", "Informe o servidor do banco de dados.");
+    if !sources::known(&brand) {
+        err(
+            "brand",
+            "Este programa de balança não é aceito nesta versão.",
+        );
+    }
+    let server = parse_server(&form.db_server);
+    if form.db_server.trim().is_empty() {
+        err("db_server", "Informe o servidor do banco de dados.");
+    } else if server.is_none() {
+        err(
+            "db_server",
+            "Digite o servidor como localhost\\SQLEXPRESS ou servidor,1433.",
+        );
     }
     if form.db_name.trim().is_empty() {
-        err("db_name", "Informe o banco de dados.");
+        err("db_name", "Informe o nome do banco de dados.");
     }
-    let port = match filled(&form.db_port) {
-        None => None,
-        Some(p) => match p.parse::<u16>() {
-            Ok(p) if p > 0 => Some(p),
-            _ => {
-                err("db_port", "Porta inválida.");
-                None
-            }
-        },
-    };
-    let auth = form.db_auth.unwrap_or(DbAuth::Windows);
+    let auth = form.db_auth.unwrap_or(DbAuth::Sql);
     if auth == DbAuth::Sql {
         if filled(&form.db_user).is_none() {
             err("db_user", "Informe o usuário do banco.");
         }
-        if filled(&form.db_password).is_none() && !has_password {
+        if typed_password(form).is_none() && !has_password {
             err("db_password", "Informe a senha do banco.");
         }
     }
-    let start_date = NaiveDate::parse_from_str(form.start_date.trim(), "%Y-%m-%d");
-    match start_date {
-        Err(_) => err(
-            "start_date",
-            "Informe a data a partir da qual os tickets serão enviados.",
-        ),
-        Ok(d) if d > today => err("start_date", "A data de início não pode ser no futuro."),
-        Ok(_) => {}
-    }
+    let start_date = match locked_start {
+        Some(date) => Some(date),
+        None if form.start_date.trim().is_empty() => {
+            err("start_date", "Escolha a data inicial.");
+            None
+        }
+        None => match parse_date(&form.start_date) {
+            None => {
+                err("start_date", "Digite uma data válida, como 01/10/2026.");
+                None
+            }
+            Some(d) if d > today => {
+                err("start_date", "A data não pode ser no futuro.");
+                None
+            }
+            Some(d) if d < earliest_start() => {
+                err("start_date", "Digite uma data válida.");
+                None
+            }
+            Some(d) => Some(d),
+        },
+    };
     let time_zone = match filled(&form.time_zone) {
         None => Ok(scale_core::DEFAULT_TIME_ZONE),
         Some(z) => z.parse::<Tz>(),
@@ -209,21 +348,28 @@ pub fn parse(
     if time_zone.is_err() {
         err("time_zone", "Fuso horário inválido.");
     }
-    let window_days = form.window_days.unwrap_or(DEFAULT_WINDOW_DAYS);
-    if !(1..=365).contains(&window_days) {
-        err("window_days", "Informe de 1 a 365 dias.");
+    let window_days = match filled(&form.window_days) {
+        None => Some(DEFAULT_WINDOW_DAYS),
+        Some(v) => v
+            .parse::<i64>()
+            .ok()
+            .filter(|d| (1..=WINDOW_DAYS_MAX).contains(d)),
+    };
+    if window_days.is_none() {
+        err("window_days", "Digite de 1 a 90 dias.");
     }
 
     if !errors.is_empty() {
         return Err(errors);
     }
+    let (host, instance, port) = server.expect("checked");
     Ok(Settings {
-        api_url: form.api_url.trim().to_string(),
+        api_url,
         scale_id: scale_id.expect("checked"),
         brand,
         source: SourceSettings {
-            host: form.db_host.trim().to_string(),
-            instance: filled(&form.db_instance).map(String::from),
+            host,
+            instance,
             port,
             database: form.db_name.trim().to_string(),
             auth,
@@ -235,8 +381,49 @@ pub fn parse(
         },
         start_date: start_date.expect("checked"),
         time_zone: time_zone.expect("checked"),
-        window_days,
+        window_days: window_days.expect("checked"),
     })
+}
+
+pub fn parse_for_test(
+    form: &SetupForm,
+    today: NaiveDate,
+    has_key: bool,
+    has_password: bool,
+) -> Result<Settings, Vec<FieldError>> {
+    parse(form, today, has_key, has_password, Some(today))
+}
+
+struct SecretChange {
+    key: SecretKey,
+    new: Option<Secret>,
+    old: Option<Secret>,
+}
+
+fn apply_secrets(secrets: &dyn SecretStore, changes: &[SecretChange]) -> Result<(), SecretError> {
+    for (done, change) in changes.iter().enumerate() {
+        let result = match &change.new {
+            Some(value) => secrets.set(change.key, value),
+            None => secrets.delete(change.key),
+        };
+        if let Err(e) = result {
+            restore_secrets(secrets, &changes[..done]);
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+fn restore_secrets(secrets: &dyn SecretStore, changes: &[SecretChange]) {
+    for change in changes {
+        let result = match &change.old {
+            Some(value) => secrets.set(change.key, value),
+            None => secrets.delete(change.key),
+        };
+        if let Err(e) = result {
+            tracing::error!(error = %e, "secret not restored");
+        }
+    }
 }
 
 pub fn save(
@@ -247,11 +434,17 @@ pub fn save(
 ) -> Result<SaveResult, SettingsError> {
     let has_key = secrets.has(SecretKey::ApiKey)?;
     let has_password = secrets.has(SecretKey::SqlPassword)?;
-    let settings = match parse(form, today, has_key, has_password) {
+    let previous = load(store)?;
+    let settings = match parse(
+        form,
+        today,
+        has_key,
+        has_password,
+        previous.as_ref().map(|p| p.start_date),
+    ) {
         Ok(s) => s,
         Err(errors) => return Ok(SaveResult::Invalid { errors }),
     };
-    let previous = load(store)?;
     let source_changed = previous.as_ref().is_some_and(|p| {
         p.scale_id != settings.scale_id
             || p.brand != settings.brand
@@ -263,41 +456,70 @@ pub fn save(
                 message: QUEUE_NOT_EMPTY,
             });
         }
-        if !form.confirmed {
+        if !form.confirmed_source_change {
             return Ok(SaveResult::NeedsConfirmation {
-                message: CONFIRM_SOURCE_CHANGE,
+                confirm: Confirm::SourceChange,
+                title: CONFIRM_SOURCE_CHANGE.to_string(),
+                message: "",
             });
         }
     }
-    if let Some(key) = filled(&form.api_key) {
-        secrets.set(SecretKey::ApiKey, &Secret::new(key))?;
+    let first_run = previous.is_none();
+    if first_run && !form.confirmed_start {
+        return Ok(SaveResult::NeedsConfirmation {
+            confirm: Confirm::Start,
+            title: format!(
+                "Começar a enviar os tickets desde {}?",
+                format_date(settings.start_date)
+            ),
+            message: CONFIRM_START_TEXT,
+        });
+    }
+
+    let mut changes = vec![];
+    if let Some(key) = typed_key(form) {
+        changes.push(SecretChange {
+            key: SecretKey::ApiKey,
+            new: Some(Secret::new(key)),
+            old: secrets.get(SecretKey::ApiKey)?,
+        });
     }
     match settings.source.auth {
         DbAuth::Sql => {
-            if let Some(pw) = form.db_password.as_deref().filter(|p| !p.is_empty()) {
-                secrets.set(SecretKey::SqlPassword, &Secret::new(pw))?;
+            if let Some(pw) = typed_password(form) {
+                changes.push(SecretChange {
+                    key: SecretKey::SqlPassword,
+                    new: Some(Secret::new(pw)),
+                    old: secrets.get(SecretKey::SqlPassword)?,
+                });
             }
         }
-        DbAuth::Windows => secrets.delete(SecretKey::SqlPassword)?,
+        DbAuth::Windows if has_password => changes.push(SecretChange {
+            key: SecretKey::SqlPassword,
+            new: None,
+            old: secrets.get(SecretKey::SqlPassword)?,
+        }),
+        DbAuth::Windows => {}
     }
-    let backlog_restarted = if source_changed {
-        store.reset_source()?;
-        true
-    } else if let Some(p) = &previous
-        && settings.start_date < p.start_date
-    {
-        store.restart_backlog()?;
-        true
-    } else {
-        false
-    };
-    let raw =
-        serde_json::to_string(&settings).map_err(|e| SettingsError::Corrupt(e.to_string()))?;
-    store.set_setting(SETUP_KEY, &raw)?;
-    tracing::info!(source_changed, backlog_restarted, "setup saved");
+    apply_secrets(secrets, &changes)?;
+
+    let raw = serde_json::to_string(&settings).map_err(|e| SettingsError::Corrupt(e.to_string()));
+    let written = raw.and_then(|raw| {
+        if source_changed {
+            store.reset_source()?;
+        }
+        store.set_setting(SETUP_KEY, &raw)?;
+        store.set_pause(None, None, 0)?;
+        Ok(())
+    });
+    if let Err(e) = written {
+        restore_secrets(secrets, &changes);
+        return Err(e);
+    }
+    tracing::info!(first_run, source_changed, "setup saved");
     Ok(SaveResult::Saved {
+        first_run,
         source_changed,
-        backlog_restarted,
     })
 }
 
@@ -308,55 +530,68 @@ pub struct SetupView {
     pub key_saved: bool,
     pub scale_id: String,
     pub brand: String,
-    pub db_host: String,
-    pub db_instance: Option<String>,
-    pub db_port: Option<u16>,
+    pub db_server: String,
     pub db_name: String,
     pub db_auth: DbAuth,
     pub db_user: Option<String>,
     pub password_saved: bool,
-    pub start_date: Option<NaiveDate>,
+    pub start_date: Option<String>,
+    pub start_locked: bool,
     pub time_zone: String,
     pub window_days: i64,
+    pub today: String,
+    pub bulk_warning_before: String,
 }
 
-pub fn view(store: &Store, secrets: &dyn SecretStore) -> Result<SetupView, SettingsError> {
+pub fn view(
+    store: &Store,
+    secrets: &dyn SecretStore,
+    now: DateTime<Utc>,
+) -> Result<SetupView, SettingsError> {
     let key_saved = secrets.has(SecretKey::ApiKey)?;
     let password_saved = secrets.has(SecretKey::SqlPassword)?;
-    Ok(match load(store)? {
+    let saved = load(store)?;
+    let zone = saved
+        .as_ref()
+        .map_or(scale_core::DEFAULT_TIME_ZONE, |s| s.time_zone);
+    let today = now.with_timezone(&zone).date_naive();
+    let bulk = today - chrono::Duration::days(BULK_WARNING_DAYS);
+    Ok(match saved {
         Some(s) => SetupView {
             configured: true,
             api_url: s.api_url,
             key_saved,
             scale_id: s.scale_id.to_string(),
             brand: s.brand,
-            db_host: s.source.host,
-            db_instance: s.source.instance,
-            db_port: s.source.port,
+            db_server: s.source.server(),
             db_name: s.source.database,
             db_auth: s.source.auth,
             db_user: s.source.user,
             password_saved,
-            start_date: Some(s.start_date),
+            start_date: Some(format_date(s.start_date)),
+            start_locked: true,
             time_zone: s.time_zone.name().to_string(),
             window_days: s.window_days,
+            today: format_date(today),
+            bulk_warning_before: format_date(bulk),
         },
         None => SetupView {
             configured: false,
             api_url: String::new(),
             key_saved,
             scale_id: String::new(),
-            brand: "bj".into(),
-            db_host: String::new(),
-            db_instance: None,
-            db_port: None,
+            brand: sources::DEFAULT_BRAND.into(),
+            db_server: String::new(),
             db_name: String::new(),
-            db_auth: DbAuth::Windows,
+            db_auth: DbAuth::Sql,
             db_user: None,
             password_saved,
             start_date: None,
+            start_locked: false,
             time_zone: scale_core::DEFAULT_TIME_ZONE.name().to_string(),
             window_days: DEFAULT_WINDOW_DAYS,
+            today: format_date(today),
+            bulk_warning_before: format_date(bulk),
         },
     })
 }

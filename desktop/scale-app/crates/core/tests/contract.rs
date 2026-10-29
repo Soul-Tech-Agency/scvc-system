@@ -291,6 +291,8 @@ fn answers_table() {
         a(404, Some("not_found")),
         Outcome::PauseQueue(ScaleNotFound)
     );
+    assert_eq!(a(404, None), Outcome::ServerError);
+    assert_eq!(a(404, Some("route_not_found")), Outcome::ServerError);
     assert_eq!(a(429, None), Outcome::PauseQueue(RateLimited));
     assert_eq!(a(500, Some("internal")), Outcome::Offline);
     assert_eq!(a(503, Some("timeout")), Outcome::Offline);

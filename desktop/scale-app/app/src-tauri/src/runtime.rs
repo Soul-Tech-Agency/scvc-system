@@ -1,18 +1,24 @@
+use std::collections::HashSet;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::Utc;
-use scale_core::ScaleSource;
 use scale_core::api::HttpTicketApi;
-use scale_core::engine::{Command, Engine, Status, status_of};
+use scale_core::engine::{Command, Engine, Fault, Status, status_of};
 use scale_core::store::Store;
-use scale_secrets::{Secret, SecretKey, SecretStore};
+use scale_secrets::{SecretKey, SecretStore};
 use scale_shell::paths::AppPaths;
-use scale_shell::settings::{self, Settings};
-use scale_shell::tray;
+use scale_shell::settings;
+use scale_shell::tray::{self, TrayState};
+use scale_shell::view::{self, StatusView};
+use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
-use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_updater::UpdaterExt;
+use tauri::image::Image;
+use tauri::menu::MenuItem;
+use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::mpsc;
 
 type Guard = Option<scale_shell::logging::WorkerGuard>;
@@ -20,17 +26,39 @@ type Guard = Option<scale_shell::logging::WorkerGuard>;
 pub const STATUS_EVERY: Duration = Duration::from_secs(3);
 pub const UPDATE_FIRST_CHECK: Duration = Duration::from_secs(120);
 pub const UPDATE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+pub const IDLE_INSTALL_EVERY: Duration = Duration::from_secs(60);
+pub const QUIT_GRACE: Duration = Duration::from_secs(5);
+pub const STOP_GRACE: Duration = Duration::from_secs(45);
+pub const LOCAL_DB_ERROR: &str = "Erro no banco local do aplicativo.";
+const HIDDEN_NOTICE_MARK: &str = "hidden-notice-shown";
 
 struct Running {
     tx: mpsc::Sender<Command>,
     task: JoinHandle<()>,
+    fault: Fault,
+}
+
+struct ReadyUpdate {
+    update: Update,
+    bytes: Vec<u8>,
+}
+
+pub struct TrayHandles {
+    pub header: MenuItem<Wry>,
+    pub pause: MenuItem<Wry>,
 }
 
 pub struct AppState {
     pub paths: AppPaths,
     pub secrets: Arc<dyn SecretStore>,
+    pub testing: AtomicBool,
+    pub saving: AtomicBool,
     running: Mutex<Option<Running>>,
-    paused: Mutex<bool>,
+    start_error: Mutex<Option<String>>,
+    notified: Mutex<HashSet<String>>,
+    tray_state: Mutex<Option<TrayState>>,
+    ready_update: Mutex<Option<ReadyUpdate>>,
+    update_error: Mutex<Option<String>>,
     _log_guard: Guard,
 }
 
@@ -50,8 +78,14 @@ impl AppState {
         AppState {
             paths,
             secrets: secret_store(),
+            testing: AtomicBool::new(false),
+            saving: AtomicBool::new(false),
             running: Mutex::new(None),
-            paused: Mutex::new(false),
+            start_error: Mutex::new(None),
+            notified: Mutex::new(HashSet::new()),
+            tray_state: Mutex::new(None),
+            ready_update: Mutex::new(None),
+            update_error: Mutex::new(None),
             _log_guard: log_guard,
         }
     }
@@ -60,30 +94,30 @@ impl AppState {
         self.running.lock().ok()?.as_ref().map(|r| r.tx.clone())
     }
 
+    fn fault(&self) -> Option<String> {
+        let running = self.running.lock().ok()?;
+        let fault = running.as_ref()?.fault.lock().ok()?;
+        fault.clone()
+    }
+
     pub fn reader(&self) -> Result<Store, String> {
         Store::open_reader(&self.paths.database).map_err(|e| {
-            tracing::error!(error = %e, "local database unreadable");
-            "Erro no banco local do aplicativo.".to_string()
+            tracing::error!(error = %e.code(), "local database unreadable");
+            LOCAL_DB_ERROR.to_string()
+        })
+    }
+
+    pub fn writer(&self) -> Result<Store, String> {
+        Store::open(&self.paths.database).map_err(|e| {
+            tracing::error!(error = %e.code(), "local database failed to open");
+            LOCAL_DB_ERROR.to_string()
         })
     }
 }
 
-pub fn source_for(
-    settings: &Settings,
-    _sql_password: Option<Secret>,
-) -> Result<Box<dyn ScaleSource>, String> {
-    Err(format!(
-        "O leitor da balança \"{}\" não está disponível nesta versão.",
-        settings.brand
-    ))
-}
-
 fn build_engine(state: &AppState) -> Result<Option<Engine>, String> {
-    let store = Store::open(&state.paths.database).map_err(|e| {
-        tracing::error!(error = %e, "local database failed to open");
-        "Erro no banco local do aplicativo.".to_string()
-    })?;
-    let Some(settings) = settings::load(&store).map_err(|e| e.to_string())? else {
+    let store = state.writer()?;
+    let Some(settings) = settings::load(&store).map_err(|_| LOCAL_DB_ERROR.to_string())? else {
         return Ok(None);
     };
     let key = state
@@ -96,7 +130,7 @@ fn build_engine(state: &AppState) -> Result<Option<Engine>, String> {
         .get(SecretKey::SqlPassword)
         .map_err(|e| e.to_string())?;
     let api = HttpTicketApi::new(&settings.api_url, key).map_err(|e| e.to_string())?;
-    let source = source_for(&settings, password)?;
+    let source = scale_shell::sources::source_for(&settings, password)?;
     Ok(Some(Engine::new(
         store,
         source,
@@ -107,28 +141,31 @@ fn build_engine(state: &AppState) -> Result<Option<Engine>, String> {
 
 pub fn start(app: &AppHandle) -> bool {
     let state = app.state::<AppState>();
-    match build_engine(&state) {
+    let result = build_engine(&state);
+    let (configured, error) = match result {
         Ok(Some(engine)) => {
             let (tx, rx) = mpsc::channel(32);
-            let paused = state.paused.lock().map(|p| *p).unwrap_or(false);
-            let _ = tx.try_send(Command::SetPaused(paused));
+            let fault = engine.fault();
             let task = tauri::async_runtime::spawn(engine.run(rx));
             if let Ok(mut running) = state.running.lock() {
-                *running = Some(Running { tx, task });
+                *running = Some(Running { tx, task, fault });
             }
             tracing::info!("sender started");
-            true
+            (true, None)
         }
-        Ok(None) => false,
+        Ok(None) => (false, None),
         Err(message) => {
             tracing::warn!("sender not started");
-            let _ = app.emit("engine-error", message);
-            true
+            (true, Some(message))
         }
+    };
+    if let Ok(mut slot) = state.start_error.lock() {
+        *slot = error;
     }
+    configured
 }
 
-pub async fn stop(app: &AppHandle) {
+pub async fn stop(app: &AppHandle, grace: Duration) {
     let running = app
         .state::<AppState>()
         .running
@@ -137,102 +174,306 @@ pub async fn stop(app: &AppHandle) {
         .and_then(|mut r| r.take());
     if let Some(running) = running {
         let _ = running.tx.send(Command::Shutdown).await;
-        let _ = tokio::time::timeout(Duration::from_secs(45), running.task).await;
-    }
-}
-
-pub fn shutdown(app: &AppHandle) {
-    if let Some(tx) = app.state::<AppState>().sender() {
-        let _ = tx.try_send(Command::Shutdown);
-    }
-    tracing::info!("app quitting");
-}
-
-pub fn toggle_pause(app: &AppHandle) -> bool {
-    let state = app.state::<AppState>();
-    let paused = match state.paused.lock() {
-        Ok(mut p) => {
-            *p = !*p;
-            *p
+        if tokio::time::timeout(grace, running.task).await.is_err() {
+            tracing::warn!("sender did not stop in time");
         }
-        Err(_) => false,
-    };
-    if let Some(tx) = state.sender() {
-        let _ = tx.try_send(Command::SetPaused(paused));
-    }
-    paused
-}
-
-pub fn set_paused(app: &AppHandle, paused: bool) {
-    let state = app.state::<AppState>();
-    if let Ok(mut p) = state.paused.lock() {
-        *p = paused;
-    }
-    if let Some(tx) = state.sender() {
-        let _ = tx.try_send(Command::SetPaused(paused));
     }
 }
 
-pub fn current_status(state: &AppState) -> Result<(Status, chrono_tz::Tz), String> {
-    let store = state.reader()?;
-    let zone = settings::load(&store)
+pub async fn quit(app: &AppHandle) {
+    tracing::info!("app quitting");
+    stop(app, QUIT_GRACE).await;
+    app.exit(0);
+}
+
+pub fn send(app: &AppHandle, command: Command) -> bool {
+    match app.state::<AppState>().sender() {
+        Some(tx) => tx.try_send(command).is_ok(),
+        None => false,
+    }
+}
+
+pub fn is_paused(state: &AppState) -> bool {
+    state
+        .reader()
         .ok()
-        .flatten()
-        .map(|s| s.time_zone)
-        .unwrap_or(scale_core::DEFAULT_TIME_ZONE);
-    let status = status_of(&store, Utc::now()).map_err(|e| e.to_string())?;
-    Ok((status, zone))
+        .and_then(|s| s.manual_pause().ok())
+        .unwrap_or(false)
+}
+
+pub fn set_paused(app: &AppHandle, paused: bool) -> bool {
+    send(app, Command::SetPaused(paused))
+}
+
+pub fn toggle_pause(app: &AppHandle) {
+    let paused = is_paused(&app.state::<AppState>());
+    set_paused(app, !paused);
+}
+
+pub struct Snapshot {
+    pub status: Status,
+    pub configured: bool,
+    pub zone: chrono_tz::Tz,
+}
+
+pub fn snapshot(state: &AppState) -> Result<Snapshot, String> {
+    let store = state.reader()?;
+    let saved = settings::load(&store).ok().flatten();
+    let status = status_of(&store, Utc::now()).map_err(|e| {
+        tracing::error!(error = %e.code(), "status unreadable");
+        LOCAL_DB_ERROR.to_string()
+    })?;
+    Ok(Snapshot {
+        status,
+        configured: saved.is_some(),
+        zone: saved.map_or(scale_core::DEFAULT_TIME_ZONE, |s| s.time_zone),
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AppStatus {
+    #[serde(flatten)]
+    pub view: StatusView,
+    pub version: &'static str,
+    pub update_ready: Option<String>,
+    pub update_error: Option<String>,
+    pub quit_text: String,
+}
+
+pub fn app_status(state: &AppState) -> Result<AppStatus, String> {
+    let snap = snapshot(state)?;
+    let start_error = state.start_error.lock().ok().and_then(|e| e.clone());
+    let fault = state.fault();
+    let view = view::status(
+        &snap.status,
+        snap.configured,
+        start_error.as_deref(),
+        fault.as_deref(),
+        snap.zone,
+        Utc::now(),
+    );
+    Ok(AppStatus {
+        quit_text: tray::quit_text(snap.status.counts.pending),
+        view,
+        version: env!("CARGO_PKG_VERSION"),
+        update_ready: state
+            .ready_update
+            .lock()
+            .ok()
+            .and_then(|u| u.as_ref().map(|r| r.update.version.clone())),
+        update_error: state.update_error.lock().ok().and_then(|e| e.clone()),
+    })
+}
+
+fn refresh_tray(app: &AppHandle, state: &AppState) -> Option<AppStatus> {
+    let status = app_status(state).ok()?;
+    let snap = snapshot(state).ok()?;
+    let start_error = state.start_error.lock().ok().and_then(|e| e.clone());
+    let fault = state.fault();
+    let health = view::health(
+        &snap.status,
+        snap.configured,
+        start_error.as_deref(),
+        fault.as_deref(),
+    );
+    if let Some(icon) = app.tray_by_id(crate::TRAY_ID) {
+        let _ = icon.set_tooltip(Some(tray::tooltip(&health, snap.zone)));
+        let changed = state
+            .tray_state
+            .lock()
+            .map(|mut last| last.replace(status.view.tray) != Some(status.view.tray))
+            .unwrap_or(true);
+        if changed {
+            let image = Image::new_owned(
+                scale_shell::icon::rgba(status.view.tray),
+                scale_shell::icon::SIZE,
+                scale_shell::icon::SIZE,
+            );
+            let _ = icon.set_icon(Some(image));
+        }
+    }
+    if let Some(handles) = app.try_state::<TrayHandles>() {
+        let _ = handles.header.set_text(&status.view.header);
+        let _ = handles.pause.set_text(if status.view.paused {
+            tray::MENU_RESUME
+        } else {
+            tray::MENU_PAUSE
+        });
+        let _ = handles.pause.set_enabled(status.view.configured);
+    }
+    if let Some((cause, text)) = tray::stop_notice(&health) {
+        let first = state
+            .notified
+            .lock()
+            .map(|mut seen| seen.insert(cause))
+            .unwrap_or(false);
+        if first {
+            notify(app, &text);
+        }
+    }
+    Some(status)
+}
+
+pub fn notify(app: &AppHandle, body: &str) {
+    if let Err(e) = app
+        .notification()
+        .builder()
+        .title("SCVC Balança")
+        .body(body)
+        .show()
+    {
+        tracing::warn!(error = %e, "notification not shown");
+    }
+}
+
+pub fn hidden_notice_once(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let mark = state.paths.data_dir.join(HIDDEN_NOTICE_MARK);
+    if mark.exists() {
+        return;
+    }
+    notify(app, tray::HIDDEN_NOTICE);
+    if let Err(e) = std::fs::write(&mark, b"1") {
+        tracing::warn!(error = %e, "hidden notice mark not written");
+    }
+}
+
+pub fn push_status(app: &AppHandle) {
+    if let Some(status) = refresh_tray(app, &app.state::<AppState>()) {
+        let _ = app.emit("status", status);
+    }
 }
 
 pub fn spawn_status_loop(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
-            if let Ok((status, zone)) = current_status(&app.state::<AppState>()) {
-                if let Some(icon) = app.tray_by_id(crate::TRAY_ID) {
-                    let _ = icon.set_tooltip(Some(tray::tooltip(&status)));
-                }
-                let _ = app.emit("status", scale_shell::view::status(&status, zone));
-            }
+            push_status(&app);
             tokio::time::sleep(STATUS_EVERY).await;
         }
     });
 }
 
-pub async fn update_now(app: &AppHandle) -> Result<String, String> {
-    if let Ok((status, _)) = current_status(&app.state::<AppState>())
-        && status.counts.pending > 0
-    {
-        return Ok("A atualização espera o envio dos tickets terminar.".into());
+const CHECK_FAILED: &str = "Não foi possível verificar agora. Tente de novo mais tarde.";
+
+fn set_update_error(app: &AppHandle, text: Option<String>) {
+    if let Ok(mut slot) = app.state::<AppState>().update_error.lock() {
+        *slot = text;
     }
-    let updater = app.updater().map_err(|e| {
-        tracing::warn!(error = %e, "updater unavailable");
-        "Não foi possível verificar atualizações.".to_string()
-    })?;
-    let update = updater.check().await.map_err(|e| {
-        tracing::warn!(error = %e, "update check failed");
-        "Não foi possível verificar atualizações.".to_string()
-    })?;
-    let Some(update) = update else {
-        return Ok("O aplicativo está atualizado.".into());
+}
+
+async fn download(app: &AppHandle, update: Update) {
+    let version = update.version.clone();
+    match update.download(|_, _| {}, || {}).await {
+        Ok(bytes) => {
+            tracing::info!(version = %version, "update downloaded");
+            if let Ok(mut slot) = app.state::<AppState>().ready_update.lock() {
+                *slot = Some(ReadyUpdate { update, bytes });
+            }
+            set_update_error(app, None);
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "update download refused or failed");
+            set_update_error(
+                app,
+                Some(format!(
+                    "Não foi possível instalar a atualização. O aplicativo continua na versão {}.",
+                    env!("CARGO_PKG_VERSION")
+                )),
+            );
+        }
+    }
+    push_status(app);
+}
+
+pub async fn check_update(app: &AppHandle) -> String {
+    if let Some(version) = app
+        .state::<AppState>()
+        .ready_update
+        .lock()
+        .ok()
+        .and_then(|u| u.as_ref().map(|r| r.update.version.clone()))
+    {
+        return format!("Nova versão {version} encontrada.");
+    }
+    let updater = match app.updater() {
+        Ok(updater) => updater,
+        Err(e) => {
+            tracing::warn!(error = %e, "updater unavailable");
+            return CHECK_FAILED.into();
+        }
     };
-    tracing::info!(version = %update.version, "update found");
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|e| {
+    match updater.check().await {
+        Ok(None) => "Você está na versão mais recente.".into(),
+        Ok(Some(update)) => {
+            let version = update.version.clone();
+            tracing::info!(version = %version, "update found");
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move { download(&handle, update).await });
+            format!("Nova versão {version} encontrada.")
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "update check failed");
+            CHECK_FAILED.into()
+        }
+    }
+}
+
+pub async fn install_ready(app: &AppHandle) {
+    let ready = app
+        .state::<AppState>()
+        .ready_update
+        .lock()
+        .ok()
+        .and_then(|mut u| u.take());
+    let Some(ready) = ready else {
+        return;
+    };
+    tracing::info!(version = %ready.update.version, "installing update");
+    stop(app, STOP_GRACE).await;
+    match ready.update.install(ready.bytes) {
+        Ok(()) => app.restart(),
+        Err(e) => {
             tracing::error!(error = %e, "update refused or failed");
-            "A atualização falhou e não foi instalada.".to_string()
-        })?;
-    stop(app).await;
-    app.restart();
+            set_update_error(
+                app,
+                Some(format!(
+                    "Não foi possível instalar a atualização. O aplicativo continua na versão {}.",
+                    env!("CARGO_PKG_VERSION")
+                )),
+            );
+            start(app);
+            push_status(app);
+        }
+    }
+}
+
+fn queue_idle(app: &AppHandle) -> bool {
+    snapshot(&app.state::<AppState>())
+        .map(|s| s.status.counts.pending == 0)
+        .unwrap_or(false)
 }
 
 pub fn spawn_update_loop(app: AppHandle) {
+    let checker = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(UPDATE_FIRST_CHECK).await;
         loop {
-            let _ = update_now(&app).await;
+            let _ = check_update(&checker).await;
             tokio::time::sleep(UPDATE_EVERY).await;
+        }
+    });
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(IDLE_INSTALL_EVERY).await;
+            let ready = app
+                .state::<AppState>()
+                .ready_update
+                .lock()
+                .map(|u| u.is_some())
+                .unwrap_or(false);
+            if ready && queue_idle(&app) {
+                install_ready(&app).await;
+            }
         }
     });
 }

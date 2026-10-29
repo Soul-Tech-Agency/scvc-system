@@ -73,6 +73,9 @@ pub fn note(note: &ReadNote, scale_code: &str) -> String {
 pub fn answer(status: u16, code: Option<&str>, message: Option<&str>, scale_code: &str) -> String {
     let message = message.unwrap_or("sem mensagem");
     match (status, code) {
+        (0, Some(crate::store::EXPIRED_CODE)) => format!(
+            "Ticket {scale_code}: ficou mais de 90 dias sem ser enviado e saiu da fila. Use Reenviar."
+        ),
         (409, Some("ticket_in_stock")) => format!(
             "Ticket {scale_code}: já está lançado no estoque. Peça para desfazer o lançamento no sistema e use Reenviar."
         ),
@@ -103,6 +106,9 @@ pub fn pause(cause: PauseCause) -> &'static str {
         PauseCause::Offline => {
             "Sem conexão com o sistema. Os tickets ficam guardados e serão enviados quando a conexão voltar."
         }
+        PauseCause::ServerError => {
+            "O sistema respondeu de um jeito inesperado. Os tickets ficam guardados; confira o endereço do sistema em Configurações."
+        }
         PauseCause::Manual => "Envio pausado.",
     }
 }
@@ -129,5 +135,7 @@ pub fn cancelled(scale_code: Option<&str>, external_id: &str) -> String {
     format!("Ticket {code}: excluído ou cancelado na balança, não enviado.")
 }
 
+pub const CANCELLED_NOT_SENT: &str = "Cancelado na balança — não enviado.";
+pub const ALREADY_QUEUED: &str = "Este ticket já está na fila.";
 pub const ALL_CLEAR: &str = "Tudo em dia.";
 pub const CLOCK_WRONG: &str = "O relógio do computador está errado.";

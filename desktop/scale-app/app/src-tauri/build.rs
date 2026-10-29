@@ -1,13 +1,17 @@
 const COMMANDS: &[&str] = &[
     "get_status",
+    "get_list",
     "get_setup",
     "save_setup",
     "test_connections",
     "resend",
     "resend_code",
     "set_paused",
+    "try_now",
     "diagnostics",
     "check_update",
+    "restart_now",
+    "quit",
 ];
 
 fn main() {

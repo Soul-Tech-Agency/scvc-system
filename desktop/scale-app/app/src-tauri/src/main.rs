@@ -3,13 +3,13 @@
 mod commands;
 mod runtime;
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-use scale_shell::tray;
+use scale_shell::tray::{self, TrayState};
 
 pub const HIDDEN_ARG: &str = "--hidden";
 pub const TRAY_ID: &str = "main";
@@ -22,31 +22,47 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
-fn confirm_quit(app: &AppHandle) {
-    let handle = app.clone();
-    app.dialog()
-        .message(tray::QUIT_CONFIRM)
-        .title("SCVC Balança")
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            tray::MENU_QUIT.to_string(),
-            "Cancelar".to_string(),
-        ))
-        .show(move |quit| {
-            if quit {
-                runtime::shutdown(&handle);
-                handle.exit(0);
-            }
-        });
+fn ask_quit(app: &AppHandle) {
+    show_main(app);
+    let _ = app.emit("confirm-quit", ());
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let header = MenuItem::with_id(
+        app,
+        "header",
+        tray::header(TrayState::NotConfigured),
+        false,
+        None::<&str>,
+    )?;
     let open = MenuItem::with_id(app, "open", tray::MENU_OPEN, true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", tray::MENU_SETTINGS, true, None::<&str>)?;
-    let pause = MenuItem::with_id(app, "pause", tray::MENU_PAUSE, true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, "pause", tray::MENU_PAUSE, false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", tray::MENU_QUIT, true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &settings, &pause, &quit])?;
-    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("SCVC Balança")
+    let menu = Menu::with_items(
+        app,
+        &[
+            &header,
+            &PredefinedMenuItem::separator(app)?,
+            &open,
+            &settings,
+            &pause,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
+    app.manage(runtime::TrayHandles {
+        header,
+        pause: pause.clone(),
+    });
+    let icon = Image::new_owned(
+        scale_shell::icon::rgba(TrayState::NotConfigured),
+        scale_shell::icon::SIZE,
+        scale_shell::icon::SIZE,
+    );
+    TrayIconBuilder::with_id(TRAY_ID)
+        .icon(icon)
+        .tooltip("Balança: não configurado")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
@@ -56,30 +72,25 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 let _ = app.emit("open-settings", ());
             }
             "pause" => {
-                let paused = runtime::toggle_pause(app);
-                let _ = pause.set_text(if paused {
-                    tray::MENU_RESUME
-                } else {
-                    tray::MENU_PAUSE
-                });
+                runtime::toggle_pause(app);
+                runtime::push_status(app);
             }
-            "quit" => confirm_quit(app),
+            "quit" => ask_quit(app),
             _ => {}
         })
-        .on_tray_icon_event(|icon, event| {
-            if let TrayIconEvent::Click {
+        .on_tray_icon_event(|icon, event| match event {
+            TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 ..
-            } = event
-            {
-                show_main(icon.app_handle());
             }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-    builder.build(app)?;
+            | TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } => show_main(icon.app_handle()),
+            _ => {}
+        })
+        .build(app)?;
     Ok(())
 }
 
@@ -98,7 +109,8 @@ fn main() {
             MacosLauncher::LaunchAgent,
             Some(vec![HIDDEN_ARG]),
         ))
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(runtime::AppState::new(paths, log_guard))
         .setup(move |app| {
@@ -122,18 +134,23 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                runtime::hidden_notice_once(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
+            commands::get_list,
             commands::get_setup,
             commands::save_setup,
             commands::test_connections,
             commands::resend,
             commands::resend_code,
             commands::set_paused,
+            commands::try_now,
             commands::diagnostics,
             commands::check_update,
+            commands::restart_now,
+            commands::quit,
         ])
         .run(tauri::generate_context!())
         .expect("the app failed to start");

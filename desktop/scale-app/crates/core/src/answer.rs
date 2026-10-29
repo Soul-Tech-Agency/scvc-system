@@ -52,6 +52,7 @@ pub enum PauseCause {
     ScaleNotFound,
     RateLimited,
     Offline,
+    ServerError,
     Manual,
 }
 
@@ -63,6 +64,7 @@ pub enum Outcome {
     RetryItem,
     PauseQueue(PauseCause),
     Offline,
+    ServerError,
 }
 
 pub fn classify(answer: &ApiAnswer) -> Outcome {
@@ -71,7 +73,8 @@ pub fn classify(answer: &ApiAnswer) -> Outcome {
         200 | 201 => Outcome::Done,
         401 => Outcome::PauseQueue(PauseCause::KeyRejected),
         403 => Outcome::PauseQueue(PauseCause::KeyForbidden),
-        404 => Outcome::PauseQueue(PauseCause::ScaleNotFound),
+        404 if code == "not_found" => Outcome::PauseQueue(PauseCause::ScaleNotFound),
+        404 => Outcome::ServerError,
         429 => Outcome::PauseQueue(PauseCause::RateLimited),
         409 => match code {
             "ticket_in_stock" => Outcome::Blocked,
@@ -93,7 +96,9 @@ pub fn pause_duration(cause: PauseCause, retry_after: Option<Duration>) -> Durat
         PauseCause::RateLimited => retry_after
             .unwrap_or(Duration::from_secs(60))
             .clamp(Duration::from_secs(1), Duration::from_secs(60 * 60)),
-        PauseCause::Offline | PauseCause::Manual => Duration::from_secs(0),
+        PauseCause::Offline | PauseCause::ServerError | PauseCause::Manual => {
+            Duration::from_secs(0)
+        }
     }
 }
 
