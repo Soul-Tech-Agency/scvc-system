@@ -1,4 +1,4 @@
-﻿!macro NSIS_HOOK_PREUNINSTALL
+!macro NSIS_HOOK_PREUNINSTALL
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
     ClearErrors
