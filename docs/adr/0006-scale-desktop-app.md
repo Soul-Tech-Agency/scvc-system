@@ -230,6 +230,7 @@ A budget missed in D5 is a defect for the Desktop Application Engineer, unless t
 Collected by the user or a remote session (D0), before D2 is finished:
 
 1. Windows 10 build, WebView2 present, the Windows accounts that operate the scale, whether the PC sleeps, antivirus, proxy.
+   - **Answered (user, 2026-10-29), accounts:** usually one person operates the scale; some companies may have more than one. Covered: one instance per Windows account, each with its own setup, and idempotent sends, so two instances never duplicate a ticket (Decisions 2 and 4).
 2. SQL Server version and edition, instance name, TCP port or SQL Browser, authentication mode; where the n8n runs (same PC?) and the credentials it uses; who holds the SQL admin password (to create the read-only login).
 3. **Schema only** (SSMS "Gerar scripts", no data) of `Tickets`, `ProdutoTicket`, `Pessoas`, `DescontoGraoTickets`, and the product table; whether any has a `rowversion` or an updated-at column.
 4. Which columns hold the first and second weighing times, their type (`datetime` or `datetimeoffset`), and the PC's time zone.
@@ -238,6 +239,7 @@ Collected by the user or a remote session (D0), before D2 is finished:
 7. What product id 2 is, and its name.
 8. Tickets per day (usual and peak) and the current highest `Id`; whether `Id` is an identity.
 9. Which fields the operator edits after a ticket is finished, and how long after.
+   - **Answered (user, 2026-10-29):** the operator sometimes edits a finished ticket, right away or a few days later. Covered: the content fingerprint over the 30-day window (Decision 4, Q-9) catches both; an older edit goes through "Reenviar". Which fields are edited is still to confirm with the schema.
 10. Ten anonymized rows of each table (names and plates replaced) for the fixtures.
 
 ## Slices, owners, and dependencies
