@@ -176,9 +176,20 @@ fn rest(last: Option<Position>, start: &Start, now_local: NaiveDateTime) -> Stri
     format!("r|{}", time(clamp(high, now_local)))
 }
 
+fn count(rows: &[LogRow], now_local: NaiveDateTime) -> u32 {
+    u32::try_from(future_rows(rows, now_local)).unwrap_or(u32::MAX)
+}
+
 /// The whole series of `at` (one key); more rows may follow it.
-pub fn series_page(series: &[LogRow], at: Position, start: &Start, zone: Tz) -> ChangePage {
+pub fn series_page(
+    series: &[LogRow],
+    at: Position,
+    start: &Start,
+    zone: Tz,
+    now_local: NaiveDateTime,
+) -> ChangePage {
     ChangePage {
+        future_rows: count(series, now_local),
         marks: marks_of(series, zone),
         next: SourceCursor::new(format!("c|{}|{}", time(at), time(start.high))),
         more: true,
@@ -217,6 +228,7 @@ pub fn page(
         marks: marks_of(kept, zone),
         next: SourceCursor::new(next),
         more,
+        future_rows: count(kept, now_local),
     }
 }
 
@@ -522,6 +534,7 @@ mod tests {
         ];
         assert_eq!(future_rows(&rows, now()), 1);
         let p = page(&rows, 200, &start(None, since, now()), Sao_Paulo, now());
+        assert_eq!(p.future_rows, 1);
         // both marks are still delivered; only the resting position is held back
         assert_eq!(p.marks.len(), 2);
         assert_eq!(
@@ -538,6 +551,22 @@ mod tests {
             future_rows(&[row(1, LOG_OP_UPDATED, "2026-10-30 00:04:00")], now()),
             0
         );
+        assert_eq!(page(&[], 200, &s, Sao_Paulo, now()).future_rows, 0);
+        // a row cut to the next call is counted by the call that delivers it, not twice
+        let future = |id| row(id, LOG_OP_UPDATED, "2099-01-01 00:00:00");
+        let cut = [
+            row(1, LOG_OP_UPDATED, "2026-10-29 09:00:00"),
+            future(2),
+            future(3),
+        ];
+        let first = page(&cut, 2, &start(None, since, now()), Sao_Paulo, now());
+        assert!(first.more);
+        assert_eq!((first.marks.len(), first.future_rows), (2, 1));
+        // a series page counts its own rows
+        let k = key(&future(7));
+        let series = [future(7), future(7), future(7)];
+        let sp = series_page(&series, k, &start(None, since, now()), Sao_Paulo, now());
+        assert_eq!((sp.marks.len(), sp.future_rows), (3, 3));
     }
 
     /// The SQL keyset over `all` (already ordered), as `queries::log_page` and `queries::log_series` do it.
@@ -556,7 +585,7 @@ mod tests {
             let p = match whole_page_series(&fetched, limit) {
                 Some(k) => {
                     let series: Vec<LogRow> = all.iter().filter(|r| key(r) == k).cloned().collect();
-                    series_page(&series, k, &s, Sao_Paulo)
+                    series_page(&series, k, &s, Sao_Paulo, now())
                 }
                 None => page(&fetched, limit, &s, Sao_Paulo, now()),
             };
