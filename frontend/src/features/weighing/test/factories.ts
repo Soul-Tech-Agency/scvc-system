@@ -94,6 +94,8 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     harvest_id: null,
     harvest_name: null,
     alerted_at: null,
+    scale_removal: null,
+    scale_removals: [],
     product: aTicketProduct(),
     participants: [aTicketParticipant()],
     discounts: [aTicketDiscount()],

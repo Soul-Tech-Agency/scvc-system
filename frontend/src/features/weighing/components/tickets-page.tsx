@@ -44,6 +44,7 @@ import {
   PARTICIPANT_CODES_PATH,
   PARTNER_TYPE_LABELS,
   PRODUCT_CODES_PATH,
+  REMOVED_AT_SCALE_LABEL,
   ROLE_FILTER_ORDER,
   STOCK_STATUSES,
   STOCK_STATUS_LABELS,
@@ -73,6 +74,7 @@ export const FILTERED_EMPTY_TEXT =
 export const TICKET_GONE = "Esse ticket não existe mais.";
 const DEFAULT_PERIOD = "7d";
 const BOOLEAN_VALUES = ["true", "false"] as const;
+const REMOVED_VALUES = ["true"] as const;
 
 const ticketFilters = {
   busca: searchParser,
@@ -84,11 +86,12 @@ const ticketFilters = {
   papel: parseAsStringLiteral(PARTNER_TYPES),
   avulsa: parseAsStringLiteral(BOOLEAN_VALUES),
   corrigido: parseAsStringLiteral(BOOLEAN_VALUES),
+  excluido: parseAsStringLiteral(REMOVED_VALUES),
   produto_balanca: parseAsString,
   participante: parseAsString,
 };
 
-const SHEET_KEYS = ["situacao", "sentido", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+const SHEET_KEYS = ["situacao", "sentido", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "excluido"] as const;
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
@@ -104,6 +107,8 @@ const CORRECTED_OPTIONS = [
   { value: "false", label: "Sem correção" },
 ];
 
+const REMOVED_OPTIONS = [{ value: "true", label: REMOVED_AT_SCALE_LABEL }];
+
 type Bool = (typeof BOOLEAN_VALUES)[number];
 
 type FilterValues = {
@@ -115,6 +120,7 @@ type FilterValues = {
   papel: PartnerType | null;
   avulsa: Bool | null;
   corrigido: Bool | null;
+  excluido: (typeof REMOVED_VALUES)[number] | null;
 };
 
 function pick<T extends string>(values: readonly T[], value: string | null): T | null {
@@ -229,6 +235,7 @@ function TicketsList() {
     ...(filters.parceiro && filters.papel ? { partner_type: filters.papel } : {}),
     ...(filters.avulsa ? { third_party: filters.avulsa === "true" } : {}),
     ...(filters.corrigido ? { corrected: filters.corrigido === "true" } : {}),
+    ...(filters.excluido ? { removed_at_scale: true } : {}),
     ...(filters.produto_balanca ? { product_alias_id: filters.produto_balanca } : {}),
     ...(filters.participante ? { participant_alias_id: filters.participante } : {}),
   };
@@ -435,8 +442,9 @@ function TicketsList() {
     papel: filters.papel,
     avulsa: filters.avulsa,
     corrigido: filters.corrigido,
+    excluido: filters.excluido,
   };
-  const filterCount = 6 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
+  const filterCount = 7 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
 
   return (
     <div className="flex flex-col">
@@ -538,6 +546,13 @@ function TicketsList() {
                 options={CORRECTED_OPTIONS}
                 value={draft.corrigido}
                 onChange={(next) => change({ corrigido: pick(BOOLEAN_VALUES, next) })}
+              />
+              <FilterSelect
+                label="Alerta"
+                allLabel="Todos"
+                options={REMOVED_OPTIONS}
+                value={draft.excluido}
+                onChange={(next) => change({ excluido: pick(REMOVED_VALUES, next) })}
               />
             </>
           )}

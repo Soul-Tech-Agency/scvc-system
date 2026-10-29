@@ -2980,6 +2980,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scales/{scale_id}/tickets/{external_id}/presence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["weighing_ticket_report_presence"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sectors": {
         parameters: {
             query?: never;
@@ -3326,6 +3342,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["weighing_ticket_revert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/scale-removal/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_keep_scale_removal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6499,6 +6531,14 @@ export interface components {
             data: components["schemas"]["PlantingData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        PresenceBody: {
+            /** @example 2026-10-29T14:20:05-03:00 */
+            observed_at?: string | null;
+            /** @example false */
+            present?: boolean | null;
+            /** @example 2026-10-29T14:18:40-03:00 */
+            removed_at_scale_at?: string | null;
+        };
         PreviewProductData: components["schemas"]["ClosingProductData"] & {
             /** Format: uuid */
             board_price_id: string | null;
@@ -8105,6 +8145,25 @@ export interface components {
             data: components["schemas"]["ScaleData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        ScaleRemovalData: {
+            /** Format: date-time */
+            detected_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            kept_at: string | null;
+            /** @example Ana Souza */
+            kept_by_name: string | null;
+            /** Format: uuid */
+            kept_by_user_id: string | null;
+            /** Format: date-time */
+            removed_at_scale_at: string | null;
+            /** Format: date-time */
+            returned_at: string | null;
+            status: components["schemas"]["ScaleRemovalStatusData"];
+        };
+        /** @enum {string} */
+        ScaleRemovalStatusData: "open" | "kept" | "returned";
         SectorBody: {
             data: components["schemas"]["SectorData"];
         };
@@ -8607,6 +8666,8 @@ export interface components {
             scale_id: string;
             /** @example Balança da matriz */
             scale_name: string | null;
+            scale_removal: components["schemas"]["ScaleRemovalData"] | null;
+            scale_removals: components["schemas"]["ScaleRemovalData"][];
             /** @example Ana Souza */
             scale_responsible_name: string | null;
             /** Format: uuid */
@@ -33488,6 +33549,110 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    weighing_ticket_report_presence: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The scale's id */
+                scale_id: string;
+                /** @description The scale's ticket id, as sent in `POST /tickets`, percent-encoded as one path segment (`/`, `%`, `.` and spaces too). It is decoded once; 1 to 200 characters, no control character */
+                external_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description What the scale automation saw. `present` and `observed_at` (ISO 8601 with an offset, by the scale PC's clock) are required. `removed_at_scale_at` (ISO 8601 with an offset) is optional and only with `present: false`. Reports are ordered by `observed_at`: one not after the last accepted report changes nothing. A report up to 5 minutes ahead of the server is clamped to the server's clock; more is `clock_skew`; before the ticket's arrival minus 5 minutes is `invalid` */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresenceBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted, including a repeat and a report that changed nothing. A `present: false` opens an alert (at most one not-back episode per ticket) and, at most once per ticket every 24 hours, a WhatsApp to the scale's responsible; a `present: true` closes it. Nothing else of the ticket changes */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed request or path (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The scale does not exist, belongs to another company, or was removed: one identical answer for the three (`not_found`); or no ticket with that `external_id` in the scale (`scale_ticket_not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was removed in the system (`ticket_conflict`), or a write at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `external_id` in the path, `present`, `observed_at` (no offset, year 0001 or 9999, or before the ticket's arrival minus 5 minutes) or `removed_at_scale_at` invalid (`invalid`, with `field`); or `observed_at` more than 5 minutes ahead of the server (`clock_skew`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 60 reports a minute for the key (`too_many_requests`, with `Retry-After`), or a 6th alert for the ticket in 24 hours (`scale_removal_limit`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     tasks_sector_list: {
         parameters: {
             query?: {
@@ -36228,6 +36393,7 @@ export interface operations {
                 direction?: string;
                 third_party?: boolean;
                 corrected?: boolean;
+                removed_at_scale?: boolean;
                 /** @example awaiting_links */
                 stock_status?: string;
                 product_alias_id?: string;
@@ -36248,7 +36414,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals) */
+            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `removed_at_scale=true` keeps the tickets with an open alert of deletion at the scale (not kept, not back); `false` the others */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -36918,6 +37084,96 @@ export interface operations {
                 };
             };
             /** @description The ticket is not `posted` (`ticket_not_posted`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_keep_scale_removal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description "Manter no sistema": the ticket with its alert of deletion at the scale cleared (`scale_removal.status` is `kept`, with who and when), and the history line recorded. Nothing else changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time, or the alert came back meanwhile (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket has no open alert of deletion at the scale (`scale_removal_not_open`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -155,3 +155,5 @@ export function correctionHref(id: string): string {
 export function scaleHref(id: string): string {
   return `${SCALES_PATH}/${id}`;
 }
+
+export const REMOVED_AT_SCALE_LABEL = "Excluído na balança";

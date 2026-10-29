@@ -345,6 +345,8 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
   return {
     id: TICKET_ID,
     alerted_at: null,
+    scale_removal: null,
+    scale_removals: [],
     corrected: false,
     corrections: [],
     created_at: "2026-10-14T13:00:00Z",

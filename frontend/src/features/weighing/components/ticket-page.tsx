@@ -39,6 +39,7 @@ import {
   WeightsSection,
 } from "./ticket-sections";
 import { TicketStatusBlock } from "./ticket-status-block";
+import { ScaleRemovalBanner, ScaleRemovalHistory } from "./scale-removal-banner";
 import { TextLink } from "@/components/shared/text-link";
 
 const TRAIL = [{ label: "Tickets", href: TICKETS_PATH }] as const;
@@ -176,6 +177,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone }: {
           </div>
         }
       />
+      <ScaleRemovalBanner ticket={ticket} onRemove={() => open("remove")} onRefresh={onRefresh} />
       <TicketStatusBlock
         ticket={ticket}
         timedOut={timedOut}
@@ -194,6 +196,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone }: {
       <DiscountsSection ticket={ticket} />
       <ParticipantsSection ticket={ticket} onLink={link} />
       <CorrectionsSection ticket={ticket} />
+      <ScaleRemovalHistory ticket={ticket} />
       <TicketDialogs
         ticket={ticket}
         dialog={dialog}
