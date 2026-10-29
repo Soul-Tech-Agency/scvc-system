@@ -349,7 +349,10 @@ async fn a_confirmation_of_one_company_applied_in_another_surfaces_the_api_404_m
 
 #[tokio::test]
 async fn a_404_after_the_company_left_the_connection_says_so() {
-    let (server, _) = multi().await;
+    let (server, seen) = multi().await;
+    let (error, _) = server.call_as(FLAKY, "list_companies", json!({})).await;
+    assert!(!error);
+    tokio::time::sleep(std::time::Duration::from_millis(2100)).await;
     let (error, text) = server
         .call_as(
             FLAKY,
@@ -360,6 +363,16 @@ async fn a_404_after_the_company_left_the_connection_says_so() {
         .await;
     assert!(error);
     assert_eq!(text, NOT_IN);
+    let (_, text) = server.call_as(FLAKY, "list_companies", json!({})).await;
+    let body: Value = serde_json::from_str(&text).unwrap();
+    let ids: Vec<&str> = body["companies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    assert_eq!(ids, [COMPANY_B]);
+    assert_eq!(headers_of(&seen, "/assistant/companies").len(), 2);
 }
 
 #[tokio::test]
@@ -554,4 +567,17 @@ async fn the_cached_list_is_per_connection() {
         assert!(!error);
     }
     assert_eq!(headers_of(&seen, "/assistant/companies").len(), 2);
+}
+
+#[tokio::test]
+async fn a_run_of_404s_on_a_listed_company_does_not_refetch_the_list() {
+    let (server, seen) = multi().await;
+    let missing = json!({ "operation_id": "finance_title_get", "company_id": COMPANY,
+                          "path": { "id": TITLE } });
+    for _ in 0..3 {
+        let (error, text) = server.call_as(MULTI, "read", missing.clone()).await;
+        assert!(error);
+        assert_ne!(text, NOT_IN);
+    }
+    assert_eq!(headers_of(&seen, "/assistant/companies").len(), 1);
 }

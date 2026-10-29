@@ -646,8 +646,14 @@ impl Assistant {
         failure: ToolFailure,
     ) -> ToolFailure {
         let id = company.id.to_string();
-        self.state.directory.forget(identity.connection_id);
-        match self.companies(identity).await {
+        let current = match self.state.directory.recent(identity.connection_id) {
+            Some(listed) => Ok(listed),
+            None => {
+                self.state.directory.forget(identity.connection_id);
+                self.companies(identity).await
+            }
+        };
+        match current {
             Ok(listed) if !listed.iter().any(|entry| entry["id"].as_str() == Some(&id)) => {
                 ToolFailure::new(NOT_IN_CONNECTION)
             }

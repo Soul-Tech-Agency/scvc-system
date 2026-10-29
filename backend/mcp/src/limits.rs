@@ -11,6 +11,7 @@ const MAX_KEYS: usize = 10_000;
 
 const REJECTED_TTL: Duration = Duration::from_secs(60);
 const DIRECTORY_TTL: Duration = Duration::from_secs(30);
+const DIRECTORY_REFRESH: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
@@ -155,6 +156,17 @@ impl Directory {
             .map(|(_, list)| list.clone())
     }
 
+    pub fn recent(&self, connection_id: Uuid) -> Option<Vec<serde_json::Value>> {
+        self.recent_at(connection_id, Instant::now())
+    }
+
+    fn recent_at(&self, connection_id: Uuid, now: Instant) -> Option<Vec<serde_json::Value>> {
+        self.lock()
+            .get(&connection_id)
+            .filter(|(since, _)| now.duration_since(*since) < DIRECTORY_REFRESH)
+            .map(|(_, list)| list.clone())
+    }
+
     pub fn put(&self, connection_id: Uuid, list: Vec<serde_json::Value>) {
         self.put_at(connection_id, list, Instant::now());
     }
@@ -255,6 +267,16 @@ mod tests {
         assert!(
             directory
                 .get_at(connection, start + Duration::from_secs(30))
+                .is_none()
+        );
+        assert!(
+            directory
+                .recent_at(connection, start + Duration::from_secs(1))
+                .is_some()
+        );
+        assert!(
+            directory
+                .recent_at(connection, start + Duration::from_secs(2))
                 .is_none()
         );
         directory.forget(connection);
