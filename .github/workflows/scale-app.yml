@@ -206,7 +206,7 @@ jobs:
       - name: Build the installer (no updater signature)
         if: steps.ws.outputs.present == 'true'
         working-directory: ${{ env.WORKSPACE_DIR }}/app
-        run: cargo tauri build --ci --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        run: cargo tauri build --ci --bundles nsis --config '{"build":{"beforeBuildCommand":null},"bundle":{"createUpdaterArtifacts":false}}'
 
       - name: Collect the installer and its checksum
         if: steps.ws.outputs.present == 'true'
@@ -302,6 +302,10 @@ jobs:
         working-directory: ${{ env.WORKSPACE_DIR }}/app/ui
         run: pnpm install --frozen-lockfile
 
+      - name: Build the UI
+        if: hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
+        run: pnpm --dir desktop/scale-app/app/ui build
+
       - name: Build and sign the update package
         working-directory: ${{ env.WORKSPACE_DIR }}/app
         env:
@@ -310,7 +314,7 @@ jobs:
           UPDATE_BASE_URL: ${{ vars.SCALE_UPDATE_BASE_URL }}
           UPDATER_PUBKEY: ${{ vars.SCALE_UPDATER_PUBKEY }}
         run: |
-          config="$(UPDATE_BASE_URL="${UPDATE_BASE_URL%/}" python -c 'import json,os; print(json.dumps({"bundle":{"createUpdaterArtifacts":True},"plugins":{"updater":{"pubkey":os.environ["UPDATER_PUBKEY"],"endpoints":[os.environ["UPDATE_BASE_URL"]+"/latest.json"]}}}))')"
+          config="$(UPDATE_BASE_URL="${UPDATE_BASE_URL%/}" python -c 'import json,os; print(json.dumps({"build":{"beforeBuildCommand":None},"bundle":{"createUpdaterArtifacts":True},"plugins":{"updater":{"pubkey":os.environ["UPDATER_PUBKEY"],"endpoints":[os.environ["UPDATE_BASE_URL"]+"/latest.json"]}}}))')"
           case "$config" in
             *SET_BY_RELEASE_PIPELINE*) echo "::error::The updater settings still hold the SET_BY_RELEASE_PIPELINE placeholder."; exit 1 ;;
           esac
