@@ -140,7 +140,6 @@ pub struct CancelledLine {
     pub external_id: String,
     pub scale_code: Option<String>,
     pub second_weighing_at: Option<DateTime<Utc>>,
-    pub was_sent: bool,
     pub text: String,
 }
 
@@ -656,6 +655,7 @@ impl Engine {
     async fn removal_cycle(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
         if self.change_log != Some(false) {
             let since = self.config.start.since();
+            let mut future_rows: Option<u64> = None;
             for _ in 0..CHANGE_PAGES_PER_CYCLE {
                 let cursor = self.store.change_cursor()?;
                 let page = match self
@@ -674,6 +674,7 @@ impl Engine {
                     }
                 };
                 self.set_change_log(true)?;
+                *future_rows.get_or_insert(0) += u64::from(page.future_rows);
                 let count = page.marks.len();
                 let mut all_handled = true;
                 for mark in page.marks {
@@ -685,18 +686,23 @@ impl Engine {
                     tracing::warn!("change log mark not handled: cursor kept");
                     break;
                 }
-                if page.future_rows > 0 {
-                    self.store
-                        .add_to_counter(COUNTER_FUTURE_ROWS, u64::from(page.future_rows))?;
-                    tracing::warn!(
-                        rows = page.future_rows,
-                        "change log rows dated in the future"
-                    );
-                }
                 self.store.set_change_cursor(&page.next)?;
                 tracing::debug!(marks = count, "change log page");
                 if !page.more {
                     break;
+                }
+            }
+            if let Some(rows) = future_rows {
+                // A gauge: the adapter's distinct future rows of this cycle, not a sum.
+                // Logged only when it changes, not every 10 s.
+                if self.store.counter(COUNTER_FUTURE_ROWS)? != rows
+                    || self.store.setting(COUNTER_FUTURE_ROWS)?.is_none()
+                {
+                    self.store
+                        .set_setting(COUNTER_FUTURE_ROWS, &rows.to_string())?;
+                    if rows > 0 {
+                        tracing::warn!(rows, "change log rows dated in the future");
+                    }
                 }
             }
         }
@@ -745,8 +751,8 @@ impl Engine {
         }
         if let ChangeKind::Other(value) = &mark.kind {
             self.store.bump_counter(COUNTER_OTHER_KIND)?;
-            let value: String = value.chars().take(40).collect();
-            self.store.set_setting(LAST_OTHER_KIND, &value)?;
+            self.store
+                .set_setting(LAST_OTHER_KIND, &diagnostic_value(value))?;
             tracing::warn!(external_id = %mark.external_id, "unknown change kind in the scale's log");
         }
         let watched = self.store.watched(&mark.external_id)?;
@@ -927,13 +933,48 @@ impl Engine {
             )
             .filter(|_| !due.present)
             .map(|at| presence::format_time(&at));
-            self.store.enqueue_presence(
+            let id = self.store.enqueue_presence(
                 &due.external_id,
                 due.present,
                 &due.observed_at,
                 removed_at.as_deref(),
                 now,
             )?;
+            if !presence::external_id_ok(&due.external_id) {
+                // The server's rule for the path (ADR 0008): refused here, as a defect.
+                tracing::error!(external_id = %due.external_id, "defect: presence id can't be sent");
+                let answer = crate::api::unsendable_id();
+                let code = self.store.ticket_scale_code(&due.external_id)?;
+                let text = texts::presence_failed(
+                    answer.field.as_deref(),
+                    answer.message.as_deref(),
+                    code.as_deref(),
+                    &due.external_id,
+                );
+                let item = PresenceItem {
+                    id,
+                    external_id: due.external_id.clone(),
+                    scale_code: code.clone(),
+                    present: due.present,
+                    observed_at: due.observed_at.clone(),
+                    removed_at_scale_at: removed_at,
+                    first_sent_at: due.first_sent_at,
+                    refresh_observed: false,
+                    attempts: 0,
+                    last_code: None,
+                };
+                self.store.presence_answered(
+                    &item,
+                    "failed",
+                    Some(&answer),
+                    Some(&text),
+                    now,
+                    false,
+                    now,
+                )?;
+                self.activity(now, "error", Some(&due.external_id), code.as_deref(), text)?;
+                continue;
+            }
             tracing::info!(external_id = %due.external_id, present = due.present, "presence report queued");
         }
         Ok(())
@@ -1784,7 +1825,6 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
                 external_id: c.external_id,
                 scale_code: c.scale_code,
                 second_weighing_at: c.second_weighing_at,
-                was_sent: c.was_sent,
             })
             .collect(),
     })
@@ -1841,8 +1881,28 @@ pub fn change_log_diagnostics(store: &Store) -> Result<ChangeLogDiagnostics, Sto
     Ok(ChangeLogDiagnostics {
         available: store.setting(CHANGE_LOG)?.map(|v| v == "yes"),
         other_kinds: store.counter(COUNTER_OTHER_KIND)?,
-        last_other_kind: store.setting(LAST_OTHER_KIND)?,
+        last_other_kind: store
+            .setting(LAST_OTHER_KIND)?
+            .map(|v| diagnostic_value(&v)),
         edits_without_log: store.counter(COUNTER_EDIT_WITHOUT_LOG)?,
         future_rows: store.counter(COUNTER_FUTURE_ROWS)?,
     })
+}
+
+/// A raw value from the scale for "Copiar diagnóstico": control and bidirectional
+/// characters become U+FFFD before it is cut at 40 characters (QA Security LOW-1).
+fn diagnostic_value(raw: &str) -> String {
+    raw.chars()
+        .map(|c| {
+            let hidden = c.is_control()
+                || matches!(
+                    c,
+                    '\u{2028}' | '\u{2029}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
+                );
+            if hidden { '\u{FFFD}' } else { c }
+        })
+        .take(40)
+        .collect()
 }

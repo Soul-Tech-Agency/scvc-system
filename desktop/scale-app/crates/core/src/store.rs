@@ -15,6 +15,13 @@ pub const FAILED_KEPT_DAYS: i64 = 30;
 pub const QUEUE_MAX_DAYS: i64 = 90;
 pub const QUEUE_WARN_DAYS: i64 = 60;
 pub const EXPIRED_CODE: &str = "queue_expired";
+/// The API's message text is kept up to this many characters (QA Security INFO-1).
+pub const MESSAGE_KEPT_CHARS: usize = 500;
+
+/// Cuts at a character, never inside one.
+pub fn clip_message(message: &str) -> String {
+    message.chars().take(MESSAGE_KEPT_CHARS).collect()
+}
 /// Handled change-log marks are kept this long: far beyond the feed's 10-minute overlap.
 pub const MARKS_KEPT_DAYS: i64 = 2;
 
@@ -295,7 +302,6 @@ pub struct CancelledTicket {
     pub external_id: String,
     pub scale_code: Option<String>,
     pub second_weighing_at: Option<DateTime<Utc>>,
-    pub was_sent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -769,7 +775,7 @@ impl Store {
                 status,
                 code,
                 field,
-                message,
+                message.map(clip_message),
                 ts(next_attempt_at),
                 finished,
                 keep_body
@@ -1060,7 +1066,6 @@ impl Store {
                     external_id,
                     scale_code,
                     second_weighing_at: at.as_deref().map(parse_ts).transpose()?,
-                    was_sent: true,
                 })
             })
             .collect()
@@ -1509,14 +1514,10 @@ impl Store {
     }
 
     pub fn bump_counter(&self, key: &str) -> StoreResult<()> {
-        self.add_to_counter(key, 1)
-    }
-
-    pub fn add_to_counter(&self, key: &str, n: u64) -> StoreResult<()> {
         self.conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, CAST(?2 AS TEXT))
-             ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + ?2 AS TEXT)",
-            params![key, n as i64],
+            "INSERT INTO settings (key, value) VALUES (?1, '1')
+             ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)",
+            [key],
         )?;
         Ok(())
     }
@@ -1751,13 +1752,13 @@ impl Store {
         observed_at: &str,
         removed_at_scale_at: Option<&str>,
         now: DateTime<Utc>,
-    ) -> StoreResult<()> {
+    ) -> StoreResult<i64> {
         self.conn.execute(
             "INSERT INTO presence_reports (external_id, present, observed_at, removed_at_scale_at, state, next_attempt_at, enqueued_at)
              VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?5)",
             params![external_id, present, observed_at, removed_at_scale_at, ts(now)],
         )?;
-        Ok(())
+        Ok(self.conn.last_insert_rowid())
     }
 
     pub fn next_presence_due(&self, now: DateTime<Utc>) -> StoreResult<Option<PresenceItem>> {
@@ -1842,7 +1843,7 @@ impl Store {
                 answer.map(|a| a.status),
                 answer.and_then(|a| a.code.as_deref()),
                 answer.and_then(|a| a.field.as_deref()),
-                answer.and_then(|a| a.message.as_deref()),
+                answer.and_then(|a| a.message.as_deref()).map(clip_message),
                 shown_text,
                 ts(next_attempt_at),
                 refresh_observed,

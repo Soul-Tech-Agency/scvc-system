@@ -38,6 +38,16 @@ pub fn removed_at_to_send(
     ok.then_some(at)
 }
 
+/// The server's rule for `external_id` in the path (ADR 0008): 1 to 200 characters,
+/// none of them a control character (U+0000 to U+001F, U+007F).
+pub fn external_id_ok(external_id: &str) -> bool {
+    let count = external_id.chars().count();
+    (1..=200).contains(&count)
+        && !external_id
+            .chars()
+            .any(|c| matches!(c, '\u{0}'..='\u{1f}' | '\u{7f}'))
+}
+
 pub fn format_time(at: &DateTime<FixedOffset>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Millis, false)
 }

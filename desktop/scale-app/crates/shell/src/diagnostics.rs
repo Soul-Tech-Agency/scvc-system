@@ -68,7 +68,7 @@ pub fn report(
     ));
     let removal = store.presence_counts()?;
     out.push(format!(
-        "Excluídos na balança: com alerta {} · avisos na fila {} · avisos com erro {} · removidos do sistema {} · relógio recusado {} · sem rota {}",
+        "Excluídos na balança: com alerta {} · avisos na fila {} · avisos com erro {} · fechados pelo sistema {} · relógio recusado {} · sem rota {}",
         removal.removed,
         removal.pending,
         removal.failed,

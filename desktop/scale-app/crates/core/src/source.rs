@@ -140,8 +140,9 @@ pub struct ChangePage {
     pub marks: Vec<ChangeMark>,
     pub next: SourceCursor,
     pub more: bool,
-    /// Log rows of this page dated after the scale PC's clock (a clock step or a wrong
-    /// clock); the core adds them up for "Copiar diagnóstico" (QA Security LOW-2).
+    /// Distinct log rows dated after the scale PC's clock (a clock step or a wrong
+    /// clock) seen in this cycle; the core keeps the value of the last cycle (a gauge,
+    /// not a sum) for "Copiar diagnóstico" (QA Security LOW-2).
     pub future_rows: u32,
 }
 

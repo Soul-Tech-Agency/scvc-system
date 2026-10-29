@@ -902,12 +902,156 @@ async fn a_mark_not_handled_keeps_the_opaque_cursor_before_it() {
 }
 
 #[tokio::test]
-async fn future_rows_are_added_up_for_the_diagnostics() {
+async fn future_rows_show_the_last_cycle_only() {
     let source = FakeSource::default();
     let api = FakeApi::default();
     let mut e = sent_ticket(&source, &api).await;
-    source.state().future_rows = 3;
+    // The same page with one future row in two cycles: still one.
+    source.state().future_rows = 1;
     e.read_cycle(later(1)).await.unwrap();
     e.read_cycle(later(2)).await.unwrap();
-    assert_eq!(change_log_diagnostics(e.store()).unwrap().future_rows, 6);
+    assert_eq!(
+        change_log_diagnostics(e.store()).unwrap().future_rows,
+        1,
+        "a gauge"
+    );
+    source.state().future_rows = 0;
+    e.read_cycle(later(3)).await.unwrap();
+    assert_eq!(change_log_diagnostics(e.store()).unwrap().future_rows, 0);
+    source.state().fail_changes = Some(SourceError::LockTimeout);
+    source.state().future_rows = 9;
+    assert!(e.read_cycle(later(4)).await.is_err());
+    assert_eq!(
+        change_log_diagnostics(e.store()).unwrap().future_rows,
+        0,
+        "a failed read keeps the last value"
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_change_kind_is_cleaned_before_the_diagnostics() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+    push_mark(
+        &source,
+        mark(
+            1,
+            ChangeKind::Other("A\nB\0C\u{1b}D\u{202E}E\u{2066}É\u{200F}ÇÃO".into()),
+            9,
+            30,
+        ),
+    );
+    push_mark(&source, mark(1, ChangeKind::Other("x".repeat(60)), 9, 31));
+    e.read_cycle(later(1)).await.unwrap();
+    assert_eq!(
+        change_log_diagnostics(e.store())
+            .unwrap()
+            .last_other_kind
+            .unwrap(),
+        "x".repeat(40),
+        "cut at 40 after cleaning"
+    );
+    e.store()
+        .set_setting(
+            "change_other_last",
+            "A\nB\0C\u{1b}D\u{202E}E\u{2066}É\u{200F}ÇÃO",
+        )
+        .unwrap();
+    assert_eq!(
+        change_log_diagnostics(e.store())
+            .unwrap()
+            .last_other_kind
+            .as_deref(),
+        Some("A\u{FFFD}B\u{FFFD}C\u{FFFD}D\u{FFFD}E\u{FFFD}É\u{FFFD}ÇÃO"),
+        "also when read back"
+    );
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+    push_mark(
+        &source,
+        mark(
+            1,
+            ChangeKind::Other("A\nB\0C\u{1b}D\u{202E}É".into()),
+            9,
+            30,
+        ),
+    );
+    e.read_cycle(later(1)).await.unwrap();
+    assert_eq!(
+        change_log_diagnostics(e.store())
+            .unwrap()
+            .last_other_kind
+            .as_deref(),
+        Some("A\u{FFFD}B\u{FFFD}C\u{FFFD}D\u{FFFD}É")
+    );
+}
+
+#[tokio::test]
+async fn long_api_messages_are_cut_at_a_character() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut long = answer(422, Some("invalid"), Some("removed_at_scale_at"));
+    long.message = Some("é".repeat(600));
+    let e = removed_and_reported(&source, &api, Some(Ok(long))).await;
+    let stored: String = e
+        .store()
+        .connection()
+        .query_row("SELECT last_message FROM presence_reports", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(stored.chars().count(), 500);
+    let shown = &e.status(later(60)).unwrap().errors[0].text;
+    assert_eq!(shown.matches('é').count(), 500);
+
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut refused = answer(422, Some("invalid"), Some("plate"));
+    refused.message = Some("ã".repeat(700));
+    api.answer(Ok(refused));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    let stored: String = e
+        .store()
+        .connection()
+        .query_row("SELECT last_message FROM outbox", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(stored.chars().count(), 500);
+}
+
+#[tokio::test]
+async fn an_id_the_server_would_refuse_fails_locally_before_it_is_sent() {
+    for bad in ["", "a\u{1}b", "x\u{7f}", &"9".repeat(201)] {
+        let source = FakeSource::default();
+        let api = FakeApi::default();
+        let mut e = engine(&source, &api);
+        e.store()
+            .connection()
+            .execute(
+                "INSERT INTO tickets (external_id, scale_code, second_weighing_at, state, last_sent_fp, first_sent_at, sent_at,
+                   removal_state, presence_changed_at, updated_at)
+                 VALUES (?1, 'C9', '2026-10-20T11:00:00.000Z', 'cancelled', 'f', '2026-10-20T12:00:00.000Z', '2026-10-20T12:00:00.000Z',
+                   'removed', '2026-10-29T09:00:00.000-03:00', '2026-10-29T12:00:00.000Z')",
+                [bad],
+            )
+            .unwrap();
+        e.read_cycle(now()).await.unwrap();
+        drain(&mut e, now()).await;
+        assert!(api.presence().is_empty(), "{bad:?}: never sent");
+        let status = e.status(now()).unwrap();
+        assert_eq!(status.errors.len(), 1, "{bad:?}: a local failure");
+        assert!(status.errors[0].text.contains("não pode ser enviado"));
+        e.read_cycle(later(5)).await.unwrap();
+        assert_eq!(
+            removal_status_of(e.store()).unwrap().counts.pending,
+            0,
+            "not queued again"
+        );
+    }
+    let ok = "ç/%. x".to_string() + &"9".repeat(194);
+    assert!(scale_core::presence::external_id_ok(&ok));
 }
