@@ -14,7 +14,7 @@ use crate::schema;
 pub struct RawTicket {
     pub id: i64,
     pub code: Option<String>,
-    pub ticket_type: i32,
+    pub ticket_type: Option<i32>,
     pub gross: i32,
     pub tare: i32,
     pub net: i32,
@@ -255,11 +255,11 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
     };
 
     let direction = match ticket.ticket_type {
-        schema::TYPE_INBOUND => Direction::Inbound,
-        schema::TYPE_OUTBOUND => Direction::Outbound,
+        Some(schema::TYPE_INBOUND) => Direction::Inbound,
+        Some(schema::TYPE_OUTBOUND) => Direction::Outbound,
         other => {
             return invalid(TicketProblem::UnknownDirection {
-                value: other.to_string(),
+                value: other.map_or_else(|| "vazio".to_owned(), |v| v.to_string()),
             });
         }
     };

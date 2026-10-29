@@ -18,6 +18,20 @@ fn finished_predicate() -> String {
     )
 }
 
+const MISSING_TIME: &str = "CAST('17530101' AS datetime)";
+
+fn window_key() -> String {
+    format!("ISNULL({}, {MISSING_TIME})", second_weighing_at())
+}
+
+fn in_window(param: &str) -> String {
+    format!(
+        "({key} >= CAST({param} AS datetime) OR {sec} IS NULL)",
+        key = window_key(),
+        sec = second_weighing_at()
+    )
+}
+
 fn second_weighing_at() -> String {
     format!(
         "CASE {TICKET_TYPE} WHEN {TYPE_INBOUND} THEN {TICKET_TARE_AT} ELSE {TICKET_GROSS_AT} END"
@@ -55,27 +69,29 @@ pub fn lowest_id_since() -> String {
 
 pub fn window_first_page() -> String {
     format!(
-        "SELECT TOP (@P1) {}, {sec} AS SecondAt FROM {TICKETS} WHERE {TICKET_ID} >= @P2 AND {} AND {sec} >= CAST(@P3 AS datetime) ORDER BY {sec}, {TICKET_ID} {OPTIONS}",
+        "SELECT TOP (@P1) {}, {key} AS SecondAt FROM {TICKETS} WHERE {TICKET_ID} >= @P2 AND {} AND {} ORDER BY {key}, {TICKET_ID} {OPTIONS}",
         ticket_columns(),
         finished_predicate(),
-        sec = second_weighing_at()
+        in_window("@P3"),
+        key = window_key()
     )
 }
 
 pub fn window_next_page() -> String {
     format!(
-        "SELECT TOP (@P1) {}, {sec} AS SecondAt FROM {TICKETS} WHERE {TICKET_ID} >= @P2 AND {} AND {sec} >= CAST(@P3 AS datetime) AND ({sec} > CAST(@P4 AS datetime) OR ({sec} = CAST(@P4 AS datetime) AND {TICKET_ID} > @P5)) ORDER BY {sec}, {TICKET_ID} {OPTIONS}",
+        "SELECT TOP (@P1) {}, {key} AS SecondAt FROM {TICKETS} WHERE {TICKET_ID} >= @P2 AND {} AND {} AND ({key} > CAST(@P4 AS datetime) OR ({key} = CAST(@P4 AS datetime) AND {TICKET_ID} > @P5)) ORDER BY {key}, {TICKET_ID} {OPTIONS}",
         ticket_columns(),
         finished_predicate(),
-        sec = second_weighing_at()
+        in_window("@P3"),
+        key = window_key()
     )
 }
 
 pub fn count_window() -> String {
     format!(
-        "SELECT COUNT_BIG(*) AS Total FROM {TICKETS} WHERE {TICKET_ID} >= @P1 AND {} AND {sec} >= CAST(@P2 AS datetime) {OPTIONS}",
+        "SELECT COUNT_BIG(*) AS Total FROM {TICKETS} WHERE {TICKET_ID} >= @P1 AND {} AND {} {OPTIONS}",
         finished_predicate(),
-        sec = second_weighing_at()
+        in_window("@P2")
     )
 }
 
@@ -117,6 +133,17 @@ pub fn probe() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_queries_keep_finished_tickets_without_a_second_weighing_time() {
+        for sql in [window_first_page(), window_next_page(), count_window()] {
+            assert!(sql.contains("IS NULL)"), "{sql}");
+        }
+        for sql in [window_first_page(), window_next_page()] {
+            assert!(sql.contains("ISNULL("), "{sql}");
+            assert!(sql.contains("17530101"), "{sql}");
+        }
+    }
 
     #[test]
     fn every_query_is_single_threaded_and_read_only() {
