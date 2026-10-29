@@ -226,11 +226,17 @@ pub fn float_to_decimal(value: f64) -> Option<Decimal> {
 }
 
 /// A weight column (`float` in the BJ database) holding whole kg; a fraction, NaN or infinity is unreadable.
+/// A weight within `WHOLE_KG_NOISE` of a whole number (31999.999999999996) is that number.
 pub fn whole_kg_value(value: f64) -> Option<i32> {
-    if !value.is_finite() || value.fract() != 0.0 || value.abs() > f64::from(i32::MAX) {
+    const WHOLE_KG_NOISE: f64 = 1e-6;
+    if !value.is_finite() || value.abs() > f64::from(i32::MAX) {
         return None;
     }
-    Some(value as i32)
+    let rounded = value.round();
+    if (value - rounded).abs() >= WHOLE_KG_NOISE {
+        return None;
+    }
+    Some(rounded as i32)
 }
 
 pub fn whole_kg(row: &Row, column: &str) -> Result<Option<i32>, ()> {
@@ -261,10 +267,31 @@ pub fn small_int(row: &Row, column: &str) -> Result<Option<i32>, ()> {
 }
 
 fn decode_fields(row: &Row, id: i64) -> Result<RawTicket, ()> {
+    // AC-16a: the type is decoded first. A skipped type (3, 4) keeps only what the skip message needs, so a
+    // fractional weight or a missing code in a ticket we never send cannot make the row unreadable.
+    let ticket_type = small(row, TICKET_TYPE)?;
+    if ticket_type.is_some_and(|t| SKIPPED_TYPES.contains(&t)) {
+        return Ok(RawTicket {
+            id,
+            code: code(row, TICKET_CODE).ok().flatten(),
+            ticket_type,
+            gross: 0,
+            tare: 0,
+            net: 0,
+            final_total: None,
+            plate: None,
+            trailer_1: None,
+            trailer_2: None,
+            producer_id: None,
+            customer_id: None,
+            gross_at: None,
+            tare_at: None,
+        });
+    }
     Ok(RawTicket {
         id,
         code: code(row, TICKET_CODE)?,
-        ticket_type: small(row, TICKET_TYPE)?,
+        ticket_type,
         gross: whole_kg(row, TICKET_GROSS)?.unwrap_or(0),
         tare: whole_kg(row, TICKET_TARE)?.unwrap_or(0),
         net: whole_kg(row, TICKET_NET)?.unwrap_or(0),
@@ -295,7 +322,18 @@ mod tests {
     fn whole_kg_accepts_only_finite_whole_values() {
         assert_eq!(whole_kg_value(32000.0), Some(32000));
         assert_eq!(whole_kg_value(-0.0), Some(0));
-        for bad in [32000.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e12] {
+        assert_eq!(whole_kg_value(31999.999999999996), Some(32000));
+        assert_eq!(whole_kg_value(32000.000000000004), Some(32000));
+        assert_eq!(whole_kg_value(32000.0000009), Some(32000));
+        for bad in [
+            32000.5,
+            32000.00001,
+            31999.99999,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            1e12,
+        ] {
             assert_eq!(whole_kg_value(bad), None, "{bad}");
         }
     }

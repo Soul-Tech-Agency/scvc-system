@@ -14,7 +14,7 @@ fn ticket_columns() -> String {
 
 fn finished_predicate() -> String {
     format!(
-        "ISNULL({TICKET_GROSS}, 0) > 0 AND ISNULL({TICKET_TARE}, 0) > 0 AND ISNULL({TICKET_NET}, 0) > 0 AND {TICKET_CODE} IS NOT NULL"
+        "ISNULL({TICKET_GROSS}, 0) > 0 AND ISNULL({TICKET_TARE}, 0) > 0 AND ISNULL({TICKET_NET}, 0) > 0 AND {TICKET_CODE} IS NOT NULL AND ({TICKET_TYPE} <> {TYPE_INBOUND} OR {TICKET_FINAL_TOTAL} IS NOT NULL)"
     )
 }
 
@@ -125,7 +125,7 @@ pub fn people(count: usize) -> String {
 
 pub fn discounts(count: usize) -> String {
     format!(
-        "SELECT {DISCOUNT_TICKET} AS TicketId, {DISCOUNT_KIND} AS Kind, {DISCOUNT_PERCENTAGE} AS Percentage, {DISCOUNT_INDEX} AS IndexValue FROM {DISCOUNTS} WHERE {DISCOUNT_TICKET} IN ({}) {OPTIONS}",
+        "SELECT {DISCOUNT_TICKET} AS TicketId, {DISCOUNT_KIND} AS Kind, {DISCOUNT_PERCENTAGE} AS Percentage FROM {DISCOUNTS} WHERE {DISCOUNT_TICKET} IN ({}) {OPTIONS}",
         placeholders(1, count)
     )
 }
@@ -186,6 +186,10 @@ mod tests {
             assert!(sql.contains("ISNULL(PesoTara, 0) > 0"), "{sql}");
             assert!(sql.contains("ISNULL(PesoLiquido, 0) > 0"), "{sql}");
             assert!(sql.contains("Codigo IS NOT NULL"), "{sql}");
+            assert!(
+                sql.contains("(TicketType <> 0 OR PesoFinalTotal IS NOT NULL)"),
+                "{sql}"
+            );
         }
     }
 

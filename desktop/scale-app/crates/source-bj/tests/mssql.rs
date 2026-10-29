@@ -194,7 +194,8 @@ async fn bj_adapter_against_sql_server() {
     assert_eq!(
         ids(&all.items),
         [
-            "1", "2", "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18", "19"
+            "1", "2", "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18",
+            "19", "20"
         ]
     );
     assert_eq!(all.next_after, None);
@@ -302,12 +303,20 @@ async fn bj_adapter_against_sql_server() {
             }
         ));
     }
-    for index in [12, 13, 14] {
-        assert!(matches!(
-            &all.items[index],
-            SourceRead::Invalid { problem: TicketProblem::Other { message }, .. } if message.starts_with("peso final total")
-        ));
-    }
+    assert!(matches!(
+        &all.items[12],
+        SourceRead::Invalid { problem: TicketProblem::Other { message }, .. } if message == "o peso final não bate com o da balança (sistema 20000 kg, balança 19990 kg)"
+    ));
+    assert!(matches!(
+        &all.items[13],
+        SourceRead::Invalid { problem: TicketProblem::Other { message }, .. } if message == "peso final negativo na balança (-20000 kg)"
+    ));
+    // outbound: the final total is not compared
+    assert!(matches!(&all.items[14], SourceRead::Finished { .. }));
+    assert!(matches!(
+        &all.items[16],
+        SourceRead::Skipped { reason: SkipReason::UnsupportedTicketType { ticket_type }, .. } if ticket_type == "3"
+    ));
     match &all.items[15] {
         SourceRead::Finished { ticket, .. } => {
             let kg: Vec<String> = ticket
@@ -345,7 +354,8 @@ async fn bj_adapter_against_sql_server() {
     assert_eq!(
         paged,
         [
-            "1", "2", "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18", "19"
+            "1", "2", "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18",
+            "19", "20"
         ]
     );
 
@@ -353,14 +363,14 @@ async fn bj_adapter_against_sql_server() {
     assert_eq!(
         ids(&recent.items),
         [
-            "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18", "19"
+            "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18", "19", "20"
         ]
     );
     let future = bj.read_window(local(30), 200, None).await.unwrap();
     assert!(future.items.is_empty() && future.next_after.is_none());
 
-    assert_eq!(bj.count_window(local(1)).await.unwrap(), Some(16));
-    assert_eq!(bj.count_window(local(15)).await.unwrap(), Some(14));
+    assert_eq!(bj.count_window(local(1)).await.unwrap(), Some(17));
+    assert_eq!(bj.count_window(local(15)).await.unwrap(), Some(15));
     assert_eq!(bj.count_window(local(30)).await.unwrap(), Some(0));
 
     assert_eq!(
@@ -373,15 +383,23 @@ async fn bj_adapter_against_sql_server() {
     );
     assert_eq!(
         bj.start_cursor(local(30)).await.unwrap(),
-        SourceCursor::new("19")
+        SourceCursor::new("21")
     );
 
     let from_zero = bj
         .read_since(&SourceCursor::new("0"), &[], 200)
         .await
         .unwrap();
-    assert_eq!(from_zero.items.len(), 19);
-    assert_eq!(from_zero.next_cursor, SourceCursor::new("19"));
+    assert_eq!(from_zero.items.len(), 21);
+    assert!(matches!(
+        &from_zero.items[20],
+        SourceRead::Skipped {
+            scale_code: None,
+            reason: SkipReason::UnsupportedTicketType { .. },
+            ..
+        }
+    ));
+    assert_eq!(from_zero.next_cursor, SourceCursor::new("21"));
     for index in [2, 4, 12] {
         assert!(matches!(&from_zero.items[index], SourceRead::Open { .. }));
     }
@@ -411,17 +429,18 @@ async fn bj_adapter_against_sql_server() {
     assert_eq!(
         ids(&with_open.items),
         [
-            "3", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"
+            "3", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19",
+            "20", "21"
         ]
     );
-    assert_eq!(with_open.next_cursor, SourceCursor::new("19"));
+    assert_eq!(with_open.next_cursor, SourceCursor::new("21"));
 
     let none = bj
-        .read_since(&SourceCursor::new("19"), &[], 200)
+        .read_since(&SourceCursor::new("21"), &[], 200)
         .await
         .unwrap();
     assert!(none.items.is_empty());
-    assert_eq!(none.next_cursor, SourceCursor::new("19"));
+    assert_eq!(none.next_cursor, SourceCursor::new("21"));
 
     assert!(matches!(
         bj.read_one("1").await.unwrap(),
@@ -451,6 +470,7 @@ async fn bj_adapter_against_sql_server() {
         "UPDATE dbo.Tickets SET Codigo = 1 WHERE Id = 1",
         "DELETE FROM dbo.DescontoGraoTickets",
         "SELECT Observacoes FROM dbo.Tickets",
+        "SELECT Indice FROM dbo.DescontoGraoTickets",
         "SELECT * FROM dbo.Tickets",
     ] {
         let attempt = reader.simple_query(refused).await;

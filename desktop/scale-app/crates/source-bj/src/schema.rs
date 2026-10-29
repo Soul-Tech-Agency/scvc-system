@@ -46,7 +46,6 @@ pub const DISCOUNTS: &str = "dbo.DescontoGraoTickets";
 pub const DISCOUNT_TICKET: &str = "TicketId";
 pub const DISCOUNT_KIND: &str = "DescontoGraoId";
 pub const DISCOUNT_PERCENTAGE: &str = "Porcentagem";
-pub const DISCOUNT_INDEX: &str = "Indice";
 
 pub const DISCOUNT_MOISTURE: i32 = 1;
 pub const DISCOUNT_IMPURITY: i32 = 2;
@@ -86,12 +85,7 @@ pub fn read_columns() -> Vec<(&'static str, Vec<&'static str>)> {
         (PEOPLE, vec![PERSON_ID, PERSON_NAME]),
         (
             DISCOUNTS,
-            vec![
-                DISCOUNT_TICKET,
-                DISCOUNT_KIND,
-                DISCOUNT_PERCENTAGE,
-                DISCOUNT_INDEX,
-            ],
+            vec![DISCOUNT_TICKET, DISCOUNT_KIND, DISCOUNT_PERCENTAGE],
         ),
     ];
     if let Some(names) = PRODUCT_NAMES {

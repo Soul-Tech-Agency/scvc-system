@@ -105,7 +105,6 @@ fn outbound_takes_tare_first_and_sends_no_discounts() {
     rel.discounts = vec![RawDiscount {
         kind: 1,
         percentage: dec("14"),
-        index: None,
     }];
     let (t, notes) = finished(map_ticket(&raw, &rel, &options()));
     assert_eq!(t.direction, Direction::Outbound);
@@ -124,6 +123,7 @@ fn unfinished_tickets_are_open() {
         |t| t.net = 0,
         |t| t.code = None,
         |t| t.code = Some("  ".to_owned()),
+        |t| t.final_total = None,
     ] {
         let mut raw = inbound();
         edit(&mut raw);
@@ -398,22 +398,18 @@ fn highest_percentage_per_discount_wins_and_kg_is_exact() {
         RawDiscount {
             kind: 1,
             percentage: dec("14.000"),
-            index: None,
         },
         RawDiscount {
             kind: 1,
             percentage: dec("18.000"),
-            index: None,
         },
         RawDiscount {
             kind: 2,
             percentage: dec("1.000"),
-            index: None,
         },
         RawDiscount {
             kind: 2,
             percentage: dec("0.500"),
-            index: None,
         },
     ];
     let mut raw = inbound();
@@ -441,12 +437,10 @@ fn discount_with_more_than_three_places_is_rounded_half_up_and_noted() {
         RawDiscount {
             kind: 1,
             percentage: dec("13.333"),
-            index: None,
         },
         RawDiscount {
             kind: 2,
             percentage: dec("0.777"),
-            index: None,
         },
     ];
     let (t, notes) = finished(map_ticket(&raw, &rel, &options()));
@@ -454,20 +448,22 @@ fn discount_with_more_than_three_places_is_rounded_half_up_and_noted() {
     assert_eq!(t.discounts[1].weight_kg, dec("240.87"));
     assert!(notes.is_empty());
 
+    // net 31001 x 13.333% = 4133.36333...: the kg is cut to 3 places and the cut is reported
+    raw.net = 31001;
+    raw.gross = 47001;
+    raw.final_total = Some(dec("26867.63667"));
     rel.discounts = vec![RawDiscount {
         kind: 1,
-        percentage: dec("13.33375"),
-        index: None,
+        percentage: dec("13.333"),
     }];
-    raw.final_total = Some(dec("26866.5375"));
     let (t, notes) = finished(map_ticket(&raw, &rel, &options()));
-    assert_eq!(t.discounts[0].weight_kg, dec("4133.463"));
+    assert_eq!(t.discounts[0].weight_kg, dec("4133.363"));
     assert_eq!(
         notes,
         vec![ReadNote::DiscountRounded {
             discount_id: "1".to_owned(),
-            computed_kg: dec("4133.4625"),
-            sent_kg: dec("4133.463"),
+            computed_kg: dec("4133.36333"),
+            sent_kg: dec("4133.363"),
         }]
     );
 }
@@ -475,26 +471,65 @@ fn discount_with_more_than_three_places_is_rounded_half_up_and_noted() {
 #[test]
 fn rounding_goes_half_up() {
     let mut raw = inbound();
-    raw.gross = 20000 + 1;
+    raw.gross = 251;
     raw.tare = 1;
-    raw.net = 20000;
-    raw.final_total = Some(dec("20000"));
+    raw.net = 250;
+    raw.final_total = Some(dec("250"));
     let mut rel = related();
-    rel.discounts = vec![RawDiscount {
-        kind: 1,
-        percentage: dec("0.00025"),
-        index: None,
-    }];
+    // 250 x 0.001% = 0.0025 kg -> 0.003
+    rel.discounts = vec![discount(1, "0.001")];
     let (t, notes) = finished(map_ticket(&raw, &rel, &options()));
-    assert_eq!(t.discounts[0].weight_kg, dec("0.05"));
+    assert_eq!(t.discounts[0].weight_kg, dec("0.003"));
+    assert_eq!(notes.len(), 1);
+    // a percentage below half of 0.001 rounds to 0 and sends nothing
+    rel.discounts = vec![discount(1, "0.0004")];
+    let (t, notes) = finished(map_ticket(&raw, &rel, &options()));
+    assert!(t.discounts.is_empty() && notes.is_empty());
+}
+
+#[test]
+fn percentage_noise_from_the_float_column_is_rounded_to_three_places_before_anything() {
+    let mut noisy = related();
+    noisy.discounts = vec![
+        discount(1, "13.000000000000002"),
+        discount(2, "0.9999999999999999"),
+        discount(3, "0.0005"),
+    ];
+    let mut clean = related();
+    clean.discounts = vec![discount(1, "13"), discount(2, "1"), discount(3, "0.001")];
+    let mut raw = inbound();
+    raw.final_total = Some(dec("27519.68"));
+    let (t, notes) = finished(map_ticket(&raw, &noisy, &options()));
+    assert_eq!(
+        t.discounts
+            .iter()
+            .map(|d| d.discount_percentage.unwrap().to_string())
+            .collect::<Vec<_>>(),
+        ["13", "1", "0.001"]
+    );
+    assert_eq!(t.discounts[0].weight_kg, dec("4160"));
+    // the same output (so the same fingerprint) as the clean percentages
+    assert_eq!(
+        map_ticket(&raw, &noisy, &options()),
+        map_ticket(&raw, &clean, &options())
+    );
     assert!(notes.is_empty());
-    rel.discounts = vec![RawDiscount {
-        kind: 1,
-        percentage: dec("0.0000025"),
-        index: None,
-    }];
+    // a half-way percentage goes up
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "13.3335")];
+    raw.final_total = Some(dec("27733.3"));
     let (t, _) = finished(map_ticket(&raw, &rel, &options()));
-    assert_eq!(t.discounts[0].weight_kg, dec("0.001"));
+    assert_eq!(t.discounts[0].discount_percentage, Some(dec("13.334")));
+}
+
+#[test]
+fn a_percentage_that_rounds_to_the_limit_is_in_range() {
+    let mut raw = inbound();
+    raw.final_total = Some(dec("0"));
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "100.0004")];
+    let (t, _) = finished(map_ticket(&raw, &rel, &options()));
+    assert_eq!(t.discounts[0].weight_kg, dec("32000"));
 }
 
 #[test]
@@ -504,17 +539,14 @@ fn other_discount_ids_are_noted_not_sent() {
         RawDiscount {
             kind: 1,
             percentage: dec("15"),
-            index: None,
         },
         RawDiscount {
             kind: 9,
             percentage: dec("2"),
-            index: None,
         },
         RawDiscount {
             kind: 9,
             percentage: dec("3"),
-            index: None,
         },
     ];
     let mut raw = inbound();
@@ -535,13 +567,11 @@ fn trailing_zeros_of_the_column_scale_do_not_change_the_output() {
     a.discounts = vec![RawDiscount {
         kind: 1,
         percentage: dec("14.000"),
-        index: None,
     }];
     let mut b = related();
     b.discounts = vec![RawDiscount {
         kind: 1,
         percentage: dec("14"),
-        index: None,
     }];
     let mut raw = inbound();
     raw.final_total = Some(dec("27520"));
@@ -558,7 +588,6 @@ fn percentages_outside_zero_to_hundred_are_invalid_and_the_limits_are_fine() {
         rel.discounts = vec![RawDiscount {
             kind: 1,
             percentage: dec(bad),
-            index: None,
         }];
         assert_eq!(
             map_ticket(&inbound(), &rel, &options()),
@@ -576,7 +605,6 @@ fn percentages_outside_zero_to_hundred_are_invalid_and_the_limits_are_fine() {
     rel.discounts = vec![RawDiscount {
         kind: 1,
         percentage: dec("100"),
-        index: None,
     }];
     let mut full = inbound();
     full.final_total = Some(dec("0"));
@@ -585,7 +613,6 @@ fn percentages_outside_zero_to_hundred_are_invalid_and_the_limits_are_fine() {
     rel.discounts = vec![RawDiscount {
         kind: 1,
         percentage: dec("0"),
-        index: None,
     }];
     let (t, _) = finished(map_ticket(&inbound(), &rel, &options()));
     assert!(t.discounts.is_empty());
@@ -618,7 +645,6 @@ fn discount(kind: i32, percentage: &str) -> RawDiscount {
     RawDiscount {
         kind,
         percentage: dec(percentage),
-        index: None,
     }
 }
 
@@ -707,7 +733,7 @@ fn inbound_final_total_is_net_minus_the_discounts_within_one_kg() {
         if ok {
             finished(read);
         } else {
-            assert!(held(read).starts_with("peso final total ("), "{value}");
+            assert!(held(read).starts_with("o peso final não bate"), "{value}");
         }
     }
 }
@@ -726,48 +752,190 @@ fn float_noise_in_the_final_total_is_tolerated() {
 }
 
 #[test]
-fn a_negative_or_missing_final_total_holds_the_ticket() {
+fn a_negative_final_total_holds_an_inbound_ticket_with_the_spec_text() {
     let mut raw = inbound();
     raw.final_total = Some(dec("-32000"));
     assert_eq!(
         held(map_ticket(&raw, &related(), &options())),
-        "peso final total negativo (-32000 kg)"
+        "peso final negativo na balança (-32000 kg)"
     );
-    raw.final_total = None;
+    // negative even when it is within 1 kg of the expected value (100% discount, expected 0)
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "100")];
+    raw.final_total = Some(dec("-0.5"));
     assert_eq!(
-        held(map_ticket(&raw, &related(), &options())),
-        "peso final total ausente"
+        held(map_ticket(&raw, &rel, &options())),
+        "peso final negativo na balança (-0.5 kg)"
     );
+    raw.final_total = Some(dec("0"));
+    finished(map_ticket(&raw, &rel, &options()));
 }
 
 #[test]
-fn outbound_final_total_must_equal_the_net_within_one_kg() {
+fn a_missing_inbound_final_total_waits_and_is_not_an_error() {
+    let mut raw = inbound();
+    raw.final_total = None;
+    let read = map_ticket(&raw, &related(), &options());
+    assert_eq!(
+        read,
+        SourceRead::Open {
+            external_id: "1".to_owned()
+        }
+    );
+    assert!(!is_finished(&raw));
+    raw.final_total = Some(dec("32000"));
+    assert!(is_finished(&raw));
+}
+
+#[test]
+fn outbound_final_total_is_never_compared() {
     let mut raw = inbound();
     raw.ticket_type = Some(1);
     raw.tare_at = at(13, 14, 20);
     raw.gross_at = at(13, 14, 35);
+    for value in [Some("32000"), Some("34000"), Some("0"), Some("-5"), None] {
+        raw.final_total = value.map(dec);
+        let (t, _) = finished(map_ticket(&raw, &related(), &options()));
+        assert_eq!(t.direction, Direction::Outbound);
+        assert!(is_finished(&raw));
+    }
+    // discount rows on an outbound ticket are not sent and do not matter
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "14")];
+    let (t, _) = finished(map_ticket(&raw, &rel, &options()));
+    assert!(t.discounts.is_empty());
+}
+
+#[test]
+fn final_total_boundaries_are_exact() {
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "13"), discount(2, "1")];
+    // expected 32000 x 86% = 27520
     for (value, ok) in [
-        ("32000", true),
-        ("32000.9", true),
-        ("31999.1", true),
-        ("31998", false),
-        ("32002", false),
-        ("0", false),
+        ("27519", true),
+        ("27521", true),
+        ("27518.999", false),
+        ("27521.001", false),
     ] {
+        let mut raw = inbound();
         raw.final_total = Some(dec(value));
-        let read = map_ticket(&raw, &related(), &options());
+        let read = map_ticket(&raw, &rel, &options());
         if ok {
             finished(read);
         } else {
-            assert!(held(read).starts_with("peso final total ("), "{value}");
+            assert!(held(read).starts_with("o peso final não bate"), "{value}");
         }
     }
-    // discounts rows on an outbound ticket are not sent and do not move the expected value
+}
+
+#[test]
+fn the_check_uses_the_unrounded_kg_and_the_spec_text() {
+    // net 31001 x 13.333% = 4133.36333: the system value is 31001 - 4133.36333 = 26867.63667
+    let mut raw = inbound();
+    raw.gross = 47001;
+    raw.net = 31001;
+    raw.final_total = Some(dec("26868.63667"));
     let mut rel = related();
-    rel.discounts = vec![discount(1, "14")];
-    raw.final_total = Some(dec("32000"));
+    rel.discounts = vec![discount(1, "13.333")];
+    finished(map_ticket(&raw, &rel, &options()));
+    raw.final_total = Some(dec("26868.64"));
+    assert_eq!(
+        held(map_ticket(&raw, &rel, &options())),
+        "o peso final não bate com o da balança (sistema 26867.637 kg, balança 26868.64 kg)"
+    );
+}
+
+#[test]
+fn two_rows_of_the_same_discount_id_use_the_highest_and_the_check_holds_when_bj_summed_them() {
+    // The app sends the highest row (14 and 18 -> 18%); a final total that summed both rows
+    // (32% -> 21760) differs from the expected 26240 by far more than 1 kg and holds the ticket.
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "14"), discount(1, "18")];
+    let mut raw = inbound();
+    raw.final_total = Some(dec("26240"));
     let (t, _) = finished(map_ticket(&raw, &rel, &options()));
-    assert!(t.discounts.is_empty());
+    assert_eq!(t.discounts.len(), 1);
+    assert_eq!(t.discounts[0].weight_kg, dec("5760"));
+    raw.final_total = Some(dec("21760"));
+    assert_eq!(
+        held(map_ticket(&raw, &rel, &options())),
+        "o peso final não bate com o da balança (sistema 26240 kg, balança 21760 kg)"
+    );
+}
+
+#[test]
+fn discounts_three_to_five_without_one_or_two_are_sent() {
+    let mut rel = related();
+    rel.discounts = vec![discount(3, "1"), discount(5, "0.5")];
+    let mut raw = inbound();
+    raw.final_total = Some(dec("31520"));
+    let (t, _) = finished(map_ticket(&raw, &rel, &options()));
+    let ids: Vec<_> = t.discounts.iter().map(|d| d.external_id.as_str()).collect();
+    assert_eq!(ids, ["3", "5"]);
+}
+
+#[test]
+fn a_hundred_percent_discount_with_a_zero_final_total_is_accepted() {
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "100")];
+    let mut raw = inbound();
+    raw.final_total = Some(dec("0"));
+    let (t, _) = finished(map_ticket(&raw, &rel, &options()));
+    assert_eq!(t.discounts[0].weight_kg, dec("32000"));
+}
+
+#[test]
+fn types_three_and_four_are_skipped_before_code_weights_and_row_checks() {
+    for ticket_type in [3, 4] {
+        let mut raw = inbound();
+        raw.ticket_type = Some(ticket_type);
+        raw.code = None;
+        raw.net = 0;
+        raw.gross = 0;
+        raw.tare = 0;
+        raw.final_total = None;
+        let read = map_ticket(&raw, &related(), &options());
+        assert_eq!(
+            read,
+            SourceRead::Skipped {
+                external_id: "1".to_owned(),
+                scale_code: None,
+                reason: SkipReason::UnsupportedTicketType {
+                    ticket_type: ticket_type.to_string()
+                },
+            }
+        );
+        let mut rel = related();
+        rel.undecodable = true;
+        assert!(matches!(
+            map_ticket(&raw, &rel, &options()),
+            SourceRead::Skipped { .. }
+        ));
+    }
+}
+
+#[test]
+fn extreme_decimal_values_never_panic() {
+    let mut rel = related();
+    rel.discounts = vec![RawDiscount {
+        kind: 1,
+        percentage: Decimal::MAX,
+    }];
+    assert!(matches!(
+        map_ticket(&inbound(), &rel, &options()),
+        SourceRead::Invalid {
+            problem: TicketProblem::DiscountOutOfRange { .. },
+            ..
+        }
+    ));
+    let mut raw = inbound();
+    raw.final_total = Some(Decimal::MAX);
+    assert_eq!(
+        held(map_ticket(&raw, &related(), &options())),
+        "o peso final não bate com o da balança (sistema 32000 kg, balança 79228162514264337593543950335 kg)"
+    );
+    raw.final_total = Some(Decimal::MIN);
+    assert!(held(map_ticket(&raw, &related(), &options())).starts_with("peso final negativo"));
 }
 
 #[test]
