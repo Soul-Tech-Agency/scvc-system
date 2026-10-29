@@ -47,8 +47,6 @@ pub struct Counters {
     /// in the system, the same set as `PresenceCounts::removed`. A ticket never sent is
     /// not counted (AC-36b, AC-57).
     pub cancelled: u64,
-    /// Of those, the ones the system no longer has (AC-55, AC-57).
-    pub removed_in_system: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -290,7 +288,6 @@ pub fn status(
             incomplete: status.counts.open,
             ignored: status.counts.skipped,
             cancelled: status.cancelled.len() as u64,
-            removed_in_system: 0,
         },
         backlog: status.backlog.as_ref().map(|b| {
             let date = b.since.with_timezone(&zone).format("%d/%m/%Y");
@@ -334,7 +331,6 @@ pub fn with_removal(mut view: StatusView, removal: &RemovalStatus) -> StatusView
         view.clock_wrong = Some(text.clone());
     }
     view.removal_notices = removal.notices.iter().map(|n| n.to_string()).collect();
-    view.counters.removed_in_system = removal.counts.closed;
     view
 }
 

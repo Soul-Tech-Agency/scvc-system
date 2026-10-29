@@ -24,7 +24,6 @@ export interface Counters {
   incomplete: number;
   ignored: number;
   cancelled: number;
-  removed_in_system: number;
 }
 
 export interface AppStatus {

@@ -952,8 +952,10 @@ fn removal_status_shows_the_clock_in_minutes_and_the_report_notices() {
         v.removal_notices,
         vec![texts::PRESENCE_ROUTE_MISSING.to_string()]
     );
-    assert_eq!(v.counters.removed_in_system, 1);
     let json = serde_json::to_value(&v).unwrap();
     assert!(json["removal_notices"].is_array());
-    assert_eq!(json["counters"]["removed_in_system"], 1);
+    assert!(
+        json["counters"].get("removed_in_system").is_none(),
+        "AC-55: not on the screen"
+    );
 }

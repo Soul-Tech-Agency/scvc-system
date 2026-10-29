@@ -313,7 +313,6 @@ export class StatusScreen {
       item("Aguardando a balança", c.incomplete, undefined, "(incompletos)"),
       item("Ignorados", c.ignored, "ignored", "(produto 2)"),
       item("Excluídos na balança", c.cancelled, "ignored"),
-      c.removed_in_system > 0 ? item("Removidos também do sistema", c.removed_in_system) : null,
     );
   }
 

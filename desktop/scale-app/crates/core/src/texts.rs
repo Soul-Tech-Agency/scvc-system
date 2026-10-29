@@ -178,9 +178,9 @@ pub fn presence_failed(
 ) -> String {
     let code = code_or(scale_code, external_id);
     let message = message
-        .map(|m| m.trim().trim_end_matches('.'))
+        .map(|m| crate::store::clip_message(m.trim().trim_end_matches('.')))
         .filter(|m| !m.is_empty())
-        .unwrap_or("sem detalhe");
+        .unwrap_or_else(|| "sem detalhe".to_string());
     let text =
         format!("Ticket {code}: o sistema recusou o aviso de exclusão na balança ({message}).");
     if field == Some("observed_at") {
