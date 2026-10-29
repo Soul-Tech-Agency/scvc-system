@@ -6,19 +6,26 @@ pub mod get_authorization;
 pub mod issue_confirmation;
 pub mod list_connections;
 pub mod purge_of;
+pub mod remove_company;
 pub mod remove_connection;
 pub mod revoke_of;
 pub mod revoke_token;
 pub mod start_authorization;
 pub mod token;
 
-use crate::application::repositories::traits::assistant_repository::AssistantRepository;
-use crate::enterprise::entities::assistant_connection::AssistantConnection;
-use crate::enterprise::value_objects::redirect_allow_list::RedirectAllowList;
 use chrono::{DateTime, Utc};
-use serde_json::json;
+use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Caller, DomainError, UseCaseError};
+use shared_kernel::{DomainError, Origin, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::repositories::traits::assistant_repository::{
+    AssistantRepository, RowRemoval,
+};
+use crate::enterprise::entities::assistant_connection::{
+    AssistantConnection, CompanyRemoval, CompanyRemovalReason, RevokeReason,
+};
+use crate::enterprise::value_objects::redirect_allow_list::RedirectAllowList;
 
 pub const CONSENT_PATH: &str = "/conectar-assistente";
 
@@ -28,6 +35,7 @@ pub struct AssistantPolicy {
     pub app_url: String,
     pub resource: String,
     pub redirects: RedirectAllowList,
+    pub multi_company: bool,
 }
 
 fn query(pairs: &[(&str, &str)]) -> String {
@@ -53,26 +61,99 @@ fn invalid_request(field: &'static str) -> UseCaseError {
     })
 }
 
+fn per_company(
+    origin: &impl Origin,
+    action: &str,
+    connection: &AssistantConnection,
+    after: Option<Value>,
+) -> Vec<ActionPerformed> {
+    let base = ActionPerformed::new(origin, action, "assistant_connection", connection.id)
+        .subject_ids([connection.user_id]);
+    let base = match after {
+        Some(after) => base.after(after),
+        None => base,
+    };
+    let companies: Vec<Option<Uuid>> = connection
+        .active_companies()
+        .map(|company| Some(company.company_id))
+        .collect();
+    let companies = if companies.is_empty() {
+        vec![None]
+    } else {
+        companies
+    };
+    companies
+        .into_iter()
+        .map(|company_id| ActionPerformed {
+            company_id,
+            ..base.clone()
+        })
+        .collect()
+}
+
 async fn revoke(
     repository: &dyn AssistantRepository,
-    caller: &Caller,
+    origin: &impl Origin,
+    action: &str,
     connection: &AssistantConnection,
-    reason: &str,
+    reason: RevokeReason,
     now: DateTime<Utc>,
-) -> Result<(), UseCaseError> {
-    let action = ActionPerformed {
-        company_id: Some(connection.company_id),
-        subject_ids: vec![connection.user_id],
-        ..ActionPerformed::new(
-            caller,
-            "auth.assistant_connection.revoke",
-            "assistant_connection",
-            connection.id,
-        )
-        .after(json!({ "reason": reason }))
+) -> Result<bool, UseCaseError> {
+    let actions = per_company(
+        origin,
+        action,
+        connection,
+        Some(json!({ "reason": reason.as_str() })),
+    );
+    let mut revoked = connection.clone();
+    if !revoked.revoke(reason, now) {
+        return Ok(false);
+    }
+    Ok(repository.revoke_connection(&revoked, &actions).await?)
+}
+
+async fn remove_row(
+    repository: &dyn AssistantRepository,
+    origin: &impl Origin,
+    connection: &AssistantConnection,
+    removal: RowRemoval,
+) -> Result<CompanyRemoval, UseCaseError> {
+    let Some(row) = connection
+        .companies
+        .iter()
+        .find(|company| company.id == removal.row_id)
+    else {
+        return Ok(CompanyRemoval::NotActive);
     };
-    repository
-        .revoke_connection(connection.id, now, &action)
-        .await?;
-    Ok(())
+    let action = |name: &str, after: Value| ActionPerformed {
+        company_id: Some(row.company_id),
+        ..ActionPerformed::new(origin, name, "assistant_connection", connection.id)
+            .after(after)
+            .subject_ids([connection.user_id])
+    };
+    let remove_action = action(
+        "auth.assistant_connection.remove_company",
+        json!({ "row_id": row.id, "reason": removal.reason.as_str() }),
+    );
+    let revoke_action = action(
+        "auth.assistant_connection.revoke",
+        json!({ "reason": RevokeReason::NoCompany.as_str() }),
+    );
+    Ok(repository
+        .remove_company(&removal, &remove_action, &revoke_action)
+        .await?)
+}
+
+fn definitive_removal(
+    companies: &[crate::application::ports::assistant_companies::AssistantCompany],
+    company_id: Uuid,
+) -> Option<CompanyRemovalReason> {
+    match companies
+        .iter()
+        .find(|company| company.company_id == company_id)
+    {
+        None => Some(CompanyRemovalReason::MembershipLost),
+        Some(company) if !company.assistant_enabled => Some(CompanyRemovalReason::CompanyDisabled),
+        Some(_) => None,
+    }
 }

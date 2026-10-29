@@ -4,17 +4,18 @@ use std::sync::Arc;
 use chrono::Utc;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, Caller, UseCaseError};
+use shared_kernel::{Actor, Caller, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{AssistantPolicy, redirect};
 use crate::application::ports::assistant_companies::AssistantCompanyDirectory;
 use crate::application::repositories::traits::assistant_repository::AssistantRepository;
 use crate::application::usecases::{conflict, random_secret};
+use crate::enterprise::entities::assistant_authorization::GrantCompany;
 use crate::enterprise::value_objects::assistant_scope::AssistantScope;
 
 pub enum Decision {
-    Allow { company_id: Uuid, scope: String },
+    Allow { companies: Vec<(Uuid, String)> },
     Deny,
 }
 
@@ -62,43 +63,65 @@ impl DecideAuthorizationUseCase {
         let issuer = self.policy.issuer.as_str();
         let state = authorization.params().state.clone();
 
-        let (pairs, action) = match request.decision {
-            Decision::Allow { company_id, scope } => {
-                let scope = AssistantScope::parse_offered(&scope)?;
-                let company = self
-                    .companies
-                    .companies_of(user_id)
-                    .await?
-                    .into_iter()
-                    .find(|company| company.company_id == company_id)
-                    .ok_or(UseCaseError::Forbidden("member"))?;
-                if !company.assistant_enabled {
-                    return Err(conflict(
-                        "assistant_disabled",
-                        "O assistente foi desativado nesta companhia. Escolha outra.",
-                    ));
+        let (pairs, actions) = match request.decision {
+            Decision::Allow { companies } => {
+                if companies.len() > 1 && !self.policy.multi_company {
+                    return Err(UseCaseError::Domain(DomainError::Invalid {
+                        field: "companies",
+                        message: "Escolha uma empresa para o assistente.".to_string(),
+                    }));
+                }
+                let chosen: Vec<GrantCompany> = companies
+                    .iter()
+                    .map(|(company_id, scope)| {
+                        Ok(GrantCompany {
+                            company_id: *company_id,
+                            scope: AssistantScope::parse_offered(scope)?,
+                        })
+                    })
+                    .collect::<Result<_, DomainError>>()?;
+                let eligible = self.companies.companies_of(user_id).await?;
+                let mut owners = Vec::with_capacity(chosen.len());
+                for granted in &chosen {
+                    let company = eligible
+                        .iter()
+                        .find(|company| company.company_id == granted.company_id)
+                        .ok_or(UseCaseError::Forbidden("member"))?;
+                    if !company.assistant_enabled {
+                        return Err(conflict(
+                            "assistant_disabled",
+                            "O assistente foi desativado nesta companhia. Escolha outra.",
+                        ));
+                    }
+                    owners.push(company.owner);
                 }
                 let code = random_secret()?;
-                authorization.allow(user_id, company_id, scope, code.hash(), now)?;
-                let origin = Actor::user(
-                    caller.request_id(),
-                    user_id,
-                    company_id,
-                    company.owner,
-                    BTreeSet::new(),
-                );
-                let action = ActionPerformed::new(
-                    &origin,
-                    "auth.assistant_authorization.allow",
-                    "assistant_authorization",
-                    authorization.id(),
-                )
-                .after(json!({
-                    "client_id": authorization.params().client_id,
-                    "scope": scope.as_str(),
-                }))
-                .subject_ids([user_id]);
-                (vec![("code", code.as_str().to_string())], action)
+                authorization.allow(user_id, chosen.clone(), code.hash(), now)?;
+                let actions = chosen
+                    .iter()
+                    .zip(owners)
+                    .map(|(granted, owner)| {
+                        let origin = Actor::user(
+                            caller.request_id(),
+                            user_id,
+                            granted.company_id,
+                            owner,
+                            BTreeSet::new(),
+                        );
+                        ActionPerformed::new(
+                            &origin,
+                            "auth.assistant_authorization.allow",
+                            "assistant_authorization",
+                            authorization.id(),
+                        )
+                        .after(json!({
+                            "client_id": authorization.params().client_id,
+                            "scope": granted.scope.as_str(),
+                        }))
+                        .subject_ids([user_id])
+                    })
+                    .collect();
+                (vec![("code", code.as_str().to_string())], actions)
             }
             Decision::Deny => {
                 authorization.deny(user_id, now)?;
@@ -110,11 +133,11 @@ impl DecideAuthorizationUseCase {
                 )
                 .after(json!({ "client_id": authorization.params().client_id }))
                 .subject_ids([user_id]);
-                (vec![("error", "access_denied".to_string())], action)
+                (vec![("error", "access_denied".to_string())], vec![action])
             }
         };
         self.assistant_repository
-            .decide_authorization(&authorization, &action)
+            .decide_authorization(&authorization, &actions)
             .await?;
 
         let mut pairs: Vec<(&str, &str)> = pairs
@@ -141,7 +164,9 @@ mod tests {
         REDIRECT_URI, assistant_company, authorization_params, pending_authorization, policy,
         user_caller,
     };
-    use crate::enterprise::entities::assistant_authorization::AssistantAuthorization;
+    use crate::enterprise::entities::assistant_authorization::{
+        AssistantAuthorization, AuthorizationParams, GrantCompany,
+    };
     use crate::enterprise::value_objects::secret::SecretHash;
 
     struct Setup {
@@ -174,8 +199,7 @@ mod tests {
 
     fn allow(company_id: Uuid) -> Decision {
         Decision::Allow {
-            company_id,
-            scope: "read".to_string(),
+            companies: vec![(company_id, "read".to_string())],
         }
     }
 
@@ -209,7 +233,13 @@ mod tests {
             .authorization(setup.authorization.id())
             .unwrap();
         let grant = stored.grant().unwrap();
-        assert_eq!(grant.company_id, company_id);
+        assert_eq!(
+            grant.companies,
+            [GrantCompany {
+                company_id,
+                scope: AssistantScope::Read,
+            }]
+        );
         assert_eq!(grant.code_hash, SecretHash::of(code));
         let action = &setup.repository.actions()[0];
         assert_eq!(action.action, "auth.assistant_authorization.allow");
@@ -306,8 +336,7 @@ mod tests {
                 DecideAuthorizationRequest {
                     id: setup.authorization.id(),
                     decision: Decision::Allow {
-                        company_id,
-                        scope: "staff".to_string(),
+                        companies: vec![(company_id, "staff".to_string())],
                     },
                 },
             )
@@ -376,5 +405,196 @@ mod tests {
             ));
         }
         assert!(repository.actions().is_empty());
+    }
+
+    fn full_setup(companies: Vec<AssistantCompany>, multi_company: bool) -> Setup {
+        let user_id = Uuid::now_v7();
+        let authorization = AssistantAuthorization::new(
+            AuthorizationParams {
+                scopes: vec![AssistantScope::Read, AssistantScope::Full],
+                ..authorization_params()
+            },
+            Utc::now(),
+        )
+        .unwrap();
+        let repository = Arc::new(FakeAssistantRepository::with(
+            vec![authorization.clone()],
+            vec![],
+            vec![],
+        ));
+        let usecase = DecideAuthorizationUseCase::new(
+            repository.clone(),
+            Arc::new(FakeAssistantCompanyDirectory::with(user_id, companies)),
+            AssistantPolicy {
+                multi_company,
+                ..policy()
+            },
+        );
+        Setup {
+            user_id,
+            authorization,
+            repository,
+            usecase,
+        }
+    }
+
+    fn consent(setup: &Setup, companies: &[(Uuid, &str)]) -> DecideAuthorizationRequest {
+        DecideAuthorizationRequest {
+            id: setup.authorization.id(),
+            decision: Decision::Allow {
+                companies: companies
+                    .iter()
+                    .map(|(company_id, scope)| (*company_id, scope.to_string()))
+                    .collect(),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn several_companies_each_with_its_scope_and_one_action_per_company() {
+        let (farm, merchant) = (Uuid::now_v7(), Uuid::now_v7());
+        let setup = full_setup(
+            vec![
+                assistant_company(farm, true, true),
+                assistant_company(merchant, false, true),
+            ],
+            true,
+        );
+
+        setup
+            .usecase
+            .handle(
+                &user_caller(setup.user_id),
+                consent(&setup, &[(farm, "full"), (merchant, "read")]),
+            )
+            .await
+            .unwrap();
+
+        let stored = setup
+            .repository
+            .authorization(setup.authorization.id())
+            .unwrap();
+        assert_eq!(
+            stored.grant().unwrap().companies,
+            [
+                GrantCompany {
+                    company_id: farm,
+                    scope: AssistantScope::Full
+                },
+                GrantCompany {
+                    company_id: merchant,
+                    scope: AssistantScope::Read
+                },
+            ]
+        );
+        let actions: Vec<(Option<Uuid>, Option<serde_json::Value>)> = setup
+            .repository
+            .actions()
+            .into_iter()
+            .map(|action| {
+                (
+                    action.company_id,
+                    action.after.map(|after| after["scope"].clone()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                (Some(farm), Some(json!("full"))),
+                (Some(merchant), Some(json!("read"))),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn one_disabled_or_foreign_company_refuses_the_whole_consent() {
+        let (enabled, disabled, foreign) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        for (company, expected) in [(disabled, "disabled"), (foreign, "foreign")] {
+            let setup = full_setup(
+                vec![
+                    assistant_company(enabled, false, true),
+                    assistant_company(disabled, false, false),
+                ],
+                true,
+            );
+
+            let result = setup
+                .usecase
+                .handle(
+                    &user_caller(setup.user_id),
+                    consent(&setup, &[(enabled, "read"), (company, "read")]),
+                )
+                .await;
+
+            match expected {
+                "disabled" => assert!(matches!(result, Err(UseCaseError::Conflict { .. }))),
+                _ => assert!(matches!(result, Err(UseCaseError::Forbidden("member")))),
+            }
+            assert!(
+                setup
+                    .repository
+                    .authorization(setup.authorization.id())
+                    .unwrap()
+                    .is_pending(Utc::now())
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn several_companies_are_refused_while_the_flag_is_off_and_one_still_works() {
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        let setup = full_setup(
+            vec![
+                assistant_company(first, false, true),
+                assistant_company(second, false, true),
+            ],
+            false,
+        );
+
+        let several = setup
+            .usecase
+            .handle(
+                &user_caller(setup.user_id),
+                consent(&setup, &[(first, "read"), (second, "read")]),
+            )
+            .await;
+        let one = setup
+            .usecase
+            .handle(
+                &user_caller(setup.user_id),
+                consent(&setup, &[(first, "full")]),
+            )
+            .await;
+
+        assert!(matches!(
+            several,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "companies",
+                ..
+            }))
+        ));
+        assert!(one.is_ok());
+    }
+
+    #[tokio::test]
+    async fn no_company_or_a_repeated_one_is_invalid() {
+        let company = Uuid::now_v7();
+        for companies in [vec![], vec![(company, "read"), (company, "full")]] {
+            let setup = full_setup(vec![assistant_company(company, false, true)], true);
+
+            let result = setup
+                .usecase
+                .handle(&user_caller(setup.user_id), consent(&setup, &companies))
+                .await;
+
+            assert!(matches!(
+                result,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "companies",
+                    ..
+                }))
+            ));
+        }
     }
 }
