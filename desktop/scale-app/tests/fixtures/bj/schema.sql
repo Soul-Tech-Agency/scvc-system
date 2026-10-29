@@ -1,9 +1,10 @@
+-- Variable DB_NAME (sqlcmd -v DB_NAME=...) names the database.
 -- ASSUMED schema of the BJ database, built from the n8n flow (docs/product/scale-app-intake.md).
 -- Names marked ASSUMED are not confirmed by the scale computer (ADR 0006, "Facts needed"); replace this
 -- file with the real schema export (SSMS "Generate scripts", schema only) when D0 delivers it.
-IF DB_ID(N'bj') IS NULL CREATE DATABASE bj;
+IF DB_ID(N'$(DB_NAME)') IS NULL CREATE DATABASE [$(DB_NAME)];
 GO
-USE bj;
+USE [$(DB_NAME)];
 GO
 CREATE TABLE dbo.Pessoas (
     Id   int           NOT NULL PRIMARY KEY,
@@ -24,7 +25,8 @@ CREATE TABLE dbo.Tickets (
     ProdutorId         int           NULL,
     ClienteFornecedorId int          NULL,
     DataPesoBruto      datetime      NULL,        -- ASSUMED name and type (SA-2): time of the gross weighing
-    DataPesoTara       datetime      NULL         -- ASSUMED name and type (SA-2): time of the tare weighing
+    DataPesoTara       datetime      NULL,        -- ASSUMED name and type (SA-2): time of the tare weighing
+    Observacao         nvarchar(200) NULL         -- ASSUMED extra column the adapter must not be able to read
 );
 CREATE TABLE dbo.ProdutoTicket (
     Id         int IDENTITY(1,1) NOT NULL PRIMARY KEY,

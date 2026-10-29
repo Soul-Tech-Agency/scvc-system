@@ -1,0 +1,58 @@
+use std::collections::BTreeSet;
+
+use scale_source_bj::schema::read_columns;
+
+const GRANTS: &str = include_str!("../sql/readonly-grants.sql");
+const SQL_LOGIN: &str = include_str!("../sql/create-readonly-login.sql");
+const WINDOWS_LOGIN: &str = include_str!("../sql/create-readonly-login-windows.sql");
+
+fn granted() -> BTreeSet<(String, String)> {
+    let mut out = BTreeSet::new();
+    for line in GRANTS
+        .lines()
+        .filter(|l| l.starts_with("GRANT SELECT ON OBJECT::"))
+    {
+        let rest = line.trim_start_matches("GRANT SELECT ON OBJECT::");
+        let (table, rest) = rest.split_once(" (").unwrap();
+        let (columns, _) = rest.split_once(')').unwrap();
+        for column in columns.split(',') {
+            out.insert((table.to_owned(), column.trim().to_owned()));
+        }
+    }
+    out
+}
+
+#[test]
+fn grants_match_exactly_the_columns_the_adapter_reads() {
+    let expected: BTreeSet<(String, String)> = read_columns()
+        .into_iter()
+        .flat_map(|(table, columns)| {
+            columns
+                .into_iter()
+                .map(move |c| (table.to_owned(), c.to_owned()))
+        })
+        .collect();
+    assert_eq!(granted(), expected);
+}
+
+#[test]
+fn grants_are_select_only() {
+    for line in GRANTS
+        .lines()
+        .filter(|l| l.trim_start().starts_with("GRANT"))
+    {
+        assert!(line.starts_with("GRANT SELECT ON OBJECT::"), "{line}");
+    }
+    assert!(!GRANTS.contains("db_owner") && !GRANTS.contains("ALTER ROLE"));
+}
+
+#[test]
+fn login_scripts_follow_the_password_rules() {
+    assert!(SQL_LOGIN.contains("CHECK_POLICY = ON"));
+    assert!(SQL_LOGIN.contains("CHECK_EXPIRATION = OFF"));
+    assert!(!SQL_LOGIN.contains("-P ") && !SQL_LOGIN.contains("READER_PASSWORD=\""));
+    assert!(SQL_LOGIN.contains(":r readonly-grants.sql"));
+    assert!(WINDOWS_LOGIN.contains("FROM WINDOWS"));
+    assert!(!WINDOWS_LOGIN.contains("PASSWORD"));
+    assert!(WINDOWS_LOGIN.contains(":r readonly-grants.sql"));
+}

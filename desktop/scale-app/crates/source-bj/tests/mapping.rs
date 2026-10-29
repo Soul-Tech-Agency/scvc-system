@@ -5,7 +5,9 @@ use rust_decimal::Decimal;
 use scale_core::{
     DEFAULT_TIME_ZONE, Direction, PartnerType, ReadNote, SkipReason, SourceRead, TicketProblem,
 };
-use scale_source_bj::{MapOptions, RawDiscount, RawProduct, RawTicket, Related, map_ticket};
+use scale_source_bj::{
+    MapOptions, RawDiscount, RawProduct, RawTicket, Related, is_finished, map_ticket, unreadable,
+};
 use std::str::FromStr;
 
 fn dec(v: &str) -> Decimal {
@@ -41,15 +43,16 @@ fn inbound() -> RawTicket {
 
 fn related() -> Related {
     Related {
-        product: Some(RawProduct {
+        products: vec![RawProduct {
             product_id: 1,
             name: Some("Soja".to_owned()),
-        }),
+        }],
         people: HashMap::from([
             (10, Some("Produtor Teste A".to_owned())),
             (11, Some("Comprador Teste B".to_owned())),
         ]),
         discounts: vec![],
+        undecodable: false,
     }
 }
 
@@ -129,13 +132,17 @@ fn unfinished_tickets_are_open() {
     }
 }
 
+fn product(id: i64) -> RawProduct {
+    RawProduct {
+        product_id: id,
+        name: None,
+    }
+}
+
 #[test]
 fn product_two_is_skipped_and_skip_list_is_a_setting() {
     let mut rel = related();
-    rel.product = Some(RawProduct {
-        product_id: 2,
-        name: None,
-    });
+    rel.products = vec![product(2)];
     assert_eq!(
         map_ticket(&inbound(), &rel, &options()),
         SourceRead::Skipped {
@@ -155,15 +162,155 @@ fn product_two_is_skipped_and_skip_list_is_a_setting() {
 }
 
 #[test]
+fn several_rows_all_product_two_are_skipped() {
+    let mut rel = related();
+    rel.products = vec![product(2), product(2)];
+    assert!(matches!(
+        map_ticket(&inbound(), &rel, &options()),
+        SourceRead::Skipped {
+            reason: SkipReason::ExcludedProduct { .. },
+            ..
+        }
+    ));
+}
+
+#[test]
+fn product_two_plus_one_other_id_sends_it_with_a_note() {
+    let mut rel = related();
+    rel.products = vec![product(2), product(3), product(3)];
+    let (t, notes) = finished(map_ticket(&inbound(), &rel, &options()));
+    assert_eq!(t.product.unwrap().external_id, "3");
+    assert_eq!(
+        notes,
+        vec![ReadNote::ProductIgnored {
+            product_id: "2".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn repeated_product_id_counts_once_and_keeps_its_name() {
+    let mut rel = related();
+    rel.products = vec![
+        product(1),
+        RawProduct {
+            product_id: 1,
+            name: Some("Soja".to_owned()),
+        },
+    ];
+    let (t, notes) = finished(map_ticket(&inbound(), &rel, &options()));
+    let p = t.product.unwrap();
+    assert_eq!(
+        (p.external_id.as_str(), p.name.as_deref()),
+        ("1", Some("Soja"))
+    );
+    assert!(notes.is_empty());
+}
+
+#[test]
+fn more_than_one_non_excluded_product_is_invalid() {
+    for products in [
+        vec![product(1), product(3)],
+        vec![product(2), product(1), product(3)],
+    ] {
+        let mut rel = related();
+        rel.products = products;
+        assert_eq!(
+            map_ticket(&inbound(), &rel, &options()),
+            SourceRead::Invalid {
+                external_id: "1".to_owned(),
+                scale_code: Some("T001".to_owned()),
+                problem: TicketProblem::Other {
+                    message: "tem mais de um produto".to_owned()
+                },
+            }
+        );
+    }
+}
+
+#[test]
 fn no_product_row_sends_without_product() {
     let mut rel = related();
-    rel.product = None;
+    rel.products = vec![];
     assert!(
         finished(map_ticket(&inbound(), &rel, &options()))
             .0
             .product
             .is_none()
     );
+}
+
+#[test]
+fn undecodable_related_rows_make_the_ticket_invalid_with_a_fixed_message() {
+    let mut rel = related();
+    rel.undecodable = true;
+    assert_eq!(
+        map_ticket(&inbound(), &rel, &options()),
+        SourceRead::Invalid {
+            external_id: "1".to_owned(),
+            scale_code: Some("T001".to_owned()),
+            problem: TicketProblem::Other {
+                message: "linha do banco da balança em formato inesperado".to_owned()
+            },
+        }
+    );
+}
+
+#[test]
+fn undecodable_ticket_row_is_invalid_without_data() {
+    assert_eq!(
+        unreadable(42),
+        SourceRead::Invalid {
+            external_id: "42".to_owned(),
+            scale_code: None,
+            problem: TicketProblem::Other {
+                message: "linha do banco da balança em formato inesperado".to_owned()
+            },
+        }
+    );
+}
+
+#[test]
+fn code_is_trimmed_of_spaces_only_like_the_sql() {
+    assert!(is_finished(&inbound()));
+    let mut raw = inbound();
+    raw.code = Some("   ".to_owned());
+    assert!(!is_finished(&raw));
+    assert!(matches!(
+        map_ticket(&raw, &related(), &options()),
+        SourceRead::Open { .. }
+    ));
+    raw.code = Some("\t".to_owned());
+    assert!(is_finished(&raw));
+    raw.code = Some("  T9 ".to_owned());
+    assert_eq!(
+        finished(map_ticket(&raw, &related(), &options()))
+            .0
+            .scale_code,
+        "T9"
+    );
+}
+
+#[test]
+fn weights_at_the_boundary_are_finished_and_zero_is_open() {
+    let mut raw = inbound();
+    raw.gross = 2;
+    raw.tare = 1;
+    raw.net = 1;
+    assert!(matches!(
+        map_ticket(&raw, &related(), &options()),
+        SourceRead::Finished { .. }
+    ));
+    raw.net = 0;
+    assert!(matches!(
+        map_ticket(&raw, &related(), &options()),
+        SourceRead::Open { .. }
+    ));
+    raw.net = -5;
+    assert!(matches!(
+        map_ticket(&raw, &related(), &options()),
+        SourceRead::Open { .. }
+    ));
 }
 
 #[test]
@@ -356,4 +503,52 @@ fn trailing_zeros_of_the_column_scale_do_not_change_the_output() {
         map_ticket(&inbound(), &a, &options()),
         map_ticket(&inbound(), &b, &options())
     );
+}
+
+#[test]
+fn percentages_outside_zero_to_hundred_are_invalid_and_the_limits_are_fine() {
+    for bad in ["-0.001", "100.001", "-5"] {
+        let mut rel = related();
+        rel.discounts = vec![RawDiscount {
+            kind: 1,
+            percentage: dec(bad),
+        }];
+        assert_eq!(
+            map_ticket(&inbound(), &rel, &options()),
+            SourceRead::Invalid {
+                external_id: "1".to_owned(),
+                scale_code: Some("T001".to_owned()),
+                problem: TicketProblem::DiscountOutOfRange {
+                    discount_id: "1".to_owned()
+                },
+            },
+            "{bad}"
+        );
+    }
+    let mut rel = related();
+    rel.discounts = vec![RawDiscount {
+        kind: 1,
+        percentage: dec("100"),
+    }];
+    let (t, _) = finished(map_ticket(&inbound(), &rel, &options()));
+    assert_eq!(t.discounts[0].weight_kg, dec("32000"));
+    rel.discounts = vec![RawDiscount {
+        kind: 1,
+        percentage: dec("0"),
+    }];
+    let (t, _) = finished(map_ticket(&inbound(), &rel, &options()));
+    assert!(t.discounts.is_empty());
+}
+
+#[test]
+fn nulls_in_optional_columns_map_to_absent_fields() {
+    let mut raw = inbound();
+    raw.plate = None;
+    raw.producer_id = None;
+    raw.customer_id = None;
+    let mut rel = related();
+    rel.products = vec![];
+    let (t, notes) = finished(map_ticket(&raw, &rel, &options()));
+    assert!(t.tractor_plate.is_none() && t.participants.is_empty() && t.product.is_none());
+    assert!(notes.is_empty());
 }
