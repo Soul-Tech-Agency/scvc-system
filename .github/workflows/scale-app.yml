@@ -120,7 +120,7 @@ jobs:
         if: steps.ws.outputs.present == 'true' && hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
         uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
         with:
-          package_json_file: desktop/scale-app/app/ui/package.json
+          version: "10.26.1"
 
       - name: Set up Node
         if: steps.ws.outputs.present == 'true' && hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
@@ -179,7 +179,7 @@ jobs:
         if: steps.ws.outputs.present == 'true' && hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
         uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
         with:
-          package_json_file: desktop/scale-app/app/ui/package.json
+          version: "10.26.1"
 
       - name: Set up Node
         if: steps.ws.outputs.present == 'true' && hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
@@ -193,6 +193,10 @@ jobs:
         if: steps.ws.outputs.present == 'true' && hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
         working-directory: ${{ env.WORKSPACE_DIR }}/app/ui
         run: pnpm install --frozen-lockfile
+
+      - name: Build the UI
+        if: steps.ws.outputs.present == 'true' && hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
+        run: pnpm --dir desktop/scale-app/app/ui build
 
       - name: Test the workspace
         if: steps.ws.outputs.present == 'true'
@@ -251,7 +255,9 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           UPDATE_BASE_URL: ${{ vars.SCALE_UPDATE_BASE_URL }}
+          UPDATER_PUBKEY: ${{ vars.SCALE_UPDATER_PUBKEY }}
         run: |
+          [ -n "$UPDATER_PUBKEY" ] || { echo "::error::Variable SCALE_UPDATER_PUBKEY (the public key, not a secret) is not set in the scale-release environment."; exit 1; }
           [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is not set in the scale-release environment."; exit 1; }
           case "$UPDATE_BASE_URL" in
             https://*) ;;
@@ -275,7 +281,7 @@ jobs:
         if: hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
         uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
         with:
-          package_json_file: desktop/scale-app/app/ui/package.json
+          version: "10.26.1"
 
       - name: Set up Node
         if: hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
@@ -295,7 +301,11 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: cargo tauri build --ci --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          UPDATE_BASE_URL: ${{ vars.SCALE_UPDATE_BASE_URL }}
+          UPDATER_PUBKEY: ${{ vars.SCALE_UPDATER_PUBKEY }}
+        run: |
+          config="$(UPDATE_BASE_URL="${UPDATE_BASE_URL%/}" python -c 'import json,os; print(json.dumps({"bundle":{"createUpdaterArtifacts":True},"plugins":{"updater":{"pubkey":os.environ["UPDATER_PUBKEY"],"endpoints":[os.environ["UPDATE_BASE_URL"]+"/latest.json"]}}}))')"
+          cargo tauri build --ci --bundles nsis --config "$config"
 
       - name: Write the release files
         env:
