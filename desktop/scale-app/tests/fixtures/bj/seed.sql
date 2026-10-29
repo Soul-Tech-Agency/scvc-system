@@ -6,7 +6,7 @@ INSERT dbo.Produtos (Id, Nome) VALUES (1, N'Soja'), (2, N'Produto Ignorado'), (3
 SET IDENTITY_INSERT dbo.Tickets ON;
 INSERT dbo.Tickets (Id, Codigo, TicketType, PesoBruto, PesoTara, PesoLiquido, PlacaCavalo, ProdutorId, ClienteFornecedorId, DataPesoBruto, DataPesoTara) VALUES
  (1,  N'T001', 0, 48000, 16000, 32000, N'ABC1D23', 10, 11, '2026-10-13 14:20:00', '2026-10-13 14:35:00'), -- finished inbound, discounts
- (2,  N'T002', 1, 50000, 15000, 35000, N'DEF4G56', 10, 11, '2026-10-14 08:10:00', '2026-10-14 08:30:00'), -- finished outbound (tare first)
+ (2,  N'T002', 1, 50000, 15000, 35000, N'DEF4G56', 10, 11, '2026-10-14 08:30:00', '2026-10-14 08:10:00'), -- finished outbound (tare first)
  (3,  N'T003', 0, 45000,     0,     0, N'GHI7J89', 10, 11, '2026-10-15 09:00:00', NULL),                  -- open: first weighing only
  (4,  N'T004', 0, 40000, 15000, 25000, N'JKL0M12', 10, 11, '2026-10-15 10:00:00', '2026-10-15 10:20:00'), -- product 2: skipped
  (5,  NULL,    0, 40000, 15000, 25000, N'MNO3P45', 10, 11, '2026-10-15 11:00:00', '2026-10-15 11:20:00'), -- no Codigo: waits
