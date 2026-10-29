@@ -137,6 +137,46 @@ Phone (360 px): the title is two lines (code, then the badges); "Corrigir" and t
 
 The stock actions (link, relaunch, undo the launch) are not in the header: they live in the status block, next to the words that explain them.
 
+## The scale removal alert
+
+Source: `docs/product/features/scale-app.md`, AC-48 to AC-57. The app detected that a ticket it had sent is no longer in the scale program and told the system; **nothing was removed or changed** (weights, stock status and stock request stay). The page asks a person to decide.
+
+**Where:** between the header and the status block, one per page, only while `scale_removal.status = open` and the ticket is not removed. Nothing else on the page moves or is disabled because of it.
+
+**Component:** `Alert` `warning` with the icon `Trash2`, `AlertTitle` "Excluído na balança" and `AlertDescription`; `aria-labelledby` names it by its title. Role: **`role="status"`** (6.8: `alert` is for an error after a submit; this arrives with the page or by a refresh, and must not interrupt a screen reader). The `Alert` of the library sets `role="alert"` by default: the engineer overrides it.
+
+| Part | Text | Rule |
+|---|---|---|
+| Sentence | "Este ticket foi excluído na balança em {dd/mm/aaaa HH:mm} e continua no sistema. Confira se ele deve ser removido ou corrigido." | the date is the detection (`detected_at`), AC-52 |
+| In the stock | one more paragraph: "Este ticket já está no estoque. Desfaça o lançamento antes de remover." | `stock_status` in `requested`, `posted`, `reversal_requested`; the stock is never undone by the alert (AC-53) |
+
+**Buttons** (a row from 640 px, a column on a phone with 44 px height; none is `default`, the alert is not a call to one action):
+
+| Button | Variant | Shown when | Does |
+|---|---|---|---|
+| Remover ticket | `destructive` | `ticket:delete` and the ticket is not in the stock | opens the existing "Remover" confirmation (below); on success the alert goes with the ticket |
+| Corrigir | `outline`, link | `ticket:update` | goes to `ticket-correction.md` |
+| Manter no sistema | `outline` | `ticket:update` | `POST /tickets/{id}/scale-removal/keep`; no confirmation (the alert comes back only if the ticket disappears again, AC-55) |
+
+With no permission for any of them the sentence is shown without buttons. Order is AC-52's. A ticket in the stock offers only "Corrigir" and "Manter no sistema" (to undo the launch, the status block's own button).
+
+**Manter no sistema.** The button turns into "Mantendo…" (disabled; it blocks a second click, the other two stay). Success: the alert leaves, toast "Ticket mantido no sistema.", the history gains a line, and **focus goes to the page's `h1`** (the button no longer exists; `tabindex="-1"` on the heading, as after any action that removes the focused element, 6.22). Error: toast with the API's message and the page refetches (another person may have kept or removed it already; the alert is gone or the page shows "Registro não encontrado"). 
+
+**Back at the scale** (AC-54): the next refetch clears the alert and the history says "Voltou na balança em …". No toast.
+
+### Exclusões na balança (history)
+
+A section after "Correções", shown only when the ticket has at least one episode (`scale_removals[]`, oldest first). `h2` "Exclusões na balança", a list with one item per fact, in time order:
+
+| Fact | Text |
+|---|---|
+| detected | "Excluído na balança em {dd/mm/aaaa HH:mm}." |
+| kept | "Mantido no sistema por {nome} em {dd/mm/aaaa HH:mm}." |
+| kept, the person is no longer a member (`kept_by_name` null) | "Mantido no sistema por um ex-membro em {dd/mm/aaaa HH:mm}." |
+| returned | "Voltou na balança em {dd/mm/aaaa HH:mm}." |
+
+The title "Exclusões na balança" is the plural of the alert's name, and differs from the banner's title on purpose: the banner is the open case, the section is the record. Not a table (three short facts per episode, readable on a phone); the list has an accessible name "Exclusões do ticket na balança".
+
 ## The status block
 
 One block, always first. Its title is the situation's word (as in 6.9), with the hidden prefix "Situação no estoque: ". Below it a sentence and, when there is something to do, buttons. At most one button on the whole page is `default` (primary); the others are `outline`.
@@ -471,3 +511,18 @@ No feature spec for the rest (#6). Derived from `weighing`: a ticket's links are
 - The menu items "Registrar frete" and "Ver fretes do ticket" were added with the finance screens (`screens/finance/freights.md`, `freight-form.md`); a farm has no tickets and no such items.
 - A ticket posted with a wrong producer or product is fixed by linking the right code, undoing the launch, and relaunching: the page offers each step where it applies, but there is no single button for the chain (the feature puts that out of scope).
 - **The scale's 409 `ticket_in_stock` on a resend** ("Desfaça o lançamento do ticket no estoque antes de reenviá-lo.", AC-17) is the answer of the import API to the scale, not of a screen: no screen of the system shows import errors, so nothing is designed for it. The ticket page already offers "Desfazer lançamento" for a ticket in stock; no new button.
+
+## Acceptance criteria covered: scale removal alert
+
+From `docs/product/features/scale-app.md`:
+
+| AC | Where |
+|---|---|
+| AC-50 (banner on the ticket, mark and filter in the list) | "The scale removal alert"; `tickets.md` "Scale removal alert" |
+| AC-51 (everyone with `ticket:read` sees it; actions by their permissions) | the buttons table |
+| AC-52 (text and actions) | the sentence and the buttons |
+| AC-53 (in the stock: extra sentence, no "Remover ticket") | the "In the stock" row |
+| AC-54 (back at the scale: cleared, history) | "Back at the scale" and the history |
+| AC-55 (keep: cleared, user and date in the history) | "Manter no sistema" and the history |
+
+The notification (AC-50, AC-52) is not a screen of this app; its channel is the stock alerts'.

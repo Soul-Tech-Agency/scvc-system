@@ -101,6 +101,7 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 | Papel | "Papel: Qualquer" | appears only after a partner is chosen: Qualquer; Produtor (`producer`); Cliente (`customer`); Transportadora (`carrier`); Cerealista (`grain_merchant`); Motorista (`driver`); the types Corretor and Funcionário are not roles of a ticket (the scale tickets refuse them, employees AC-1). The API refuses `partner_type` without `partner_id` (422 `invalid`), so the control never sends it alone: clearing the partner clears the role | `papel` (the API's value) | `partner_type` |
 | Pesagem avulsa | "Pesagem avulsa: Todas" | Todas; Só avulsas (`true`); Sem as avulsas (`false`) | `avulsa` | `third_party` |
 | Correção | "Correção: Todos" | Todos; Só corrigidos (`true`); Sem correção (`false`) | `corrigido` | `corrected` |
+| Alerta da balança | "Excluído na balança: Todos" | Todos; Só excluídos na balança (`true`): the tickets with the alert open (`scale_removal.status = open`) that are still in the system. There is no "without" option: the API has no such value. The trigger is a `FilterSelect` like the others, in the "Filtros" sheet on a phone | `excluido` | `removed_at_scale` |
 | (chip) Um código de produto | "Só este produto da balança: {nome}" with an `X` | none; appears only when opened from the product codes list | `produto_balanca` (the id) | `product_alias_id` |
 | (chip) Um participante | "Só este participante: {nome}" with an `X` | none; appears only when opened from the participants list | `participante` (the id) | `participant_alias_id` |
 
@@ -119,7 +120,7 @@ The search is the way to find "the truck with this plate", "ticket 48213", or "M
 | Placa | the tractor plate; "—" when none. Hidden below 1024 px | left, `tabular-nums` | `tractor_plate` |
 | Líquido | `Quantity` in kg, the gross weight minus the tare, before the discounts. Hidden below 1024 px (between 768 and 1023 px it shares the "Final" cell, under the final weight, in `text-muted-foreground`) | right, `tabular-nums` | `net_weight_kg` |
 | Final | `Quantity` in kg, `font-medium`: the weight the stock uses, the net weight minus the discounts (the header has the hidden text "peso que vai para o estoque", and a line under the table says it, below). For a ticket the stock took before the final-weight rule (`stock_weight_kg` is `null` and the situation is Aguardando o estoque, No estoque, or Desfazendo no estoque) and that has discounts, a second line in `text-xs text-muted-foreground` says "lançado pelo líquido" (its `title` is "Lançado pelo peso líquido (regra anterior).") | right, `tabular-nums` | `final_weight_kg`, `stock_weight_kg`, `stock_status` |
-| Situação | the situation badge (6.9); beside it the marks "Corrigido" and "Avulsa" when they apply, wrapping | left | `stock_status`, `corrected`, `third_party` |
+| Situação | the situation badge (6.9); beside it the marks "Excluído na balança" (first, `warning`, `Trash2`, only while the alert is open), "Corrigido" and "Avulsa" when they apply, wrapping | left | `stock_status`, `scale_removal`, `corrected`, `third_party` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 **"Final" is marked as the weight the stock uses** (since "Stock by the final weight", `docs/product/features/stock-final-weight.md`, AC-14): the column is `font-medium`, and a line in `text-sm text-muted-foreground` right under the table, above the pager, says it in words: "Final: o peso que vai para o estoque (o líquido menos os descontos)." The line is plain text, not a tooltip, and it is shown whenever the table has rows. It replaces the old reading of "Líquido" as the weight the stock uses.
@@ -215,3 +216,12 @@ No feature spec for the rest (#6). Derived from `weighing`: `list` is ordered by
 - A total of the weight of the filtered tickets is not in the API (Q26) and is not designed.
 - Whether a plate typed in the search may stay in the address is Q72.
 - The link to the receiving capacity was decided by the user's team (the entry of the menu stays in the group Comercial, and this link is the shortcut for the person at the scale). Showing the panel's alarm on the link itself (for example a red dot) would need `receiving_capacity:read` and a call per visit; if the scale operators ask for it, it is a later change with its own spec.
+
+## Scale removal alert (slice 3 of the scale app)
+
+Source: `docs/product/features/scale-app.md`, AC-48 to AC-57 (vocabulary: *excluído na balança*, the alert, *detectado em*, *mantido no sistema*). The list only shows the alert; the work is done on the ticket (`ticket.md`, "The scale removal alert").
+
+- **Mark.** A ticket with the alert open carries the badge **Excluído na balança** (`StatusBadge` `warning`, icon `Trash2`) beside its situation, before "Corrigido" and "Avulsa". It never replaces the situation. Word and icon, never color alone; the row is read "48213, Entrada, No estoque, Excluído na balança".
+- **Filter.** "Excluído na balança: Todos | Só excluídos na balança" (table in "Filters"). The label is the alert's own name (AC-50), not a generic "Alerta". The chip row does not repeat it (a select shows its value). "Limpar filtros" clears it. Empty with this filter: the "Empty, filtered" state; no special text.
+- **Permission.** Everyone who reads tickets sees the mark and the filter (AC-51); no action here.
+- **Not on the list:** a ticket removed in the system (it left the list) or one whose alert was kept (cleared).
