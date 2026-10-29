@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{definitive_removal, invalid_grant, invalid_request, per_company, remove_row, revoke};
 use crate::application::ports::assistant_companies::AssistantCompanyDirectory;
 use crate::application::repositories::traits::assistant_repository::{
-    AssistantRepository, RowRemoval,
+    AssistantRepository, RETRY_CONFLICT, RowRemoval,
 };
 use crate::application::usecases::random_secret;
 use crate::enterprise::entities::assistant_connection::{
@@ -225,6 +225,9 @@ impl TokenUseCase {
             .redeem_code(&authorization, &connection, &tokens, &replaced, &actions)
             .await
         {
+            Err(RepositoryError::Conflict(reason)) if reason == RETRY_CONFLICT => {
+                Err(RepositoryError::Conflict(reason).into())
+            }
             Err(RepositoryError::Conflict(_)) => self.revoke_redeemed(caller, &code, now).await,
             other => other.map(|()| issued).map_err(Into::into),
         }
@@ -341,6 +344,9 @@ impl TokenUseCase {
             .rotate(&stored, &tokens, &actions)
             .await
         {
+            Err(RepositoryError::Conflict(reason)) if reason == RETRY_CONFLICT => {
+                Err(RepositoryError::Conflict(reason).into())
+            }
             Err(RepositoryError::Conflict(_)) => {
                 revoke(
                     self.assistant_repository.as_ref(),
@@ -548,6 +554,58 @@ mod tests {
 
         assert!(is_invalid_grant(&again));
         assert!(setup.repository.connections()[0].revoked_at.is_some());
+    }
+
+    fn is_retry(result: &Result<TokenResponse, UseCaseError>) -> bool {
+        matches!(
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(reason)))
+                if reason == RETRY_CONFLICT
+        )
+    }
+
+    #[tokio::test]
+    async fn an_exchange_the_database_aborted_revokes_nothing_and_can_be_retried() {
+        let setup = setup(true);
+        setup.repository.abort_next_transaction();
+
+        let aborted = setup.usecase.handle(&anonymous(), code_request()).await;
+
+        assert!(is_retry(&aborted));
+        assert!(setup.repository.connections().is_empty());
+        assert!(
+            setup
+                .usecase
+                .handle(&anonymous(), code_request())
+                .await
+                .is_ok()
+        );
+        assert!(!setup.repository.connections()[0].is_revoked());
+    }
+
+    #[tokio::test]
+    async fn a_refresh_the_database_aborted_keeps_the_connection_and_can_be_retried() {
+        let (repository, usecase, refresh_token, connection) = connected();
+        repository.abort_next_transaction();
+
+        let aborted = usecase
+            .handle(&anonymous(), refresh_request(&refresh_token))
+            .await;
+
+        assert!(is_retry(&aborted));
+        assert!(!repository.connection(connection.id).unwrap().is_revoked());
+        assert!(
+            repository
+                .tokens()
+                .iter()
+                .all(|token| token.spent_at.is_none())
+        );
+        assert!(
+            usecase
+                .handle(&anonymous(), refresh_request(&refresh_token))
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]

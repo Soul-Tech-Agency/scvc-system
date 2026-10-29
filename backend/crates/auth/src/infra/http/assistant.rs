@@ -9,11 +9,12 @@ use axum::response::{IntoResponse, Redirect, Response};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, Caller, DomainError, PageMeta, UseCaseError};
+use shared_kernel::{Actor, Caller, DomainError, PageMeta, RepositoryError, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::NO_STORE;
+use crate::application::repositories::traits::assistant_repository::RETRY_CONFLICT;
 use crate::application::usecases::assistant::AssistantPolicy;
 use crate::application::usecases::assistant::decide::{
     DecideAuthorizationRequest, DecideAuthorizationUseCase, Decision,
@@ -180,6 +181,13 @@ fn oauth_error(error: UseCaseError) -> Response {
         UseCaseError::Domain(DomainError::Invalid { message, .. }) => {
             (StatusCode::BAD_REQUEST, "invalid_request", message)
         }
+        UseCaseError::Repository(RepositoryError::Conflict(reason)) if reason == RETRY_CONFLICT => {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "temporarily_unavailable",
+                "Tente de novo em instantes.".to_string(),
+            )
+        }
         other => {
             tracing::error!(error = %other, "assistant token request failed");
             (
@@ -244,6 +252,7 @@ pub struct TokenBody {
             headers(("Cache-Control" = String, description = "`no-store`"))),
         (status = 400, description = "OAuth error: `invalid_request`, or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection)", body = OAuthError),
         (status = 500, description = "OAuth `server_error`", body = OAuthError),
+        (status = 503, description = "OAuth `temporarily_unavailable`: the database aborted the transaction (deadlock or serialization failure); nothing was written and the same request may be retried", body = OAuthError),
     )
 )]
 pub async fn token(
@@ -949,6 +958,20 @@ pub async fn remove_company(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_aborted_token_transaction_is_temporarily_unavailable_not_a_server_error() {
+        let response = oauth_error(UseCaseError::Repository(RepositoryError::Conflict(
+            RETRY_CONFLICT.to_string(),
+        )));
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"], "temporarily_unavailable");
+    }
 
     #[test]
     fn the_redirect_host_drops_scheme_port_and_path() {

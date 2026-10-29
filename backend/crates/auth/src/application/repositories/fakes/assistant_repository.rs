@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -8,7 +9,8 @@ use uuid::Uuid;
 
 use super::{Inbox, paginate};
 use crate::application::repositories::traits::assistant_repository::{
-    AssistantRepository, CompanyConnection, ConnectionOwner, ConnectionsEnd, RowRemoval,
+    AssistantRepository, CompanyConnection, ConnectionOwner, ConnectionsEnd, RETRY_CONFLICT,
+    RowRemoval,
 };
 use crate::enterprise::entities::assistant_authorization::AssistantAuthorization;
 use crate::enterprise::entities::assistant_connection::{
@@ -46,6 +48,7 @@ pub struct FakeAssistantRepository {
     tokens: Mutex<Vec<AssistantToken>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Inbox,
+    abort_next: AtomicBool,
 }
 
 impl FakeAssistantRepository {
@@ -69,6 +72,18 @@ impl FakeAssistantRepository {
             .iter()
             .find(|stored| stored.id() == id)
             .cloned()
+    }
+
+    /// The next `redeem_code` or `rotate` fails as a transaction the database aborted.
+    pub fn abort_next_transaction(&self) {
+        self.abort_next.store(true, Ordering::SeqCst);
+    }
+
+    fn aborted(&self) -> Result<(), RepositoryError> {
+        if self.abort_next.swap(false, Ordering::SeqCst) {
+            return Err(RepositoryError::Conflict(RETRY_CONFLICT.to_string()));
+        }
+        Ok(())
     }
 
     pub fn connections(&self) -> Vec<AssistantConnection> {
@@ -182,12 +197,21 @@ impl AssistantRepository for FakeAssistantRepository {
         replaced: &[Uuid],
         actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
+        self.aborted()?;
         if self
             .authorization(authorization.id())
             .and_then(|stored| stored.grant().map(|grant| grant.used_at.is_none()))
             != Some(true)
         {
             return Err(conflict("auth.assistant_codes"));
+        }
+        let replaceable = self
+            .connections()
+            .into_iter()
+            .filter(|previous| connection.replaces(previous))
+            .all(|previous| replaced.contains(&previous.id));
+        if !replaceable {
+            return Err(conflict("auth.assistant_connections"));
         }
         self.replace(authorization);
         self.revoke_ids(replaced, RevokeReason::Replaced, connection.created_at);
@@ -217,6 +241,13 @@ impl AssistantRepository for FakeAssistantRepository {
         tokens: &[AssistantToken],
         actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
+        self.aborted()?;
+        if self
+            .connection(spent.connection_id)
+            .is_none_or(|connection| connection.is_revoked())
+        {
+            return Err(conflict("auth.assistant_connections"));
+        }
         let mut stored = self.tokens.lock().unwrap();
         let Some(old) = stored
             .iter_mut()

@@ -70,7 +70,7 @@ struct AssistantTokenRow {
     row_id: Uuid,
     company_id: Uuid,
     scope: String,
-    row_count: i64,
+    ever_multi_company: bool,
 }
 
 pub async fn authenticate_assistant_token(
@@ -83,7 +83,8 @@ pub async fn authenticate_assistant_token(
     let hash = SecretHash::of(token);
     let rows: Vec<AssistantTokenRow> = sqlx::query_as(
         "WITH found AS (
-               SELECT c.id, c.user_id, c.client_id, c.resource, t.expires_at, t.token_hash
+               SELECT c.id, c.user_id, c.client_id, c.resource, c.ever_multi_company, t.expires_at,
+                      t.token_hash
                FROM auth.assistant_tokens t
                JOIN auth.assistant_connections c ON c.id = t.connection_id
                WHERE t.token_hash = $1 AND t.kind = 'access' AND t.spent_at IS NULL
@@ -94,9 +95,7 @@ pub async fn authenticate_assistant_token(
                  AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')
              )
              SELECT f.id, f.user_id, f.client_id, f.resource, f.expires_at, f.token_hash,
-                    r.id AS row_id, r.company_id, r.scope,
-                    (SELECT count(*) FROM auth.assistant_connection_companies a
-                     WHERE a.connection_id = f.id) AS row_count
+                    f.ever_multi_company, r.id AS row_id, r.company_id, r.scope
              FROM found f
              JOIN auth.assistant_connection_companies r
                ON r.connection_id = f.id AND r.removed_at IS NULL
@@ -133,7 +132,7 @@ pub async fn authenticate_assistant_token(
         client_id: first.client_id.clone(),
         resource: first.resource.clone(),
         expires_at: first.expires_at,
-        ever_multi_company: first.row_count > 1,
+        ever_multi_company: first.ever_multi_company,
         companies,
     }))
 }
@@ -487,9 +486,13 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_multi_company_token_carries_each_active_row_with_its_scope(pool: PgPool) {
+    async fn a_multi_company_token_carries_each_active_row_and_stays_ever_multi_after_a_purge(
+        pool: PgPool,
+    ) {
+        use shared_kernel::events::InboxEntry;
+
         use crate::application::repositories::traits::assistant_repository::{
-            AssistantRepository, RowRemoval,
+            AssistantRepository, ConnectionOwner, RowRemoval,
         };
         use crate::enterprise::entities::assistant_connection::CompanyRemovalReason;
         use crate::infra::database::assistant_repository::PgAssistantRepository;
@@ -552,6 +555,31 @@ mod tests {
         assert_eq!(after.companies.len(), 1);
         assert_eq!(after.companies[0].company_id, farm);
         assert!(after.ever_multi_company);
+
+        PgAssistantRepository::new(pool.clone())
+            .purge_connections(
+                ConnectionOwner::Company(merchant),
+                &action,
+                &InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "auth.assistant.CompanyPurged",
+                },
+            )
+            .await
+            .unwrap();
+        let rows: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.assistant_connection_companies WHERE connection_id = $1",
+        )
+        .bind(connection.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows, 1);
+        let purged = authenticate_assistant_token(&pool, &access)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(purged.ever_multi_company);
     }
 
     #[sqlx::test(migrations = false)]

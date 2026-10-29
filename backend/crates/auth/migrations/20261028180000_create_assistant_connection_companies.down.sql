@@ -17,5 +17,6 @@ END $$;
 DROP TABLE auth.assistant_code_companies;
 DROP TABLE auth.assistant_connection_companies;
 DROP INDEX auth.assistant_connections_replace_idx;
+ALTER TABLE auth.assistant_connections DROP COLUMN ever_multi_company;
 ALTER TABLE auth.assistant_connections DROP COLUMN redirect_uri;
 ALTER TABLE auth.assistant_connections DROP COLUMN revoked_reason;
