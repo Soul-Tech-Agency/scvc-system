@@ -44,6 +44,63 @@ pub struct ScaleInfo {
 pub trait TicketApi: Send + Sync {
     async fn post_ticket(&self, body: &Value) -> Result<ApiAnswer, TransportError>;
     async fn get_scale(&self, scale_id: Uuid) -> Result<ScaleInfo, TransportError>;
+
+    /// `PUT /scales/{scale_id}/tickets/{external_id}/presence` (ADR 0008). The default
+    /// answers as a server without the route (404 without the API's error body).
+    async fn put_presence(
+        &self,
+        _scale_id: Uuid,
+        _external_id: &str,
+        _body: &Value,
+    ) -> Result<ApiAnswer, TransportError> {
+        Ok(ApiAnswer::status(404))
+    }
+}
+
+/// Percent-encodes one path segment: every byte but `A-Z a-z 0-9 - _ ~`, so `/`, `%`,
+/// `.` and spaces never reach the path raw (ADR 0008, L-4).
+pub fn encode_segment(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() * 3);
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+pub fn presence_path(scale_id: Uuid, external_id: &str) -> String {
+    format!(
+        "scales/{}/tickets/{}/presence",
+        encode_segment(&scale_id.to_string()),
+        encode_segment(external_id)
+    )
+}
+
+/// The presence URL, or `None` when the URL parser would change the path: an id that is
+/// empty, `.` or `..` (a URL treats `%2E` as a dot segment and removes it).
+pub fn presence_url(base: &Url, scale_id: Uuid, external_id: &str) -> Option<Url> {
+    if external_id.is_empty() {
+        return None;
+    }
+    let path = presence_path(scale_id, external_id);
+    let url = base.join(&path).ok()?;
+    let expected: Vec<&str> = path.split('/').collect();
+    let segments: Vec<&str> = url.path_segments()?.collect();
+    (segments.len() >= expected.len() && segments[segments.len() - expected.len()..] == expected)
+        .then_some(url)
+}
+
+/// The local answer for an id the path can't carry: a defect shown on the ticket.
+pub fn unsendable_id() -> ApiAnswer {
+    ApiAnswer {
+        code: Some("invalid".into()),
+        field: Some("external_id".into()),
+        message: Some("O identificador do ticket não pode ser enviado no endereço.".into()),
+        ..ApiAnswer::status(422)
+    }
 }
 
 pub struct HttpTicketApi {
@@ -185,6 +242,26 @@ impl TicketApi for HttpTicketApi {
         let response = self
             .client
             .post(self.url("tickets"))
+            .bearer_auth(self.key.expose())
+            .json(body)
+            .send()
+            .await
+            .map_err(transport)?;
+        Ok(read(response).await?.0)
+    }
+
+    async fn put_presence(
+        &self,
+        scale_id: Uuid,
+        external_id: &str,
+        body: &Value,
+    ) -> Result<ApiAnswer, TransportError> {
+        let Some(url) = presence_url(&self.base, scale_id, external_id) else {
+            return Ok(unsendable_id());
+        };
+        let response = self
+            .client
+            .put(url)
             .bearer_auth(self.key.expose())
             .json(body)
             .send()

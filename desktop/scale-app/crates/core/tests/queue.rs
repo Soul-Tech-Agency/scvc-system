@@ -180,7 +180,7 @@ async fn the_queue_survives_a_killed_process_mid_send() {
         e.store().mark_sending(item.id).unwrap();
     }
     let store = Store::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 2);
+    assert_eq!(store.schema_version().unwrap(), 3);
     let pending = store.items(&[ItemState::Pending]).unwrap();
     assert_eq!(pending.len(), 1, "a send cut off is pending again");
     let event = pending[0].event_id.clone();
