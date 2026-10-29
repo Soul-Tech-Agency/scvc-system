@@ -578,6 +578,7 @@ fn depends_on_no_database_or_module_crate() {
         "audit",
         "auth",
         "data_export",
+        "drying",
         "finance",
         "fiscal",
         "inventory",
