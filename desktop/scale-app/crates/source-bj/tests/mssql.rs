@@ -516,13 +516,25 @@ async fn bj_adapter_against_sql_server() {
     for limit in [2u32, 3, 4, 5, 6, 7, 9] {
         let mut cursor = None;
         let mut seen = Vec::new();
+        let mut oversize = 0;
         for _ in 0..20 {
             let p = bj
                 .read_changes(cursor.as_ref(), local(1), limit)
                 .await
                 .unwrap()
                 .unwrap();
-            assert!(p.marks.len() <= limit as usize, "{limit}");
+            // a page is at most `limit` marks, except a series of rows with one key (the three rows
+            // of id 12), which is emitted whole by design and then holds only that key
+            if p.marks.len() > limit as usize {
+                oversize += 1;
+                assert!(
+                    p.marks
+                        .iter()
+                        .all(|m| m.external_id == p.marks[0].external_id && m.at == p.marks[0].at),
+                    "limit {limit}: {:?}",
+                    marks(&p)
+                );
+            }
             seen.extend(marks(&p));
             cursor = Some(p.next.clone());
             if !p.more {
@@ -530,6 +542,19 @@ async fn bj_adapter_against_sql_server() {
             }
         }
         assert_eq!(seen.len(), 11, "limit {limit}: {seen:?}");
+        // the three rows of id 12 arrive once each, two updates and a delete
+        assert_eq!(
+            seen.iter().filter(|m| **m == updated("12")).count(),
+            2,
+            "limit {limit}"
+        );
+        assert_eq!(
+            seen.iter().filter(|m| **m == deleted("12")).count(),
+            1,
+            "limit {limit}"
+        );
+        // a page of 2 cannot hold the series of 3: that page is the oversize one
+        assert_eq!(oversize, usize::from(limit == 2), "limit {limit}");
         for expected in [updated("11"), updated("12"), deleted("12"), updated("13")] {
             assert!(seen.contains(&expected), "limit {limit}: {expected:?}");
         }
