@@ -1,0 +1,424 @@
+mod db;
+mod mapping;
+mod queries;
+pub mod schema;
+
+use std::collections::{BTreeMap, HashMap};
+
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono_tz::Tz;
+use scale_core::{
+    DEFAULT_TIME_ZONE, ScaleSource, SourceBatch, SourceCursor, SourceError, SourceRead, WindowPage,
+};
+use tiberius::{Row, ToSql};
+
+pub use db::{Connection, SqlAuth, is_loopback};
+pub use mapping::{
+    Decoded, MapOptions, RawDiscount, RawProduct, RawTicket, Related, is_finished, map_ticket,
+    unreadable,
+};
+
+const IN_LIST_CHUNK: usize = 500;
+const MAX_PAGE: u32 = 500;
+const AFTER_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.3f";
+
+#[derive(Debug, Clone)]
+pub struct BjConfig {
+    pub connection: Connection,
+    pub zone: Tz,
+    pub skip_product_ids: Vec<String>,
+}
+
+impl BjConfig {
+    pub fn new(connection: Connection) -> Self {
+        BjConfig {
+            connection,
+            zone: DEFAULT_TIME_ZONE,
+            skip_product_ids: schema::DEFAULT_SKIPPED_PRODUCTS
+                .iter()
+                .map(|v| (*v).to_owned())
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BjSource {
+    config: BjConfig,
+}
+
+fn decoded_rows(rows: &[Row]) -> Vec<Decoded> {
+    rows.iter()
+        .filter_map(|row| {
+            let decoded = db::ticket_row(row);
+            if decoded.is_none() {
+                tracing::warn!("linha da balança ignorada: identificador ilegível");
+            }
+            decoded
+        })
+        .collect()
+}
+
+fn decoded_id(decoded: &Decoded) -> i64 {
+    match decoded {
+        Decoded::Ticket(ticket) => ticket.id,
+        Decoded::Undecodable { id } => *id,
+    }
+}
+
+impl BjSource {
+    pub fn new(config: BjConfig) -> Self {
+        BjSource { config }
+    }
+
+    fn options(&self) -> MapOptions {
+        MapOptions {
+            zone: self.config.zone,
+            skip_product_ids: self.config.skip_product_ids.clone(),
+        }
+    }
+
+    fn local(&self, at: DateTime<Utc>) -> NaiveDateTime {
+        at.with_timezone(&self.config.zone).naive_local()
+    }
+
+    async fn load_related(
+        &self,
+        session: &mut db::Session,
+        tickets: &[&RawTicket],
+    ) -> Result<HashMap<i64, Related>, SourceError> {
+        let mut related: HashMap<i64, Related> =
+            tickets.iter().map(|t| (t.id, Related::default())).collect();
+        let ids: Vec<i64> = tickets.iter().map(|t| t.id).collect();
+
+        for chunk in ids.chunks(IN_LIST_CHUNK) {
+            let params: Vec<&dyn ToSql> = chunk.iter().map(|v| v as &dyn ToSql).collect();
+            for row in session
+                .rows(&queries::products(chunk.len()), &params)
+                .await?
+            {
+                let Some(entry) = db::any_int(&row, "TicketId")
+                    .ok()
+                    .flatten()
+                    .and_then(|id| related.get_mut(&id))
+                else {
+                    continue;
+                };
+                match (
+                    db::any_int(&row, "ProductId"),
+                    db::text(&row, "ProductName"),
+                ) {
+                    (Ok(Some(product_id)), Ok(name)) => {
+                        entry.products.push(RawProduct { product_id, name })
+                    }
+                    _ => entry.undecodable = true,
+                }
+            }
+            for row in session
+                .rows(&queries::discounts(chunk.len()), &params)
+                .await?
+            {
+                let Some(entry) = db::any_int(&row, "TicketId")
+                    .ok()
+                    .flatten()
+                    .and_then(|id| related.get_mut(&id))
+                else {
+                    continue;
+                };
+                match (db::small_int(&row, "Kind"), db::decimal(&row, "Percentage")) {
+                    (Ok(Some(kind)), Ok(Some(percentage))) => {
+                        entry.discounts.push(RawDiscount { kind, percentage })
+                    }
+                    (Ok(None), _) | (_, Ok(None)) => {}
+                    _ => entry.undecodable = true,
+                }
+            }
+        }
+
+        let mut person_ids: Vec<i64> = tickets
+            .iter()
+            .flat_map(|t| [t.producer_id, t.customer_id])
+            .flatten()
+            .collect();
+        person_ids.sort_unstable();
+        person_ids.dedup();
+        let mut names: HashMap<i64, Option<String>> = HashMap::new();
+        for chunk in person_ids.chunks(IN_LIST_CHUNK) {
+            let params: Vec<&dyn ToSql> = chunk.iter().map(|v| v as &dyn ToSql).collect();
+            for row in session.rows(&queries::people(chunk.len()), &params).await? {
+                if let Ok(Some(id)) = db::any_int(&row, "PersonId") {
+                    names.insert(id, db::text(&row, "PersonName").unwrap_or(None));
+                }
+            }
+        }
+        for ticket in tickets {
+            if let Some(entry) = related.get_mut(&ticket.id) {
+                for id in [ticket.producer_id, ticket.customer_id]
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(name) = names.get(&id) {
+                        entry.people.insert(id, name.clone());
+                    }
+                }
+            }
+        }
+        Ok(related)
+    }
+
+    async fn map_all(
+        &self,
+        session: &mut db::Session,
+        decoded: &[Decoded],
+    ) -> Result<Vec<SourceRead>, SourceError> {
+        let tickets: Vec<&RawTicket> = decoded
+            .iter()
+            .filter_map(|d| match d {
+                Decoded::Ticket(ticket) => Some(ticket.as_ref()),
+                Decoded::Undecodable { .. } => None,
+            })
+            .collect();
+        let related = self.load_related(session, &tickets).await?;
+        let options = self.options();
+        Ok(decoded
+            .iter()
+            .map(|d| match d {
+                Decoded::Ticket(ticket) => map_ticket(ticket, &related[&ticket.id], &options),
+                Decoded::Undecodable { id } => unreadable(*id),
+            })
+            .collect())
+    }
+
+    async fn lowest_id_since(
+        &self,
+        session: &mut db::Session,
+        since: DateTime<Utc>,
+    ) -> Result<Option<i64>, SourceError> {
+        let since = self.local(since);
+        let rows = session.rows(&queries::lowest_id_since(), &[&since]).await?;
+        Ok(rows
+            .first()
+            .and_then(|r| db::any_int(r, "Lowest").ok())
+            .flatten())
+    }
+}
+
+fn parse_cursor(cursor: &SourceCursor) -> Result<i64, SourceError> {
+    cursor
+        .as_str()
+        .parse::<i64>()
+        .map_err(|_| SourceError::Config("posição de leitura inválida".to_owned()))
+}
+
+pub fn after_token(second_weighing: NaiveDateTime, id: i64) -> String {
+    format!("{}|{}", second_weighing.format(AFTER_FORMAT), id)
+}
+
+pub fn parse_after(after: &str) -> Result<(NaiveDateTime, i64), SourceError> {
+    let bad = || SourceError::Config("página de leitura inválida".to_owned());
+    let (moment, id) = after.split_once('|').ok_or_else(bad)?;
+    Ok((
+        NaiveDateTime::parse_from_str(moment, AFTER_FORMAT).map_err(|_| bad())?,
+        id.parse().map_err(|_| bad())?,
+    ))
+}
+
+pub fn clamp_limit(limit: u32) -> u32 {
+    limit.clamp(1, MAX_PAGE)
+}
+
+#[async_trait]
+impl ScaleSource for BjSource {
+    fn brand(&self) -> &'static str {
+        "bj"
+    }
+
+    async fn check(&self) -> Result<(), SourceError> {
+        let mut session = self.config.connection.open().await?;
+        session.rows(&queries::probe(), &[]).await?;
+        Ok(())
+    }
+
+    async fn start_cursor(&self, since: DateTime<Utc>) -> Result<SourceCursor, SourceError> {
+        let mut session = self.config.connection.open().await?;
+        let id = match self.lowest_id_since(&mut session, since).await? {
+            Some(lowest) => lowest.saturating_sub(1),
+            None => session
+                .rows(&queries::highest_id(), &[])
+                .await?
+                .first()
+                .and_then(|r| db::any_int(r, "Highest").ok())
+                .flatten()
+                .unwrap_or(0),
+        };
+        Ok(SourceCursor::new(id.to_string()))
+    }
+
+    async fn read_since(
+        &self,
+        cursor: &SourceCursor,
+        open: &[String],
+        limit: u32,
+    ) -> Result<SourceBatch, SourceError> {
+        let after = parse_cursor(cursor)?;
+        let limit = i64::from(clamp_limit(limit));
+        let mut session = self.config.connection.open().await?;
+        let mut tickets: BTreeMap<i64, Decoded> = BTreeMap::new();
+        let page = decoded_rows(
+            &session
+                .rows(&queries::tickets_after(), &[&limit, &after])
+                .await?,
+        );
+        let tickets_after_cursor_max = page.iter().map(decoded_id).max();
+        for decoded in page {
+            tickets.insert(decoded_id(&decoded), decoded);
+        }
+        let mut open_ids: Vec<i64> = open
+            .iter()
+            .filter_map(|v| v.parse().ok())
+            .filter(|id| !tickets.contains_key(id))
+            .collect();
+        open_ids.sort_unstable();
+        open_ids.dedup();
+        for chunk in open_ids.chunks(IN_LIST_CHUNK) {
+            let params: Vec<&dyn ToSql> = chunk.iter().map(|v| v as &dyn ToSql).collect();
+            let rows = session
+                .rows(&queries::tickets_by_ids(chunk.len()), &params)
+                .await?;
+            for decoded in decoded_rows(&rows) {
+                tickets.insert(decoded_id(&decoded), decoded);
+            }
+        }
+        let next = tickets_after_cursor_max.unwrap_or(after).max(after);
+        let ordered: Vec<Decoded> = tickets.into_values().collect();
+        let items = self.map_all(&mut session, &ordered).await?;
+        Ok(SourceBatch {
+            items,
+            next_cursor: SourceCursor::new(next.to_string()),
+        })
+    }
+
+    async fn read_window(
+        &self,
+        since: DateTime<Utc>,
+        limit: u32,
+        after: Option<&str>,
+    ) -> Result<WindowPage, SourceError> {
+        let limit = clamp_limit(limit) as usize;
+        let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
+        let mut session = self.config.connection.open().await?;
+        let Some(low) = self.lowest_id_since(&mut session, since).await? else {
+            return Ok(WindowPage {
+                items: Vec::new(),
+                next_after: None,
+            });
+        };
+        let since_local = self.local(since);
+        let rows = match after {
+            None => {
+                session
+                    .rows(&queries::window_first_page(), &[&fetch, &low, &since_local])
+                    .await?
+            }
+            Some(token) => {
+                let (moment, id) = parse_after(token)?;
+                session
+                    .rows(
+                        &queries::window_next_page(),
+                        &[&fetch, &low, &since_local, &moment, &id],
+                    )
+                    .await?
+            }
+        };
+        let more = rows.len() > limit;
+        let page = &rows[..rows.len().min(limit)];
+        let mut next_after = None;
+        let mut keep = page.len();
+        if more {
+            let token = page.iter().enumerate().rev().find_map(|(index, row)| {
+                let id = db::any_int(row, schema::TICKET_ID).ok().flatten()?;
+                let at = db::moment(row, "SecondAt").ok().flatten()?;
+                Some((index, after_token(at, id)))
+            });
+            match token {
+                Some((index, token)) => {
+                    keep = index + 1;
+                    next_after = Some(token);
+                }
+                None => {
+                    return Err(SourceError::Query(
+                        "não foi possível paginar a leitura da balança".to_owned(),
+                    ));
+                }
+            }
+        }
+        let decoded = decoded_rows(&page[..keep]);
+        let items = self.map_all(&mut session, &decoded).await?;
+        Ok(WindowPage { items, next_after })
+    }
+
+    async fn count_window(&self, since: DateTime<Utc>) -> Result<Option<u64>, SourceError> {
+        let mut session = self.config.connection.open().await?;
+        let Some(low) = self.lowest_id_since(&mut session, since).await? else {
+            return Ok(Some(0));
+        };
+        let since_local = self.local(since);
+        let rows = session
+            .rows(&queries::count_window(), &[&low, &since_local])
+            .await?;
+        let total = rows
+            .first()
+            .and_then(|r| r.try_get::<i64, _>("Total").ok())
+            .flatten()
+            .and_then(|v| u64::try_from(v).ok());
+        Ok(total)
+    }
+
+    async fn read_one(&self, external_id: &str) -> Result<Option<SourceRead>, SourceError> {
+        let Ok(id) = external_id.parse::<i64>() else {
+            return Ok(None);
+        };
+        let mut session = self.config.connection.open().await?;
+        let rows = session.rows(&queries::tickets_by_ids(1), &[&id]).await?;
+        let decoded = decoded_rows(&rows);
+        if decoded.is_empty() {
+            return Ok(None);
+        }
+        let mut items = self.map_all(&mut session, &decoded).await?;
+        Ok(items.pop())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn after_token_roundtrips_with_milliseconds() {
+        let at = NaiveDateTime::parse_from_str("2026-10-16 08:20:00.003", "%Y-%m-%d %H:%M:%S%.3f")
+            .unwrap();
+        let token = after_token(at, 11);
+        assert_eq!(token, "2026-10-16T08:20:00.003|11");
+        assert_eq!(parse_after(&token).unwrap(), (at, 11));
+        assert!(parse_after("garbage").is_err());
+        assert!(parse_after("2026-10-16T08:20:00.000|x").is_err());
+    }
+
+    #[test]
+    fn limits_are_clamped() {
+        assert_eq!(clamp_limit(0), 1);
+        assert_eq!(clamp_limit(200), 200);
+        assert_eq!(clamp_limit(u32::MAX), 500);
+    }
+
+    #[test]
+    fn certificate_trust_is_loopback_only() {
+        for host in ["localhost", "LOCALHOST", "127.0.0.1", "::1"] {
+            assert!(is_loopback(host), "{host}");
+        }
+        for host in ["10.0.0.5", "sql.example.com", "127.0.0.1.evil.com", ""] {
+            assert!(!is_loopback(host), "{host}");
+        }
+    }
+}

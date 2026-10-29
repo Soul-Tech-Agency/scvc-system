@@ -1,0 +1,158 @@
+use crate::schema::*;
+
+pub const SESSION_SETUP: &str = "SET LOCK_TIMEOUT 2000; SET DEADLOCK_PRIORITY LOW; SET TRANSACTION ISOLATION LEVEL READ COMMITTED;";
+
+const OPTIONS: &str = "OPTION (MAXDOP 1)";
+
+fn ticket_columns() -> String {
+    read_columns()
+        .into_iter()
+        .find(|(table, _)| *table == TICKETS)
+        .map(|(_, columns)| columns.join(", "))
+        .unwrap_or_default()
+}
+
+fn finished_predicate() -> String {
+    format!(
+        "ISNULL({TICKET_GROSS}, 0) > 0 AND ISNULL({TICKET_TARE}, 0) > 0 AND ISNULL({TICKET_NET}, 0) > 0 AND LTRIM(RTRIM(ISNULL({TICKET_CODE}, ''))) <> ''"
+    )
+}
+
+fn second_weighing_at() -> String {
+    format!(
+        "CASE {TICKET_TYPE} WHEN {TYPE_INBOUND} THEN {TICKET_TARE_AT} ELSE {TICKET_GROSS_AT} END"
+    )
+}
+
+pub fn placeholders(first: usize, count: usize) -> String {
+    (first..first + count)
+        .map(|n| format!("@P{n}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn tickets_after() -> String {
+    format!(
+        "SELECT TOP (@P1) {} FROM {TICKETS} WHERE {TICKET_ID} > @P2 ORDER BY {TICKET_ID} {OPTIONS}",
+        ticket_columns()
+    )
+}
+
+pub fn tickets_by_ids(count: usize) -> String {
+    format!(
+        "SELECT {} FROM {TICKETS} WHERE {TICKET_ID} IN ({}) ORDER BY {TICKET_ID} {OPTIONS}",
+        ticket_columns(),
+        placeholders(1, count)
+    )
+}
+
+pub fn lowest_id_since() -> String {
+    format!(
+        "SELECT MIN({TICKET_ID}) AS Lowest FROM {TICKETS} WHERE COALESCE({TICKET_GROSS_AT}, {TICKET_TARE_AT}) >= DATEADD(day, -{OPEN_LOOKBACK_DAYS}, CAST(@P1 AS datetime)) OR {sec} >= CAST(@P1 AS datetime) {OPTIONS}",
+        sec = second_weighing_at()
+    )
+}
+
+pub fn window_first_page() -> String {
+    format!(
+        "SELECT TOP (@P1) {}, {sec} AS SecondAt FROM {TICKETS} WHERE {TICKET_ID} >= @P2 AND {} AND {sec} >= CAST(@P3 AS datetime) ORDER BY {sec}, {TICKET_ID} {OPTIONS}",
+        ticket_columns(),
+        finished_predicate(),
+        sec = second_weighing_at()
+    )
+}
+
+pub fn window_next_page() -> String {
+    format!(
+        "SELECT TOP (@P1) {}, {sec} AS SecondAt FROM {TICKETS} WHERE {TICKET_ID} >= @P2 AND {} AND {sec} >= CAST(@P3 AS datetime) AND ({sec} > CAST(@P4 AS datetime) OR ({sec} = CAST(@P4 AS datetime) AND {TICKET_ID} > @P5)) ORDER BY {sec}, {TICKET_ID} {OPTIONS}",
+        ticket_columns(),
+        finished_predicate(),
+        sec = second_weighing_at()
+    )
+}
+
+pub fn count_window() -> String {
+    format!(
+        "SELECT COUNT_BIG(*) AS Total FROM {TICKETS} WHERE {TICKET_ID} >= @P1 AND {} AND {sec} >= CAST(@P2 AS datetime) {OPTIONS}",
+        finished_predicate(),
+        sec = second_weighing_at()
+    )
+}
+
+pub fn highest_id() -> String {
+    format!("SELECT MAX({TICKET_ID}) AS Highest FROM {TICKETS} {OPTIONS}")
+}
+
+pub fn products(count: usize) -> String {
+    let in_list = placeholders(1, count);
+    match PRODUCT_NAMES {
+        Some(names) => format!(
+            "SELECT l.{PRODUCT_LINK_TICKET} AS TicketId, l.{PRODUCT_LINK_PRODUCT} AS ProductId, n.{} AS ProductName FROM {PRODUCT_LINK} l LEFT JOIN {} n ON n.{} = l.{PRODUCT_LINK_PRODUCT} WHERE l.{PRODUCT_LINK_TICKET} IN ({in_list}) ORDER BY l.{PRODUCT_LINK_ID} {OPTIONS}",
+            names.name, names.table, names.id
+        ),
+        None => format!(
+            "SELECT l.{PRODUCT_LINK_TICKET} AS TicketId, l.{PRODUCT_LINK_PRODUCT} AS ProductId, CAST(NULL AS nvarchar(100)) AS ProductName FROM {PRODUCT_LINK} l WHERE l.{PRODUCT_LINK_TICKET} IN ({in_list}) ORDER BY l.{PRODUCT_LINK_ID} {OPTIONS}"
+        ),
+    }
+}
+
+pub fn people(count: usize) -> String {
+    format!(
+        "SELECT {PERSON_ID} AS PersonId, {PERSON_NAME} AS PersonName FROM {PEOPLE} WHERE {PERSON_ID} IN ({}) {OPTIONS}",
+        placeholders(1, count)
+    )
+}
+
+pub fn discounts(count: usize) -> String {
+    format!(
+        "SELECT {DISCOUNT_TICKET} AS TicketId, {DISCOUNT_KIND} AS Kind, {DISCOUNT_PERCENTAGE} AS Percentage FROM {DISCOUNTS} WHERE {DISCOUNT_TICKET} IN ({}) {OPTIONS}",
+        placeholders(1, count)
+    )
+}
+
+pub fn probe() -> String {
+    format!("SELECT TOP (1) {TICKET_ID} FROM {TICKETS} {OPTIONS}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_query_is_single_threaded_and_read_only() {
+        for sql in [
+            tickets_after(),
+            tickets_by_ids(2),
+            lowest_id_since(),
+            window_first_page(),
+            window_next_page(),
+            count_window(),
+            highest_id(),
+            products(2),
+            people(2),
+            discounts(2),
+            probe(),
+        ] {
+            assert!(sql.starts_with("SELECT"), "{sql}");
+            assert!(sql.ends_with("OPTION (MAXDOP 1)"), "{sql}");
+            assert!(!sql.contains("NOLOCK"), "{sql}");
+        }
+    }
+
+    #[test]
+    fn window_queries_have_an_id_lower_bound_and_the_finished_predicate_handles_nulls() {
+        for sql in [window_first_page(), window_next_page()] {
+            assert!(sql.contains("Id >= @P2"), "{sql}");
+            assert!(sql.contains("ISNULL(PesoBruto, 0) > 0"), "{sql}");
+            assert!(sql.contains("ISNULL(PesoTara, 0) > 0"), "{sql}");
+            assert!(sql.contains("ISNULL(PesoLiquido, 0) > 0"), "{sql}");
+            assert!(sql.contains("LTRIM(RTRIM(ISNULL(Codigo, '')))"), "{sql}");
+        }
+    }
+
+    #[test]
+    fn session_lowers_deadlock_priority_and_sets_a_lock_timeout() {
+        assert!(SESSION_SETUP.contains("LOCK_TIMEOUT 2000"));
+        assert!(SESSION_SETUP.contains("DEADLOCK_PRIORITY LOW"));
+    }
+}

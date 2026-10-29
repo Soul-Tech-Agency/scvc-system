@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/secrets", "crates/shell", "app/src-tauri"]
-default-members = ["crates/core", "crates/secrets", "crates/shell"]
+members = ["crates/core", "crates/secrets", "crates/source-bj", "crates/shell", "app/src-tauri"]
+default-members = ["crates/core", "crates/secrets", "crates/source-bj", "crates/shell"]
 
 [workspace.package]
 edition = "2024"
