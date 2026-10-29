@@ -5,7 +5,10 @@ pub const TICKET_TYPE: &str = "TicketType";
 pub const TICKET_GROSS: &str = "PesoBruto";
 pub const TICKET_TARE: &str = "PesoTara";
 pub const TICKET_NET: &str = "PesoLiquido";
+pub const TICKET_FINAL_TOTAL: &str = "PesoFinalTotal";
 pub const TICKET_PLATE: &str = "PlacaCavalo";
+pub const TICKET_TRAILER_1: &str = "PlacaCarreta";
+pub const TICKET_TRAILER_2: &str = "PlacaCarreta2";
 pub const TICKET_PRODUCER: &str = "ProdutorId";
 pub const TICKET_CUSTOMER: &str = "ClienteFornecedorId";
 pub const TICKET_GROSS_AT: &str = "DataPesoBruto";
@@ -13,9 +16,13 @@ pub const TICKET_TARE_AT: &str = "DataPesoTara";
 
 pub const TYPE_INBOUND: i32 = 0;
 pub const TYPE_OUTBOUND: i32 = 1;
+/// Types 3 and 4 exist in the BJ database (other flows); they are skipped, never sent.
+pub const SKIPPED_TYPES: [i32; 2] = [3, 4];
+
+/// `PesoFinalTotal` may differ from the expected value by at most this many kg (float noise).
+pub const FINAL_TOTAL_TOLERANCE_KG: i32 = 1;
 
 pub const PRODUCT_LINK: &str = "dbo.ProdutoTicket";
-pub const PRODUCT_LINK_ID: &str = "Id";
 pub const PRODUCT_LINK_TICKET: &str = "TicketsId";
 pub const PRODUCT_LINK_PRODUCT: &str = "ProdutosId";
 
@@ -39,9 +46,13 @@ pub const DISCOUNTS: &str = "dbo.DescontoGraoTickets";
 pub const DISCOUNT_TICKET: &str = "TicketId";
 pub const DISCOUNT_KIND: &str = "DescontoGraoId";
 pub const DISCOUNT_PERCENTAGE: &str = "Porcentagem";
+pub const DISCOUNT_INDEX: &str = "Indice";
 
 pub const DISCOUNT_MOISTURE: i32 = 1;
 pub const DISCOUNT_IMPURITY: i32 = 2;
+pub const DISCOUNT_BURNT: i32 = 3;
+pub const DISCOUNT_BROKEN: i32 = 4;
+pub const DISCOUNT_DAMAGED: i32 = 5;
 
 pub const DEFAULT_SKIPPED_PRODUCTS: [&str; 1] = ["2"];
 
@@ -58,7 +69,10 @@ pub fn read_columns() -> Vec<(&'static str, Vec<&'static str>)> {
                 TICKET_GROSS,
                 TICKET_TARE,
                 TICKET_NET,
+                TICKET_FINAL_TOTAL,
                 TICKET_PLATE,
+                TICKET_TRAILER_1,
+                TICKET_TRAILER_2,
                 TICKET_PRODUCER,
                 TICKET_CUSTOMER,
                 TICKET_GROSS_AT,
@@ -67,12 +81,17 @@ pub fn read_columns() -> Vec<(&'static str, Vec<&'static str>)> {
         ),
         (
             PRODUCT_LINK,
-            vec![PRODUCT_LINK_ID, PRODUCT_LINK_TICKET, PRODUCT_LINK_PRODUCT],
+            vec![PRODUCT_LINK_TICKET, PRODUCT_LINK_PRODUCT],
         ),
         (PEOPLE, vec![PERSON_ID, PERSON_NAME]),
         (
             DISCOUNTS,
-            vec![DISCOUNT_TICKET, DISCOUNT_KIND, DISCOUNT_PERCENTAGE],
+            vec![
+                DISCOUNT_TICKET,
+                DISCOUNT_KIND,
+                DISCOUNT_PERCENTAGE,
+                DISCOUNT_INDEX,
+            ],
         ),
     ];
     if let Some(names) = PRODUCT_NAMES {
@@ -80,3 +99,8 @@ pub fn read_columns() -> Vec<(&'static str, Vec<&'static str>)> {
     }
     tables
 }
+
+/// Confirmed on the scale computer (2026-10-29): TCP on a fixed port of the named instance, no SQL Browser.
+pub const DEFAULT_HOST: &str = "127.0.0.1";
+pub const DEFAULT_PORT: u16 = 6000;
+pub const DEFAULT_DATABASE: &str = "gerenciamentodepesagem";

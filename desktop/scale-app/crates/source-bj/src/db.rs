@@ -1,3 +1,4 @@
+use std::str::FromStr;
 use std::time::Duration;
 
 use chrono::NaiveDateTime;
@@ -204,7 +205,54 @@ pub fn moment(row: &Row, column: &str) -> Result<Option<NaiveDateTime>, ()> {
     row.try_get::<NaiveDateTime, _>(column).map_err(|_| ())
 }
 
+fn float(row: &Row, column: &str) -> Result<Option<f64>, ()> {
+    if let Ok(v) = row.try_get::<f64, _>(column) {
+        return Ok(v);
+    }
+    // SQL Server `real` (float(24)): widen through its own shortest decimal text, not through binary noise.
+    row.try_get::<f32, _>(column)
+        .map(|v| v.map(|f| f.to_string().parse().unwrap_or(f64::NAN)))
+        .map_err(|_| ())
+}
+
+/// The shortest decimal that round-trips the float (12.7 stays 12.7), so the fingerprint is stable between cycles.
+pub fn float_to_decimal(value: f64) -> Option<Decimal> {
+    if !value.is_finite() {
+        return None;
+    }
+    Decimal::from_str(&value.to_string())
+        .ok()
+        .map(|d| d.normalize())
+}
+
+/// A weight column (`float` in the BJ database) holding whole kg; a fraction, NaN or infinity is unreadable.
+pub fn whole_kg_value(value: f64) -> Option<i32> {
+    if !value.is_finite() || value.fract() != 0.0 || value.abs() > f64::from(i32::MAX) {
+        return None;
+    }
+    Some(value as i32)
+}
+
+pub fn whole_kg(row: &Row, column: &str) -> Result<Option<i32>, ()> {
+    if let Ok(v) = float(row, column) {
+        return v.map(|f| whole_kg_value(f).ok_or(())).transpose();
+    }
+    small(row, column)
+}
+
+/// `Codigo` is an `int` in the BJ database; text is accepted too.
+pub fn code(row: &Row, column: &str) -> Result<Option<String>, ()> {
+    if let Ok(v) = text(row, column) {
+        return Ok(v);
+    }
+    any_int(row, column).map(|v| v.map(|n| n.to_string()))
+}
+
+/// A percentage column (`float` in the BJ database) as an exact decimal.
 pub fn decimal(row: &Row, column: &str) -> Result<Option<Decimal>, ()> {
+    if let Ok(v) = float(row, column) {
+        return v.map(|f| float_to_decimal(f).ok_or(())).transpose();
+    }
     row.try_get::<Decimal, _>(column).map_err(|_| ())
 }
 
@@ -215,12 +263,15 @@ pub fn small_int(row: &Row, column: &str) -> Result<Option<i32>, ()> {
 fn decode_fields(row: &Row, id: i64) -> Result<RawTicket, ()> {
     Ok(RawTicket {
         id,
-        code: text(row, TICKET_CODE)?,
+        code: code(row, TICKET_CODE)?,
         ticket_type: small(row, TICKET_TYPE)?,
-        gross: small(row, TICKET_GROSS)?.unwrap_or(0),
-        tare: small(row, TICKET_TARE)?.unwrap_or(0),
-        net: small(row, TICKET_NET)?.unwrap_or(0),
+        gross: whole_kg(row, TICKET_GROSS)?.unwrap_or(0),
+        tare: whole_kg(row, TICKET_TARE)?.unwrap_or(0),
+        net: whole_kg(row, TICKET_NET)?.unwrap_or(0),
+        final_total: decimal(row, TICKET_FINAL_TOTAL)?,
         plate: text(row, TICKET_PLATE)?,
+        trailer_1: text(row, TICKET_TRAILER_1)?,
+        trailer_2: text(row, TICKET_TRAILER_2)?,
         producer_id: any_int(row, TICKET_PRODUCER)?,
         customer_id: any_int(row, TICKET_CUSTOMER)?,
         gross_at: moment(row, TICKET_GROSS_AT)?,
@@ -234,4 +285,30 @@ pub fn ticket_row(row: &Row) -> Option<Decoded> {
         Ok(ticket) => Decoded::Ticket(Box::new(ticket)),
         Err(()) => Decoded::Undecodable { id },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_kg_accepts_only_finite_whole_values() {
+        assert_eq!(whole_kg_value(32000.0), Some(32000));
+        assert_eq!(whole_kg_value(-0.0), Some(0));
+        for bad in [32000.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e12] {
+            assert_eq!(whole_kg_value(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn floats_become_the_shortest_decimal_without_binary_noise() {
+        let dec = |f: f64| float_to_decimal(f).unwrap().to_string();
+        assert_eq!(dec(12.7), "12.7");
+        assert_eq!(dec(0.1 + 0.2), "0.30000000000000004");
+        assert_eq!(dec(18.0), "18");
+        assert_eq!(dec(0.777), "0.777");
+        assert_eq!(float_to_decimal(f64::NAN), None);
+        assert_eq!(float_to_decimal(f64::INFINITY), None);
+        assert_eq!(float_to_decimal(1e300), None);
+    }
 }

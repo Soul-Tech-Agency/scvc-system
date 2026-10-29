@@ -23,7 +23,7 @@ pub use mapping::{
 
 const IN_LIST_CHUNK: usize = 500;
 const MAX_PAGE: u32 = 500;
-const AFTER_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.3f";
+const AFTER_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.9f";
 
 #[derive(Debug, Clone)]
 pub struct BjConfig {
@@ -141,9 +141,17 @@ impl BjSource {
                 else {
                     continue;
                 };
-                match (db::small_int(&row, "Kind"), db::decimal(&row, "Percentage")) {
-                    (Ok(Some(kind)), Ok(Some(percentage))) => {
-                        entry.discounts.push(RawDiscount { kind, percentage })
+                match (
+                    db::small_int(&row, "Kind"),
+                    db::decimal(&row, "Percentage"),
+                    db::decimal(&row, "IndexValue"),
+                ) {
+                    (Ok(Some(kind)), Ok(Some(percentage)), Ok(index)) => {
+                        entry.discounts.push(RawDiscount {
+                            kind,
+                            percentage,
+                            index,
+                        })
                     }
                     _ => entry.undecodable = true,
                 }
@@ -440,11 +448,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn after_token_roundtrips_with_milliseconds() {
-        let at = NaiveDateTime::parse_from_str("2026-10-16 08:20:00.003", "%Y-%m-%d %H:%M:%S%.3f")
-            .unwrap();
+    fn after_token_roundtrips_with_100ns_precision() {
+        let at =
+            NaiveDateTime::parse_from_str("2026-10-16 08:20:00.0030003", "%Y-%m-%d %H:%M:%S%.f")
+                .unwrap();
         let token = after_token(at, 11);
-        assert_eq!(token, "2026-10-16T08:20:00.003|11");
+        assert_eq!(token, "2026-10-16T08:20:00.003000300|11");
         assert_eq!(parse_after(&token).unwrap(), (at, 11));
         assert!(parse_after("garbage").is_err());
         assert!(parse_after("2026-10-16T08:20:00.000|x").is_err());

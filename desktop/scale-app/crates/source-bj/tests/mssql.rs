@@ -193,7 +193,9 @@ async fn bj_adapter_against_sql_server() {
     let all = bj.read_window(local(1), 200, None).await.unwrap();
     assert_eq!(
         ids(&all.items),
-        ["1", "2", "4", "6", "7", "8", "9", "10", "11", "12"]
+        [
+            "1", "2", "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18", "19"
+        ]
     );
     assert_eq!(all.next_after, None);
     match &all.items[0] {
@@ -207,6 +209,7 @@ async fn bj_adapter_against_sql_server() {
                 ticket.participants[0].name.as_deref(),
                 Some("Produtor Teste A")
             );
+            assert_eq!(ticket.trailer_plates, ["CAR1A11", "CAR2B22"]);
             assert_eq!(
                 ticket.product.as_ref().unwrap().name.as_deref(),
                 Some("Soja")
@@ -224,6 +227,7 @@ async fn bj_adapter_against_sql_server() {
                 "2026-10-14T08:10:00-03:00"
             );
             assert!(ticket.discounts.is_empty());
+            assert!(ticket.trailer_plates.is_empty());
         }
         other => panic!("{other:?}"),
     }
@@ -267,7 +271,7 @@ async fn bj_adapter_against_sql_server() {
             assert_eq!(
                 notes,
                 &[ReadNote::DiscountNotSent {
-                    discount_id: "3".to_owned()
+                    discount_id: "9".to_owned()
                 }]
             );
         }
@@ -289,6 +293,41 @@ async fn bj_adapter_against_sql_server() {
         &all.items[9],
         SourceRead::Invalid { problem: TicketProblem::Other { message }, .. } if message == "tem mais de um produto"
     ));
+    for index in [10, 11] {
+        assert!(matches!(
+            &all.items[index],
+            SourceRead::Skipped {
+                reason: SkipReason::UnsupportedTicketType { .. },
+                ..
+            }
+        ));
+    }
+    for index in [12, 13, 14] {
+        assert!(matches!(
+            &all.items[index],
+            SourceRead::Invalid { problem: TicketProblem::Other { message }, .. } if message.starts_with("peso final total")
+        ));
+    }
+    match &all.items[15] {
+        SourceRead::Finished { ticket, .. } => {
+            let kg: Vec<String> = ticket
+                .discounts
+                .iter()
+                .map(|d| d.weight_kg.to_string())
+                .collect();
+            assert_eq!(kg, ["4000", "800", "400", "200", "100"]);
+            let names: Vec<_> = ticket
+                .discounts
+                .iter()
+                .filter_map(|d| d.name.as_deref())
+                .collect();
+            assert_eq!(
+                names,
+                ["Umidade", "Impureza", "Ardido", "Quebrado", "Avariado"]
+            );
+        }
+        other => panic!("{other:?}"),
+    }
 
     let mut paged = Vec::new();
     let mut after: Option<String> = None;
@@ -302,19 +341,26 @@ async fn bj_adapter_against_sql_server() {
             break;
         }
     }
-    assert_eq!(pages, 4);
-    assert_eq!(paged, ["1", "2", "4", "6", "7", "8", "9", "10", "11", "12"]);
+    assert_eq!(pages, 6);
+    assert_eq!(
+        paged,
+        [
+            "1", "2", "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18", "19"
+        ]
+    );
 
     let recent = bj.read_window(local(15), 200, None).await.unwrap();
     assert_eq!(
         ids(&recent.items),
-        ["4", "6", "7", "8", "9", "10", "11", "12"]
+        [
+            "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18", "19"
+        ]
     );
     let future = bj.read_window(local(30), 200, None).await.unwrap();
     assert!(future.items.is_empty() && future.next_after.is_none());
 
-    assert_eq!(bj.count_window(local(1)).await.unwrap(), Some(10));
-    assert_eq!(bj.count_window(local(15)).await.unwrap(), Some(8));
+    assert_eq!(bj.count_window(local(1)).await.unwrap(), Some(16));
+    assert_eq!(bj.count_window(local(15)).await.unwrap(), Some(14));
     assert_eq!(bj.count_window(local(30)).await.unwrap(), Some(0));
 
     assert_eq!(
@@ -327,15 +373,15 @@ async fn bj_adapter_against_sql_server() {
     );
     assert_eq!(
         bj.start_cursor(local(30)).await.unwrap(),
-        SourceCursor::new("13")
+        SourceCursor::new("19")
     );
 
     let from_zero = bj
         .read_since(&SourceCursor::new("0"), &[], 200)
         .await
         .unwrap();
-    assert_eq!(from_zero.items.len(), 13);
-    assert_eq!(from_zero.next_cursor, SourceCursor::new("13"));
+    assert_eq!(from_zero.items.len(), 19);
+    assert_eq!(from_zero.next_cursor, SourceCursor::new("19"));
     for index in [2, 4, 12] {
         assert!(matches!(&from_zero.items[index], SourceRead::Open { .. }));
     }
@@ -364,16 +410,18 @@ async fn bj_adapter_against_sql_server() {
         .unwrap();
     assert_eq!(
         ids(&with_open.items),
-        ["3", "6", "7", "8", "9", "10", "11", "12", "13"]
+        [
+            "3", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"
+        ]
     );
-    assert_eq!(with_open.next_cursor, SourceCursor::new("13"));
+    assert_eq!(with_open.next_cursor, SourceCursor::new("19"));
 
     let none = bj
-        .read_since(&SourceCursor::new("13"), &[], 200)
+        .read_since(&SourceCursor::new("19"), &[], 200)
         .await
         .unwrap();
     assert!(none.items.is_empty());
-    assert_eq!(none.next_cursor, SourceCursor::new("13"));
+    assert_eq!(none.next_cursor, SourceCursor::new("19"));
 
     assert!(matches!(
         bj.read_one("1").await.unwrap(),
@@ -400,9 +448,9 @@ async fn bj_adapter_against_sql_server() {
         .await
         .unwrap();
     for refused in [
-        "UPDATE dbo.Tickets SET Codigo = N'x' WHERE Id = 1",
+        "UPDATE dbo.Tickets SET Codigo = 1 WHERE Id = 1",
         "DELETE FROM dbo.DescontoGraoTickets",
-        "SELECT Observacao FROM dbo.Tickets",
+        "SELECT Observacoes FROM dbo.Tickets",
         "SELECT * FROM dbo.Tickets",
     ] {
         let attempt = reader.simple_query(refused).await;
@@ -415,7 +463,7 @@ async fn bj_adapter_against_sql_server() {
 
     run_script(
         &mut sa,
-        &format!("USE [{DB}]; UPDATE dbo.DescontoGraoTickets SET Porcentagem = 19 WHERE TicketId = 1 AND Porcentagem = 18"),
+        &format!("USE [{DB}]; UPDATE dbo.DescontoGraoTickets SET Porcentagem = 19 WHERE TicketId = 1 AND Porcentagem = 18; UPDATE dbo.Tickets SET PesoFinalTotal = 25600 WHERE Id = 1"),
     )
     .await;
     match bj.read_one("1").await.unwrap() {

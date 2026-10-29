@@ -2,7 +2,7 @@
 
 Reads the Balanças Jundiaí scale program's (`gerenciadorpesagem.exe`) SQL Server database and yields brand-free `ScaleTicket`s through the core's `ScaleSource` trait ([ADR 0006](../../../docs/adr/0006-scale-desktop-app.md) Decision 3). It only reads. Spec: [scale-app](../../../docs/product/features/scale-app.md) ("Mapping", "Skip rules", AC-8 to AC-22).
 
-**Status:** mapping, read-only login script and fixtures are written from the intake (the n8n flow). **Nothing here is confirmed by the scale computer yet** (ADR "Facts needed"). Every assumption is marked **ASSUMED** and tied to a spec question (SA-n); the real schema is a change to one file, see below.
+**Status:** mapping, read-only login script and fixtures are written from the intake (the n8n flow). Read tests run by the user on 2026-10-29 (`inbox/balanca/guia-banco-bj-2026-10-29.md`, "Resultados dos testes") confirmed SA-1, SA-2, SA-5 and the weighing order (marked **CONFIRMED** below). Everything else is still **ASSUMED** and tied to a spec question (SA-n); the real schema is a change to one file, see below.
 
 ## Where the schema lives
 
@@ -14,17 +14,17 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 |---|---|---|
 | `external_id` | `Tickets.Id` as text | from the n8n |
 | `scale_code` | `Tickets.Codigo`; empty → waits | from the n8n |
-| `direction` | `Tickets.TicketType`: 0 inbound, 1 outbound; other → error "tipo de ticket desconhecido ({valor})" (AC-16) | from the n8n |
-| `gross_weight_kg`, `tare_weight_kg` | `Tickets.PesoBruto`, `Tickets.PesoTara`, whole kg | **ASSUMED** unit and integer type (SA-1) |
-| (check) | `Tickets.PesoLiquido` > 0 and `= PesoBruto − PesoTara`, else error (AC-14) | from the n8n / spec |
-| `first_weighing_at`, `second_weighing_at` | inbound: `DataPesoBruto` then `DataPesoTara`; outbound: `DataPesoTara` then `DataPesoBruto`; `datetime` read as local time of the setup's IANA zone (Decision 8), second never before first | **ASSUMED** column names and type (SA-2) |
+| `direction` | `Tickets.TicketType`: 0 inbound, 1 outbound; **3 and 4 → `Skipped` (`UnsupportedTicketType`, never sent, counted)**; other → error "tipo de ticket desconhecido ({valor})" (AC-16) | from the n8n |
+| `gross_weight_kg`, `tare_weight_kg` | `Tickets.PesoBruto`, `Tickets.PesoTara`, whole kg | unit **CONFIRMED** kg (SA-1, 2026-10-29: 3540 × 13% = 460,2 kg); the integer type of `PesoBruto`/`PesoTara` is not stated by the tests |
+| (check) | `Tickets.PesoLiquido` > 0 and `= PesoBruto − PesoTara`, else error (AC-14). **`PesoFinalTotal` check (user decision):** expected = `PesoLiquido` minus the discount kg actually sent (inbound) or `PesoLiquido` itself (outbound, no discounts); a difference **> 1 kg**, a **negative** value or a **NULL** holds the ticket as `Invalid` ("peso final total ({x} kg) difere do esperado ({y} kg)" / "negativo" / "ausente"), read again on change. Relation confirmed 2026-10-29: `PesoFinalTotal = PesoLiquido × (1 − Σ Porcentagem / 100)`, with float noise (825,599999999999) | from the n8n / spec |
+| `first_weighing_at`, `second_weighing_at` | inbound: `DataPesoBruto` then `DataPesoTara`; outbound: `DataPesoTara` then `DataPesoBruto`; `datetime` read as local time of the setup's IANA zone (Decision 8), second never before first | order **CONFIRMED** (SA-2, 2026-10-29): inbound gross before tare (653 of 655), outbound tare before gross (382 of 387); the few reversed tickets (1 + 1) are expected to fail "second never before first"; column names, type and zone as in the SA-2 line of "Open" |
 | `tractor_plate` | `Tickets.PlacaCavalo`, empty → none | from the n8n |
-| `trailer_plates` | none sent | SA-3 open |
-| `product` | `ProdutoTicket` rows of the ticket, distinct ids (AC-13a): all excluded → skipped; excluded + exactly one other → that product plus a `ProductIgnored` note; more than one other → invalid "tem mais de um produto"; none → no product. Name from `Produtos.Nome` | id from the n8n; name table **ASSUMED** (SA-3) |
+| `trailer_plates` | `PlacaCarreta` then `PlacaCarreta2`, trimmed, blank dropped | from the survey (`PlacaVagao` not read) |
+| `product` | `ProdutoTicket` rows (composite key, no `Id` column; ordered by ticket and product) of the ticket, distinct ids (AC-13a): all excluded → skipped; excluded + exactly one other → that product plus a `ProductIgnored` note; more than one other → invalid "tem mais de um produto"; none → no product. Name from `Produtos.Nome` | id from the n8n; name table **ASSUMED** (SA-3) |
 | `participants` producer | `Pessoas` where `Id = Tickets.ProdutorId`, `external_id = Id`, `name = Nome`; no id → none; id without row or empty `Nome` → code only (AC-20) | from the n8n |
 | `participants` customer | same with `Tickets.ClienteFornecedorId` | role for inbound is SA-4 (Q-5 provisional) |
-| `discounts` | inbound only: `DescontoGraoTickets` where `TicketId = Tickets.Id`; ids 1 "Umidade", 2 "Impureza"; highest `Porcentagem` per id → `discount_percentage`; `weight_kg` = `Porcentagem` / 100 × `PesoLiquido` in exact decimal, rounded half up to 3 places when longer and the rounding reported (Q-11); other ids not sent and reported (AC-17); total above net → error (AC-18) | from the n8n; no stored kg column assumed (SA-7a), no `measured_value` (SA-7c) |
-| `third_party` | `false` | SA-5 / Q-6 open |
+| `discounts` | inbound only: `DescontoGraoTickets` where `TicketId = Tickets.Id`; ids 1 "Umidade", 2 "Impureza", 3 "Ardido", 4 "Quebrado", 5 "Avariado"; highest `Porcentagem` per id → `discount_percentage`; `weight_kg` = `Porcentagem` / 100 × `PesoLiquido` in exact decimal, rounded half up to 3 places when longer and the rounding reported (Q-11); other ids (not 1 to 5) not sent and reported (AC-17); total above net → error (AC-18) | from the n8n; no stored kg column assumed (SA-7a), no `measured_value` (SA-7c) |
+| `third_party` | `false`; **CONFIRMED** (SA-5, 2026-10-29): there is no standalone weighing. Customer/Fornecedor = buyer of the corn (outbound); equal to the producer = producer stocking own grain (inbound) | SA-5 closed |
 
 ## Read results
 
@@ -33,7 +33,8 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 | `PesoTara`, `PesoBruto` or `PesoLiquido` ≤ 0, or empty `Codigo` | `Open` (watched, re-read each cycle) |
 | product id in `skip_product_ids` (default `[2]`) | `Skipped` (reason shown on the status screen) |
 | no product row | `Finished` without product (SA-3, until answered) |
-| unknown `TicketType`, net mismatch, discounts above net | not sent; reported as an error with the spec's pt-BR text |
+| `TicketType` 3 or 4 | `Skipped` (reason `UnsupportedTicketType`) |
+| unknown `TicketType`, net mismatch, `PesoFinalTotal` off by more than 1 kg / negative / NULL, discounts above net | not sent; reported as an error with the spec's pt-BR text |
 | otherwise | `Finished(ScaleTicket)` |
 
 ## Reading rules
@@ -44,9 +45,13 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 - `read_one`: a ticket by `Id`, for "Reenviar".
 - Child rows are loaded with the batch (`IN` lists of the batch's ids), not one query per ticket.
 
+## Schema facts reflected in the code
+
+`PesoBruto`, `PesoTara`, `PesoLiquido`, `PesoFinalTotal`, `Porcentagem`, `Indice` are `float` (weights must be whole kg, else the row is unreadable; floats become the shortest decimal, 12.7 stays 12.7); `Codigo` is `int` (text accepted); times are `datetime2` without zone (queries cast to `datetime2`, the "missing time" sentinel is `datetime2`, the paging token keeps 100 ns). `Indice` is read but not sent (SA-7c).
+
 ## Fixtures and tests
 
-`tests/fixtures/bj/` has the assumed schema (`schema.sql`), anonymized rows (`seed.sql`), and a Docker Compose SQL Server with `load.sh` for a machine that has Docker. Cases: finished inbound with several discount rows (highest wins), finished outbound (tare first), open ticket, product 2, no `Codigo`, no product row and no people, net mismatch, empty person name, unknown type, customer without a `Pessoas` row, discount needing rounding, other discount id.
+`tests/fixtures/bj/` has the surveyed schema (`schema.sql`), anonymized rows (`seed.sql`), and a Docker Compose SQL Server with `load.sh` for a machine that has Docker. Cases: finished inbound with several discount rows (highest wins) and two trailers, finished outbound (tare first), open ticket, product 2, no `Codigo`, no product row and no people, net mismatch, empty person name, unknown type, customer without a `Pessoas` row, discount needing rounding, other discount id (9), types 3 and 4, final total off by 10 kg, negative final total, outbound final total ≠ net, five discounts with a 0.5 kg difference (accepted).
 
 - `tests/mapping.rs`: pure mapping tests (`map_ticket` on plain rows); run everywhere, no database.
 - `tests/mssql.rs`: one test against a real SQL Server, for GitHub Actions. It runs only when `SCALE_TEST_MSSQL_HOST`, `_PORT`, `_USER` and `_PASSWORD` are set (an admin login, e.g. `sa`); otherwise it prints a skip line and passes. It drops and recreates database `scale_test_bj` (only if it carries the test's own marker; it refuses a non-loopback host unless `SCALE_TEST_MSSQL_ALLOW_REMOTE=1`), loads `schema.sql` and `seed.sql`, runs the login script (variables substituted) for `scale_test_bj_reader`, then reads as it: window order and paging, `read_since` with the open set, `start_cursor`, `read_one`, wrong password (`Config`), a write refused to the reader, a child-table edit changing the output, and a lock held by another session (`LockTimeout` in about 2 s). It must not share a SQL Server with a database named `bj` that matters.
@@ -70,4 +75,4 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 
 ## Open (needs the scale computer)
 
-SA-1 weight unit; SA-2 time columns, type and zone; SA-3 product name table, trailer plates, no-product-row rule; SA-4 customer role on inbound; SA-5 avulsa flag; SA-7 stored discount kg / `measured_value` / "largest" rule / other discount ids; cancelled or deleted flag (Q-8); a change column (would only narrow the window).
+SA-2 time columns, type and zone (order is confirmed);  SA-3 product name table, no-product-row rule; SA-4 customer role on inbound; SA-7 stored discount kg / `measured_value` / "largest" rule; cancelled or deleted flag (Q-8); a change column (would only narrow the window).
