@@ -480,35 +480,30 @@ impl ScaleSource for BjSource {
                 )
                 .await?,
         )?;
-        let future = changes::future_rows(&rows, now_local);
-        if future > 0 {
+        let page = match changes::whole_page_series(&rows, limit) {
+            Some(at) => {
+                let series = decode_log_rows(
+                    &session
+                        .rows(
+                            &queries::log_series(),
+                            &[&schema::LOG_SERIES_CAP, &at.0, &at.1],
+                        )
+                        .await?,
+                )?;
+                changes::series_page(&series, at, &start, self.config.zone, now_local)
+            }
+            None => changes::page(&rows, limit, &start, self.config.zone, now_local),
+        };
+        // counted on what this call delivers (the page core receives has the same number)
+        if page.future_rows > 0 {
             self.future_log_rows
-                .fetch_add(future as u64, Ordering::Relaxed);
-            tracing::warn!(future, "linhas do histórico da balança com data no futuro");
+                .fetch_add(u64::from(page.future_rows), Ordering::Relaxed);
+            tracing::warn!(
+                future = page.future_rows,
+                "linhas do histórico da balança com data no futuro"
+            );
         }
-        if let Some(at) = changes::whole_page_series(&rows, limit) {
-            let series = decode_log_rows(
-                &session
-                    .rows(
-                        &queries::log_series(),
-                        &[&schema::LOG_SERIES_CAP, &at.0, &at.1],
-                    )
-                    .await?,
-            )?;
-            return Ok(Some(changes::series_page(
-                &series,
-                at,
-                &start,
-                self.config.zone,
-            )));
-        }
-        Ok(Some(changes::page(
-            &rows,
-            limit,
-            &start,
-            self.config.zone,
-            now_local,
-        )))
+        Ok(Some(page))
     }
 }
 
