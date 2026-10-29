@@ -347,6 +347,35 @@ async fn lock_connections(
     .await?)
 }
 
+async fn purge_company_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    company_id: Uuid,
+) -> Result<Vec<Uuid>, RepositoryError> {
+    let ids = lock_connections(tx, company_id, false).await?;
+    sqlx::query(
+        "DELETE FROM auth.assistant_connection_companies
+         WHERE connection_id = ANY($1) AND company_id = $2",
+    )
+    .bind(&ids)
+    .bind(company_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(REPOINT_MIRROR)
+        .bind(&ids)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query(
+        "DELETE FROM auth.assistant_connections c
+         WHERE c.id = ANY($1)
+           AND NOT EXISTS (SELECT 1 FROM auth.assistant_connection_companies r
+                           WHERE r.connection_id = c.id)",
+    )
+    .bind(&ids)
+    .execute(&mut **tx)
+    .await?;
+    Ok(ids)
+}
+
 pub struct PgAssistantRepository {
     pool: PgPool,
 }
@@ -983,32 +1012,7 @@ impl AssistantRepository for PgAssistantRepository {
         }
         let purged = match owner {
             ConnectionOwner::Company(company_id) => {
-                let ids = lock_connections(&mut tx, company_id, false).await?;
-                sqlx::query(
-                    "DELETE FROM auth.assistant_connection_companies
-                     WHERE connection_id = ANY($1) AND company_id = $2",
-                )
-                .bind(&ids)
-                .bind(company_id)
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query(REPOINT_MIRROR)
-                    .bind(&ids)
-                    .execute(&mut *tx)
-                    .await?;
-                sqlx::query(
-                    "DELETE FROM auth.assistant_connections c
-                     WHERE c.id = ANY($1)
-                       AND NOT EXISTS (SELECT 1 FROM auth.assistant_connection_companies r
-                                       WHERE r.connection_id = c.id)",
-                )
-                .bind(&ids)
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query("DELETE FROM auth.assistant_confirmations WHERE company_id = $1")
-                    .bind(company_id)
-                    .execute(&mut *tx)
-                    .await?;
+                let mut ids = purge_company_rows(&mut tx, company_id).await?;
                 let codes: Vec<Uuid> = sqlx::query_scalar(
                     "SELECT k.authorization_id FROM auth.assistant_codes k
                      WHERE k.company_id = $1
@@ -1021,6 +1025,14 @@ impl AssistantRepository for PgAssistantRepository {
                 .bind(company_id)
                 .fetch_all(&mut *tx)
                 .await?;
+                // A redeem_code committed between the two locks opened a connection the first
+                // pass could not see; redeem locks connections before its code, so the order
+                // stays and a new statement (new snapshot) catches it.
+                ids.extend(purge_company_rows(&mut tx, company_id).await?);
+                sqlx::query("DELETE FROM auth.assistant_confirmations WHERE company_id = $1")
+                    .bind(company_id)
+                    .execute(&mut *tx)
+                    .await?;
                 sqlx::query(
                     "DELETE FROM auth.assistant_code_companies
                      WHERE authorization_id = ANY($1) AND company_id = $2",
@@ -1888,6 +1900,83 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(merchant_rows, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_company_catches_a_connection_redeemed_while_it_waits_for_the_codes(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgAssistantRepository::new(pool.clone());
+        let merchant = Uuid::now_v7();
+        let pending = granted(&repository, &[(merchant, AssistantScope::Read)]).await;
+        let mut redeem = pool.begin().await.unwrap();
+        sqlx::query("UPDATE auth.assistant_codes SET used_at = NULL WHERE authorization_id = $1")
+            .bind(pending.id())
+            .execute(&mut *redeem)
+            .await
+            .unwrap();
+
+        let purge = tokio::spawn({
+            let pool = pool.clone();
+            async move {
+                PgAssistantRepository::new(pool)
+                    .purge_connections(
+                        ConnectionOwner::Company(merchant),
+                        &action(),
+                        &InboxEntry {
+                            event_id: Uuid::now_v7(),
+                            subscriber: "auth.assistant.CompanyPurged",
+                        },
+                    )
+                    .await
+            }
+        });
+        let mut waiting = false;
+        for _ in 0..200 {
+            let blocked: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'
+                   AND query LIKE '%FROM auth.assistant_codes k%'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if blocked > 0 {
+                waiting = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        assert!(waiting, "the purge never waited for the code lock");
+
+        let opened = connection_in(Uuid::now_v7(), &[(merchant, AssistantScope::Read)]);
+        sqlx::query(
+            "INSERT INTO auth.assistant_connections
+               (id, user_id, company_id, client_id, client_name, scope, resource, created_at,
+                redirect_uri)
+             VALUES ($1, $2, $3, $4, $5, 'read', $6, $7, $8)",
+        )
+        .bind(opened.id)
+        .bind(opened.user_id)
+        .bind(merchant)
+        .bind(&opened.client_id)
+        .bind(&opened.client_name)
+        .bind(&opened.resource)
+        .bind(opened.created_at)
+        .bind(&opened.redirect_uri)
+        .execute(&mut *redeem)
+        .await
+        .unwrap();
+        insert_companies(&mut redeem, &opened).await.unwrap();
+        redeem.commit().await.unwrap();
+
+        assert!(purge.await.unwrap().unwrap());
+        assert_eq!(repository.find_connection(opened.id).await.unwrap(), None);
+        assert_eq!(
+            repository.find_authorization(pending.id()).await.unwrap(),
+            None
+        );
     }
 
     #[sqlx::test(migrations = false)]
