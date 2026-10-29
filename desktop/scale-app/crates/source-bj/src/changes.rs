@@ -82,12 +82,6 @@ pub fn future_cap(now_local: NaiveDateTime) -> NaiveDateTime {
     now_local + Duration::minutes(FUTURE_SLACK_MINUTES)
 }
 
-/// How many rows of the page are dated after `future_cap`.
-pub fn future_rows(rows: &[LogRow], now_local: NaiveDateTime) -> usize {
-    let cap = future_cap(now_local);
-    rows.iter().filter(|row| row.at > cap).count()
-}
-
 pub fn start(
     cursor: Option<&SourceCursor>,
     since_local: NaiveDateTime,
@@ -176,8 +170,16 @@ fn rest(last: Option<Position>, start: &Start, now_local: NaiveDateTime) -> Stri
     format!("r|{}", time(clamp(high, now_local)))
 }
 
+/// Distinct future-dated rows of the delivered page: rows that are the same mark (id, operation, time)
+/// count once. The core shows the value of the last cycle, it does not add the cycles up.
 fn count(rows: &[LogRow], now_local: NaiveDateTime) -> u32 {
-    u32::try_from(future_rows(rows, now_local)).unwrap_or(u32::MAX)
+    let cap = future_cap(now_local);
+    let distinct: std::collections::HashSet<_> = rows
+        .iter()
+        .filter(|row| row.at > cap)
+        .map(|row| (row.id, row.operation.as_deref(), row.at))
+        .collect();
+    u32::try_from(distinct.len()).unwrap_or(u32::MAX)
 }
 
 /// The whole series of `at` (one key); more rows may follow it.
@@ -532,7 +534,7 @@ mod tests {
             row(5, LOG_OP_UPDATED, "2026-10-29 10:00:00"),
             row(6, LOG_OP_DELETED, "2099-01-01 00:00:00"),
         ];
-        assert_eq!(future_rows(&rows, now()), 1);
+        assert_eq!(count(&rows, now()), 1);
         let p = page(&rows, 200, &start(None, since, now()), Sao_Paulo, now());
         assert_eq!(p.future_rows, 1);
         // both marks are still delivered; only the resting position is held back
@@ -548,7 +550,7 @@ mod tests {
         assert_eq!(s.from, (at("2026-10-29 23:55:00"), i64::MIN));
         // a row 4 minutes ahead is a normal clock difference
         assert_eq!(
-            future_rows(&[row(1, LOG_OP_UPDATED, "2026-10-30 00:04:00")], now()),
+            count(&[row(1, LOG_OP_UPDATED, "2026-10-30 00:04:00")], now()),
             0
         );
         assert_eq!(page(&[], 200, &s, Sao_Paulo, now()).future_rows, 0);
@@ -564,9 +566,25 @@ mod tests {
         assert_eq!((first.marks.len(), first.future_rows), (2, 1));
         // a series page counts its own rows
         let k = key(&future(7));
-        let series = [future(7), future(7), future(7)];
+        let other = |id| LogRow {
+            operation: Some(LOG_OP_DELETED.to_owned()),
+            ..future(id)
+        };
+        let series = [future(7), other(7), future(7)];
         let sp = series_page(&series, k, &start(None, since, now()), Sao_Paulo, now());
-        assert_eq!((sp.marks.len(), sp.future_rows), (3, 3));
+        // three rows, two distinct marks
+        assert_eq!((sp.marks.len(), sp.future_rows), (3, 2));
+        // the same future row read in two cycles is one row each time, never a running total
+        let rows = [future(9)];
+        let a = page(&rows, 200, &start(None, since, now()), Sao_Paulo, now());
+        let b = page(
+            &rows,
+            200,
+            &start(Some(&a.next), since, now()),
+            Sao_Paulo,
+            now(),
+        );
+        assert_eq!((a.future_rows, b.future_rows), (1, 1));
     }
 
     /// The SQL keyset over `all` (already ordered), as `queries::log_page` and `queries::log_series` do it.

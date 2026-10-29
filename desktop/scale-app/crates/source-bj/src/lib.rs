@@ -5,7 +5,6 @@ mod queries;
 pub mod schema;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -55,7 +54,8 @@ impl BjConfig {
 pub struct BjSource {
     config: BjConfig,
     lowest: Arc<Mutex<Option<LowestCache>>>,
-    future_log_rows: Arc<AtomicU64>,
+    /// When the last "rows dated in the future" warning was logged (at most one an hour).
+    future_warned: Arc<Mutex<Option<Instant>>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -65,6 +65,7 @@ struct LowestCache {
     at: Instant,
 }
 
+const FUTURE_WARN_EVERY: Duration = Duration::from_secs(3600);
 const LOWEST_TTL: Duration = Duration::from_secs(300);
 
 fn decoded_rows(rows: &[Row]) -> Vec<Decoded> {
@@ -98,14 +99,18 @@ impl BjSource {
         BjSource {
             config,
             lowest: Arc::new(Mutex::new(None)),
-            future_log_rows: Arc::new(AtomicU64::new(0)),
+            future_warned: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Log rows dated more than 5 minutes after the PC's clock, seen since this source was created
-    /// (a clock fault; such rows never move the change cursor). For the diagnostics.
-    pub fn future_log_rows(&self) -> u64 {
-        self.future_log_rows.load(Ordering::Relaxed)
+    /// True at most once an hour: the future-dated rows are read again every cycle, the warning is not.
+    fn should_warn_future(&self) -> bool {
+        let mut last = self.future_warned.lock().unwrap_or_else(|e| e.into_inner());
+        let due = last.is_none_or(|at| at.elapsed() >= FUTURE_WARN_EVERY);
+        if due {
+            *last = Some(Instant::now());
+        }
+        due
     }
 
     fn options(&self) -> MapOptions {
@@ -494,10 +499,7 @@ impl ScaleSource for BjSource {
             }
             None => changes::page(&rows, limit, &start, self.config.zone, now_local),
         };
-        // counted on what this call delivers (the page core receives has the same number)
-        if page.future_rows > 0 {
-            self.future_log_rows
-                .fetch_add(u64::from(page.future_rows), Ordering::Relaxed);
+        if page.future_rows > 0 && self.should_warn_future() {
             tracing::warn!(
                 future = page.future_rows,
                 "linhas do histórico da balança com data no futuro"
