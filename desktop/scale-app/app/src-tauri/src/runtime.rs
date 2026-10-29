@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use chrono::Utc;
 use scale_core::api::HttpTicketApi;
-use scale_core::engine::{CORRUPT_FAULT, Command, Engine, Fault, Status, status_of};
+use scale_core::engine::{
+    CORRUPT_FAULT, Command, Engine, Fault, RemovalStatus, Status, removal_status_of, status_of,
+};
 use scale_core::lifecycle::{self, FileHealth};
 use scale_core::store::{Store, StoreError};
 use scale_secrets::{SecretKey, SecretStore};
@@ -379,6 +381,7 @@ pub fn toggle_pause(app: &AppHandle) {
 
 pub struct Snapshot {
     pub status: Status,
+    pub removal: RemovalStatus,
     pub configured: bool,
     pub zone: chrono_tz::Tz,
 }
@@ -390,8 +393,13 @@ pub fn snapshot(state: &AppState) -> Result<Snapshot, String> {
         tracing::error!(error = %e.code(), "status unreadable");
         LOCAL_DB_ERROR.to_string()
     })?;
+    let removal = removal_status_of(&store).map_err(|e| {
+        tracing::error!(error = %e.code(), "removal status unreadable");
+        LOCAL_DB_ERROR.to_string()
+    })?;
     Ok(Snapshot {
         status,
+        removal,
         configured: saved.is_some(),
         zone: saved.map_or(scale_core::DEFAULT_TIME_ZONE, |s| s.time_zone),
     })
@@ -419,6 +427,7 @@ pub fn app_status(state: &AppState) -> Result<AppStatus, String> {
         snap.zone,
         Utc::now(),
     );
+    let view = view::with_removal(view, &snap.removal);
     Ok(AppStatus {
         quit_text: tray::quit_text(snap.status.counts.pending),
         view,

@@ -9,8 +9,8 @@ use rust_decimal::Decimal;
 use scale_core::answer::ApiAnswer;
 use scale_core::api::{ScaleInfo, TicketApi, TransportError};
 use scale_core::{
-    Code, Direction, Discount, Participant, PartnerType, ScaleSource, ScaleTicket, SourceBatch,
-    SourceCursor, SourceError, SourceRead, StartPoint, WindowPage,
+    ChangeMark, ChangePage, Code, Direction, Discount, Participant, PartnerType, ScaleSource,
+    ScaleTicket, SourceBatch, SourceCursor, SourceError, SourceRead, StartPoint, WindowPage,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -80,6 +80,10 @@ pub struct SourceState {
     pub start_cursor_calls: Vec<DateTime<Utc>>,
     pub window_calls: Vec<(DateTime<Utc>, Option<String>)>,
     pub since_calls: Vec<(String, Vec<String>)>,
+    /// `Some`: the brand has a change log with these marks; the cursor is an index.
+    pub changes: Option<Vec<ChangeMark>>,
+    pub fail_changes: Option<SourceError>,
+    pub change_calls: Vec<Option<String>>,
 }
 
 #[derive(Clone, Default)]
@@ -225,7 +229,33 @@ impl ScaleSource for FakeSource {
 
     async fn read_one(&self, external_id: &str) -> Result<Option<SourceRead>, SourceError> {
         let s = self.state();
+        if let Some(e) = &s.fail {
+            return Err(e.clone());
+        }
         Ok(s.tickets.get(&external_id.parse().unwrap()).cloned())
+    }
+
+    async fn read_changes(
+        &self,
+        cursor: Option<&SourceCursor>,
+        _since: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<Option<ChangePage>, SourceError> {
+        let mut s = self.state();
+        s.change_calls.push(cursor.map(|c| c.as_str().to_string()));
+        if let Some(e) = &s.fail_changes {
+            return Err(e.clone());
+        }
+        let Some(marks) = &s.changes else {
+            return Ok(None);
+        };
+        let from: usize = cursor.map_or(0, |c| c.as_str().parse().unwrap());
+        let to = (from + limit as usize).min(marks.len());
+        Ok(Some(ChangePage {
+            marks: marks[from..to].to_vec(),
+            next: SourceCursor::new(to.to_string()),
+            more: to < marks.len(),
+        }))
     }
 }
 
@@ -233,6 +263,8 @@ impl ScaleSource for FakeSource {
 pub struct ApiState {
     pub script: VecDeque<Result<ApiAnswer, TransportError>>,
     pub received: Vec<Value>,
+    pub presence_script: VecDeque<Result<ApiAnswer, TransportError>>,
+    pub presence: Vec<(String, Value)>,
 }
 
 #[derive(Clone, Default)]
@@ -251,6 +283,22 @@ impl FakeApi {
             a.ticket_id = Some(Uuid::new_v4().to_string());
         }
         self.answer(Ok(a));
+    }
+
+    pub fn presence_answer(&self, a: Result<ApiAnswer, TransportError>) {
+        self.0.lock().unwrap().presence_script.push_back(a);
+    }
+
+    pub fn presence_status(&self, status: u16, code: Option<&str>, field: Option<&str>) {
+        let mut a = ApiAnswer::status(status);
+        a.code = code.map(String::from);
+        a.field = field.map(String::from);
+        a.message = code.map(|c| format!("mensagem {c}"));
+        self.presence_answer(Ok(a));
+    }
+
+    pub fn presence(&self) -> Vec<(String, Value)> {
+        self.0.lock().unwrap().presence.clone()
     }
 
     pub fn received(&self) -> Vec<Value> {
@@ -282,5 +330,18 @@ impl TicketApi for FakeApi {
             answer: ApiAnswer::status(200),
             name: Some("Balança".into()),
         })
+    }
+
+    async fn put_presence(
+        &self,
+        _scale_id: Uuid,
+        external_id: &str,
+        body: &Value,
+    ) -> Result<ApiAnswer, TransportError> {
+        let mut s = self.0.lock().unwrap();
+        s.presence.push((external_id.to_string(), body.clone()));
+        s.presence_script
+            .pop_front()
+            .unwrap_or_else(|| Ok(ApiAnswer::status(204)))
     }
 }
