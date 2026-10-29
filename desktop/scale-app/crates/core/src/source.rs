@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, FixedOffset, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -122,6 +122,32 @@ pub struct WindowPage {
     pub next_after: Option<String>,
 }
 
+/// What the scale's change log says happened to a ticket (ADR 0006, Decision 16).
+/// `Other` carries a value the adapter does not know; the core handles it as
+/// `Updated` and never raises an alert from it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum ChangeKind {
+    Updated,
+    Deleted,
+    Other(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeMark {
+    pub external_id: String,
+    pub kind: ChangeKind,
+    /// The scale's own time of the change, converted with the setup's zone.
+    pub at: DateTime<FixedOffset>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangePage {
+    pub marks: Vec<ChangeMark>,
+    pub next: SourceCursor,
+    pub more: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SourceError {
     #[error("source unavailable: {0}")]
@@ -170,6 +196,18 @@ pub trait ScaleSource: Send + Sync {
     async fn read_one(&self, external_id: &str) -> Result<Option<SourceRead>, SourceError>;
 
     async fn count_window(&self, _since: DateTime<Utc>) -> Result<Option<u64>, SourceError> {
+        Ok(None)
+    }
+
+    /// One page of the scale's change log (ADR 0006, Decision 16). `Ok(None)`:
+    /// this brand has no change log, and deletes are found by absence only.
+    /// The cursor is opaque and owned by the adapter; `None` starts at `since`.
+    async fn read_changes(
+        &self,
+        _cursor: Option<&SourceCursor>,
+        _since: DateTime<Utc>,
+        _limit: u32,
+    ) -> Result<Option<ChangePage>, SourceError> {
         Ok(None)
     }
 }
