@@ -323,6 +323,20 @@ impl Store {
         Self::init(Connection::open(path)?)
     }
 
+    pub fn open_reader(path: &Path) -> StoreResult<Self> {
+        let conn = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        let store = Store { conn };
+        let version = store.schema_version()?;
+        if version > MIGRATIONS.len() as i64 {
+            return Err(StoreError::TooNew(version));
+        }
+        Ok(store)
+    }
+
     pub fn open_in_memory() -> StoreResult<Self> {
         Self::init(Connection::open_in_memory()?)
     }
@@ -939,6 +953,29 @@ impl Store {
                 })
             })
             .collect()
+    }
+
+    pub fn open_work(&self) -> StoreResult<u64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM outbox WHERE state IN ('pending', 'sending', 'blocked')",
+            [],
+            |r| r.get::<_, i64>(0),
+        )? as u64)
+    }
+
+    pub fn reset_source(&mut self) -> StoreResult<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(
+            "DELETE FROM read_position; DELETE FROM open_tickets; DELETE FROM outbox; DELETE FROM tickets;
+             UPDATE sender_state SET pause_cause = NULL, paused_until = NULL, backoff_step = 0, last_read_error = NULL WHERE id = 1;",
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn restart_backlog(&self) -> StoreResult<()> {
+        self.conn.execute("DELETE FROM read_position", [])?;
+        Ok(())
     }
 
     pub fn sent_since(&self, since: DateTime<Utc>) -> StoreResult<u64> {

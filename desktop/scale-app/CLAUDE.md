@@ -5,9 +5,10 @@ Windows tray app that reads a scale program's local database and sends finished 
 | Path | What |
 |---|---|
 | `crates/core/` | brand-free core: `ScaleTicket`, the `ScaleSource` trait, start point and read position, body, fingerprint, `event_id`, queue (SQLite), sender, answers, scheduler |
-| `crates/secrets/` | `SecretStore` trait, `Secret` (redacted `Debug`, zeroized), in-memory fake; the Windows Credential Manager store comes with the Tauri shell |
+| `crates/secrets/` | `SecretStore` trait, `Secret` (redacted `Debug`, zeroized), in-memory fake, `CredentialSecretStore` (Windows Credential Manager) |
+| `crates/shell/` | shell logic without Tauri: paths, logs, setup model and validation, connection checks, status view, tray state, diagnostics |
 | `crates/source-<brand>/` | one adapter per scale brand (`source-bj` first) |
-| `app/` | Tauri shell: tray, autostart, single instance, screens, updater, wiring |
+| `app/` | Tauri shell (`src-tauri`, Windows only, outside `default-members`): tray, autostart, single instance, updater, commands, wiring; `ui/` the screens |
 
 ## Rules every task needs
 
@@ -15,7 +16,7 @@ Windows tray app that reads a scale program's local database and sends finished 
 - The scale database is read only: fixed parameterized `SELECT`s, short, paged, lock timeout; never a write.
 - No secret (integration key, SQL password, connection string) in settings, files, logs, the webview, or command lines; secrets only through `SecretStore`. Logs never carry request or answer bodies, names, documents, or plates.
 - Texts the operator reads are pt-BR; code and docs in English. No inline comments in code.
-- Checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` in this folder. The contract tests read `backend/openapi.json` from the repository.
+- Checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` in this folder (default members). `app/src-tauri` builds only on Windows: `cargo check -p scale-app` and `cargo tauri build` in the Windows CI job. The contract tests read `backend/openapi.json` from the repository.
 
 ## Adapter contract (`ScaleSource`)
 
@@ -33,6 +34,10 @@ The core knows tickets, never tables. An adapter owns its SQL, the brand's rules
 
 ## Pending
 
+- `app/src-tauri/src/runtime.rs` `source_for` has no brand yet: wiring `source-bj` (D2) is the integration step.
+- The screens (`app/ui/`) wait for D3a; the icons in `app/src-tauri/icons/` are placeholders.
+- Updater `pubkey` and `endpoints` are set by the release pipeline (D4).
+
 - Backlog progress needs `count_window` in each adapter (else the screen shows no total).
 - Facts from the scale computer (ADR 0006, "Facts needed"): units, time columns, trailer plates, avulsa flag, cancel flag, product name. The BJ adapter marks its assumptions until they arrive.
 - Q-2, Q-4 to Q-9, Q-11 to Q-13 are provisional (Maestro, 2026-10-28).
@@ -42,3 +47,4 @@ The core knows tickets, never tables. An adapter owns its SQL, the brand's rules
 | File | Read when |
 |---|---|
 | `docs/queue.md` | the queue, the `event_id`, the answers, the scheduler, the start date |
+| `docs/setup.md` | the shell: windows, tray, data folder, secrets, setup rules, commands, webview, updates, installer |
