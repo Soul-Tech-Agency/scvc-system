@@ -116,3 +116,4 @@ None (no feature spec). Derived from the audit and app docs: owner or `request_r
 ## Open points (assistant filter)
 
 - Same as in `change-records.md`: the filter options are the active connections only; a revoked connection is reached by the link "Ver tudo desta conexão" in a record's detail, and the closed control then reads "Assistente: Conexão encerrada".
+- Same one-company rule as in `change-records.md`: the list and the filter show only this company's requests; the connection's other companies are never named.
