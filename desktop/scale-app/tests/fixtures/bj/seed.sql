@@ -47,8 +47,7 @@ INSERT dbo.TicketsLog (Id, Operacao, DataAlteracao, Codigo, Observacoes, PesoBru
  (10, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F002000), '2026-10-16 08:25:00',     N'1010', NULL, 30000, 0),            -- trailing space: not an update
  (11, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F00),     '2026-10-17 12:00:00.007', N'1011', NULL, 44000, 0),            -- three ids at one time: page boundary inside it
  (12, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F00),     '2026-10-17 12:00:00.007', N'1012', NULL, 44000, 0),
- (12, CONVERT(nvarchar(50), 0x4500580043004C0055005300C3004F00),                 '2026-10-17 12:00:00.007', N'1012', NULL, 44000, 0),            -- same id and time, two operations (three rows) (three rows)
- (12, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F00),     '2026-10-17 12:00:00.007', N'1012', NULL, 44000, 0),            -- a third row with the same key: a series as long as a page of 2
+ (12, CONVERT(nvarchar(50), 0x4500580043004C0055005300C3004F00),                 '2026-10-17 12:00:00.007', N'1012', NULL, 44000, 0),            -- same id and time, two operations (three rows)
  (12, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F00),     '2026-10-17 12:00:00.007', N'1012', NULL, 44000, 0),            -- a third row with the same key: a series as long as a page of 2
  (13, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F00),     '2026-10-17 12:00:00.007', N'1013', NULL, 44000, 0),
  (14, NULL,                                                                       '2026-10-17 13:00:00',     N'1014', NULL, 44000, 0);            -- NULL Operacao
