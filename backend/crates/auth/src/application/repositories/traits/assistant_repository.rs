@@ -10,6 +10,10 @@ use crate::enterprise::entities::assistant_connection::{
 };
 use crate::enterprise::value_objects::secret::SecretHash;
 
+/// The `RepositoryError::Conflict` reason for a transaction the database aborted (deadlock or
+/// serialization failure): nothing was written and the same request may be retried.
+pub const RETRY_CONFLICT: &str = "retry";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionOwner {
     Company(Uuid),

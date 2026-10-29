@@ -5,7 +5,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{INBOX, corrupt};
+use super::{INBOX, corrupt, retryable};
 use crate::application::repositories::traits::assistant_repository::{
     AssistantRepository, CompanyConnection, ConnectionOwner, ConnectionsEnd, RowRemoval,
 };
@@ -381,6 +381,222 @@ pub struct PgAssistantRepository {
 }
 
 impl PgAssistantRepository {
+    async fn redeem_code_in_tx(
+        &self,
+        authorization: &AssistantAuthorization,
+        connection: &AssistantConnection,
+        tokens: &[AssistantToken],
+        replaced: &[Uuid],
+        actions: &[ActionPerformed],
+    ) -> Result<(), RepositoryError> {
+        let Some(used_at) = authorization.grant().and_then(|grant| grant.used_at) else {
+            return Err(conflict("auth.assistant_codes"));
+        };
+        let mut tx = self.pool.begin().await?;
+        let redirect_uri = connection.redirect_uri.as_deref().unwrap_or_default();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!(
+                "auth.assistant_connections.replace:{}:{}:{}:{}",
+                connection.user_id, connection.client_id, redirect_uri, connection.resource
+            ))
+            .execute(&mut *tx)
+            .await?;
+        let mut replaceable: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM auth.assistant_connections
+             WHERE user_id = $1 AND client_id = $2 AND redirect_uri = $3 AND resource = $4
+               AND revoked_at IS NULL AND id <> $5
+             ORDER BY id
+             FOR UPDATE",
+        )
+        .bind(connection.user_id)
+        .bind(&connection.client_id)
+        .bind(redirect_uri)
+        .bind(&connection.resource)
+        .bind(connection.id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut expected = replaced.to_vec();
+        replaceable.sort_unstable();
+        expected.sort_unstable();
+        expected.dedup();
+        if replaceable != expected {
+            return Err(conflict("auth.assistant_connections"));
+        }
+        let used = sqlx::query(
+            "UPDATE auth.assistant_codes SET used_at = $2, connection_id = $3
+             WHERE authorization_id = $1 AND used_at IS NULL",
+        )
+        .bind(authorization.id())
+        .bind(used_at)
+        .bind(connection.id)
+        .execute(&mut *tx)
+        .await?;
+        if used.rows_affected() != 1 {
+            return Err(conflict("auth.assistant_codes"));
+        }
+        sqlx::query(
+            "UPDATE auth.assistant_connections SET revoked_at = $2, revoked_reason = 'replaced'
+             WHERE id = ANY($1) AND revoked_at IS NULL
+               AND user_id = $3 AND client_id = $4 AND redirect_uri = $5 AND resource = $6",
+        )
+        .bind(&replaceable)
+        .bind(connection.created_at)
+        .bind(connection.user_id)
+        .bind(&connection.client_id)
+        .bind(redirect_uri)
+        .bind(&connection.resource)
+        .execute(&mut *tx)
+        .await?;
+        let mirror = connection.mirror();
+        sqlx::query(
+            "INSERT INTO auth.assistant_connections
+               (id, user_id, company_id, client_id, client_name, scope, resource, created_at,
+                redirect_uri)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(connection.id)
+        .bind(connection.user_id)
+        .bind(mirror.map(|company| company.company_id))
+        .bind(&connection.client_id)
+        .bind(&connection.client_name)
+        .bind(mirror.map(|company| company.scope.as_str()))
+        .bind(&connection.resource)
+        .bind(connection.created_at)
+        .bind(&connection.redirect_uri)
+        .execute(&mut *tx)
+        .await?;
+        insert_companies(&mut tx, connection).await?;
+        insert_tokens(&mut tx, tokens).await?;
+        enqueue_all(&mut tx, actions).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn rotate_in_tx(
+        &self,
+        spent: &AssistantToken,
+        tokens: &[AssistantToken],
+        actions: &[ActionPerformed],
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let revoked: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+            "SELECT revoked_at FROM auth.assistant_connections WHERE id = $1 FOR UPDATE",
+        )
+        .bind(spent.connection_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if !matches!(revoked, Some(None)) {
+            return Err(conflict("auth.assistant_connections"));
+        }
+        let updated = sqlx::query(
+            "UPDATE auth.assistant_tokens SET spent_at = $2
+             WHERE id = $1 AND spent_at IS NULL",
+        )
+        .bind(spent.id)
+        .bind(spent.spent_at)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(conflict("auth.assistant_tokens"));
+        }
+        insert_tokens(&mut tx, tokens).await?;
+        sqlx::query(
+            "UPDATE auth.assistant_connections SET last_refreshed_at = $2
+             WHERE id = $1 AND revoked_at IS NULL",
+        )
+        .bind(spent.connection_id)
+        .bind(spent.spent_at)
+        .execute(&mut *tx)
+        .await?;
+        enqueue_all(&mut tx, actions).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn purge_connections_in_tx(
+        &self,
+        owner: ConnectionOwner,
+        action: &ActionPerformed,
+        entry: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+        let purged = match owner {
+            ConnectionOwner::Company(company_id) => {
+                let mut ids = purge_company_rows(&mut tx, company_id).await?;
+                let codes: Vec<Uuid> = sqlx::query_scalar(
+                    "SELECT k.authorization_id FROM auth.assistant_codes k
+                     WHERE k.company_id = $1
+                        OR EXISTS (SELECT 1 FROM auth.assistant_code_companies r
+                                   WHERE r.authorization_id = k.authorization_id
+                                     AND r.company_id = $1)
+                     ORDER BY k.authorization_id
+                     FOR UPDATE",
+                )
+                .bind(company_id)
+                .fetch_all(&mut *tx)
+                .await?;
+                // A redeem_code committed between the two locks opened a connection the first
+                // pass could not see; redeem locks connections before its code, so the order
+                // stays and a new statement (new snapshot) catches it.
+                ids.extend(purge_company_rows(&mut tx, company_id).await?);
+                sqlx::query("DELETE FROM auth.assistant_confirmations WHERE company_id = $1")
+                    .bind(company_id)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query(
+                    "DELETE FROM auth.assistant_code_companies
+                     WHERE authorization_id = ANY($1) AND company_id = $2",
+                )
+                .bind(&codes)
+                .bind(company_id)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "UPDATE auth.assistant_codes k
+                     SET (company_id, scope) = (
+                       SELECT r.company_id, r.scope FROM auth.assistant_code_companies r
+                       WHERE r.authorization_id = k.authorization_id
+                       ORDER BY r.company_id LIMIT 1)
+                     WHERE k.authorization_id = ANY($1)",
+                )
+                .bind(&codes)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "DELETE FROM auth.assistant_authorizations a
+                     WHERE a.id = ANY($1)
+                       AND NOT EXISTS (SELECT 1 FROM auth.assistant_code_companies r
+                                       WHERE r.authorization_id = a.id)",
+                )
+                .bind(&codes)
+                .execute(&mut *tx)
+                .await?;
+                ids.len() as u64
+            }
+            ConnectionOwner::User(user_id) => {
+                let purged =
+                    sqlx::query("DELETE FROM auth.assistant_connections WHERE user_id = $1")
+                        .bind(user_id)
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected();
+                sqlx::query("DELETE FROM auth.assistant_authorizations WHERE decided_by = $1")
+                    .bind(user_id)
+                    .execute(&mut *tx)
+                    .await?;
+                purged
+            }
+        };
+        if purged > 0 {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
@@ -545,87 +761,9 @@ impl AssistantRepository for PgAssistantRepository {
         replaced: &[Uuid],
         actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
-        let Some(used_at) = authorization.grant().and_then(|grant| grant.used_at) else {
-            return Err(conflict("auth.assistant_codes"));
-        };
-        let mut tx = self.pool.begin().await?;
-        let redirect_uri = connection.redirect_uri.as_deref().unwrap_or_default();
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(format!(
-                "auth.assistant_connections.replace:{}:{}:{}:{}",
-                connection.user_id, connection.client_id, redirect_uri, connection.resource
-            ))
-            .execute(&mut *tx)
-            .await?;
-        let mut replaceable: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM auth.assistant_connections
-             WHERE user_id = $1 AND client_id = $2 AND redirect_uri = $3 AND resource = $4
-               AND revoked_at IS NULL AND id <> $5
-             ORDER BY id
-             FOR UPDATE",
-        )
-        .bind(connection.user_id)
-        .bind(&connection.client_id)
-        .bind(redirect_uri)
-        .bind(&connection.resource)
-        .bind(connection.id)
-        .fetch_all(&mut *tx)
-        .await?;
-        let mut expected = replaced.to_vec();
-        replaceable.sort_unstable();
-        expected.sort_unstable();
-        expected.dedup();
-        if replaceable != expected {
-            return Err(conflict("auth.assistant_connections"));
-        }
-        let used = sqlx::query(
-            "UPDATE auth.assistant_codes SET used_at = $2, connection_id = $3
-             WHERE authorization_id = $1 AND used_at IS NULL",
-        )
-        .bind(authorization.id())
-        .bind(used_at)
-        .bind(connection.id)
-        .execute(&mut *tx)
-        .await?;
-        if used.rows_affected() != 1 {
-            return Err(conflict("auth.assistant_codes"));
-        }
-        sqlx::query(
-            "UPDATE auth.assistant_connections SET revoked_at = $2, revoked_reason = 'replaced'
-             WHERE id = ANY($1) AND revoked_at IS NULL
-               AND user_id = $3 AND client_id = $4 AND redirect_uri = $5 AND resource = $6",
-        )
-        .bind(&replaceable)
-        .bind(connection.created_at)
-        .bind(connection.user_id)
-        .bind(&connection.client_id)
-        .bind(redirect_uri)
-        .bind(&connection.resource)
-        .execute(&mut *tx)
-        .await?;
-        let mirror = connection.mirror();
-        sqlx::query(
-            "INSERT INTO auth.assistant_connections
-               (id, user_id, company_id, client_id, client_name, scope, resource, created_at,
-                redirect_uri)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-        )
-        .bind(connection.id)
-        .bind(connection.user_id)
-        .bind(mirror.map(|company| company.company_id))
-        .bind(&connection.client_id)
-        .bind(&connection.client_name)
-        .bind(mirror.map(|company| company.scope.as_str()))
-        .bind(&connection.resource)
-        .bind(connection.created_at)
-        .bind(&connection.redirect_uri)
-        .execute(&mut *tx)
-        .await?;
-        insert_companies(&mut tx, connection).await?;
-        insert_tokens(&mut tx, tokens).await?;
-        enqueue_all(&mut tx, actions).await?;
-        tx.commit().await?;
-        Ok(())
+        self.redeem_code_in_tx(authorization, connection, tokens, replaced, actions)
+            .await
+            .map_err(retryable)
     }
 
     async fn find_token(
@@ -670,39 +808,9 @@ impl AssistantRepository for PgAssistantRepository {
         tokens: &[AssistantToken],
         actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        let revoked: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
-            "SELECT revoked_at FROM auth.assistant_connections WHERE id = $1 FOR UPDATE",
-        )
-        .bind(spent.connection_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if !matches!(revoked, Some(None)) {
-            return Err(conflict("auth.assistant_connections"));
-        }
-        let updated = sqlx::query(
-            "UPDATE auth.assistant_tokens SET spent_at = $2
-             WHERE id = $1 AND spent_at IS NULL",
-        )
-        .bind(spent.id)
-        .bind(spent.spent_at)
-        .execute(&mut *tx)
-        .await?;
-        if updated.rows_affected() != 1 {
-            return Err(conflict("auth.assistant_tokens"));
-        }
-        insert_tokens(&mut tx, tokens).await?;
-        sqlx::query(
-            "UPDATE auth.assistant_connections SET last_refreshed_at = $2
-             WHERE id = $1 AND revoked_at IS NULL",
-        )
-        .bind(spent.connection_id)
-        .bind(spent.spent_at)
-        .execute(&mut *tx)
-        .await?;
-        enqueue_all(&mut tx, actions).await?;
-        tx.commit().await?;
-        Ok(())
+        self.rotate_in_tx(spent, tokens, actions)
+            .await
+            .map_err(retryable)
     }
 
     async fn find_connection(
@@ -1006,82 +1114,9 @@ impl AssistantRepository for PgAssistantRepository {
         action: &ActionPerformed,
         entry: &InboxEntry,
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        if !inbox::record(&mut tx, INBOX, entry).await? {
-            return Ok(false);
-        }
-        let purged = match owner {
-            ConnectionOwner::Company(company_id) => {
-                let mut ids = purge_company_rows(&mut tx, company_id).await?;
-                let codes: Vec<Uuid> = sqlx::query_scalar(
-                    "SELECT k.authorization_id FROM auth.assistant_codes k
-                     WHERE k.company_id = $1
-                        OR EXISTS (SELECT 1 FROM auth.assistant_code_companies r
-                                   WHERE r.authorization_id = k.authorization_id
-                                     AND r.company_id = $1)
-                     ORDER BY k.authorization_id
-                     FOR UPDATE",
-                )
-                .bind(company_id)
-                .fetch_all(&mut *tx)
-                .await?;
-                // A redeem_code committed between the two locks opened a connection the first
-                // pass could not see; redeem locks connections before its code, so the order
-                // stays and a new statement (new snapshot) catches it.
-                ids.extend(purge_company_rows(&mut tx, company_id).await?);
-                sqlx::query("DELETE FROM auth.assistant_confirmations WHERE company_id = $1")
-                    .bind(company_id)
-                    .execute(&mut *tx)
-                    .await?;
-                sqlx::query(
-                    "DELETE FROM auth.assistant_code_companies
-                     WHERE authorization_id = ANY($1) AND company_id = $2",
-                )
-                .bind(&codes)
-                .bind(company_id)
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query(
-                    "UPDATE auth.assistant_codes k
-                     SET (company_id, scope) = (
-                       SELECT r.company_id, r.scope FROM auth.assistant_code_companies r
-                       WHERE r.authorization_id = k.authorization_id
-                       ORDER BY r.company_id LIMIT 1)
-                     WHERE k.authorization_id = ANY($1)",
-                )
-                .bind(&codes)
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query(
-                    "DELETE FROM auth.assistant_authorizations a
-                     WHERE a.id = ANY($1)
-                       AND NOT EXISTS (SELECT 1 FROM auth.assistant_code_companies r
-                                       WHERE r.authorization_id = a.id)",
-                )
-                .bind(&codes)
-                .execute(&mut *tx)
-                .await?;
-                ids.len() as u64
-            }
-            ConnectionOwner::User(user_id) => {
-                let purged =
-                    sqlx::query("DELETE FROM auth.assistant_connections WHERE user_id = $1")
-                        .bind(user_id)
-                        .execute(&mut *tx)
-                        .await?
-                        .rows_affected();
-                sqlx::query("DELETE FROM auth.assistant_authorizations WHERE decided_by = $1")
-                    .bind(user_id)
-                    .execute(&mut *tx)
-                    .await?;
-                purged
-            }
-        };
-        if purged > 0 {
-            outbox::enqueue(&mut tx, action, &[]).await?;
-        }
-        tx.commit().await?;
-        Ok(true)
+        self.purge_connections_in_tx(owner, action, entry)
+            .await
+            .map_err(retryable)
     }
 
     async fn record_inbox(&self, entry: &InboxEntry) -> Result<(), RepositoryError> {
