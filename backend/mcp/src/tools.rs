@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::api::{Api, Identity, MAX_RESPONSE_BYTES, TOO_LARGE, TOO_MANY, ToolFailure};
 use crate::catalog::{Catalog, Operation};
-use crate::limits::{Limiter, Rejected};
+use crate::limits::{Directory, Limiter, Rejected};
 use crate::operations::Class;
 use crate::privacy::{self, Employees};
 use crate::writes::{self, WRITE_TOOLS};
@@ -42,6 +42,7 @@ pub struct State {
     pub limiter: Limiter,
     pub writes: Limiter,
     pub rejected: Rejected,
+    pub directory: Directory,
 }
 
 #[derive(Clone)]
@@ -183,6 +184,17 @@ por si (gravado, ou o erro e a mensagem). Repetir devolve a primeira resposta, s
 
 impl Assistant {
     async fn companies(&self, identity: &Identity) -> Result<Vec<Value>, ToolFailure> {
+        if let Some(listed) = self.state.directory.get(identity.connection_id) {
+            return Ok(listed);
+        }
+        let listed = self.fetch_companies(identity).await?;
+        self.state
+            .directory
+            .put(identity.connection_id, listed.clone());
+        Ok(listed)
+    }
+
+    async fn fetch_companies(&self, identity: &Identity) -> Result<Vec<Value>, ToolFailure> {
         let unscoped = Identity {
             company_id: Uuid::nil(),
             scope: String::new(),
@@ -634,6 +646,7 @@ impl Assistant {
         failure: ToolFailure,
     ) -> ToolFailure {
         let id = company.id.to_string();
+        self.state.directory.forget(identity.connection_id);
         match self.companies(identity).await {
             Ok(listed) if !listed.iter().any(|entry| entry["id"].as_str() == Some(&id)) => {
                 ToolFailure::new(NOT_IN_CONNECTION)

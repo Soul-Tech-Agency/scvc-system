@@ -533,3 +533,25 @@ async fn whoami_without_a_company_stops_after_three_tries_and_says_so() {
     assert_eq!(body["note"], "Não foi possível ler os dados do membro.");
     assert!(body["companies"].is_array());
 }
+
+#[tokio::test]
+async fn several_tool_calls_within_the_ttl_ask_for_the_company_list_once() {
+    let (server, seen) = multi().await;
+    for company in [COMPANY, COMPANY_B, COMPANY, COMPANY_B] {
+        let (error, _) = server.call_as(MULTI, "read", read_accounts(company)).await;
+        assert!(!error);
+    }
+    let (error, _) = server.call_as(MULTI, "list_companies", json!({})).await;
+    assert!(!error);
+    assert_eq!(headers_of(&seen, "/assistant/companies").len(), 1);
+}
+
+#[tokio::test]
+async fn the_cached_list_is_per_connection() {
+    let (server, seen) = multi().await;
+    for token in [MULTI, BOTH] {
+        let (error, _) = server.call_as(token, "read", read_accounts(COMPANY)).await;
+        assert!(!error);
+    }
+    assert_eq!(headers_of(&seen, "/assistant/companies").len(), 2);
+}

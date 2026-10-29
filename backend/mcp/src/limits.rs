@@ -10,6 +10,7 @@ pub const CALLS_PER_MINUTE: u32 = 60;
 const MAX_KEYS: usize = 10_000;
 
 const REJECTED_TTL: Duration = Duration::from_secs(60);
+const DIRECTORY_TTL: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
@@ -131,6 +132,48 @@ impl Rejected {
     }
 }
 
+#[derive(Default)]
+pub struct Directory {
+    lists: Mutex<HashMap<Uuid, (Instant, Vec<serde_json::Value>)>>,
+}
+
+impl Directory {
+    fn lock(&self) -> MutexGuard<'_, HashMap<Uuid, (Instant, Vec<serde_json::Value>)>> {
+        self.lists
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn get(&self, connection_id: Uuid) -> Option<Vec<serde_json::Value>> {
+        self.get_at(connection_id, Instant::now())
+    }
+
+    fn get_at(&self, connection_id: Uuid, now: Instant) -> Option<Vec<serde_json::Value>> {
+        self.lock()
+            .get(&connection_id)
+            .filter(|(since, _)| now.duration_since(*since) < DIRECTORY_TTL)
+            .map(|(_, list)| list.clone())
+    }
+
+    pub fn put(&self, connection_id: Uuid, list: Vec<serde_json::Value>) {
+        self.put_at(connection_id, list, Instant::now());
+    }
+
+    fn put_at(&self, connection_id: Uuid, list: Vec<serde_json::Value>, now: Instant) {
+        let mut lists = self.lock();
+        if lists.len() >= MAX_KEYS {
+            lists.retain(|_, (since, _)| now.duration_since(*since) < DIRECTORY_TTL);
+        }
+        if lists.len() < MAX_KEYS {
+            lists.insert(connection_id, (now, list));
+        }
+    }
+
+    pub fn forget(&self, connection_id: Uuid) {
+        self.lock().remove(&connection_id);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,5 +239,25 @@ mod tests {
             rejected.insert_at(&format!("sca_{n}"), now);
         }
         assert_eq!(rejected.lock().len(), MAX_KEYS);
+    }
+
+    #[test]
+    fn a_cached_list_expires_after_the_ttl_and_can_be_forgotten() {
+        let directory = Directory::default();
+        let connection = Uuid::from_u128(1);
+        let start = Instant::now();
+        directory.put_at(connection, vec![serde_json::json!({})], start);
+        assert!(
+            directory
+                .get_at(connection, start + Duration::from_secs(29))
+                .is_some()
+        );
+        assert!(
+            directory
+                .get_at(connection, start + Duration::from_secs(30))
+                .is_none()
+        );
+        directory.forget(connection);
+        assert!(directory.get_at(connection, start).is_none());
     }
 }

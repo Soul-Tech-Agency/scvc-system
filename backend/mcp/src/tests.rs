@@ -104,10 +104,13 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                         }))
                         .into_response();
                     }
-                    if let Some(token) = token.filter(|t| [MULTI, FLAKY, ABSENT, DOWN, BOTH, BROKEN, ME_404].contains(t)) {
+                    let multi_tokens = [MULTI, FLAKY, ABSENT, DOWN, BOTH, BROKEN, ME_404];
+                    if let Some(token) = token.filter(|t| multi_tokens.contains(t)) {
                         let second = if token == BOTH { "full" } else { "read" };
+                        let position = multi_tokens.iter().position(|t| *t == token).unwrap_or_default();
+                        let connection = uuid::Uuid::from_u128(0x1000 + position as u128);
                         return Json(json!({
-                            "active": true, "sub": USER, "connection_id": CONNECTION,
+                            "active": true, "sub": USER, "connection_id": connection,
                             "aud": resource,
                             "companies": [
                                 { "company_id": COMPANY, "scope": "full" },
