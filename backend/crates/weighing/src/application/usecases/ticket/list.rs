@@ -26,6 +26,7 @@ pub struct ListTicketsRequest {
     pub direction: Option<String>,
     pub third_party: Option<bool>,
     pub corrected: Option<bool>,
+    pub removed_at_scale: Option<bool>,
     pub stock_status: Option<String>,
     pub product_alias_id: Option<Uuid>,
     pub participant_alias_id: Option<Uuid>,
@@ -76,6 +77,7 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
             .transpose()?,
         third_party: request.third_party,
         corrected: request.corrected,
+        removed_at_scale: request.removed_at_scale,
         stock_status: request
             .stock_status
             .as_deref()

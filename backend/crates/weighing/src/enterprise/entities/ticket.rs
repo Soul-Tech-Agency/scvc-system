@@ -6,12 +6,14 @@ use shared_kernel::DomainError;
 use shared_kernel::value_objects::{PartnerType, TicketStockKind};
 use uuid::Uuid;
 
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::{
     DiscountPercentage, DiscountWeight, MeasuredValue,
 };
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::presence::SettledReport;
 use crate::enterprise::value_objects::reason::Reason;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::text::{
@@ -29,6 +31,10 @@ pub const PARTNER_TYPES: [PartnerType; 5] = [
     PartnerType::Driver,
     PartnerType::GrainMerchant,
 ];
+
+pub const MAX_REMOVALS_PER_DAY: usize = 5;
+const REMOVAL_WINDOW: Duration = Duration::hours(24);
+const NOTIFICATION_WAIT: Duration = Duration::hours(24);
 
 const IN_STOCK_CORRECTION: &str =
     "Desfaça o lançamento do ticket no estoque antes de corrigir este campo.";
@@ -52,6 +58,26 @@ fn rank(partner_type: PartnerType) -> usize {
 
 pub fn moves_stock(partner_type: PartnerType) -> bool {
     matches!(partner_type, PartnerType::Producer | PartnerType::Customer)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PresenceStep {
+    Ignored,
+    Limited,
+    Moved {
+        mark: DateTime<Utc>,
+        kept_noop: bool,
+    },
+    Opened {
+        mark: DateTime<Utc>,
+        removal: ScaleRemoval,
+        notified_at: Option<DateTime<Utc>>,
+    },
+    Returned {
+        mark: DateTime<Utc>,
+        before: ScaleRemoval,
+        after: ScaleRemoval,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -353,6 +379,9 @@ pub struct TicketRecord {
     pub last_sent_fingerprint: Option<String>,
     pub corrections: Vec<TicketCorrection>,
     pub stock: TicketStock,
+    pub scale_removals: Vec<ScaleRemoval>,
+    pub last_presence_observed_at: Option<DateTime<Utc>>,
+    pub scale_removal_notified_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub version: i32,
@@ -401,6 +430,9 @@ pub struct Ticket {
     last_sent_fingerprint: Option<String>,
     corrections: Vec<TicketCorrection>,
     stock: TicketStock,
+    scale_removals: Vec<ScaleRemoval>,
+    last_presence_observed_at: Option<DateTime<Utc>>,
+    scale_removal_notified_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     version: i32,
@@ -477,6 +509,9 @@ impl Ticket {
             last_sent_fingerprint: None,
             corrections: Vec::new(),
             stock: TicketStock::skipped(),
+            scale_removals: Vec::new(),
+            last_presence_observed_at: None,
+            scale_removal_notified_at: None,
             created_at: moment(Utc::now()),
             deleted_at: None,
             version: 0,
@@ -513,6 +548,9 @@ impl Ticket {
             last_sent_fingerprint: record.last_sent_fingerprint,
             corrections: record.corrections,
             stock: record.stock,
+            scale_removals: record.scale_removals,
+            last_presence_observed_at: record.last_presence_observed_at,
+            scale_removal_notified_at: record.scale_removal_notified_at,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
             version: record.version,
@@ -639,6 +677,123 @@ impl Ticket {
 
     pub fn stock(&self) -> &TicketStock {
         &self.stock
+    }
+
+    pub fn scale_removals(&self) -> &[ScaleRemoval] {
+        &self.scale_removals
+    }
+
+    pub fn pending_scale_removal(&self) -> Option<&ScaleRemoval> {
+        self.scale_removals
+            .iter()
+            .find(|removal| !removal.is_returned())
+    }
+
+    #[cfg(test)]
+    pub fn last_presence_observed_at(&self) -> Option<DateTime<Utc>> {
+        self.last_presence_observed_at
+    }
+
+    #[cfg(test)]
+    pub fn scale_removal_notified_at(&self) -> Option<DateTime<Utc>> {
+        self.scale_removal_notified_at
+    }
+
+    pub fn report_presence(
+        &self,
+        report: &SettledReport,
+        now: DateTime<Utc>,
+    ) -> Result<PresenceStep, DomainError> {
+        report.check_floor(self.created_at)?;
+        let t = report.observed_at();
+        if self.last_presence_observed_at.is_some_and(|mark| t <= mark) {
+            return Ok(PresenceStep::Ignored);
+        }
+        let now = moment(now);
+        match (self.pending_scale_removal(), report.present()) {
+            (None, false) => {
+                let opened_today = self
+                    .scale_removals
+                    .iter()
+                    .filter(|removal| removal.created_at() > now - REMOVAL_WINDOW)
+                    .count();
+                if opened_today >= MAX_REMOVALS_PER_DAY {
+                    return Ok(PresenceStep::Limited);
+                }
+                let notify = self
+                    .scale_removal_notified_at
+                    .is_none_or(|sent| now - sent > NOTIFICATION_WAIT);
+                Ok(PresenceStep::Opened {
+                    mark: t,
+                    removal: ScaleRemoval::open(t, report.removed_at_scale_at(), now),
+                    notified_at: notify.then_some(now),
+                })
+            }
+            (None, true) | (Some(_), false) => Ok(PresenceStep::Moved {
+                mark: t,
+                kept_noop: self
+                    .pending_scale_removal()
+                    .is_some_and(|removal| !removal.is_open()),
+            }),
+            (Some(removal), true) => {
+                let mut after = removal.clone();
+                after.give_back(t)?;
+                Ok(PresenceStep::Returned {
+                    mark: t,
+                    before: removal.clone(),
+                    after,
+                })
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn apply_presence(&mut self, step: &PresenceStep) {
+        match step {
+            PresenceStep::Ignored | PresenceStep::Limited => {}
+            PresenceStep::Moved { mark, .. } => self.last_presence_observed_at = Some(*mark),
+            PresenceStep::Opened {
+                mark,
+                removal,
+                notified_at,
+            } => {
+                self.last_presence_observed_at = Some(*mark);
+                self.scale_removals.push(removal.clone());
+                if notified_at.is_some() {
+                    self.scale_removal_notified_at = *notified_at;
+                }
+            }
+            PresenceStep::Returned { mark, after, .. } => {
+                self.last_presence_observed_at = Some(*mark);
+                if let Some(stored) = self
+                    .scale_removals
+                    .iter_mut()
+                    .find(|removal| removal.id() == after.id())
+                {
+                    *stored = after.clone();
+                }
+            }
+        }
+    }
+
+    pub fn keep_scale_removal(
+        &mut self,
+        user_id: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<(ScaleRemoval, ScaleRemoval), DomainError> {
+        let Some(removal) = self
+            .scale_removals
+            .iter_mut()
+            .find(|removal| removal.is_open())
+        else {
+            return Err(DomainError::Rule {
+                code: "scale_removal_not_open",
+                message: "Este ticket não tem alerta de exclusão na balança aberto.".to_string(),
+            });
+        };
+        let before = removal.clone();
+        removal.keep(user_id, at)?;
+        Ok((before, removal.clone()))
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {
@@ -978,6 +1133,25 @@ impl Ticket {
     #[cfg(test)]
     pub fn sent_before_the_final_weight(&mut self) {
         self.stock.weight_grams = None;
+    }
+
+    #[cfg(test)]
+    pub fn restore_removals_for_test(&mut self, removals: Vec<ScaleRemoval>) {
+        self.scale_removals = removals;
+    }
+
+    #[cfg(test)]
+    pub fn set_notified_for_test(&mut self, at: DateTime<Utc>) {
+        self.scale_removal_notified_at = Some(at);
+    }
+
+    #[cfg(test)]
+    pub fn age_removals_for_test(&mut self, by: Duration) {
+        self.scale_removals = self
+            .scale_removals
+            .iter()
+            .map(|removal| removal.created_earlier_for_test(by))
+            .collect();
     }
 
     #[cfg(test)]

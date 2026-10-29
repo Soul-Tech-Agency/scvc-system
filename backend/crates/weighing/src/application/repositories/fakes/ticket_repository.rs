@@ -4,17 +4,18 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::paginate;
 use super::store::FakeStore;
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases, TicketFilter,
-    TicketKey, TicketRepository,
+    Admission, Admit, AwaitingScale, Decide, PresenceVerdict, ScaleEvent, StockAnswer,
+    TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
@@ -64,6 +65,12 @@ impl FakeStore {
             && filter
                 .corrected
                 .is_none_or(|corrected| ticket.is_corrected() == corrected)
+            && filter.removed_at_scale.is_none_or(|wanted| {
+                ticket
+                    .pending_scale_removal()
+                    .is_some_and(ScaleRemoval::is_open)
+                    == wanted
+            })
             && filter
                 .stock_status
                 .is_none_or(|status| ticket.stock().status() == status)
@@ -399,6 +406,55 @@ impl TicketRepository for FakeStore {
     ) -> Result<(), RepositoryError> {
         self.store_ticket(ticket)?;
         self.record(action, events);
+        Ok(())
+    }
+
+    async fn report_presence(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        external_id: &str,
+        decide: &Decide<'_>,
+    ) -> Result<Option<PresenceVerdict>, UseCaseError> {
+        let Some(ticket) =
+            TicketRepository::find_by_external_id(self, company_id, scale_id, external_id).await?
+        else {
+            return Ok(None);
+        };
+        let verdict = decide(&ticket)?;
+        self.update_ticket(ticket.id(), |stored| stored.apply_presence(&verdict.step));
+        if let Some(action) = &verdict.action {
+            self.record(action, &verdict.events);
+        }
+        Ok(Some(verdict))
+    }
+
+    async fn keep_scale_removal(
+        &self,
+        ticket: &Ticket,
+        removal: &ScaleRemoval,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tickets = self.tickets.lock().unwrap();
+        let Some(stored) = tickets.iter_mut().find(|stored| {
+            stored.id() == ticket.id() && stored.company_id() == ticket.company_id()
+        }) else {
+            return Err(conflict());
+        };
+        if stored.version() != ticket.version() {
+            return Err(conflict());
+        }
+        let (Some(user_id), Some(kept_at)) = (removal.kept_by_user_id(), removal.kept_at()) else {
+            return Err(conflict());
+        };
+        if stored.keep_scale_removal(user_id, kept_at).is_err() {
+            return Err(RepositoryError::Conflict(
+                "weighing.ticket_scale_removals".to_string(),
+            ));
+        }
+        *stored = stored.with_next_version();
+        drop(tickets);
+        self.record(action, &[]);
         Ok(())
     }
 

@@ -6,7 +6,7 @@ use rust_decimal::Decimal;
 use serde_json::Value;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, inbox, outbox};
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -15,11 +15,13 @@ use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases, TicketFilter,
-    TicketKey, TicketRepository,
+    Admission, Admit, AwaitingScale, Decide, PresenceVerdict, ScaleEvent, StockAnswer,
+    TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
+use crate::enterprise::entities::scale_removal::{ScaleRemoval, ScaleRemovalRecord};
 use crate::enterprise::entities::ticket::{
-    Discount, Participant, Ticket, TicketCorrection, TicketProduct, TicketRecord, TicketStock,
+    Discount, Participant, PresenceStep, Ticket, TicketCorrection, TicketProduct, TicketRecord,
+    TicketStock,
 };
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::DiscountWeight;
@@ -31,7 +33,7 @@ macro_rules! select_tickets {
         "SELECT t.id, t.company_id, t.scale_id, t.external_id, t.scale_code, t.direction,
                 t.tare_weight_kg, t.gross_weight_kg, t.first_weighing_at, t.second_weighing_at,
                 t.tractor_plate, t.trailer_plates, t.third_party, t.sent_fingerprint,
-                t.last_sent_fingerprint, t.version, t.created_at, t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
+                t.last_sent_fingerprint, t.last_presence_observed_at, t.scale_removal_notified_at, t.version, t.created_at, t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
                 k.harvest_id, k.stock_weight_grams, k.alerted_at
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
@@ -49,6 +51,9 @@ macro_rules! filter_tickets {
             AND ($7::boolean IS NULL OR t.third_party = $7)
             AND ($8::boolean IS NULL OR EXISTS (
                   SELECT 1 FROM weighing.ticket_corrections c WHERE c.ticket_id = t.id) = $8)
+            AND ($18::boolean IS NULL OR EXISTS (
+                  SELECT 1 FROM weighing.ticket_scale_removals r
+                  WHERE r.ticket_id = t.id AND r.returned_at IS NULL AND r.kept_at IS NULL) = $18)
             AND ($9::text IS NULL OR k.stock_status = $9)
             AND ($10::uuid IS NULL OR EXISTS (
                   SELECT 1 FROM weighing.ticket_products p
@@ -104,6 +109,8 @@ struct TicketRow {
     third_party: bool,
     sent_fingerprint: String,
     last_sent_fingerprint: Option<String>,
+    last_presence_observed_at: Option<DateTime<Utc>>,
+    scale_removal_notified_at: Option<DateTime<Utc>>,
     version: i32,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -134,8 +141,21 @@ struct CorrectionRow {
     fields: Vec<String>,
 }
 
+#[derive(sqlx::FromRow)]
+struct ScaleRemovalRow {
+    id: Uuid,
+    ticket_id: Uuid,
+    detected_at: DateTime<Utc>,
+    removed_at_scale_at: Option<DateTime<Utc>>,
+    kept_at: Option<DateTime<Utc>>,
+    kept_by_user_id: Option<Uuid>,
+    returned_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+}
+
 #[derive(Default)]
 struct Children {
+    scale_removals: HashMap<Uuid, Vec<ScaleRemoval>>,
     products: HashMap<Uuid, TicketProduct>,
     participants: HashMap<Uuid, Vec<Participant>>,
     discounts: HashMap<Uuid, Vec<Discount>>,
@@ -189,6 +209,9 @@ impl TicketRow {
                 self.alerted_at,
             )
             .map_err(corrupt)?,
+            scale_removals: children.scale_removals.remove(&self.id).unwrap_or_default(),
+            last_presence_observed_at: self.last_presence_observed_at,
+            scale_removal_notified_at: self.scale_removal_notified_at,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
             version: self.version,
@@ -272,9 +295,119 @@ async fn hydrate(
         );
     }
 
+    let removals: Vec<ScaleRemovalRow> = sqlx::query_as(
+        "SELECT id, ticket_id, detected_at, removed_at_scale_at, kept_at, kept_by_user_id,
+                returned_at, created_at
+         FROM weighing.ticket_scale_removals WHERE ticket_id = ANY($1)
+         ORDER BY ticket_id, detected_at",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    for row in removals {
+        children
+            .scale_removals
+            .entry(row.ticket_id)
+            .or_default()
+            .push(
+                ScaleRemoval::restore(ScaleRemovalRecord {
+                    id: row.id,
+                    detected_at: row.detected_at,
+                    removed_at_scale_at: row.removed_at_scale_at,
+                    kept_at: row.kept_at,
+                    kept_by_user_id: row.kept_by_user_id,
+                    returned_at: row.returned_at,
+                    created_at: row.created_at,
+                })
+                .map_err(corrupt)?,
+            );
+    }
+
     rows.into_iter()
         .map(|row| row.into_ticket(&mut children))
         .collect()
+}
+
+const ATTEMPTS: usize = 3;
+const REMOVALS_CONSTRAINT: &str = "ticket_scale_removals_";
+
+async fn mark_presence(
+    conn: &mut PgConnection,
+    ticket: &Ticket,
+    mark: DateTime<Utc>,
+    notified_at: Option<DateTime<Utc>>,
+) -> Result<(), RepositoryError> {
+    let updated = sqlx::query(
+        "UPDATE weighing.tickets
+         SET last_presence_observed_at = $3,
+             scale_removal_notified_at = COALESCE($4, scale_removal_notified_at)
+         WHERE id = $1 AND company_id = $2
+           AND (last_presence_observed_at IS NULL OR last_presence_observed_at < $3)",
+    )
+    .bind(ticket.id())
+    .bind(ticket.company_id())
+    .bind(mark)
+    .bind(notified_at)
+    .execute(&mut *conn)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(RepositoryError::Conflict("weighing.tickets".to_string()));
+    }
+    Ok(())
+}
+
+async fn insert_removal(
+    conn: &mut PgConnection,
+    ticket_id: Uuid,
+    removal: &ScaleRemoval,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, detected_at, removed_at_scale_at, kept_at, kept_by_user_id,
+            returned_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(removal.id())
+    .bind(ticket_id)
+    .bind(removal.detected_at())
+    .bind(removal.removed_at_scale_at())
+    .bind(removal.kept_at())
+    .bind(removal.kept_by_user_id())
+    .bind(removal.returned_at())
+    .bind(removal.created_at())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn close_removal(
+    conn: &mut PgConnection,
+    ticket_id: Uuid,
+    removal: &ScaleRemoval,
+) -> Result<(), RepositoryError> {
+    let closed = sqlx::query(
+        "UPDATE weighing.ticket_scale_removals SET returned_at = $3
+         WHERE id = $1 AND ticket_id = $2 AND returned_at IS NULL",
+    )
+    .bind(removal.id())
+    .bind(ticket_id)
+    .bind(removal.returned_at())
+    .execute(&mut *conn)
+    .await?;
+    if closed.rows_affected() != 1 {
+        return Err(RepositoryError::Conflict(
+            "weighing.ticket_scale_removals".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn is_removal_race(error: &UseCaseError) -> bool {
+    matches!(
+        error,
+        UseCaseError::Repository(RepositoryError::Conflict(name))
+            if name.starts_with(REMOVALS_CONSTRAINT)
+    )
 }
 
 async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), RepositoryError> {
@@ -733,6 +866,53 @@ impl PgTicketRepository {
         Ok(admission.ticket)
     }
 
+    async fn report_once(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        external_id: &str,
+        decide: &Decide<'_>,
+    ) -> Result<Option<PresenceVerdict>, UseCaseError> {
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+        let rows = sqlx::query_as::<_, TicketRow>(concat!(
+            select_tickets!(),
+            " WHERE t.company_id = $1 AND t.scale_id = $2 AND t.external_id = $3 FOR UPDATE OF t"
+        ))
+        .bind(company_id)
+        .bind(scale_id)
+        .bind(external_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(RepositoryError::from)?;
+        let Some(ticket) = hydrate(&mut tx, rows).await?.pop() else {
+            return Ok(None);
+        };
+        let verdict = decide(&ticket)?;
+        match &verdict.step {
+            PresenceStep::Ignored | PresenceStep::Limited => return Ok(Some(verdict)),
+            PresenceStep::Moved { mark, .. } => {
+                mark_presence(&mut tx, &ticket, *mark, None).await?
+            }
+            PresenceStep::Opened {
+                mark,
+                removal,
+                notified_at,
+            } => {
+                mark_presence(&mut tx, &ticket, *mark, *notified_at).await?;
+                insert_removal(&mut tx, ticket.id(), removal).await?;
+            }
+            PresenceStep::Returned { mark, after, .. } => {
+                mark_presence(&mut tx, &ticket, *mark, None).await?;
+                close_removal(&mut tx, ticket.id(), after).await?;
+            }
+        }
+        if let Some(action) = &verdict.action {
+            outbox::enqueue(&mut tx, action, &verdict.events).await?;
+        }
+        tx.commit().await.map_err(RepositoryError::from)?;
+        Ok(Some(verdict))
+    }
+
     async fn fetch_one(
         &self,
         query: &'static str,
@@ -831,7 +1011,7 @@ impl TicketRepository for PgTicketRepository {
         let rows = sqlx::query_as::<_, TicketRow>(concat!(
             select_tickets!(),
             filter_tickets!(),
-            " ORDER BY t.second_weighing_at DESC, t.id DESC LIMIT $18 OFFSET $19"
+            " ORDER BY t.second_weighing_at DESC, t.id DESC LIMIT $19 OFFSET $20"
         ))
         .bind(company_id)
         .bind(filter.scale_id)
@@ -850,6 +1030,7 @@ impl TicketRepository for PgTicketRepository {
         .bind(text.as_deref())
         .bind(plate.as_deref())
         .bind(name.as_deref())
+        .bind(filter.removed_at_scale)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&mut *conn)
@@ -876,6 +1057,7 @@ impl TicketRepository for PgTicketRepository {
         .bind(text.as_deref())
         .bind(plate.as_deref())
         .bind(name.as_deref())
+        .bind(filter.removed_at_scale)
         .fetch_one(&mut *conn)
         .await?;
         let items = hydrate(&mut conn, rows).await?;
@@ -952,6 +1134,53 @@ impl TicketRepository for PgTicketRepository {
         let mut tx = self.pool.begin().await?;
         update_ticket(&mut tx, ticket).await?;
         outbox::enqueue(&mut tx, action, events).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn report_presence(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        external_id: &str,
+        decide: &Decide<'_>,
+    ) -> Result<Option<PresenceVerdict>, UseCaseError> {
+        let mut attempt = 1;
+        loop {
+            match self
+                .report_once(company_id, scale_id, external_id, decide)
+                .await
+            {
+                Err(error) if is_removal_race(&error) && attempt < ATTEMPTS => attempt += 1,
+                other => return other,
+            }
+        }
+    }
+
+    async fn keep_scale_removal(
+        &self,
+        ticket: &Ticket,
+        removal: &ScaleRemoval,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        update_ticket(&mut tx, ticket).await?;
+        let kept = sqlx::query(
+            "UPDATE weighing.ticket_scale_removals SET kept_at = $3, kept_by_user_id = $4
+             WHERE id = $1 AND ticket_id = $2 AND returned_at IS NULL AND kept_at IS NULL",
+        )
+        .bind(removal.id())
+        .bind(ticket.id())
+        .bind(removal.kept_at())
+        .bind(removal.kept_by_user_id())
+        .execute(&mut *tx)
+        .await?;
+        if kept.rows_affected() != 1 {
+            return Err(RepositoryError::Conflict(
+                "weighing.ticket_scale_removals".to_string(),
+            ));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
     }

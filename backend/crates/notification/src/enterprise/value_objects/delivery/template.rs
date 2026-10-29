@@ -22,6 +22,7 @@ pub enum Template {
     CompanyPurgedNotice,
     PaymentAccountChanged,
     WithholdingTaxPaymentChanged,
+    TicketRemovedAtScale,
 }
 
 impl Template {
@@ -39,6 +40,7 @@ impl Template {
         Template::CompanyPurgedNotice,
         Template::PaymentAccountChanged,
         Template::WithholdingTaxPaymentChanged,
+        Template::TicketRemovedAtScale,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -56,12 +58,13 @@ impl Template {
             Template::CompanyPurgedNotice => "company_purged_notice",
             Template::PaymentAccountChanged => "payment_account_changed",
             Template::WithholdingTaxPaymentChanged => "withholding_tax_payment_changed",
+            Template::TicketRemovedAtScale => "ticket_removed_at_scale",
         }
     }
 
     pub fn channels(&self) -> &'static [Channel] {
         match self {
-            Template::TicketsAwaitingStock => WHATSAPP_ONLY,
+            Template::TicketsAwaitingStock | Template::TicketRemovedAtScale => WHATSAPP_ONLY,
             _ => EMAIL_AND_WHATSAPP,
         }
     }
@@ -116,6 +119,7 @@ mod tests {
                 "company_purged_notice",
                 "payment_account_changed",
                 "withholding_tax_payment_changed",
+                "ticket_removed_at_scale",
             ]
         );
     }
@@ -149,10 +153,12 @@ mod tests {
 
     #[test]
     fn every_other_template_goes_by_email_and_whatsapp() {
-        for template in Template::ALL
-            .iter()
-            .filter(|template| **template != Template::TicketsAwaitingStock)
-        {
+        for template in Template::ALL.iter().filter(|template| {
+            !matches!(
+                template,
+                Template::TicketsAwaitingStock | Template::TicketRemovedAtScale
+            )
+        }) {
             assert!(template.supports(Channel::Email), "{template}");
             assert!(template.supports(Channel::WhatsApp), "{template}");
         }

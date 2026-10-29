@@ -3260,6 +3260,124 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn an_integration_key_reports_presence_through_the_whole_stack_with_an_encoded_id_and_a_rate_limit(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+        let (_, _, me) = api.call("GET", "/me", Some(&token), None, None).await;
+        let (status, _, scale) = api
+            .call(
+                "POST",
+                "/scales",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "Balança", "responsible_user_id": me["data"]["id"] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{scale}");
+        let scale = scale["data"]["id"].as_str().unwrap().to_string();
+        let (_, _, key) = api
+            .call(
+                "POST",
+                "/integration-keys",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "name": "Automação", "permissions": ["ticket:create"] })),
+            )
+            .await;
+        let bearer = format!("Bearer {}", key["key"].as_str().unwrap());
+        let (status, _, ticket) = api
+            .call(
+                "POST",
+                "/tickets",
+                Some(&bearer),
+                None,
+                Some(scale_ticket(
+                    &scale,
+                    "a/b",
+                    "inbound",
+                    55000,
+                    ("15", "João"),
+                    None,
+                )),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{ticket}");
+        let ticket_id = ticket["data"]["id"].as_str().unwrap().to_string();
+        let observed =
+            |seconds: i64| (chrono::Utc::now() - chrono::TimeDelta::seconds(seconds)).to_rfc3339();
+        let report = |present: bool, seconds: i64| json!({ "present": present, "observed_at": observed(seconds) });
+
+        let (status, _, answer) = api
+            .call(
+                "PUT",
+                &format!("/scales/{scale}/tickets/a%2Fb/presence"),
+                Some(&bearer),
+                None,
+                Some(report(false, 30)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        let (_, _, shown) = api
+            .call(
+                "GET",
+                &format!("/tickets/{ticket_id}"),
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(shown["data"]["scale_removal"]["status"], "open");
+
+        let (status, _, unknown) = api
+            .call(
+                "PUT",
+                &format!("/scales/{scale}/tickets/a/b/presence"),
+                Some(&bearer),
+                None,
+                Some(report(false, 20)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(unknown["error"]["code"], "not_found");
+        let (status, _, wrong_method) = api
+            .call(
+                "GET",
+                &format!("/scales/{scale}/tickets/a%2Fb/presence"),
+                Some(&bearer),
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(wrong_method["error"]["code"], "method_not_allowed");
+
+        let mut statuses = Vec::new();
+        for _ in 0..61 {
+            let (status, _, _) = api
+                .call(
+                    "PUT",
+                    &format!("/scales/{scale}/tickets/a%2Fb/presence"),
+                    Some(&bearer),
+                    None,
+                    Some(report(true, 10)),
+                )
+                .await;
+            statuses.push(status);
+        }
+        assert_eq!(statuses.last(), Some(&StatusCode::TOO_MANY_REQUESTS));
+        assert_eq!(
+            statuses
+                .iter()
+                .filter(|status| **status == StatusCode::NO_CONTENT)
+                .count(),
+            59
+        );
+    }
+
+    #[sqlx::test]
     async fn a_ticket_reaches_the_stock_and_finance_prices_the_purchase_and_the_sale_through_the_dispatcher(
         pool: PgPool,
     ) {

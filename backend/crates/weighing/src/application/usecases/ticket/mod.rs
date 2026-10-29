@@ -1,10 +1,12 @@
 pub mod alert_awaiting;
 pub mod apply_stock_result;
 pub mod get;
+pub mod keep_scale_removal;
 pub mod list;
 pub mod purge;
 pub mod register;
 pub mod remove;
+pub mod report_presence;
 pub mod repost;
 pub mod repost_surplus;
 pub mod request_stock;
@@ -34,6 +36,7 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{StockRequest, Ticket, TicketLinks};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
@@ -238,6 +241,12 @@ impl TicketLabels {
                         .iter()
                         .filter_map(|correction| correction.user_id())
                 })
+                .chain(tickets.iter().flat_map(|ticket| {
+                    ticket
+                        .scale_removals()
+                        .iter()
+                        .filter_map(|removal| removal.kept_by_user_id())
+                }))
                 .chain(scales.values().map(Scale::responsible_user_id)),
         );
 
@@ -344,6 +353,18 @@ pub fn ticket_json(ticket: &Ticket) -> Value {
         "alerted_at": stock.alerted_at(),
         "created_at": ticket.created_at(),
         "deleted_at": ticket.deleted_at(),
+    })
+}
+
+pub fn scale_removal_json(removal: &ScaleRemoval) -> Value {
+    json!({
+        "id": removal.id(),
+        "detected_at": removal.detected_at(),
+        "removed_at_scale_at": removal.removed_at_scale_at(),
+        "kept_at": removal.kept_at(),
+        "kept_by_user_id": removal.kept_by_user_id(),
+        "returned_at": removal.returned_at(),
+        "created_at": removal.created_at(),
     })
 }
 

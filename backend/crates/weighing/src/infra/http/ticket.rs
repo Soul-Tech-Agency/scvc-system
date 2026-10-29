@@ -1,10 +1,11 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, error_response};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
@@ -13,12 +14,16 @@ use uuid::Uuid;
 use super::{WeighingState, present};
 use crate::application::usecases::ticket::TicketLabels;
 use crate::application::usecases::ticket::get::GetTicketRequest;
+use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalRequest;
 use crate::application::usecases::ticket::list::ListTicketsRequest;
 use crate::application::usecases::ticket::purge::PurgeTicketRequest;
 use crate::application::usecases::ticket::register::{
     ImportedCodeRequest, ImportedDiscountRequest, ImportedParticipantRequest, RegisterTicketRequest,
 };
 use crate::application::usecases::ticket::remove::RemoveTicketRequest;
+use crate::application::usecases::ticket::report_presence::{
+    PresenceAnswer, ReportScalePresenceRequest,
+};
 use crate::application::usecases::ticket::repost::RepostTicketRequest;
 use crate::application::usecases::ticket::revert::RevertTicketRequest;
 use crate::application::usecases::ticket::update::{
@@ -27,6 +32,7 @@ use crate::application::usecases::ticket::update::{
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
+use crate::enterprise::entities::scale_removal::{ScaleRemoval, ScaleRemovalStatus};
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::plate::Plate;
@@ -298,6 +304,53 @@ pub struct TicketCorrectionData {
     fields: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ScaleRemovalStatusData {
+    Open,
+    Kept,
+    Returned,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ScaleRemovalData {
+    id: Uuid,
+    status: ScaleRemovalStatusData,
+    detected_at: DateTime<Utc>,
+    #[schema(required = true)]
+    removed_at_scale_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    kept_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    kept_by_user_id: Option<Uuid>,
+    #[schema(required = true, example = "Ana Souza")]
+    kept_by_name: Option<String>,
+    #[schema(required = true)]
+    returned_at: Option<DateTime<Utc>>,
+}
+
+impl ScaleRemovalData {
+    fn new(removal: &ScaleRemoval, labels: &TicketLabels) -> Self {
+        Self {
+            id: removal.id(),
+            status: match removal.status() {
+                Some(ScaleRemovalStatus::Open) => ScaleRemovalStatusData::Open,
+                Some(ScaleRemovalStatus::Kept) => ScaleRemovalStatusData::Kept,
+                None => ScaleRemovalStatusData::Returned,
+            },
+            detected_at: removal.detected_at(),
+            removed_at_scale_at: removal.removed_at_scale_at(),
+            kept_at: removal.kept_at(),
+            kept_by_user_id: removal.kept_by_user_id(),
+            kept_by_name: removal
+                .kept_by_user_id()
+                .and_then(|id| labels.user_name(id))
+                .map(str::to_string),
+            returned_at: removal.returned_at(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TicketData {
     id: Uuid,
@@ -348,6 +401,9 @@ pub struct TicketData {
     harvest_name: Option<String>,
     #[schema(required = true)]
     alerted_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    scale_removal: Option<ScaleRemovalData>,
+    scale_removals: Vec<ScaleRemovalData>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -462,6 +518,14 @@ impl TicketData {
                 .and_then(|id| labels.harvest_name(id))
                 .map(str::to_string),
             alerted_at: stock.alerted_at(),
+            scale_removal: ticket
+                .pending_scale_removal()
+                .map(|removal| ScaleRemovalData::new(removal, labels)),
+            scale_removals: ticket
+                .scale_removals()
+                .iter()
+                .map(|removal| ScaleRemovalData::new(removal, labels))
+                .collect(),
             created_at: ticket.created_at(),
             deleted_at: ticket.deleted_at(),
         }
@@ -505,6 +569,7 @@ pub struct TicketListQuery {
     direction: Option<String>,
     third_party: Option<bool>,
     corrected: Option<bool>,
+    removed_at_scale: Option<bool>,
     #[param(example = "awaiting_links")]
     stock_status: Option<String>,
     product_alias_id: Option<Uuid>,
@@ -609,7 +674,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TicketListQuery),
     responses(
-        (status = 200, description = "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals)", body = TicketListBody),
+        (status = 200, description = "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `removed_at_scale=true` keeps the tickets with an open alert of deletion at the scale (not kept, not back); `false` the others", body = TicketListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -636,6 +701,7 @@ pub async fn list(
                 direction: query.direction,
                 third_party: query.third_party,
                 corrected: query.corrected,
+                removed_at_scale: query.removed_at_scale,
                 stock_status: query.stock_status,
                 product_alias_id: query.product_alias_id,
                 participant_alias_id: query.participant_alias_id,
@@ -875,6 +941,102 @@ pub async fn revert(
     let response = usecases
         .revert_ticket
         .handle(&actor, RevertTicketRequest { id })
+        .await?;
+    Ok(Json(TicketBody::new(&response.data, &response.labels)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PresenceBody {
+    #[schema(example = false)]
+    present: Option<bool>,
+    #[schema(example = "2026-10-29T14:20:05-03:00")]
+    observed_at: Option<String>,
+    #[serde(default)]
+    #[schema(example = "2026-10-29T14:18:40-03:00")]
+    removed_at_scale_at: Option<String>,
+}
+
+#[utoipa::path(
+    put,
+    path = "/scales/{scale_id}/tickets/{external_id}/presence",
+    operation_id = "weighing_ticket_report_presence",
+    tag = "weighing",
+    security(("session" = []), ("integration_key" = [])),
+    params(
+        ("scale_id" = Uuid, Path, description = "The scale's id"),
+        ("external_id" = String, Path, description = "The scale's ticket id, as sent in `POST /tickets`, percent-encoded as one path segment (`/`, `%`, `.` and spaces too). It is decoded once; 1 to 200 characters, no control character")
+    ),
+    request_body(
+        content = PresenceBody,
+        description = "What the scale automation saw. `present` and `observed_at` (ISO 8601 with an offset, by the scale PC's clock) are required. `removed_at_scale_at` (ISO 8601 with an offset) is optional and only with `present: false`. Reports are ordered by `observed_at`: one not after the last accepted report changes nothing. A report up to 5 minutes ahead of the server is clamped to the server's clock; more is `clock_skew`; before the ticket's arrival minus 5 minutes is `invalid`"
+    ),
+    responses(
+        (status = 204, description = "Accepted, including a repeat and a report that changed nothing. A `present: false` opens an alert (at most one not-back episode per ticket) and, at most once per ticket every 24 hours, a WhatsApp to the scale's responsible; a `present: true` closes it. Nothing else of the ticket changes"),
+        (status = 400, description = "Malformed request or path (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The scale does not exist, belongs to another company, or was removed: one identical answer for the three (`not_found`); or no ticket with that `external_id` in the scale (`scale_ticket_not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was removed in the system (`ticket_conflict`), or a write at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`external_id` in the path, `present`, `observed_at` (no offset, year 0001 or 9999, or before the ticket's arrival minus 5 minutes) or `removed_at_scale_at` invalid (`invalid`, with `field`); or `observed_at` more than 5 minutes ahead of the server (`clock_skew`)", body = ErrorBody),
+        (status = 429, description = "More than 60 reports a minute for the key (`too_many_requests`, with `Retry-After`), or a 6th alert for the ticket in 24 hours (`scale_removal_limit`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn report_presence(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath((scale_id, external_id)): ApiPath<(Uuid, String)>,
+    ApiJson(body): ApiJson<PresenceBody>,
+) -> Result<Response, UseCaseError> {
+    let response = usecases
+        .report_presence
+        .handle(
+            &actor,
+            ReportScalePresenceRequest {
+                scale_id,
+                external_id,
+                present: body.present,
+                observed_at: body.observed_at,
+                removed_at_scale_at: body.removed_at_scale_at,
+            },
+        )
+        .await?;
+    Ok(match response.answer {
+        PresenceAnswer::Accepted => StatusCode::NO_CONTENT.into_response(),
+        PresenceAnswer::TicketNotFound => error_response(
+            StatusCode::NOT_FOUND,
+            "scale_ticket_not_found",
+            "Este ticket da balança não está no sistema.",
+        ),
+    })
+}
+
+#[utoipa::path(
+    post,
+    path = "/tickets/{id}/scale-removal/keep",
+    operation_id = "weighing_ticket_keep_scale_removal",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    responses(
+        (status = 200, description = "\"Manter no sistema\": the ticket with its alert of deletion at the scale cleared (`scale_removal.status` is `kept`, with who and when), and the history line recorded. Nothing else changes", body = TicketBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was changed at the same time, or the alert came back meanwhile (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The ticket has no open alert of deletion at the scale (`scale_removal_not_open`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn keep_scale_removal(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .keep_scale_removal
+        .handle(&actor, KeepScaleRemovalRequest { id })
         .await?;
     Ok(Json(TicketBody::new(&response.data, &response.labels)))
 }

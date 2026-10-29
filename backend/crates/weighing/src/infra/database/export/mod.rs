@@ -17,6 +17,7 @@ const TICKETS: &str = "balanca/tickets.csv";
 const PARTICIPANTS: &str = "balanca/participantes_dos_tickets.csv";
 const DISCOUNTS: &str = "balanca/descontos_dos_tickets.csv";
 const CORRECTIONS: &str = "balanca/correcoes_dos_tickets.csv";
+const REMOVALS: &str = "balanca/exclusoes_na_balanca_dos_tickets.csv";
 const CODES: &str = "balanca/codigos_da_balanca.csv";
 const LIST_SEPARATOR: &str = ", ";
 const GRAMS: u8 = 3;
@@ -39,6 +40,7 @@ pub async fn export_company(
         participants(&mut tx, company_id).await?,
         discounts(&mut tx, company_id).await?,
         corrections(&mut tx, company_id).await?,
+        scale_removals(&mut tx, company_id).await?,
         codes(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
@@ -119,6 +121,8 @@ struct TicketRow {
     harvest_id: Option<Uuid>,
     alerted_at: Option<DateTime<Utc>>,
     corrected: bool,
+    last_presence_observed_at: Option<DateTime<Utc>>,
+    scale_removal_notified_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -137,6 +141,7 @@ async fn tickets(
                 EXISTS (
                   SELECT 1 FROM weighing.ticket_corrections c WHERE c.ticket_id = t.id
                 ) AS corrected,
+                t.last_presence_observed_at, t.scale_removal_notified_at,
                 t.created_at, t.deleted_at
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
@@ -175,6 +180,8 @@ async fn tickets(
         "Corrigido",
         "Recebido em",
         "Removido em",
+        "Última conferência de presença na balança em",
+        "Último aviso de exclusão na balança em",
     ]);
     for row in rows {
         let direction: Direction = row.direction.parse().map_err(corrupt)?;
@@ -213,6 +220,12 @@ async fn tickets(
             CsvField::boolean(row.corrected),
             CsvField::date_time(row.created_at),
             row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+            row.last_presence_observed_at
+                .map(CsvField::date_time_seconds)
+                .unwrap_or_default(),
+            row.scale_removal_notified_at
+                .map(CsvField::date_time_seconds)
+                .unwrap_or_default(),
         ]);
     }
     csv.finish(TICKETS).map_err(corrupt)
@@ -359,6 +372,57 @@ async fn corrections(
         ]);
     }
     csv.finish(CORRECTIONS).map_err(corrupt)
+}
+
+#[derive(sqlx::FromRow)]
+struct ScaleRemovalRow {
+    ticket_id: Uuid,
+    detected_at: DateTime<Utc>,
+    removed_at_scale_at: Option<DateTime<Utc>>,
+    kept_at: Option<DateTime<Utc>>,
+    kept_by_user_id: Option<Uuid>,
+    returned_at: Option<DateTime<Utc>>,
+}
+
+async fn scale_removals(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<ScaleRemovalRow> = sqlx::query_as(
+        "SELECT r.ticket_id, r.detected_at, r.removed_at_scale_at, r.kept_at, r.kept_by_user_id,
+                r.returned_at
+         FROM weighing.tickets t
+         JOIN weighing.ticket_scale_removals r ON r.ticket_id = t.id
+         WHERE t.company_id = $1
+         ORDER BY t.second_weighing_at, t.id, r.detected_at",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id do ticket",
+        "Detectado em",
+        "Excluído na balança em",
+        "Mantido no sistema em",
+        "Id do usuário que manteve",
+        "Voltou na balança em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.ticket_id),
+            CsvField::date_time_seconds(row.detected_at),
+            row.removed_at_scale_at
+                .map_or_else(CsvField::empty, CsvField::date_time_seconds),
+            row.kept_at
+                .map_or_else(CsvField::empty, CsvField::date_time_seconds),
+            row.kept_by_user_id
+                .map_or_else(CsvField::empty, CsvField::uuid),
+            row.returned_at
+                .map_or_else(CsvField::empty, CsvField::date_time_seconds),
+        ]);
+    }
+    csv.finish(REMOVALS).map_err(corrupt)
 }
 
 #[derive(sqlx::FromRow)]
@@ -1155,7 +1219,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn exports_the_six_files_of_the_scale_folder_in_order(pool: PgPool) {
+    async fn exports_the_seven_files_of_the_scale_folder_in_order(pool: PgPool) {
         let s = scenario(&pool).await;
 
         let files = export_company(&pool, s.company).await.unwrap();
@@ -1168,6 +1232,7 @@ mod tests {
                 "balanca/participantes_dos_tickets.csv",
                 "balanca/descontos_dos_tickets.csv",
                 "balanca/correcoes_dos_tickets.csv",
+                "balanca/exclusoes_na_balanca_dos_tickets.csv",
                 "balanca/codigos_da_balanca.csv",
             ]
         );
@@ -1212,35 +1277,36 @@ mod tests {
                  Peso final (kg);Peso lançado no estoque (kg);Placa do cavalo;Placas da carreta;\
                  Id do código do produto;Produto;Pesagem avulsa;Situação no estoque;\
                  Id do movimento do estoque;Recusa do estoque;Id da safra;Último aviso em;\
-                 Corrigido;Recebido em;Removido em"
+                 Corrigido;Recebido em;Removido em;Última conferência de presença na balança em;\
+                 Último aviso de exclusão na balança em"
                     .to_string(),
                 format!(
                     "{};{m};1001;48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;32500;14500;\
                      18000;540,5;17459,5;17459,5;ABC1D23;DEF2G34, HIJ3K45;{};SOJA;Não;No estoque;\
-                     {};;{};;Sim;03/03/2026 09:13;",
+                     {};;{};;Sim;03/03/2026 09:13;;;",
                     s.posted, s.soy, s.movement, s.harvest
                 ),
                 format!(
                     "{};{m};1002;48214;Saída;04/03/2026 23:10;04/03/2026 23:30;22000;10000;\
-                     12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;",
+                     12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;;;",
                     s.third
                 ),
                 format!(
                     "{};{m};1003;48215;Saída;06/03/2026 09:00;06/03/2026 09:30;45000;15000;\
                      30000;0;30000;30000;GHI3H45;;{};SOJA;Não;Recusado pelo estoque;;\
-                     Saldo insuficiente;;;Não;06/03/2026 09:31;",
+                     Saldo insuficiente;;;Não;06/03/2026 09:31;;;",
                     s.rejected, s.soy
                 ),
                 format!(
                     "{};{m};1004;48216;Entrada;07/03/2026 09:00;07/03/2026 09:20;30000;14000;\
                      16000;0;16000;;;;{};SOJA;Não;Lançamento desfeito;;;;;Não;07/03/2026 09:21;\
-                     08/03/2026 09:00",
+                     08/03/2026 09:00;;",
                     s.reverted, s.soy
                 ),
                 format!(
                     "{};{m};1005;48217;Entrada;09/03/2026 09:00;09/03/2026 09:40;40000;12000;\
                      28000;0;28000;;;;{};;Não;Aguardando vínculo;;;;10/03/2026 10:00;Sim;\
-                     09/03/2026 09:41;",
+                     09/03/2026 09:41;;;",
                     s.awaiting, s.nameless_product
                 ),
             ])
@@ -1433,7 +1499,7 @@ mod tests {
 
         let files = export_company(&pool, company).await.unwrap();
 
-        assert_eq!(files.len(), 6);
+        assert_eq!(files.len(), 7);
         assert_eq!(
             first_column(&file(&files, "balanca/balancas.csv")),
             [scale.to_string()]
@@ -1609,7 +1675,7 @@ mod tests {
             format!(
                 "{ticket};{scale};'-1001;'+48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;\
                  32500;14500;18000;540;17460;;'@ABC1D23;'=DEF2G34, HIJ3K45;{soy};'=SOJA;Não;\
-                 Aguardando vínculo;;;;;Sim;03/03/2026 09:13;"
+                 Aguardando vínculo;;;;;Sim;03/03/2026 09:13;;;"
             )
         );
         assert_eq!(
@@ -1719,7 +1785,7 @@ mod tests {
             format!(
                 "{ticket};{scale};1;1;Entrada;03/03/2026 08:41;03/03/2026 09:12;2147483647;1;\
                  2147483646;2147483645,999;0,001;2147483646;;;;;Não;Fora do estoque;;;;;Não;\
-                 03/03/2026 09:13;"
+                 03/03/2026 09:13;;;"
             )
         );
         assert_eq!(

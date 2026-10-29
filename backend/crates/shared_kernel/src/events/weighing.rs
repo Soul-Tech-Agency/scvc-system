@@ -33,10 +33,21 @@ pub struct TicketsAwaitingStockDetected {
     pub ticket_count: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketRemovedAtScaleDetected {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub ticket_id: Uuid,
+    pub scale_code: String,
+}
+
 impl_event!(
     TicketStockRequested,
     TicketStockReversalRequested,
     TicketsAwaitingStockDetected,
+    TicketRemovedAtScaleDetected,
 );
 
 #[cfg(test)]
@@ -70,6 +81,14 @@ mod tests {
             scale_name: "Balança 1".to_string(),
             responsible_user_id: id(),
             ticket_count: 3,
+        });
+        assert_round_trip(TicketRemovedAtScaleDetected {
+            company_id: id(),
+            scale_id: id(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: id(),
+            ticket_id: id(),
+            scale_code: "48213".to_string(),
         });
     }
 }

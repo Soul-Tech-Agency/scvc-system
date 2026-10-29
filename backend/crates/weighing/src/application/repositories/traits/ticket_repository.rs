@@ -2,13 +2,14 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{DomainError, Page, PageRequest, RepositoryError};
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
-use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::entities::scale_removal::ScaleRemoval;
+use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
@@ -61,6 +62,14 @@ pub struct Admission {
     pub scale_event: Option<ScaleEvent>,
 }
 
+pub struct PresenceVerdict {
+    pub step: PresenceStep,
+    pub action: Option<ActionPerformed>,
+    pub events: Vec<EventEnvelope>,
+}
+
+pub type Decide<'a> = dyn Fn(&Ticket) -> Result<PresenceVerdict, UseCaseError> + Send + Sync + 'a;
+
 pub type Admit<'a> = dyn Fn(&TicketAliases) -> Result<Admission, DomainError> + Send + Sync + 'a;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +105,7 @@ pub struct TicketFilter {
     pub direction: Option<Direction>,
     pub third_party: Option<bool>,
     pub corrected: Option<bool>,
+    pub removed_at_scale: Option<bool>,
     pub stock_status: Option<StockStatus>,
     pub product_alias_id: Option<Uuid>,
     pub participant_alias_id: Option<Uuid>,
@@ -180,6 +190,21 @@ pub trait TicketRepository: Send + Sync {
         ticket: &Ticket,
         action: &ActionPerformed,
         events: &[EventEnvelope],
+    ) -> Result<(), RepositoryError>;
+
+    async fn report_presence(
+        &self,
+        company_id: Uuid,
+        scale_id: Uuid,
+        external_id: &str,
+        decide: &Decide<'_>,
+    ) -> Result<Option<PresenceVerdict>, UseCaseError>;
+
+    async fn keep_scale_removal(
+        &self,
+        ticket: &Ticket,
+        removal: &ScaleRemoval,
+        action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
     async fn answer(

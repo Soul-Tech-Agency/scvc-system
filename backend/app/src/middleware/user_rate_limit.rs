@@ -2,7 +2,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::{Request, State};
-use axum::http::{Method, StatusCode};
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use shared_kernel::http::error_response;
@@ -15,10 +16,34 @@ const MEMBERS_LIMIT: usize = 20;
 const MEMBERS_WINDOW: Duration = Duration::from_secs(60 * 60);
 const CERTIFICATE_LIMIT: usize = 5;
 const CERTIFICATE_WINDOW: Duration = Duration::from_secs(10 * 60);
+const PRESENCE_LIMIT: usize = 60;
+const PRESENCE_WINDOW: Duration = Duration::from_secs(60);
+const RETRY_AFTER_SECONDS: u64 = 60;
+
+enum Path {
+    Exact(&'static str),
+    ScalePresence,
+}
+
+impl Path {
+    fn matches(&self, path: &str) -> bool {
+        match self {
+            Path::Exact(exact) => *exact == path,
+            Path::ScalePresence => {
+                let segments: Vec<&str> = path.split('/').collect();
+                matches!(
+                    segments.as_slice(),
+                    ["", "scales", scale, "tickets", ticket, "presence"]
+                        if !scale.is_empty() && !ticket.is_empty()
+                )
+            }
+        }
+    }
+}
 
 struct RouteLimit {
     method: Method,
-    path: &'static str,
+    path: Path,
     limiter: Arc<RateLimiter<Uuid>>,
 }
 
@@ -33,13 +58,18 @@ impl UserRateLimit {
             routes: Arc::new([
                 RouteLimit {
                     method: Method::POST,
-                    path: "/members",
+                    path: Path::Exact("/members"),
                     limiter: RateLimiter::shared(MEMBERS_LIMIT, MEMBERS_WINDOW),
                 },
                 RouteLimit {
                     method: Method::POST,
-                    path: "/fiscal-profile/certificate",
+                    path: Path::Exact("/fiscal-profile/certificate"),
                     limiter: RateLimiter::shared(CERTIFICATE_LIMIT, CERTIFICATE_WINDOW),
+                },
+                RouteLimit {
+                    method: Method::PUT,
+                    path: Path::ScalePresence,
+                    limiter: RateLimiter::shared(PRESENCE_LIMIT, PRESENCE_WINDOW),
                 },
             ]),
         }
@@ -61,7 +91,7 @@ pub async fn limit(
     let route = user_rate_limit
         .routes
         .iter()
-        .find(|route| route.method == request.method() && route.path == request.uri().path());
+        .find(|route| route.method == request.method() && route.path.matches(request.uri().path()));
 
     let allowed = match (route, caller_id(&request)) {
         (Some(route), Some(id)) => route.limiter.allow(id, Instant::now()),
@@ -71,11 +101,18 @@ pub async fn limit(
     if allowed {
         next.run(request).await
     } else {
-        error_response(
+        if matches!(route.map(|route| &route.path), Some(Path::ScalePresence)) {
+            tracing::info!(outcome = "limited_rate", "scale presence report");
+        }
+        let mut response = error_response(
             StatusCode::TOO_MANY_REQUESTS,
             "too_many_requests",
             "Muitas tentativas. Tente novamente mais tarde.",
-        )
+        );
+        response
+            .headers_mut()
+            .insert(RETRY_AFTER, HeaderValue::from(RETRY_AFTER_SECONDS));
+        response
     }
 }
 
@@ -83,7 +120,7 @@ pub async fn limit(
 mod tests {
     use axum::Router;
     use axum::body::Body;
-    use axum::routing::post;
+    use axum::routing::{post, put};
     use tower::ServiceExt;
 
     use super::*;
@@ -92,6 +129,10 @@ mod tests {
         Router::new()
             .route("/members", post(|| async { "ok" }).get(|| async { "ok" }))
             .route("/fiscal-profile/certificate", post(|| async { "ok" }))
+            .route(
+                "/scales/{scale_id}/tickets/{external_id}/presence",
+                put(|| async { "ok" }),
+            )
             .layer(axum::middleware::from_fn_with_state(
                 UserRateLimit::new(),
                 limit,
@@ -191,6 +232,58 @@ mod tests {
                 "message": "Muitas tentativas. Tente novamente mais tarde."
             } })
         );
+    }
+
+    #[tokio::test]
+    async fn a_key_reports_sixty_presences_a_minute_across_tickets_and_then_gets_429_with_retry_after()
+     {
+        let router = router();
+        let key = Some(CallerKind::Integration(Uuid::now_v7()));
+        let other = Some(CallerKind::Integration(Uuid::now_v7()));
+        let mut last = None;
+
+        for index in 0..61 {
+            let path = format!("/scales/s/tickets/t%2F{index}/presence");
+            last = Some(
+                router
+                    .clone()
+                    .oneshot(call(Method::PUT, &path, key))
+                    .await
+                    .unwrap(),
+            );
+            if index < 60 {
+                assert_eq!(last.as_ref().unwrap().status(), StatusCode::OK);
+            }
+        }
+
+        let refused = last.unwrap();
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.headers()[RETRY_AFTER], "60");
+        let fresh = router
+            .clone()
+            .oneshot(call(Method::PUT, "/scales/s/tickets/t/presence", other))
+            .await
+            .unwrap();
+        assert_eq!(fresh.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn only_the_presence_route_matches_the_presence_path() {
+        for path in [
+            "/scales/s/tickets/t/presence",
+            "/scales/s/tickets/a%2Fb/presence",
+        ] {
+            assert!(Path::ScalePresence.matches(path), "{path}");
+        }
+        for path in [
+            "/scales/s/tickets/a/b/presence",
+            "/scales//tickets/t/presence",
+            "/scales/s/tickets//presence",
+            "/scales/s/tickets/t",
+            "/tickets/t/presence",
+        ] {
+            assert!(!Path::ScalePresence.matches(path), "{path}");
+        }
     }
 
     #[tokio::test]

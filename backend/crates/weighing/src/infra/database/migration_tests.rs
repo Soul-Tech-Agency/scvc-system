@@ -290,6 +290,7 @@ async fn the_discount_weights_become_grams_and_nothing_else_changes(pool: PgPool
     .unwrap();
     assert_eq!(stock_weights, 0);
 
+    crate::migrate(&pool).await.unwrap();
     let repository = PgTicketRepository::new(pool.clone());
     let ticket = repository
         .find_by_id(company_id, posted)
@@ -666,7 +667,13 @@ async fn the_down_file_refuses_a_correction_by_the_scale_and_reverts_once_there_
     assert!(refused.is_err());
     assert_eq!(rows(&pool, corrections).await, before);
     assert_eq!(user_id_nullable(&pool).await, (true, 1));
-    assert_eq!(pg.stored(ticket.id()).await.scale_code(), "48299");
+    let scale_code: String =
+        sqlx::query_scalar("SELECT scale_code FROM weighing.tickets WHERE id = $1")
+            .bind(ticket.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(scale_code, "48299");
 
     sqlx::query("DELETE FROM weighing.ticket_corrections")
         .execute(&pool)
@@ -729,8 +736,7 @@ async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_
     let mut resend = pg.request();
     resend.scale_code = "48299".to_string();
     pg.import(resend).await;
-    let tickets =
-        "SELECT (to_jsonb(t) - 'discount_weight_kg')::text FROM weighing.tickets t ORDER BY id";
+    let tickets = "SELECT (to_jsonb(t) - 'discount_weight_kg' - 'last_presence_observed_at' - 'scale_removal_notified_at')::text FROM weighing.tickets t ORDER BY id";
     let corrections = "SELECT (c.*)::text FROM weighing.ticket_corrections c ORDER BY corrected_at";
     let before = (rows(&pool, tickets).await, rows(&pool, corrections).await);
     pg.import(RegisterTicketRequest {
@@ -976,4 +982,307 @@ async fn tickets_written_after_the_grams_keep_their_weights_through_the_kg_drop_
         grams
     );
     assert_eq!(pg.stored(fraction.id()).await, fraction);
+}
+
+const SCALE_REMOVALS_VERSION: i64 = 20261029150000;
+
+async fn removal_objects(pool: &PgPool) -> (i64, i64) {
+    sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM information_schema.tables
+            WHERE table_schema = 'weighing' AND table_name = 'ticket_scale_removals'),
+           (SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = 'weighing' AND table_name = 'tickets'
+              AND column_name IN ('last_presence_observed_at', 'scale_removal_notified_at'))",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn episode(
+    pool: &PgPool,
+    ticket: Uuid,
+    detected_at: &str,
+    kept: Option<(&str, Option<Uuid>)>,
+    returned_at: Option<&str>,
+) -> Result<(), (String, String)> {
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, detected_at, kept_at, kept_by_user_id, returned_at, created_at)
+         VALUES ($1, $2, $3::timestamptz, $4::timestamptz, $5, $6::timestamptz, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ticket)
+    .bind(detected_at)
+    .bind(kept.map(|(at, _)| at))
+    .bind(kept.and_then(|(_, user)| user))
+    .bind(returned_at)
+    .execute(pool)
+    .await
+    .map(|_| ())
+    .map_err(|error| {
+        let database = error.as_database_error().unwrap();
+        (
+            database.code().unwrap().to_string(),
+            database.constraint().unwrap_or_default().to_string(),
+        )
+    })
+}
+
+fn refused(code: &str, constraint: &str) -> Result<(), (String, String)> {
+    Err((code.to_string(), constraint.to_string()))
+}
+
+async fn ticket_for_removals(pool: PgPool) -> (crate::infra::database::testing::PgWorld, Uuid) {
+    let pg = crate::infra::database::testing::PgWorld::new(pool).await;
+    let ticket = pg.import(pg.request()).await;
+    (pg, ticket.id())
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_untouched(pool: PgPool) {
+    let (pg, ticket) = ticket_for_removals(pool.clone()).await;
+    assert_eq!(removal_objects(&pool).await, (1, 2));
+    let tickets = "SELECT (to_jsonb(t) - 'last_presence_observed_at' - 'scale_removal_notified_at')::text FROM weighing.tickets t ORDER BY id";
+    let before = rows(&pool, tickets).await;
+    episode(&pool, ticket, "2026-10-29T17:00:00Z", None, None)
+        .await
+        .unwrap();
+
+    sqlx::migrate!()
+        .undo(&pool, SCALE_REMOVALS_VERSION - 1)
+        .await
+        .unwrap();
+
+    assert_eq!(removal_objects(&pool).await, (0, 0));
+    assert_eq!(rows(&pool, tickets).await, before);
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(removal_objects(&pool).await, (1, 2));
+    assert_eq!(rows(&pool, tickets).await, before);
+    assert_eq!(pg.stored(ticket).await.scale_removals().len(), 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_new_ticket_columns_start_null_for_tickets_that_already_existed(pool: PgPool) {
+    let pg = crate::infra::database::testing::PgWorld::new(pool.clone()).await;
+    let first = pg.import(pg.request()).await;
+    let mut other = pg.request();
+    other.external_id = "9002".to_string();
+    let second = pg.import(other).await;
+    sqlx::migrate!()
+        .undo(&pool, SCALE_REMOVALS_VERSION - 1)
+        .await
+        .unwrap();
+
+    crate::migrate(&pool).await.unwrap();
+
+    let unset: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM weighing.tickets
+         WHERE last_presence_observed_at IS NULL AND scale_removal_notified_at IS NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(unset, 2);
+    assert_eq!(pg.stored(first.id()).await, first);
+    assert_eq!(pg.stored(second.id()).await, second);
+}
+
+#[sqlx::test(migrations = false)]
+async fn kept_at_and_kept_by_user_id_are_set_together_or_not_at_all(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+
+    assert_eq!(
+        episode(
+            &pool,
+            ticket,
+            "2026-10-29T17:00:00Z",
+            Some(("2026-10-29T17:05:00Z", None)),
+            None
+        )
+        .await,
+        refused("23514", "ticket_scale_removals_kept_check")
+    );
+    let reverse = sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, detected_at, kept_by_user_id, created_at)
+         VALUES ($1, $2, '2026-10-29T17:00:00Z', $3, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ticket)
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        reverse.as_database_error().unwrap().constraint(),
+        Some("ticket_scale_removals_kept_check")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_episode_cannot_be_returned_or_kept_before_it_was_detected(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+
+    assert_eq!(
+        episode(
+            &pool,
+            ticket,
+            "2026-10-29T17:00:00Z",
+            None,
+            Some("2026-10-29T16:59:59Z")
+        )
+        .await,
+        refused("23514", "ticket_scale_removals_returned_check")
+    );
+    assert_eq!(
+        episode(
+            &pool,
+            ticket,
+            "2026-10-29T17:00:00Z",
+            Some(("2026-10-29T16:59:59Z", Some(Uuid::now_v7()))),
+            None
+        )
+        .await,
+        refused("23514", "ticket_scale_removals_kept_after_detected_check")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn keeping_after_the_return_is_accepted_by_design(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+
+    assert_eq!(
+        episode(
+            &pool,
+            ticket,
+            "2026-10-29T17:00:00Z",
+            Some(("2026-10-29T18:00:00Z", Some(Uuid::now_v7()))),
+            Some("2026-10-29T17:30:00Z")
+        )
+        .await,
+        Ok(())
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_has_at_most_one_episode_not_returned(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+    episode(&pool, ticket, "2026-10-29T17:00:00Z", None, None)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        episode(&pool, ticket, "2026-10-29T18:00:00Z", None, None).await,
+        refused("23505", "ticket_scale_removals_open_key")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_episode_opens_after_the_previous_one_is_returned(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+    episode(
+        &pool,
+        ticket,
+        "2026-10-29T17:00:00Z",
+        None,
+        Some("2026-10-29T17:30:00Z"),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        episode(&pool, ticket, "2026-10-29T18:00:00Z", None, None).await,
+        Ok(())
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_episode_is_unique_by_ticket_and_moment(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+    episode(
+        &pool,
+        ticket,
+        "2026-10-29T17:00:00Z",
+        None,
+        Some("2026-10-29T17:30:00Z"),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        episode(
+            &pool,
+            ticket,
+            "2026-10-29T17:00:00Z",
+            None,
+            Some("2026-10-29T17:45:00Z")
+        )
+        .await,
+        refused("23505", "ticket_scale_removals_detected_key")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn purging_a_ticket_deletes_its_episodes(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+    episode(&pool, ticket, "2026-10-29T17:00:00Z", None, None)
+        .await
+        .unwrap();
+
+    sqlx::query("DELETE FROM weighing.tickets WHERE id = $1")
+        .bind(ticket)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM weighing.ticket_scale_removals")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_episode_of_a_ticket_that_does_not_exist_is_refused(pool: PgPool) {
+    let (_pg, _ticket) = ticket_for_removals(pool.clone()).await;
+
+    assert_eq!(
+        episode(&pool, Uuid::now_v7(), "2026-10-29T17:00:00Z", None, None).await,
+        refused("23503", "ticket_scale_removals_ticket_id_fkey")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_user_who_kept_may_be_absent_from_auth(pool: PgPool) {
+    let (_pg, ticket) = ticket_for_removals(pool.clone()).await;
+
+    assert_eq!(
+        episode(
+            &pool,
+            ticket,
+            "2026-10-29T17:00:00Z",
+            Some(("2026-10-29T17:05:00Z", Some(Uuid::now_v7()))),
+            None
+        )
+        .await,
+        Ok(())
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_partial_index_for_the_list_filter_exists_and_serves_the_not_kept_alert(pool: PgPool) {
+    let (_pg, _ticket) = ticket_for_removals(pool.clone()).await;
+
+    let definition: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes
+         WHERE schemaname = 'weighing' AND indexname = 'ticket_scale_removals_unkept_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert!(definition.contains("returned_at IS NULL"));
+    assert!(definition.contains("kept_at IS NULL"));
 }

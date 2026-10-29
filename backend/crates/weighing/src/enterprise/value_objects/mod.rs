@@ -39,6 +39,7 @@ pub mod normalized_name;
 pub mod participant_link;
 pub mod period;
 pub mod plate;
+pub mod presence;
 pub mod reason;
 pub mod stock_status;
 pub mod text;

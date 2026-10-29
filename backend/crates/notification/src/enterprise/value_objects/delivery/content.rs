@@ -37,6 +37,10 @@ pub enum Content {
         scale_name: String,
         ticket_count: i64,
     },
+    TicketRemovedAtScale {
+        scale_name: String,
+        scale_code: String,
+    },
     CertificateExpiring {
         company_name: String,
         days_left: i64,
@@ -112,6 +116,7 @@ impl Content {
             Content::ContactChangeCode(_) => Template::ContactChangeCode,
             Content::CompanyPurgeCode(_) => Template::CompanyPurgeCode,
             Content::TicketsAwaitingStock { .. } => Template::TicketsAwaitingStock,
+            Content::TicketRemovedAtScale { .. } => Template::TicketRemovedAtScale,
             Content::CertificateExpiring { .. } => Template::CertificateExpiring,
             Content::MemberAdded { .. } => Template::MemberAdded,
             Content::CompanyPurgeScheduled { .. } => Template::CompanyPurgeScheduled,
@@ -191,6 +196,15 @@ impl Content {
                 },
                 _,
             ) => whatsapp(tickets_awaiting_stock(scale_name, *ticket_count, app_name)?),
+            (
+                Content::TicketRemovedAtScale {
+                    scale_name,
+                    scale_code,
+                },
+                _,
+            ) => whatsapp(format!(
+                "O ticket {scale_code} da balança {scale_name} foi excluído na balança e continua no sistema."
+            )),
             (
                 Content::CertificateExpiring {
                     company_name,

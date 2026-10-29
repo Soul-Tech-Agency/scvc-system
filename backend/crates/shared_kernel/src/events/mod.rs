@@ -54,7 +54,8 @@ pub use party::{
 };
 pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
 pub use weighing::{
-    TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingStockDetected,
+    TicketRemovedAtScaleDetected, TicketStockRequested, TicketStockReversalRequested,
+    TicketsAwaitingStockDetected,
 };
 
 pub trait Event: Serialize + DeserializeOwned {
@@ -614,6 +615,26 @@ mod tests {
                 "scale_name",
                 "responsible_user_id",
                 "ticket_count",
+            ],
+        );
+        assert_event(
+            &TicketRemovedAtScaleDetected {
+                company_id: id(),
+                scale_id: id(),
+                scale_name: text(),
+                responsible_user_id: id(),
+                ticket_id: id(),
+                scale_code: text(),
+            },
+            "TicketRemovedAtScaleDetected",
+            false,
+            &[
+                "company_id",
+                "scale_id",
+                "scale_name",
+                "responsible_user_id",
+                "ticket_id",
+                "scale_code",
             ],
         );
         assert_event(

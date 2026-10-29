@@ -7,6 +7,7 @@ pub mod send_company_purge_canceled;
 pub mod send_company_purge_scheduled;
 pub mod send_member_added;
 pub mod send_payment_account_changed;
+pub mod send_scale_removal_alert;
 pub mod send_withholding_tax_payment_changed;
 
 use std::collections::HashSet;

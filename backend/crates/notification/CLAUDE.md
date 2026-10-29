@@ -25,6 +25,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 2. It finds the recipients:
    - **Code** (`LoginCodeRequested`): the user, at the event's `destination`, by the event's `channel`, with the template of the event's `purpose` (`Login`: `LoginCode`; `SignUp`: `SignUpCode`; `ContactChange`: `ContactChangeCode`; `CompanyPurge`: `CompanyPurgeCode`). If `expires_at` has passed, it stops without writing anything.
    - **Alert** (`TicketsAwaitingStockDetected`): the scale's responsible, if they are still a member of the company, or else the company's owners, found with `RecipientDirectory.members`; by WhatsApp, at each one's phone.
+   - **Ticket removed at the scale** (`TicketRemovedAtScaleDetected`, `SendScaleRemovalAlertUseCase`): the same recipients and channel as the alert above (the scale's responsible if still a member, else the owners; WhatsApp only, a recipient with an unproven phone gets nothing). `weighing` publishes it at most once per ticket every 24 hours, so this subscriber sends one message per event.
    - **Certificate warning** (`CertificateExpiryDetected`): the company's owners (`members`), each one by e-mail and by WhatsApp.
    - **Member added** (`MemberAdded`): the user in the event, if still a member of the company (`members`), by e-mail and by WhatsApp.
    - **Purge scheduled or canceled** (`CompanyPurgeScheduled`, `CompanyPurgeCanceled`): the company's owners (`RecipientDirectory.owners`, which also finds them when the company is removed, since its owners can still ask for its purge), each one by e-mail and by WhatsApp; the names of who asked and who canceled come from the same list or, when not there, from `members`.
@@ -63,7 +64,7 @@ A message sent to one recipient.
 
 ### Value objects
 
-- `Template`: `LoginCode`, `SignUpCode`, `ContactChangeCode`, `CompanyPurgeCode`, `TicketsAwaitingStock`, `CertificateExpiring`, `MemberAdded`, `CompanyPurgeScheduled`, `CompanyPurgeCanceled`, `CompanyExportReady`, `CompanyPurgedNotice`, `PaymentAccountChanged`, `WithholdingTaxPaymentChanged`, `DailyReport`, `PurchaseApprovalRequested`, or `PurchaseApprovalDecided`. Stored as `login_code` / `sign_up_code` / `contact_change_code` / `company_purge_code` / `tickets_awaiting_stock` / `certificate_expiring` / `member_added` / `company_purge_scheduled` / `company_purge_canceled` / `company_export_ready` / `company_purged_notice` / `payment_account_changed` / `withholding_tax_payment_changed` / `daily_report` / `purchase_approval_requested` / `purchase_approval_decided`. It renders its own texts (see Templates).
+- `Template`: `LoginCode`, `SignUpCode`, `ContactChangeCode`, `CompanyPurgeCode`, `TicketsAwaitingStock`, `TicketRemovedAtScale`, `CertificateExpiring`, `MemberAdded`, `CompanyPurgeScheduled`, `CompanyPurgeCanceled`, `CompanyExportReady`, `CompanyPurgedNotice`, `PaymentAccountChanged`, `WithholdingTaxPaymentChanged`, `DailyReport`, `PurchaseApprovalRequested`, or `PurchaseApprovalDecided`. Stored as `login_code` / `sign_up_code` / `contact_change_code` / `company_purge_code` / `tickets_awaiting_stock` / `ticket_removed_at_scale` / `certificate_expiring` / `member_added` / `company_purge_scheduled` / `company_purge_canceled` / `company_export_ready` / `company_purged_notice` / `payment_account_changed` / `withholding_tax_payment_changed` / `daily_report` / `purchase_approval_requested` / `purchase_approval_decided`. It renders its own texts (see Templates).
 
 ## Templates
 
@@ -88,6 +89,7 @@ Texts in pt-BR, sent as plain UTF-8 text. `{app_name}` comes from `APP_NAME`; th
 | `CompanyPurgeCode` | `Email` | Subject: `Código para apagar a companhia: {code}`. Body: `Use o código {code} para confirmar o pedido para apagar a companhia no {app_name}. Ele vale por 10 minutos. Depois de confirmado, o pedido ainda pode ser cancelado por 24 horas. Se você não fez esse pedido, ignore esta mensagem.` |
 | `CompanyPurgeCode` | `WhatsApp` | `{code} é o seu código para confirmar o pedido para apagar a companhia no {app_name}. Vale por 10 minutos. Não compartilhe este código.` |
 | `TicketsAwaitingStock` | `WhatsApp` | With 1 ticket: `Balança {scale_name}: 1 ticket está há mais de 24 horas sem entrar no estoque. Confira os vínculos de produtor e produto no {app_name}.` With more: `Balança {scale_name}: {ticket_count} tickets estão há mais de 24 horas sem entrar no estoque. Confira os vínculos de produtor e produto no {app_name}.` |
+| `TicketRemovedAtScale` | `WhatsApp` | `O ticket {scale_code} da balança {scale_name} foi excluído na balança e continua no sistema.` |
 | `CertificateExpiring` | `Email` and `WhatsApp` | Subject: `Certificado digital vence {when}`. Body: `O certificado digital A1 da companhia {company_name} vence {when} ({expires_on}). Sem um certificado válido, não é possível emitir notas fiscais. Envie o novo certificado no {app_name}.` |
 | `MemberAdded` | `Email` and `WhatsApp` | Subject: `Você foi adicionado à companhia {company_name}`. Body: `Você foi adicionado à companhia {company_name} no {app_name}. Para acessar, entre com o seu e-mail ou telefone.` To a recipient who gets it by WhatsApp only (no e-mail, or an unproven one), the last sentence is `Para acessar, entre com o seu telefone.` (decided 2026-10-27). To a recipient who gets it by e-mail only (an unproven phone), it is `Para acessar, entre com o seu e-mail.` |
 | `CompanyPurgeScheduled` | `Email` and `WhatsApp` | Subject: `A companhia {company_name} será apagada em {purge_on}`. Body: `{requester_name} pediu para apagar a companhia {company_name} do {app_name}. Ela será apagada em {purge_on} às {purge_time}. Até lá, qualquer dono pode cancelar o pedido no {app_name}. Depois, os dados serão exportados para quem pediu e apagados.` |
@@ -160,6 +162,7 @@ Every delivery saved records an `ActionPerformed` (`notification.delivery.regist
 |---|---|---|
 | `LoginCodeRequested` | `auth` | sends the code; a sensitive event |
 | `TicketsAwaitingStockDetected` | `weighing` | sends the alert about the scale's tickets |
+| `TicketRemovedAtScaleDetected` | `weighing` | tells the scale's responsible that a ticket was deleted at the scale and stays in the system |
 | `CertificateExpiryDetected` | `fiscal` | sends the certificate warning to the company's owners |
 | `MemberAdded` | `party` | tells the person they were added |
 | `CompanyPurgeScheduled` | `party` | tells the owners the company will be purged, and when |

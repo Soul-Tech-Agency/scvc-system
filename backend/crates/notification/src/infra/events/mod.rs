@@ -5,6 +5,7 @@ mod company_purge_scheduled;
 mod login_code_requested;
 mod member_added;
 mod partner_payment_account_changed;
+mod ticket_removed_at_scale_detected;
 mod tickets_awaiting_stock_detected;
 mod user_purged;
 mod withholding_tax_payment_changed;
@@ -27,6 +28,7 @@ use crate::application::usecases::delivery::send_company_purge_canceled::SendCom
 use crate::application::usecases::delivery::send_company_purge_scheduled::SendCompanyPurgeScheduledUseCase;
 use crate::application::usecases::delivery::send_member_added::SendMemberAddedUseCase;
 use crate::application::usecases::delivery::send_payment_account_changed::SendPaymentAccountChangedUseCase;
+use crate::application::usecases::delivery::send_scale_removal_alert::SendScaleRemovalAlertUseCase;
 use crate::application::usecases::delivery::send_withholding_tax_payment_changed::SendWithholdingTaxPaymentChangedUseCase;
 use crate::infra::database::delivery_repository::PgDeliveryRepository;
 use certificate_expiry_detected::CertificateExpiryDetectedSubscriber;
@@ -36,6 +38,7 @@ use company_purge_scheduled::CompanyPurgeScheduledSubscriber;
 use login_code_requested::LoginCodeRequestedSubscriber;
 use member_added::MemberAddedSubscriber;
 use partner_payment_account_changed::PartnerPaymentAccountChangedSubscriber;
+use ticket_removed_at_scale_detected::TicketRemovedAtScaleDetectedSubscriber;
 use tickets_awaiting_stock_detected::TicketsAwaitingStockDetectedSubscriber;
 use user_purged::UserPurgedSubscriber;
 use withholding_tax_payment_changed::WithholdingTaxPaymentChangedSubscriber;
@@ -59,6 +62,14 @@ pub fn subscribers(
         ))),
         Arc::new(TicketsAwaitingStockDetectedSubscriber::new(
             SendAlertUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+            ),
+        )),
+        Arc::new(TicketRemovedAtScaleDetectedSubscriber::new(
+            SendScaleRemovalAlertUseCase::new(
                 deliveries.clone(),
                 directory.clone(),
                 gateway.clone(),
@@ -166,6 +177,10 @@ mod tests {
                 (
                     "notification.TicketsAwaitingStockDetected",
                     "TicketsAwaitingStockDetected"
+                ),
+                (
+                    "notification.TicketRemovedAtScaleDetected",
+                    "TicketRemovedAtScaleDetected"
                 ),
                 (
                     "notification.CertificateExpiryDetected",
