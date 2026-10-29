@@ -157,7 +157,7 @@ try {
     $hklmUninstall = @(Get-ChildItem 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
             Where-Object { (Get-ItemProperty $_.PSPath).PSObject.Properties['DisplayName'] -and (Get-ItemProperty $_.PSPath).DisplayName -like 'SCVC Balan*' })
     Assert-Case 'INS-05' 'no HKLM uninstall entry' ($hklmUninstall.Count -eq 0)
-    Assert-Case 'INS-01' 'the installer did not start the app (silent install)' ((Get-AppProcesses).Count -eq 0)
+    Assert-Case 'INS-01' 'the installer did not start the app (silent install)' (@(Get-AppProcesses).Count -eq 0)
 
     try {
         $scanStart = Get-Date
@@ -180,7 +180,7 @@ try {
     Assert-Case 'INS-08' '--pending-count with an unreadable queue exits -1 (the uninstaller asks)' ((-not $r.TimedOut) -and ($r.Exit -eq -1)) "exit=$($r.Exit)"
     $r = Invoke-Cli -Exe $appExe -Flag '--forget-credentials' -LocalAppData $cliRoot
     Assert-Case 'INS-08' '--forget-credentials exits 0 with nothing saved' ((-not $r.TimedOut) -and ($r.Exit -eq 0)) "exit=$($r.Exit)"
-    Assert-Case 'INS-08' 'the CLI paths left no process behind' ((Get-AppProcesses).Count -eq 0)
+    Assert-Case 'INS-08' 'the CLI paths left no process behind' (@(Get-AppProcesses).Count -eq 0)
 
     $app = Start-Process -FilePath $appExe -ArgumentList '--hidden' -PassThru -WindowStyle Hidden
     $outbound = [System.Collections.Generic.List[string]]::new()
@@ -217,10 +217,10 @@ try {
     $un = Invoke-Timed -File $uninstallExe -Arguments @('/S') -TimeoutSeconds 120
     $gone = $false
     for ($i = 0; $i -lt 60; $i++) {
-        if (-not (Test-Path $appExe) -and ((Get-AppProcesses).Count -eq 0)) { $gone = $true; break }
+        if (-not (Test-Path $appExe) -and (@(Get-AppProcesses).Count -eq 0)) { $gone = $true; break }
         Start-Sleep -Seconds 1
     }
-    Assert-Case 'INS-08,INS-09' 'silent uninstall with the app running: app closed and files removed' $gone "uninstaller exit=$($un.Exit) exeExists=$(Test-Path $appExe) processes=$((Get-AppProcesses).Count)"
+    Assert-Case 'INS-08,INS-09' 'silent uninstall with the app running: app closed and files removed' $gone "uninstaller exit=$($un.Exit) exeExists=$(Test-Path $appExe) processes=$(@(Get-AppProcesses).Count)"
     Start-Sleep -Seconds 2
     Assert-Case 'INS-08' 'uninstall entry removed' (-not (Find-UninstallEntry))
     Assert-Case 'INS-08,SES-01' 'HKCU Run entry removed' (@(Find-AppRunEntries).Count -eq 0) (@(Find-AppRunEntries | ForEach-Object { $_.Name }) -join ', ')
