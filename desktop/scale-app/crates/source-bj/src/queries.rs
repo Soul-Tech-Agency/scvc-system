@@ -138,6 +138,13 @@ pub fn log_page() -> String {
     )
 }
 
+/// Every row of one `(DataAlteracao, Id)` key, for a series as long as a whole page. `@P1` the cap, `@P2`, `@P3` the key.
+pub fn log_series() -> String {
+    format!(
+        "SELECT TOP (@P1) {LOG_ID} AS LogId, {LOG_OPERATION} AS Operation, {LOG_AT} AS ChangedAt FROM {LOG} WHERE {LOG_AT} = CAST(@P2 AS datetime) AND {LOG_ID} = @P3 ORDER BY {LOG_OPERATION} {OPTIONS}"
+    )
+}
+
 pub fn probe() -> String {
     format!("SELECT TOP (1) {TICKET_ID} FROM {TICKETS} {OPTIONS}")
 }
@@ -180,6 +187,7 @@ mod tests {
             discounts(2),
             probe(),
             log_page(),
+            log_series(),
         ] {
             assert!(sql.starts_with("SELECT"), "{sql}");
             assert!(sql.ends_with("OPTION (MAXDOP 1)"), "{sql}");
@@ -221,6 +229,7 @@ mod tests {
             discounts(2),
             probe(),
             log_page(),
+            log_series(),
         ] {
             assert!(!sql.contains("SELECT *") && !sql.contains(", *"), "{sql}");
         }
