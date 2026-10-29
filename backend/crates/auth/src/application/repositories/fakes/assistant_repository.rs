@@ -189,6 +189,14 @@ impl AssistantRepository for FakeAssistantRepository {
         {
             return Err(conflict("auth.assistant_codes"));
         }
+        let replaceable = self
+            .connections()
+            .into_iter()
+            .filter(|previous| connection.replaces(previous))
+            .all(|previous| replaced.contains(&previous.id));
+        if !replaceable {
+            return Err(conflict("auth.assistant_connections"));
+        }
         self.replace(authorization);
         self.revoke_ids(replaced, RevokeReason::Replaced, connection.created_at);
         self.connections.lock().unwrap().push(connection.clone());
@@ -217,6 +225,12 @@ impl AssistantRepository for FakeAssistantRepository {
         tokens: &[AssistantToken],
         actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
+        if self
+            .connection(spent.connection_id)
+            .is_none_or(|connection| connection.is_revoked())
+        {
+            return Err(conflict("auth.assistant_connections"));
+        }
         let mut stored = self.tokens.lock().unwrap();
         let Some(old) = stored
             .iter_mut()

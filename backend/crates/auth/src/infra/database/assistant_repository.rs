@@ -315,6 +315,15 @@ async fn insert_companies(
     .bind(added)
     .execute(&mut **tx)
     .await?;
+    sqlx::query(
+        "UPDATE auth.assistant_connections c SET ever_multi_company = true
+         WHERE c.id = $1 AND NOT c.ever_multi_company
+           AND (SELECT count(*) FROM auth.assistant_connection_companies r
+                WHERE r.connection_id = c.id) > 1",
+    )
+    .bind(connection.id)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -511,6 +520,35 @@ impl AssistantRepository for PgAssistantRepository {
             return Err(conflict("auth.assistant_codes"));
         };
         let mut tx = self.pool.begin().await?;
+        let redirect_uri = connection.redirect_uri.as_deref().unwrap_or_default();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!(
+                "auth.assistant_connections.replace:{}:{}:{}:{}",
+                connection.user_id, connection.client_id, redirect_uri, connection.resource
+            ))
+            .execute(&mut *tx)
+            .await?;
+        let mut replaceable: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM auth.assistant_connections
+             WHERE user_id = $1 AND client_id = $2 AND redirect_uri = $3 AND resource = $4
+               AND revoked_at IS NULL AND id <> $5
+             ORDER BY id
+             FOR UPDATE",
+        )
+        .bind(connection.user_id)
+        .bind(&connection.client_id)
+        .bind(redirect_uri)
+        .bind(&connection.resource)
+        .bind(connection.id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut expected = replaced.to_vec();
+        replaceable.sort_unstable();
+        expected.sort_unstable();
+        expected.dedup();
+        if replaceable != expected {
+            return Err(conflict("auth.assistant_connections"));
+        }
         let used = sqlx::query(
             "UPDATE auth.assistant_codes SET used_at = $2, connection_id = $3
              WHERE authorization_id = $1 AND used_at IS NULL",
@@ -525,10 +563,15 @@ impl AssistantRepository for PgAssistantRepository {
         }
         sqlx::query(
             "UPDATE auth.assistant_connections SET revoked_at = $2, revoked_reason = 'replaced'
-             WHERE id = ANY($1) AND revoked_at IS NULL",
+             WHERE id = ANY($1) AND revoked_at IS NULL
+               AND user_id = $3 AND client_id = $4 AND redirect_uri = $5 AND resource = $6",
         )
-        .bind(replaced)
+        .bind(&replaceable)
         .bind(connection.created_at)
+        .bind(connection.user_id)
+        .bind(&connection.client_id)
+        .bind(redirect_uri)
+        .bind(&connection.resource)
         .execute(&mut *tx)
         .await?;
         let mirror = connection.mirror();
@@ -599,6 +642,15 @@ impl AssistantRepository for PgAssistantRepository {
         actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let revoked: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+            "SELECT revoked_at FROM auth.assistant_connections WHERE id = $1 FOR UPDATE",
+        )
+        .bind(spent.connection_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if !matches!(revoked, Some(None)) {
+            return Err(conflict("auth.assistant_connections"));
+        }
         let updated = sqlx::query(
             "UPDATE auth.assistant_tokens SET spent_at = $2
              WHERE id = $1 AND spent_at IS NULL",
@@ -957,14 +1009,44 @@ impl AssistantRepository for PgAssistantRepository {
                     .bind(company_id)
                     .execute(&mut *tx)
                     .await?;
-                sqlx::query(
-                    "DELETE FROM auth.assistant_authorizations WHERE id IN (
-                       SELECT authorization_id FROM auth.assistant_codes WHERE company_id = $1
-                       UNION
-                       SELECT authorization_id FROM auth.assistant_code_companies
-                       WHERE company_id = $1)",
+                let codes: Vec<Uuid> = sqlx::query_scalar(
+                    "SELECT k.authorization_id FROM auth.assistant_codes k
+                     WHERE k.company_id = $1
+                        OR EXISTS (SELECT 1 FROM auth.assistant_code_companies r
+                                   WHERE r.authorization_id = k.authorization_id
+                                     AND r.company_id = $1)
+                     ORDER BY k.authorization_id
+                     FOR UPDATE",
                 )
                 .bind(company_id)
+                .fetch_all(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "DELETE FROM auth.assistant_code_companies
+                     WHERE authorization_id = ANY($1) AND company_id = $2",
+                )
+                .bind(&codes)
+                .bind(company_id)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "UPDATE auth.assistant_codes k
+                     SET (company_id, scope) = (
+                       SELECT r.company_id, r.scope FROM auth.assistant_code_companies r
+                       WHERE r.authorization_id = k.authorization_id
+                       ORDER BY r.company_id LIMIT 1)
+                     WHERE k.authorization_id = ANY($1)",
+                )
+                .bind(&codes)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "DELETE FROM auth.assistant_authorizations a
+                     WHERE a.id = ANY($1)
+                       AND NOT EXISTS (SELECT 1 FROM auth.assistant_code_companies r
+                                       WHERE r.authorization_id = a.id)",
+                )
+                .bind(&codes)
                 .execute(&mut *tx)
                 .await?;
                 ids.len() as u64
@@ -1057,6 +1139,24 @@ mod tests {
         companies: &[(Uuid, AssistantScope)],
         replaced: &[Uuid],
     ) -> (AssistantConnection, Vec<(String, AssistantToken)>) {
+        let (authorization, connection, tokens) = exchange(repository, user_id, companies).await;
+        let stored: Vec<AssistantToken> = tokens.iter().map(|(_, token)| token.clone()).collect();
+        repository
+            .redeem_code(&authorization, &connection, &stored, replaced, &[action()])
+            .await
+            .unwrap();
+        (connection, tokens)
+    }
+
+    async fn exchange(
+        repository: &PgAssistantRepository,
+        user_id: Uuid,
+        companies: &[(Uuid, AssistantScope)],
+    ) -> (
+        AssistantAuthorization,
+        AssistantConnection,
+        Vec<(String, AssistantToken)>,
+    ) {
         let mut authorization =
             allowed_authorization(user_id, companies[0].0, &Uuid::now_v7().to_string());
         repository
@@ -1075,12 +1175,55 @@ mod tests {
             token(&connection, TokenKind::Access),
             token(&connection, TokenKind::Refresh),
         ];
-        let stored: Vec<AssistantToken> = tokens.iter().map(|(_, token)| token.clone()).collect();
+        (authorization, connection, tokens)
+    }
+
+    async fn granted(
+        repository: &PgAssistantRepository,
+        companies: &[(Uuid, AssistantScope)],
+    ) -> AssistantAuthorization {
+        let mut authorization = AssistantAuthorization::new(
+            AuthorizationParams {
+                scopes: vec![AssistantScope::Read, AssistantScope::Full],
+                ..crate::application::usecases::fixtures::authorization_params()
+            },
+            shared_kernel::now(),
+        )
+        .unwrap();
         repository
-            .redeem_code(&authorization, &connection, &stored, replaced, &[action()])
+            .register_authorization(&authorization, &action())
             .await
             .unwrap();
-        (connection, tokens)
+        authorization
+            .allow(
+                Uuid::now_v7(),
+                companies
+                    .iter()
+                    .map(|(company_id, scope)| GrantCompany {
+                        company_id: *company_id,
+                        scope: *scope,
+                    })
+                    .collect(),
+                SecretHash::of(&Uuid::now_v7().to_string()),
+                shared_kernel::now(),
+            )
+            .unwrap();
+        repository
+            .decide_authorization(&authorization, &[action()])
+            .await
+            .unwrap();
+        authorization
+    }
+
+    async fn active_connections(pool: &PgPool, user_id: Uuid) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM auth.assistant_connections
+             WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
     }
 
     async fn mirror(pool: &PgPool, id: Uuid) -> (Option<Uuid>, Option<String>) {
@@ -1239,6 +1382,65 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn parallel_exchanges_from_a_stale_lookup_leave_one_active_connection(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgAssistantRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        let company = [(Uuid::now_v7(), AssistantScope::Read)];
+        let (previous, _) = opened(&repository, user_id, &company, &[]).await;
+        let first = exchange(&repository, user_id, &company).await;
+        let second = exchange(&repository, user_id, &company).await;
+        let stored = |tokens: &[(String, AssistantToken)]| -> Vec<AssistantToken> {
+            tokens.iter().map(|(_, token)| token.clone()).collect()
+        };
+        let (first_tokens, second_tokens) = (stored(&first.2), stored(&second.2));
+        let replaced = [previous.id];
+        let (first_actions, second_actions) = ([action()], [action()]);
+
+        let (a, b) = tokio::join!(
+            repository.redeem_code(&first.0, &first.1, &first_tokens, &replaced, &first_actions),
+            repository.redeem_code(
+                &second.0,
+                &second.1,
+                &second_tokens,
+                &replaced,
+                &second_actions
+            ),
+        );
+
+        assert_eq!(
+            [&a, &b].iter().filter(|result| result.is_ok()).count(),
+            1,
+            "{a:?} {b:?}"
+        );
+        assert!(
+            [&a, &b]
+                .iter()
+                .any(|result| matches!(result, Err(RepositoryError::Conflict(_))))
+        );
+        assert_eq!(active_connections(&pool, user_id).await, 1);
+        let loser = if a.is_ok() { &second } else { &first };
+        assert_eq!(repository.find_connection(loser.1.id).await.unwrap(), None);
+        let code_used: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT used_at FROM auth.assistant_codes WHERE authorization_id = $1",
+        )
+        .bind(loser.0.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(code_used, None);
+
+        let late = exchange(&repository, user_id, &company).await;
+        assert!(matches!(
+            repository
+                .redeem_code(&late.0, &late.1, &stored(&late.2), &[], &[action()])
+                .await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert_eq!(active_connections(&pool, user_id).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn removing_a_row_repoints_the_mirror_and_the_last_one_revokes_and_nulls_it(
         pool: PgPool,
     ) {
@@ -1376,7 +1578,14 @@ mod tests {
             &[],
         )
         .await;
-        let (only_farm, _) = opened(&repository, ana, &[(farm, AssistantScope::Read)], &[]).await;
+        let (authorization, mut only_farm, tokens) =
+            exchange(&repository, ana, &[(farm, AssistantScope::Read)]).await;
+        only_farm.redirect_uri = Some("http://localhost:3118/callback".to_string());
+        let stored: Vec<AssistantToken> = tokens.into_iter().map(|(_, token)| token).collect();
+        repository
+            .redeem_code(&authorization, &only_farm, &stored, &[], &[action()])
+            .await
+            .unwrap();
         let page = PageRequest::new(None, None).unwrap();
 
         let owner = repository
@@ -1601,6 +1810,133 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(tokens, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_company_keeps_the_other_companies_of_a_shared_authorization(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgAssistantRepository::new(pool.clone());
+        let (farm, merchant) = (Uuid::now_v7(), Uuid::now_v7());
+        let (first, second) = if merchant < farm {
+            (merchant, farm)
+        } else {
+            (farm, merchant)
+        };
+        let shared = granted(
+            &repository,
+            &[
+                (first, AssistantScope::Read),
+                (second, AssistantScope::Full),
+            ],
+        )
+        .await;
+        let only_merchant = granted(&repository, &[(merchant, AssistantScope::Read)]).await;
+        let only_farm = granted(&repository, &[(farm, AssistantScope::Full)]).await;
+        let entry = InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "auth.assistant.CompanyPurged",
+        };
+
+        assert!(
+            repository
+                .purge_connections(ConnectionOwner::Company(merchant), &action(), &entry)
+                .await
+                .unwrap()
+        );
+
+        let kept = repository
+            .find_authorization(shared.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let companies: Vec<Uuid> = kept
+            .grant()
+            .unwrap()
+            .companies
+            .iter()
+            .map(|company| company.company_id)
+            .collect();
+        assert_eq!(companies, [farm]);
+        let code_mirror: (Option<Uuid>, Option<String>) = sqlx::query_as(
+            "SELECT company_id, scope FROM auth.assistant_codes WHERE authorization_id = $1",
+        )
+        .bind(shared.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let farm_scope = if farm == first { "read" } else { "full" };
+        assert_eq!(code_mirror, (Some(farm), Some(farm_scope.to_string())));
+        assert_eq!(
+            repository
+                .find_authorization(only_merchant.id())
+                .await
+                .unwrap(),
+            None
+        );
+        assert!(
+            repository
+                .find_authorization(only_farm.id())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        let merchant_rows: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.assistant_code_companies WHERE company_id = $1",
+        )
+        .bind(merchant)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(merchant_rows, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn rotating_a_token_of_a_revoked_connection_is_refused(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgAssistantRepository::new(pool.clone());
+        let (connection, tokens) = opened(
+            &repository,
+            Uuid::now_v7(),
+            &[(Uuid::now_v7(), AssistantScope::Read)],
+            &[],
+        )
+        .await;
+        let (refresh_text, _) = &tokens[1];
+        let (mut refresh, _) = repository
+            .find_token(&SecretHash::of(refresh_text))
+            .await
+            .unwrap()
+            .unwrap();
+        let mut revoked = connection.clone();
+        revoked.revoke(RevokeReason::Member, shared_kernel::now());
+        assert!(
+            repository
+                .revoke_connection(&revoked, &[action()])
+                .await
+                .unwrap()
+        );
+
+        refresh.spent_at = Some(shared_kernel::now());
+        let next = [token(&connection, TokenKind::Refresh).1];
+        assert!(matches!(
+            repository.rotate(&refresh, &next, &[action()]).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        let (unspent, after) = repository
+            .find_token(&SecretHash::of(refresh_text))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(unspent.spent_at, None);
+        assert_eq!(after.last_refreshed_at, None);
+        let issued: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.assistant_tokens WHERE connection_id = $1",
+        )
+        .bind(connection.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(issued, 2);
     }
 
     #[sqlx::test(migrations = false)]

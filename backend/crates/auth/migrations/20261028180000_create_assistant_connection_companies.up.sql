@@ -36,6 +36,9 @@ ALTER TABLE auth.assistant_connections
 
 ALTER TABLE auth.assistant_connections ADD COLUMN redirect_uri TEXT;
 
+ALTER TABLE auth.assistant_connections
+  ADD COLUMN ever_multi_company BOOLEAN NOT NULL DEFAULT false;
+
 UPDATE auth.assistant_connections c SET redirect_uri = (
   SELECT a.redirect_uri
   FROM auth.assistant_codes k
@@ -53,6 +56,10 @@ INSERT INTO auth.assistant_connection_companies
   (id, connection_id, company_id, scope, added_at, last_used_at)
 SELECT gen_random_uuid(), id, company_id, scope, created_at, last_used_at
 FROM auth.assistant_connections;
+
+UPDATE auth.assistant_connections c SET ever_multi_company = true
+WHERE (SELECT count(*) FROM auth.assistant_connection_companies r
+       WHERE r.connection_id = c.id) > 1;
 
 INSERT INTO auth.assistant_code_companies (authorization_id, company_id, scope)
 SELECT authorization_id, company_id, scope
