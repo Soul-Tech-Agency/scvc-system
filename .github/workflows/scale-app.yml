@@ -179,6 +179,8 @@ jobs:
       - name: Check the NSIS language copy against the bundler
         if: steps.ws.outputs.present == 'true'
         run: |
+          echo "CARGO_HOME=${CARGO_HOME:-unset} HOME=$HOME"
+          ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/tauri-bundler-* || true
           src="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/tauri-bundler-* | head -n 1)"
           [ -d "$src" ] || { echo "::error::tauri-bundler source not found in the Cargo registry."; exit 1; }
           echo "Bundler: $(basename "$src")"
@@ -304,6 +306,8 @@ jobs:
 
       - name: Check the NSIS language copy against the bundler
         run: |
+          echo "CARGO_HOME=${CARGO_HOME:-unset} HOME=$HOME"
+          ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/tauri-bundler-* || true
           src="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/tauri-bundler-* | head -n 1)"
           [ -d "$src" ] || { echo "::error::tauri-bundler source not found in the Cargo registry."; exit 1; }
           echo "Bundler: $(basename "$src")"
