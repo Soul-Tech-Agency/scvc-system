@@ -39,10 +39,11 @@ Nothing secret is committed. The release job runs only in the GitHub environment
 |---|---|---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` | secret | environment `scale-release` | the updater's private key (minisign, produced by `cargo tauri signer generate`) |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | environment `scale-release` | the key's password (empty only if the key was generated without one; not recommended) |
+| `SCALE_UPDATER_PUBKEY` | variable | environment `scale-release` | the updater's public key (contents of the `.pub` file; not a secret); the release injects it into the app with `--config`, replacing the `SET_BY_RELEASE_PIPELINE` placeholder of `tauri.conf.json` |
 | `SCALE_UPDATE_BASE_URL` | variable | environment `scale-release` | HTTPS folder the installer is served from, no trailing slash (e.g. `https://downloads.<domain>/scale-app`); the release fails if unset or not `https://` |
 | `SCALE_MSSQL_IMAGE` | variable | repository | optional SQL Server image for the Linux job |
 
-The public half of the key is not a secret: D3 puts it in `tauri.conf.json` (`plugins.updater.pubkey`) and the endpoint is `<SCALE_UPDATE_BASE_URL>/latest.json`.
+The public half of the key is not a secret. `tauri.conf.json` keeps the literal `SET_BY_RELEASE_PIPELINE` in `plugins.updater.pubkey` and `endpoints`; only the `release` job replaces both (`--config` with `SCALE_UPDATER_PUBKEY` and `<SCALE_UPDATE_BASE_URL>/latest.json`) and fails if the placeholder is still in the settings or in the built `scvc-balanca.exe`. The installer of `windows-build` (CI artifact) keeps the placeholder on purpose: it never updates itself and ships a `NOT-FOR-INSTALLATION.txt`.
 
 ### Creating the updater key (once, by the user or the owner, on a trusted machine)
 
@@ -111,7 +112,7 @@ Decidido pelo usuário: o host de atualização acima foi aprovado; o usuário c
 4. Em **Environment secrets**, crie:
    - `TAURI_SIGNING_PRIVATE_KEY`: o conteúdo inteiro do arquivo `scale-app-updater.key`.
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: a senha escolhida no passo 3.
-5. Em **Environment variables**, crie `SCALE_UPDATE_BASE_URL` com o valor `https://downloads.<domínio>/scale-app` (sem barra no final).
+5. Em **Environment variables**, crie `SCALE_UPDATER_PUBKEY` com o conteúdo do arquivo `scale-app-updater.key.pub` e `SCALE_UPDATE_BASE_URL` com o valor `https://downloads.<domínio>/scale-app` (sem barra no final).
 
 ### 5. Conferência
 
