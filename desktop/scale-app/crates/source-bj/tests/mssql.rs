@@ -85,7 +85,12 @@ async fn scalar(client: &mut Admin, sql: &str) -> Option<i32> {
         .await
         .unwrap()
         .first()
-        .and_then(|r| r.get::<i32, _>(0))
+        .and_then(|r| {
+            r.try_get::<i32, _>(0)
+                .ok()
+                .flatten()
+                .or_else(|| r.try_get::<i16, _>(0).ok().flatten().map(i32::from))
+        })
 }
 
 fn fixture(script: &str) -> String {
