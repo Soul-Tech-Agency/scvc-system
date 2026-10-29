@@ -484,7 +484,7 @@ async fn bj_adapter_against_sql_server() {
     let page = bj.read_changes(None, local(1), 200).await.unwrap().unwrap();
     assert!(!page.more);
     let got = marks(&page);
-    assert_eq!(got.len(), 10);
+    assert_eq!(got.len(), 11);
     // order by time then id; the two operations of id 12 share a key and may come in either order
     assert_eq!(
         got[..5],
@@ -497,8 +497,8 @@ async fn bj_adapter_against_sql_server() {
         ]
     );
     assert_eq!(got[5], updated("11"));
-    assert!(got[6..8].contains(&updated("12")) && got[6..8].contains(&deleted("12")));
-    assert_eq!(got[8..], [updated("13"), other("14", "")]);
+    assert!(got[6..9].contains(&updated("12")) && got[6..9].contains(&deleted("12")));
+    assert_eq!(got[9..], [updated("13"), other("14", "")]);
     assert_eq!(
         page.marks[0].at.to_rfc3339(),
         "2026-10-14T08:35:00.003-03:00"
@@ -529,7 +529,7 @@ async fn bj_adapter_against_sql_server() {
                 break;
             }
         }
-        assert_eq!(seen.len(), 10, "limit {limit}: {seen:?}");
+        assert_eq!(seen.len(), 11, "limit {limit}: {seen:?}");
         for expected in [updated("11"), updated("12"), deleted("12"), updated("13")] {
             assert!(seen.contains(&expected), "limit {limit}: {expected:?}");
         }
@@ -544,13 +544,18 @@ async fn bj_adapter_against_sql_server() {
     assert_eq!(marks(&again), [other("14", "")]);
     assert_eq!(again.next, page.next);
     assert!(!again.more);
+    // a page of one row cannot tell "more rows" from "the rest of the key": refused
+    assert!(matches!(
+        bj.read_changes(None, local(1), 1).await,
+        Err(SourceError::Config(_))
+    ));
     // a start date later than the first rows
     let later = bj
         .read_changes(None, local(16), 200)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(later.marks.len(), 7);
+    assert_eq!(later.marks.len(), 8);
     let none = bj
         .read_changes(None, local(30), 200)
         .await
@@ -592,8 +597,6 @@ async fn bj_adapter_against_sql_server() {
         "SELECT SINCRONIZADO FROM dbo.TicketsLog",
         "SELECT * FROM dbo.TicketsLog",
         "SELECT Id, Observacoes FROM dbo.TicketsLog",
-        "INSERT dbo.TicketsLog (Id, DataAlteracao) VALUES (1, GETDATE())",
-        "DELETE FROM dbo.TicketsLog",
     ] {
         let code = match reader.simple_query(refused).await {
             Err(error) => server_code(&error),
@@ -605,6 +608,21 @@ async fn bj_adapter_against_sql_server() {
         };
         assert_eq!(code, Some(230), "{refused}");
     }
+    // writes: SQL Server answers 229 (no INSERT/DELETE permission on the object) or 230 (on the column)
+    for refused in [
+        "INSERT dbo.TicketsLog (Id, DataAlteracao) VALUES (1, GETDATE())",
+        "DELETE FROM dbo.TicketsLog",
+    ] {
+        let code = match reader.simple_query(refused).await {
+            Err(error) => server_code(&error),
+            Ok(stream) => stream
+                .into_results()
+                .await
+                .err()
+                .and_then(|e| server_code(&e)),
+        };
+        assert!(matches!(code, Some(229 | 230)), "{refused}: {code:?}");
+    }
     let granted = reader
         .simple_query("SELECT Id, Operacao, DataAlteracao FROM dbo.TicketsLog")
         .await
@@ -612,7 +630,7 @@ async fn bj_adapter_against_sql_server() {
         .into_results()
         .await
         .unwrap();
-    assert_eq!(granted[0].len(), 10);
+    assert_eq!(granted[0].len(), 11);
 
     run_script(
         &mut sa,

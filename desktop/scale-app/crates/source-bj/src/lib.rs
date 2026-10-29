@@ -5,6 +5,7 @@ mod queries;
 pub mod schema;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -54,6 +55,7 @@ impl BjConfig {
 pub struct BjSource {
     config: BjConfig,
     lowest: Arc<Mutex<Option<LowestCache>>>,
+    future_log_rows: Arc<AtomicU64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -77,6 +79,13 @@ fn decoded_rows(rows: &[Row]) -> Vec<Decoded> {
         .collect()
 }
 
+fn decode_log_rows(rows: &[Row]) -> Result<Vec<changes::LogRow>, SourceError> {
+    rows.iter()
+        .map(db::log_row)
+        .collect::<Result<_, _>>()
+        .map_err(|()| SourceError::Query(UNREADABLE_LOG_ROW.to_owned()))
+}
+
 fn decoded_id(decoded: &Decoded) -> i64 {
     match decoded {
         Decoded::Ticket(ticket) => ticket.id,
@@ -89,7 +98,14 @@ impl BjSource {
         BjSource {
             config,
             lowest: Arc::new(Mutex::new(None)),
+            future_log_rows: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Log rows dated more than 5 minutes after the PC's clock, seen since this source was created
+    /// (a clock fault; such rows never move the change cursor). For the diagnostics.
+    pub fn future_log_rows(&self) -> u64 {
+        self.future_log_rows.load(Ordering::Relaxed)
     }
 
     fn options(&self) -> MapOptions {
@@ -445,22 +461,54 @@ impl ScaleSource for BjSource {
         since: DateTime<Utc>,
         limit: u32,
     ) -> Result<Option<ChangePage>, SourceError> {
-        let start = changes::start(cursor, self.local(since));
+        // A page of one row cannot tell "more rows" from "the rest of this key" (changes.rs).
+        if limit < 2 {
+            return Err(SourceError::Config(
+                "limite de leitura do histórico inválido".to_owned(),
+            ));
+        }
+        let now_local = self.local(Utc::now());
+        let start = changes::start(cursor, self.local(since), now_local);
         let limit = clamp_limit(limit) as usize;
         let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
         let mut session = self.config.connection.open().await?;
-        let rows = session
-            .rows(
-                &queries::log_page(),
-                &[&fetch, &start.from.0, &start.from.1],
-            )
-            .await?;
-        let rows: Vec<changes::LogRow> = rows
-            .iter()
-            .map(db::log_row)
-            .collect::<Result<_, _>>()
-            .map_err(|()| SourceError::Query(UNREADABLE_LOG_ROW.to_owned()))?;
-        Ok(Some(changes::page(&rows, limit, &start, self.config.zone)))
+        let rows = decode_log_rows(
+            &session
+                .rows(
+                    &queries::log_page(),
+                    &[&fetch, &start.from.0, &start.from.1],
+                )
+                .await?,
+        )?;
+        let future = changes::future_rows(&rows, now_local);
+        if future > 0 {
+            self.future_log_rows
+                .fetch_add(future as u64, Ordering::Relaxed);
+            tracing::warn!(future, "linhas do histórico da balança com data no futuro");
+        }
+        if let Some(at) = changes::whole_page_series(&rows, limit) {
+            let series = decode_log_rows(
+                &session
+                    .rows(
+                        &queries::log_series(),
+                        &[&schema::LOG_SERIES_CAP, &at.0, &at.1],
+                    )
+                    .await?,
+            )?;
+            return Ok(Some(changes::series_page(
+                &series,
+                at,
+                &start,
+                self.config.zone,
+            )));
+        }
+        Ok(Some(changes::page(
+            &rows,
+            limit,
+            &start,
+            self.config.zone,
+            now_local,
+        )))
     }
 }
 
