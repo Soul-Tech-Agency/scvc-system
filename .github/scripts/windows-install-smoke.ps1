@@ -152,7 +152,7 @@ try {
             Where-Object { $_.Name -like '*SCVC*' -or $_.Name -like '*Balan*' })
     Assert-Case 'INS-05' 'no machine-wide files (Program Files, ProgramData)' ($afterProgramFiles.Count -eq $beforeProgramFiles.Count) (($afterProgramFiles | ForEach-Object FullName) -join ', ')
     $hklmRun = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
-    $hklmHits = if ($hklmRun) { @($hklmRun.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' -and "$($_.Value)" -match 'scvc-balanca' }) } else { @() }
+    $hklmHits = @(if ($hklmRun) { @($hklmRun.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' -and "$($_.Value)" -match 'scvc-balanca' }) } else { @() })
     Assert-Case 'INS-05' 'no HKLM Run entry' ($hklmHits.Count -eq 0)
     $hklmUninstall = @(Get-ChildItem 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
             Where-Object { (Get-ItemProperty $_.PSPath).PSObject.Properties['DisplayName'] -and (Get-ItemProperty $_.PSPath).DisplayName -like 'SCVC Balan*' })
