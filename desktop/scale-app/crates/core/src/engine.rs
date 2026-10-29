@@ -39,6 +39,7 @@ pub const ABSENCE_MARGIN_DAYS: i64 = 1;
 pub const COUNTER_OTHER_KIND: &str = "change_other_count";
 pub const LAST_OTHER_KIND: &str = "change_other_last";
 pub const COUNTER_EDIT_WITHOUT_LOG: &str = "edits_without_log";
+pub const COUNTER_FUTURE_ROWS: &str = "change_future_rows";
 const CHANGE_LOG: &str = "change_log";
 
 #[derive(Debug, Clone)]
@@ -205,16 +206,9 @@ pub fn list_of(
                     )
                 })),
                 ListKind::Sent => None,
-                ListKind::Ignored if e.removed_in_system => {
-                    Some(texts::REMOVED_IN_SYSTEM.to_string())
-                }
                 ListKind::Ignored if e.removed_at_scale => {
                     Some(texts::REMOVED_AT_SCALE.to_string())
                 }
-                ListKind::Ignored if e.cancelled && e.was_sent => {
-                    Some(texts::CANCELLED_KEPT.to_string())
-                }
-                ListKind::Ignored if e.cancelled => Some(texts::CANCELLED_NOT_SENT.to_string()),
                 ListKind::Ignored => e.problem.clone(),
             };
             ListRow {
@@ -681,8 +675,23 @@ impl Engine {
                 };
                 self.set_change_log(true)?;
                 let count = page.marks.len();
+                let mut all_handled = true;
                 for mark in page.marks {
-                    self.change_mark(mark, now).await?;
+                    all_handled &= self.change_mark(mark, now).await?;
+                }
+                if !all_handled {
+                    // The cursor stays before the page: the handled marks are dropped
+                    // by their key next cycle, the others are handled again.
+                    tracing::warn!("change log mark not handled: cursor kept");
+                    break;
+                }
+                if page.future_rows > 0 {
+                    self.store
+                        .add_to_counter(COUNTER_FUTURE_ROWS, u64::from(page.future_rows))?;
+                    tracing::warn!(
+                        rows = page.future_rows,
+                        "change log rows dated in the future"
+                    );
                 }
                 self.store.set_change_cursor(&page.next)?;
                 tracing::debug!(marks = count, "change log page");
@@ -691,14 +700,16 @@ impl Engine {
                 }
             }
         }
-        for (id, since) in self.store.in_removal("suspect")? {
+        for (id, since) in self.store.suspects()? {
             match self.source.read_one(&id).await? {
                 None => {
                     self.confirm_removed(&id, None, now)?;
                 }
                 Some(read) => {
                     self.seen(read, now, false)?;
-                    if now - since > chrono::Duration::minutes(presence::SUSPECT_MINUTES) {
+                    if now.fixed_offset() - since
+                        > chrono::Duration::minutes(presence::SUSPECT_MINUTES)
+                    {
                         self.store.clear_suspect(&id)?;
                         tracing::info!(external_id = %id, "delete mark not confirmed: ticket present");
                     }
@@ -717,11 +728,12 @@ impl Engine {
         Ok(())
     }
 
+    /// False when the mark could not be handled now (the clock can't be read).
     async fn change_mark(
         &mut self,
         mark: ChangeMark,
         now: DateTime<Utc>,
-    ) -> Result<(), EngineError> {
+    ) -> Result<bool, EngineError> {
         let kind = match &mark.kind {
             ChangeKind::Updated => "updated",
             ChangeKind::Deleted => "deleted",
@@ -729,7 +741,7 @@ impl Engine {
         };
         let at = mark.at.to_rfc3339();
         if self.store.mark_handled(&mark.external_id, kind, &at)? {
-            return Ok(());
+            return Ok(true);
         }
         if let ChangeKind::Other(value) = &mark.kind {
             self.store.bump_counter(COUNTER_OTHER_KIND)?;
@@ -769,7 +781,7 @@ impl Engine {
         if handled {
             self.store.note_mark(&mark.external_id, kind, &at, now)?;
         }
-        Ok(())
+        Ok(handled)
     }
 
     /// A ticket confirmed absent at the scale. Never sent: taken out of the queue (AC-57).
@@ -1768,15 +1780,7 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
             .cancelled_tickets()?
             .into_iter()
             .map(|c| CancelledLine {
-                text: if c.removed_in_system {
-                    texts::REMOVED_IN_SYSTEM.to_string()
-                } else if c.removed_at_scale {
-                    texts::REMOVED_AT_SCALE.to_string()
-                } else if c.was_sent {
-                    texts::CANCELLED_KEPT.to_string()
-                } else {
-                    texts::cancelled(c.scale_code.as_deref(), &c.external_id)
-                },
+                text: texts::REMOVED_AT_SCALE.to_string(),
                 external_id: c.external_id,
                 scale_code: c.scale_code,
                 second_weighing_at: c.second_weighing_at,
@@ -1829,6 +1833,8 @@ pub struct ChangeLogDiagnostics {
     pub other_kinds: u64,
     pub last_other_kind: Option<String>,
     pub edits_without_log: u64,
+    /// Log rows dated after the PC's clock, as the adapter counted them.
+    pub future_rows: u64,
 }
 
 pub fn change_log_diagnostics(store: &Store) -> Result<ChangeLogDiagnostics, StoreError> {
@@ -1837,5 +1843,6 @@ pub fn change_log_diagnostics(store: &Store) -> Result<ChangeLogDiagnostics, Sto
         other_kinds: store.counter(COUNTER_OTHER_KIND)?,
         last_other_kind: store.setting(LAST_OTHER_KIND)?,
         edits_without_log: store.counter(COUNTER_EDIT_WITHOUT_LOG)?,
+        future_rows: store.counter(COUNTER_FUTURE_ROWS)?,
     })
 }

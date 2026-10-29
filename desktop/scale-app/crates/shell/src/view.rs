@@ -43,8 +43,9 @@ pub struct Counters {
     pub with_error: u64,
     pub incomplete: u64,
     pub ignored: u64,
-    /// Deleted at the scale ("Excluídos na balança", AC-56): never sent, or sent and
-    /// with the alert in the system.
+    /// "Excluídos na balança" (AC-56): sent tickets removed at the scale whose alert is
+    /// in the system, the same set as `PresenceCounts::removed`. A ticket never sent is
+    /// not counted (AC-36b, AC-57).
     pub cancelled: u64,
     /// Of those, the ones the system no longer has (AC-55, AC-57).
     pub removed_in_system: u64,
@@ -288,7 +289,7 @@ pub fn status(
             with_error: tray::errors(status),
             incomplete: status.counts.open,
             ignored: status.counts.skipped,
-            cancelled: status.counts.cancelled,
+            cancelled: status.cancelled.len() as u64,
             removed_in_system: 0,
         },
         backlog: status.backlog.as_ref().map(|b| {

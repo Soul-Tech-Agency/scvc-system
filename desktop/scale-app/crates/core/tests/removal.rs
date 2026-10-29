@@ -135,7 +135,7 @@ async fn a_delete_row_with_the_ticket_present_is_suspect_until_it_is_absent() {
     let api = FakeApi::default();
     let mut e = sent_ticket(&source, &api).await;
 
-    push_mark(&source, mark(1, ChangeKind::Deleted, 9, 30));
+    push_mark(&source, mark(1, ChangeKind::Deleted, 9, 58));
     e.read_cycle(later(60)).await.unwrap();
     drain(&mut e, later(60)).await;
     assert!(api.presence().is_empty(), "presence wins");
@@ -148,7 +148,7 @@ async fn a_delete_row_with_the_ticket_present_is_suspect_until_it_is_absent() {
     assert_eq!(reports[0].1["present"], json!(false));
     assert_eq!(
         reports[0].1["removed_at_scale_at"],
-        json!("2026-10-29T09:30:00.000-03:00")
+        json!("2026-10-29T09:58:00.000-03:00")
     );
 }
 
@@ -355,7 +355,7 @@ async fn an_edit_found_only_by_the_rescan_is_counted() {
     changed.tare_weight_kg += 10;
     source.put(1, finished(changed));
     push_mark(&source, mark(1, ChangeKind::Updated, 9, 6));
-    e.store().set_setting("change_cursor", "0").unwrap();
+    e.store().set_setting("change_cursor", "c0").unwrap();
     e.read_cycle(later(6)).await.unwrap();
     e.edit_scan(later(10)).await.unwrap();
     assert_eq!(
@@ -745,4 +745,169 @@ fn texts_of_the_designer_review() {
             .unwrap()
             .contains("1.095 dias adiantado")
     );
+}
+
+#[tokio::test]
+async fn excluded_lists_only_sent_tickets_with_the_alert_open() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+    // Ticket 2 finished but never sent; ticket 3 sent and later removed in the system.
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    source.put(3, finished(ticket(3, brt(2026, 10, 22, 8, 0))));
+    e.read_cycle(now()).await.unwrap();
+    api.status(503, None);
+    e.send_next(now()).await.unwrap();
+    let until = e.store().sender_state().unwrap().paused_until.unwrap();
+    e.send_next(until).await.unwrap();
+    assert_eq!(api.received().len(), 3, "2 failed once, 3 went");
+
+    for id in [1, 2, 3] {
+        delete_at_scale(&source, id);
+        push_mark(&source, mark(id, ChangeKind::Deleted, 9, 30));
+    }
+    api.presence_status(204, None, None);
+    api.presence_status(409, Some("ticket_conflict"), None);
+    e.read_cycle(later(60)).await.unwrap();
+    drain(&mut e, later(60)).await;
+    assert_eq!(api.presence().len(), 2, "ticket 2 was never accepted");
+
+    let status = e.status(later(60)).unwrap();
+    let ids: Vec<&str> = status
+        .cancelled
+        .iter()
+        .map(|c| c.external_id.as_str())
+        .collect();
+    assert_eq!(ids, vec!["1"]);
+    let removal = removal_status_of(e.store()).unwrap();
+    assert_eq!((removal.counts.removed, removal.counts.closed), (1, 1));
+    let ignored = list_of(e.store(), ListKind::Ignored, 0, 20).unwrap();
+    assert_eq!(ignored.total, 1);
+    assert_eq!(ignored.rows[0].external_id, "1");
+}
+
+#[tokio::test]
+async fn suspect_time_counts_from_the_delete_row() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+
+    // The row is from 09:59; the app reads it at 10:00 with the ticket present.
+    push_mark(&source, mark(1, ChangeKind::Deleted, 9, 59));
+    e.read_cycle(later(60)).await.unwrap();
+    e.read_cycle(later(68)).await.unwrap();
+    delete_at_scale(&source, 1);
+    e.read_cycle(later(69)).await.unwrap();
+    drain(&mut e, later(69)).await;
+    assert_eq!(
+        api.presence().len(),
+        1,
+        "still suspect 10 minutes after 09:59"
+    );
+
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+    // A row from 09:30 read at 10:00: by the next cycle its 10 minutes are over.
+    push_mark(&source, mark(1, ChangeKind::Deleted, 9, 30));
+    e.read_cycle(later(60)).await.unwrap();
+    e.read_cycle(later(61)).await.unwrap();
+    delete_at_scale(&source, 1);
+    e.read_cycle(later(62)).await.unwrap();
+    drain(&mut e, later(62)).await;
+    assert!(api.presence().is_empty(), "no longer suspect");
+}
+
+#[tokio::test]
+async fn a_refused_report_is_never_resent_even_after_its_row_is_purged() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = removed_and_reported(
+        &source,
+        &api,
+        Some(Ok(answer(
+            422,
+            Some("invalid"),
+            Some("removed_at_scale_at"),
+        ))),
+    )
+    .await;
+    let at = later(60) + Duration::days(31);
+    e.housekeeping(at).unwrap();
+    assert!(
+        e.status(at).unwrap().errors.is_empty(),
+        "purged after 30 days"
+    );
+    e.read_cycle(at).await.unwrap();
+    e.edit_scan(at).await.unwrap();
+    drain(&mut e, at).await;
+    assert_eq!(api.presence().len(), 1, "not resent by itself");
+
+    // The ticket comes back and is deleted again: a new fact, reported again.
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    e.edit_scan(at + Duration::minutes(5)).await.unwrap();
+    drain(&mut e, at + Duration::minutes(5)).await;
+    delete_at_scale(&source, 1);
+    push_mark(
+        &source,
+        ChangeMark {
+            external_id: "1".into(),
+            kind: ChangeKind::Deleted,
+            at: (at + Duration::minutes(6)).fixed_offset(),
+        },
+    );
+    e.read_cycle(at + Duration::minutes(10)).await.unwrap();
+    drain(&mut e, at + Duration::minutes(10)).await;
+    let reports = api.presence();
+    assert_eq!(
+        reports.len(),
+        2,
+        "no present: true, the system never accepted the first report"
+    );
+    assert_eq!(reports[1].1["present"], json!(false));
+}
+
+#[tokio::test]
+async fn a_mark_not_handled_keeps_the_opaque_cursor_before_it() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+    let before = e.store().change_cursor().unwrap();
+    assert_eq!(before.as_ref().map(|c| c.as_str()), Some("c0"));
+
+    delete_at_scale(&source, 1);
+    push_mark(&source, mark(1, ChangeKind::Deleted, 9, 30));
+    // A clock that reads a sentinel year: the delete can't be stamped.
+    let broken = Utc.with_ymd_and_hms(9999, 12, 31, 12, 0, 0).unwrap();
+    e.read_cycle(broken).await.unwrap();
+    assert_eq!(e.store().change_cursor().unwrap(), before, "cursor kept");
+    drain(&mut e, broken).await;
+    assert!(api.presence().is_empty());
+
+    e.read_cycle(later(60)).await.unwrap();
+    assert_eq!(
+        e.store()
+            .change_cursor()
+            .unwrap()
+            .map(|c| c.as_str().to_string()),
+        Some("c1".to_string())
+    );
+    drain(&mut e, later(60)).await;
+    assert_eq!(api.presence().len(), 1, "the mark was not lost");
+    let calls = source.state().change_calls.clone();
+    assert!(
+        calls.iter().flatten().all(|c| c.starts_with('c')),
+        "handed back as given"
+    );
+}
+
+#[tokio::test]
+async fn future_rows_are_added_up_for_the_diagnostics() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = sent_ticket(&source, &api).await;
+    source.state().future_rows = 3;
+    e.read_cycle(later(1)).await.unwrap();
+    e.read_cycle(later(2)).await.unwrap();
+    assert_eq!(change_log_diagnostics(e.store()).unwrap().future_rows, 6);
 }
