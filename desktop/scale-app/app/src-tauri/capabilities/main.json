@@ -20,6 +20,7 @@
     "allow-diagnostics",
     "allow-check-update",
     "allow-restart-now",
-    "allow-quit"
+    "allow-quit",
+    "allow-take-pending"
   ]
 }

@@ -12,6 +12,7 @@ const COMMANDS: &[&str] = &[
     "check_update",
     "restart_now",
     "quit",
+    "take_pending",
 ];
 
 fn main() {

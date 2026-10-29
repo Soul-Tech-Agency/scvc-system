@@ -36,7 +36,7 @@ The core knows tickets, never tables. An adapter owns its SQL, the brand's rules
 ## Pending
 
 - Updater `pubkey` and `endpoints` are set by the release pipeline (D4); the app icons in `app/src-tauri/icons/` are placeholders (the tray icons are drawn in `crates/shell/src/icon.rs`).
-- `app/src-tauri` and the screens on Windows are unverified until the Windows CI job (D4) builds them.
+- `app/src-tauri` and the screens on Windows are unverified until the Windows CI job (D4) builds them; `windows/PortugueseBR.nsh` is a copy of tauri-bundler 2.10.4's language file and must follow the bundler version CI uses.
 - Backlog progress needs `count_window` in each adapter (else the screen shows no total).
 - Facts from the scale computer (ADR 0006, "Facts needed"): units, time columns, trailer plates, avulsa flag, cancel flag, product name. The BJ adapter marks its assumptions until they arrive.
 - Q-2, Q-4 to Q-9, Q-11 to Q-13 are provisional (Maestro, 2026-10-28).
@@ -46,5 +46,5 @@ The core knows tickets, never tables. An adapter owns its SQL, the brand's rules
 | File | Read when |
 |---|---|
 | `docs/queue.md` | the queue, the `event_id`, the answers, the scheduler, the start date |
-| `docs/setup.md` | the shell: windows, tray, data folder, secrets, setup rules, brand registry, commands, screens, webview, updates, installer |
+| `docs/setup.md` | the shell: windows, tray, data folder and its lifecycle (backup, corrupt database, disk, uninstall), secrets, setup rules, brand registry, commands, screens, webview, updates, installer |
 | `docs/design/setup.md`, `docs/design/status.md` | the screen specs (D3a): fields, texts, states, accessibility |

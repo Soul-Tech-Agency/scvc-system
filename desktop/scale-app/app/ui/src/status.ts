@@ -48,6 +48,9 @@ export class StatusScreen {
   private status: AppStatus | null = null;
   private cardKey = "";
   private countersKey = "";
+  private listKey = "";
+  private listLoading = false;
+  private checkingUpdate = false;
   private card = h("div", { class: "card-slot" });
   private cardLive = h("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   private cardAlert = h("div", { class: "visually-hidden", role: "alert" });
@@ -69,10 +72,15 @@ export class StatusScreen {
     this.buildTabs();
     const updateButton = h("button", { type: "button", class: "link" }, "Verificar atualização");
     updateButton.addEventListener("click", async () => {
+      if (this.checkingUpdate) return;
+      this.checkingUpdate = true;
       const done = busy(updateButton, "Verificando…");
       try {
         this.updateResult.textContent = await api.checkUpdate();
+      } catch (error) {
+        this.updateResult.textContent = errorText(error);
       } finally {
+        this.checkingUpdate = false;
         done();
       }
     });
@@ -116,7 +124,7 @@ export class StatusScreen {
     clear(this.counters, h("div", { class: "skeleton skeleton-lines" }));
   }
 
-  showReadError(): void {
+  showReadError(message?: string): void {
     const copy = h("button", { type: "button", class: "btn btn-outline btn-sm" }, "Copiar diagnóstico");
     copy.addEventListener("click", () => void copyDiagnostics());
     clear(
@@ -125,7 +133,13 @@ export class StatusScreen {
         "div",
         { class: "alert alert-destructive", role: "alert" },
         icon("x"),
-        h("div", {}, h("p", {}, "Não foi possível ler o estado do aplicativo."), copy),
+        h(
+          "div",
+          {},
+          h("p", {}, "Não foi possível ler o estado do aplicativo."),
+          message ? h("p", {}, message) : null,
+          copy,
+        ),
       ),
     );
     this.readError.hidden = false;
@@ -144,6 +158,8 @@ export class StatusScreen {
       this.countersKey = countersKey;
       this.renderCounters(status);
       this.renderTabLabels();
+    }
+    if (first || (document.visibilityState === "visible" && this.root.isConnected)) {
       void this.loadList(this.current, Math.max(this.loaded, 20), first);
     }
   }
@@ -253,6 +269,8 @@ export class StatusScreen {
       h("p", {}, status.last_sent),
       h("p", { class: "muted" }, status.last_read),
       status.backlog ? h("p", { class: "backlog" }, status.backlog) : null,
+      status.recreated ? h("p", { class: "muted" }, status.recreated) : null,
+      status.expiring ? h("p", { class: "expiring" }, icon("alert"), status.expiring) : null,
     );
   }
 
@@ -353,6 +371,8 @@ export class StatusScreen {
   }
 
   private async loadList(name: ListName, upTo: number, reset: boolean): Promise<void> {
+    if (this.listLoading && !reset) return;
+    this.listLoading = true;
     try {
       const rows: RowView[] = [];
       let more = false;
@@ -365,9 +385,15 @@ export class StatusScreen {
       if (name !== this.current) return;
       if (reset) this.rowResults.clear();
       this.loaded = rows.length;
+      const key = JSON.stringify([name, rows, more]);
+      if (!reset && key === this.listKey) return;
+      this.listKey = key;
       this.renderList(name, rows, more);
     } catch (error) {
+      this.listKey = "";
       clear(this.listPanel, h("p", { class: "field-error" }, icon("x"), errorText(error)));
+    } finally {
+      this.listLoading = false;
     }
   }
 

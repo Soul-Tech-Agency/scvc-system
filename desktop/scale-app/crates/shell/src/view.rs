@@ -59,6 +59,8 @@ pub struct StatusView {
     pub counters: Counters,
     pub backlog: Option<String>,
     pub clock_wrong: Option<&'static str>,
+    pub recreated: Option<String>,
+    pub expiring: Option<String>,
 }
 
 fn wait_text(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
@@ -157,6 +159,14 @@ fn card(health: &Health<'_>, now: DateTime<Utc>) -> Card {
             "Pausado por você",
             "Os tickets continuam sendo lidos e ficam guardados. Nada é enviado até você retomar.",
             Some(CardAction::Resume),
+        );
+    }
+    if status.low_disk {
+        return make(
+            Variant::Warning,
+            "Pouco espaço em disco",
+            "O aplicativo parou de ler tickets novos e continua enviando os que estão na fila. Libere espaço no disco; a leitura volta sozinha.",
+            None,
         );
     }
     if status.pause_cause == Some(PauseCause::ServerError) {
@@ -289,6 +299,20 @@ pub fn status(
             }
         }),
         clock_wrong: status.clock_wrong.then_some(texts::CLOCK_WRONG),
+        expiring: status.expiring.map(|(count, at)| {
+            let date = at.with_timezone(&zone).format("%d/%m/%Y");
+            if count == 1 {
+                format!("1 ticket espera há mais de 60 dias. Se não for enviado até {date}, ele sai da fila e precisa de Reenviar.")
+            } else {
+                format!("{} tickets esperam há mais de 60 dias. O mais antigo sai da fila em {date} se não for enviado; depois disso, use Reenviar.", thousands(count))
+            }
+        }),
+        recreated: status.recreated_at.map(|t| {
+            format!(
+                "Base local recriada em {}.",
+                t.with_timezone(&zone).format("%d/%m/%Y %H:%M")
+            )
+        }),
     }
 }
 

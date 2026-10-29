@@ -17,6 +17,14 @@ fn today() -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 10, 29).unwrap()
 }
 
+thread_local! {
+    static DIR: tempfile::TempDir = tempfile::tempdir().unwrap();
+}
+
+fn cfg() -> std::path::PathBuf {
+    DIR.with(|d| d.path().join("settings.json"))
+}
+
 fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 10, 29, 15, 0, 0).unwrap()
 }
@@ -39,7 +47,7 @@ fn form() -> SetupForm {
 
 fn saved(store: &mut Store, secrets: &MemorySecretStore) {
     assert!(matches!(
-        settings::save(store, secrets, &form(), today()).unwrap(),
+        settings::save(store, &cfg(), secrets, &form(), today()).unwrap(),
         SaveResult::Saved {
             first_run: true,
             ..
@@ -57,27 +65,28 @@ fn the_first_save_confirms_the_start_date_then_keeps_secrets_apart() {
         confirm,
         title,
         message,
-    } = settings::save(&mut store, &secrets, &f, today()).unwrap()
+    } = settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap()
     else {
         panic!("expected the start confirmation");
     };
     assert_eq!(confirm, Confirm::Start);
     assert_eq!(title, "Começar a enviar os tickets desde 01/10/2026?");
     assert!(message.contains("n8n"));
-    assert!(settings::load(&store).unwrap().is_none());
+    assert!(settings::load(&cfg()).unwrap().is_none());
     assert!(
         !secrets.has(SecretKey::ApiKey).unwrap(),
         "nothing written before the confirmation"
     );
 
     saved(&mut store, &secrets);
-    let raw = store.setting(settings::SETUP_KEY).unwrap().unwrap();
+    let raw = std::fs::read_to_string(cfg()).unwrap();
+    assert_eq!(store.setting(settings::SETUP_KEY).unwrap(), None);
     assert!(!raw.contains("s3cretvalue") && !raw.contains("pw-very-secret"));
     assert_eq!(
         secrets.get(SecretKey::ApiKey).unwrap().unwrap().expose(),
         "k1.s3cretvalue"
     );
-    let s = settings::load(&store).unwrap().unwrap();
+    let s = settings::load(&cfg()).unwrap().unwrap();
     assert_eq!(s.api_url, "https://api.exemplo.com.br");
     assert_eq!(s.brand, "bj");
     assert_eq!(s.window_days, 30);
@@ -87,7 +96,7 @@ fn the_first_save_confirms_the_start_date_then_keeps_secrets_apart() {
         s.start().since(),
         Utc.with_ymd_and_hms(2026, 10, 1, 3, 0, 0).unwrap()
     );
-    let v = settings::view(&store, &secrets, now()).unwrap();
+    let v = settings::view(&cfg(), &secrets, now()).unwrap();
     assert!(v.configured && v.key_saved && v.password_saved && v.start_locked);
     assert_eq!(v.db_server, "localhost\\SQLEXPRESS");
     assert_eq!(v.start_date.as_deref(), Some("01/10/2026"));
@@ -99,7 +108,7 @@ fn the_setup_lists_every_missing_field_with_the_spec_texts() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
     let SaveResult::Invalid { errors } =
-        settings::save(&mut store, &secrets, &SetupForm::default(), today()).unwrap()
+        settings::save(&mut store, &cfg(), &secrets, &SetupForm::default(), today()).unwrap()
     else {
         panic!("expected invalid");
     };
@@ -121,13 +130,14 @@ fn the_setup_lists_every_missing_field_with_the_spec_texts() {
     assert_eq!(errors[7].message, "Escolha a data inicial.");
     let mut f = form();
     f.api_url = "http://api.exemplo.com.br".into();
-    f.api_key = Some("semponto".into());
+    f.api_key = Some(" k1.s3cret ".into());
     f.scale_id = "123".into();
     f.start_date = "30/10/2026".into();
     f.db_server = "localhost,70000".into();
     f.time_zone = Some("Marte/Base".into());
     f.window_days = Some("91".into());
-    let SaveResult::Invalid { errors } = settings::save(&mut store, &secrets, &f, today()).unwrap()
+    let SaveResult::Invalid { errors } =
+        settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap()
     else {
         panic!("expected invalid");
     };
@@ -157,13 +167,13 @@ fn the_setup_lists_every_missing_field_with_the_spec_texts() {
         f = form();
         f.start_date = date.into();
         let SaveResult::Invalid { errors } =
-            settings::save(&mut store, &secrets, &f, today()).unwrap()
+            settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap()
         else {
             panic!("expected invalid");
         };
         assert_eq!(errors[0].message, message);
     }
-    assert!(settings::load(&store).unwrap().is_none());
+    assert!(settings::load(&cfg()).unwrap().is_none());
     assert!(
         !secrets.has(SecretKey::ApiKey).unwrap(),
         "nothing saved when invalid"
@@ -203,7 +213,7 @@ fn saved_secrets_need_not_be_typed_again_and_windows_auth_drops_the_password() {
     f.api_key = None;
     f.db_password = None;
     assert!(matches!(
-        settings::save(&mut store, &secrets, &f, today()).unwrap(),
+        settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap(),
         SaveResult::Saved {
             first_run: false,
             ..
@@ -214,9 +224,9 @@ fn saved_secrets_need_not_be_typed_again_and_windows_auth_drops_the_password() {
         "k1.s3cretvalue"
     );
     f.db_auth = Some(DbAuth::Windows);
-    settings::save(&mut store, &secrets, &f, today()).unwrap();
+    settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap();
     assert!(!secrets.has(SecretKey::SqlPassword).unwrap());
-    assert_eq!(settings::load(&store).unwrap().unwrap().source.user, None);
+    assert_eq!(settings::load(&cfg()).unwrap().unwrap().source.user, None);
 }
 
 #[test]
@@ -230,9 +240,9 @@ fn the_start_date_is_read_only_after_the_first_run() {
     store.set_read_position(&following).unwrap();
     let mut f = form();
     f.start_date = "01/09/2026".into();
-    settings::save(&mut store, &secrets, &f, today()).unwrap();
+    settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap();
     assert_eq!(
-        settings::load(&store).unwrap().unwrap().start_date,
+        settings::load(&cfg()).unwrap().unwrap().start_date,
         NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()
     );
     assert_eq!(store.read_position().unwrap(), following);
@@ -251,19 +261,19 @@ fn changing_the_scale_or_the_database_asks_first_and_resets_the_local_state() {
     let mut f = form();
     f.db_name = "Outro".into();
     assert!(matches!(
-        settings::save(&mut store, &secrets, &f, today()).unwrap(),
+        settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap(),
         SaveResult::NeedsConfirmation {
             confirm: Confirm::SourceChange,
             ..
         }
     ));
     assert_eq!(
-        settings::load(&store).unwrap().unwrap().source.database,
+        settings::load(&cfg()).unwrap().unwrap().source.database,
         "Pesagem"
     );
     f.confirmed_source_change = true;
     assert_eq!(
-        settings::save(&mut store, &secrets, &f, today()).unwrap(),
+        settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap(),
         SaveResult::Saved {
             first_run: false,
             source_changed: true,
@@ -274,7 +284,7 @@ fn changing_the_scale_or_the_database_asks_first_and_resets_the_local_state() {
     same.db_server = " LOCALHOST\\sqlexpress ".into();
     same.confirmed_source_change = false;
     assert!(matches!(
-        settings::save(&mut store, &secrets, &same, today()).unwrap(),
+        settings::save(&mut store, &cfg(), &secrets, &same, today()).unwrap(),
         SaveResult::Saved {
             source_changed: false,
             ..
@@ -291,7 +301,7 @@ fn saving_lifts_a_setup_pause_but_not_the_manual_one() {
         .set_pause(Some(PauseCause::KeyRejected), Some(now()), 0)
         .unwrap();
     store.set_manual_pause(true).unwrap();
-    settings::save(&mut store, &secrets, &form(), today()).unwrap();
+    settings::save(&mut store, &cfg(), &secrets, &form(), today()).unwrap();
     let state = store.sender_state().unwrap();
     assert_eq!(state.pause_cause, None);
     assert!(state.manual_pause);
@@ -307,7 +317,7 @@ fn a_failed_save_leaves_the_secrets_as_they_were() {
     secrets
         .set(SecretKey::SqlPassword, &Secret::new("old-pw"))
         .unwrap();
-    let error = settings::save(&mut reader, &secrets, &form(), today()).unwrap_err();
+    let error = settings::save(&mut reader, &cfg(), &secrets, &form(), today()).unwrap_err();
     assert_eq!(
         settings::save_failed_text(&error),
         "Não foi possível salvar as configurações: o banco local do aplicativo não respondeu. Tente de novo."
@@ -321,6 +331,69 @@ fn a_failed_save_leaves_the_secrets_as_they_were() {
             .expose(),
         "old-pw"
     );
+    assert!(!cfg().exists());
+
+    std::fs::create_dir_all(cfg()).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    let error = settings::save(&mut store, &cfg(), &secrets, &form(), today()).unwrap_err();
+    assert_eq!(
+        settings::save_failed_text(&error),
+        "Não foi possível salvar as configurações: a pasta de dados do aplicativo não aceitou a gravação. Tente de novo."
+    );
+    assert!(!secrets.has(SecretKey::ApiKey).unwrap());
+}
+
+#[test]
+fn an_old_setup_moves_to_settings_json_and_an_unreadable_file_shows_what_it_can() {
+    let store = Store::open_in_memory().unwrap();
+    let mut seed = Store::open_in_memory().unwrap();
+    let secrets = MemorySecretStore::new();
+    saved(&mut seed, &secrets);
+    let raw = std::fs::read_to_string(cfg()).unwrap();
+    std::fs::remove_file(cfg()).unwrap();
+    store.set_setting(settings::SETUP_KEY, &raw).unwrap();
+    assert!(settings::migrate_from_store(&cfg(), &store).unwrap());
+    assert_eq!(store.setting(settings::SETUP_KEY).unwrap(), None);
+    assert!(settings::load(&cfg()).unwrap().is_some());
+    assert!(!settings::migrate_from_store(&cfg(), &store).unwrap());
+
+    let broken = raw.replace("\"window_days\": 30", "\"window_days\": \"trinta\"");
+    assert_ne!(broken, raw);
+    std::fs::write(cfg(), &broken).unwrap();
+    assert!(settings::load(&cfg()).is_err());
+    let v = settings::view(&cfg(), &secrets, now()).unwrap();
+    assert!(!v.configured);
+    assert_eq!(v.api_url, "https://api.exemplo.com.br");
+    assert_eq!(v.db_server, "localhost\\SQLEXPRESS");
+    assert_eq!(v.start_date.as_deref(), Some("01/10/2026"));
+    assert!(v.key_saved, "the credentials are untouched");
+}
+
+#[test]
+fn logs_are_capped_oldest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    for day in 1..=5 {
+        std::fs::write(
+            dir.path().join(format!("balanca.2026-10-0{day}.log")),
+            vec![b'x'; 1000],
+        )
+        .unwrap();
+    }
+    std::fs::write(dir.path().join("other.txt"), vec![b'x'; 5000]).unwrap();
+    assert_eq!(logging::enforce_cap(dir.path(), 2500).unwrap(), 3);
+    let mut left: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(
+        left,
+        [
+            "balanca.2026-10-04.log",
+            "balanca.2026-10-05.log",
+            "other.txt"
+        ]
+    );
 }
 
 #[test]
@@ -328,7 +401,7 @@ fn the_brand_registry_builds_the_bj_reader() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
     saved(&mut store, &secrets);
-    let mut s = settings::load(&store).unwrap().unwrap();
+    let mut s = settings::load(&cfg()).unwrap().unwrap();
     let source = sources::source_for(&s, Some(Secret::new("pw"))).unwrap();
     assert_eq!(source.brand(), "bj");
     assert_eq!(
@@ -340,7 +413,7 @@ fn the_brand_registry_builds_the_bj_reader() {
     let mut f = form();
     f.brand = "toledo".into();
     assert!(matches!(
-        settings::save(&mut store, &secrets, &f, today()).unwrap(),
+        settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap(),
         SaveResult::Invalid { .. }
     ));
 }
@@ -356,6 +429,9 @@ fn status(overall: Overall, counts: Counts) -> Status {
         manual_pause: false,
         pause_cause: None,
         paused_until: None,
+        low_disk: false,
+        recreated_at: None,
+        expiring: None,
         errors: vec![],
         cancelled: vec![],
     }
@@ -452,7 +528,7 @@ fn the_diagnostic_carries_no_secret() {
             message: "Ticket C1 enviado.".into(),
         })
         .unwrap();
-    let text = diagnostics::report(&store, &secrets, "0.1.0", Utc::now()).unwrap();
+    let text = diagnostics::report(&store, &cfg(), &secrets, "0.1.0", Utc::now()).unwrap();
     assert!(text.contains("Ticket C1 enviado."));
     assert!(text.contains("Chave salva: sim"));
     assert!(text.contains(SCALE));
@@ -674,6 +750,28 @@ fn status_view_card_and_texts() {
     assert_eq!(v.tray, TrayState::Stopped);
     assert!(v.card.sentence.ends_with("Código: store_sqlite_diskfull."));
 
+    let mut low = status(Overall::Working, c(2, 0));
+    low.low_disk = true;
+    low.recreated_at = Some(Utc.with_ymd_and_hms(2026, 10, 29, 12, 0, 0).unwrap());
+    low.expiring = Some((1, Utc.with_ymd_and_hms(2026, 11, 20, 12, 0, 0).unwrap()));
+    let v = view::status(&low, true, None, None, zone, now());
+    assert_eq!(v.card.title, "Pouco espaço em disco");
+    assert_eq!(v.tray, TrayState::Attention);
+    assert_eq!(
+        v.recreated.as_deref(),
+        Some("Base local recriada em 29/10/2026 09:00.")
+    );
+    assert_eq!(
+        v.expiring.as_deref(),
+        Some(
+            "1 ticket espera há mais de 60 dias. Se não for enviado até 20/11/2026, ele sai da fila e precisa de Reenviar."
+        )
+    );
+    assert_eq!(
+        tray::tooltip(&Health::Running(&low), zone),
+        "Balança: pouco espaço em disco\nAguardando: 2 · Com erro: 0"
+    );
+
     let mut wrong = status(Overall::Offline, c(2, 0));
     wrong.pause_cause = Some(PauseCause::ServerError);
     let v = view::status(&wrong, true, None, None, zone, now());
@@ -738,7 +836,7 @@ fn the_screens_read_through_a_read_only_connection() {
     let secrets = MemorySecretStore::new();
     saved(&mut writer, &secrets);
     let reader = Store::open_reader(&paths.database).unwrap();
-    assert!(settings::load(&reader).unwrap().is_some());
+    assert!(settings::load(&cfg()).unwrap().is_some());
     let s = scale_core::engine::status_of(&reader, Utc::now()).unwrap();
     assert_eq!(s.overall, Overall::AllClear);
     assert!(
@@ -758,4 +856,29 @@ fn a_typed_secret_is_never_printed_or_serialized() {
     assert_eq!(settings::typed_key(&f), Some("k1.s3cretvalue"));
     let debug = format!("{f:?}");
     assert!(!debug.contains("s3cret") && !debug.contains("pw-very"));
+}
+
+#[test]
+fn credentials_in_the_address_are_refused_and_never_copied() {
+    let mut f = form();
+    f.api_url = "https://user:pw@api.exemplo.com.br".into();
+    let errors = settings::parse_for_test(&f, today(), true, true).unwrap_err();
+    assert_eq!(
+        errors[0].message,
+        "O endereço não pode ter usuário ou senha."
+    );
+    assert_eq!(
+        diagnostics::redact_url("https://user:pw@api.exemplo.com.br/x"),
+        "https://***@api.exemplo.com.br/x"
+    );
+    assert_eq!(
+        diagnostics::redact_url("https://a.b/c@d"),
+        "https://a.b/c@d"
+    );
+}
+
+#[test]
+fn dependencies_log_at_warn_only() {
+    assert!(logging::LOG_FILTER.starts_with("warn,"));
+    assert!(!logging::LOG_FILTER.contains("tiberius"));
 }

@@ -6,6 +6,8 @@ pub const APP_DIR: [&str; 2] = ["SCVC", "Balanca"];
 pub struct AppPaths {
     pub data_dir: PathBuf,
     pub database: PathBuf,
+    pub backup: PathBuf,
+    pub settings: PathBuf,
     pub logs: PathBuf,
 }
 
@@ -16,6 +18,8 @@ impl AppPaths {
             .fold(base.to_path_buf(), |p, part| p.join(part));
         AppPaths {
             database: data_dir.join("balanca.db"),
+            backup: data_dir.join("balanca.bak.db"),
+            settings: data_dir.join("settings.json"),
             logs: data_dir.join("logs"),
             data_dir,
         }

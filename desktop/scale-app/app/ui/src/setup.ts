@@ -7,6 +7,8 @@ import {
   type SetupForm,
   type SetupView,
 } from "./api";
+import { listen } from "@tauri-apps/api/event";
+
 import { confirmDialog, toast } from "./dialog";
 import { busy, clear, copyText, h, icon, uid } from "./dom";
 import {
@@ -287,7 +289,7 @@ export class SetupScreen {
       error,
     );
     input.addEventListener("blur", () => {
-      if (input.type !== "password") input.value = input.value.trim();
+      if (!input.dataset.secret) input.value = input.value.trim();
       this.validateField(name);
     });
     const field = { name, wrap, input, error };
@@ -306,6 +308,7 @@ export class SetupScreen {
       type: "password",
       class: mono ? "mono" : "",
       spellcheck: "false",
+      "data-secret": "true",
     });
     const input = field.input;
     const show = h("button", { type: "button", class: "btn btn-ghost btn-sm", "aria-pressed": "false" }, "Mostrar");
@@ -608,12 +611,22 @@ export class SetupScreen {
     this.summary.hidden = true;
     this.testing = true;
     const done = busy(this.testButton, "Testando…");
-    clear(
-      this.results,
-      this.resultLine("Banco da balança", "testing"),
-      this.resultLine("Sistema", "testing"),
-    );
+    const lines = {
+      database: this.resultLine("Banco da balança", "testing"),
+      system: this.resultLine("Sistema", "testing"),
+    };
+    clear(this.results, lines.database, lines.system);
     const signature = this.signature(false);
+    const stop = await listen<{ side: "database" | "system"; result: CheckResult }>(
+      "test-line",
+      (event) => {
+        const { side, result } = event.payload;
+        const label = side === "database" ? "Banco da balança" : "Sistema";
+        const line = this.resultLine(label, result);
+        lines[side].replaceWith(line);
+        lines[side] = line;
+      },
+    ).catch(() => () => {});
     try {
       const result = await api.test(this.form());
       if (result.kind === "invalid") {
@@ -634,6 +647,7 @@ export class SetupScreen {
     } catch (error) {
       clear(this.results, h("p", { class: "field-error" }, icon("x"), errorText(error)));
     } finally {
+      stop();
       this.testing = false;
       done();
       this.testButton.focus();

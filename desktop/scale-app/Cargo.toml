@@ -16,7 +16,7 @@ chrono-tz = { version = "0.10.4", features = ["serde"] }
 hex = "0.4.3"
 rand = "0.9.2"
 reqwest = { version = "0.13.3", default-features = false, features = ["json", "rustls", "http2"] }
-rusqlite = { version = "0.37.0", features = ["bundled"] }
+rusqlite = { version = "0.37.0", features = ["bundled", "backup"] }
 rust_decimal = { version = "1.39.0", features = ["serde-with-str"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
@@ -29,4 +29,5 @@ zeroize = "1.8.2"
 keyring-core = "1.0.1"
 windows-native-keyring-store = "1.1.0"
 tracing-appender = "0.2.5"
+fs4 = { version = "1.1.0", features = ["sync"] }
 tracing-subscriber = { version = "0.3.20", features = ["fmt", "env-filter"] }

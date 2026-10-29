@@ -1,12 +1,13 @@
 use std::collections::HashSet;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::Utc;
 use scale_core::api::HttpTicketApi;
-use scale_core::engine::{Command, Engine, Fault, Status, status_of};
-use scale_core::store::Store;
+use scale_core::engine::{CORRUPT_FAULT, Command, Engine, Fault, Status, status_of};
+use scale_core::lifecycle::{self, FileHealth};
+use scale_core::store::{Store, StoreError};
 use scale_secrets::{SecretKey, SecretStore};
 use scale_shell::paths::AppPaths;
 use scale_shell::settings;
@@ -30,7 +31,18 @@ pub const IDLE_INSTALL_EVERY: Duration = Duration::from_secs(60);
 pub const QUIT_GRACE: Duration = Duration::from_secs(5);
 pub const STOP_GRACE: Duration = Duration::from_secs(45);
 pub const LOCAL_DB_ERROR: &str = "Erro no banco local do aplicativo.";
+pub const MAINTENANCE_FIRST: Duration = Duration::from_secs(5 * 60);
+pub const MAINTENANCE_EVERY: Duration = Duration::from_secs(60 * 60);
+pub const BACKUP_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const HIDDEN_NOTICE_MARK: &str = "hidden-notice-shown";
+const RECREATED_NOTICE: &str =
+    "Balança: a base local foi recriada. Os tickets são lidos de novo da balança; nada se perde.";
+
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct Pending {
+    pub settings: bool,
+    pub quit: bool,
+}
 
 struct Running {
     tx: mpsc::Sender<Command>,
@@ -59,17 +71,24 @@ pub struct AppState {
     tray_state: Mutex<Option<TrayState>>,
     ready_update: Mutex<Option<ReadyUpdate>>,
     update_error: Mutex<Option<String>>,
+    recovering: AtomicBool,
+    pub pending: Mutex<Pending>,
     _log_guard: Guard,
 }
 
+#[cfg(windows)]
 fn secret_store() -> Arc<dyn SecretStore> {
-    #[cfg(windows)]
-    {
-        match scale_secrets::CredentialSecretStore::windows() {
-            Ok(store) => return Arc::new(store),
-            Err(e) => tracing::error!(error = %e, "credential manager unavailable"),
+    match scale_secrets::CredentialSecretStore::windows() {
+        Ok(store) => Arc::new(store),
+        Err(e) => {
+            tracing::error!(error = %e, "credential manager unavailable");
+            Arc::new(scale_secrets::UnavailableSecretStore)
         }
     }
+}
+
+#[cfg(not(windows))]
+fn secret_store() -> Arc<dyn SecretStore> {
     Arc::new(scale_secrets::MemorySecretStore::new())
 }
 
@@ -86,6 +105,8 @@ impl AppState {
             tray_state: Mutex::new(None),
             ready_update: Mutex::new(None),
             update_error: Mutex::new(None),
+            recovering: AtomicBool::new(false),
+            pending: Mutex::new(Pending::default()),
             _log_guard: log_guard,
         }
     }
@@ -103,44 +124,164 @@ impl AppState {
     pub fn reader(&self) -> Result<Store, String> {
         Store::open_reader(&self.paths.database).map_err(|e| {
             tracing::error!(error = %e.code(), "local database unreadable");
-            LOCAL_DB_ERROR.to_string()
+            db_error(&e)
         })
     }
 
     pub fn writer(&self) -> Result<Store, String> {
         Store::open(&self.paths.database).map_err(|e| {
             tracing::error!(error = %e.code(), "local database failed to open");
-            LOCAL_DB_ERROR.to_string()
+            db_error(&e)
         })
+    }
+}
+
+fn db_error(e: &StoreError) -> String {
+    match e {
+        StoreError::TooNew(_) => settings::DATA_TOO_NEW.to_string(),
+        _ => LOCAL_DB_ERROR.to_string(),
+    }
+}
+
+fn load_settings(state: &AppState) -> Option<settings::Settings> {
+    match settings::load(&state.paths.settings) {
+        Ok(saved) => saved,
+        Err(e) => {
+            tracing::error!(error = %e, "settings.json unreadable");
+            None
+        }
     }
 }
 
 fn build_engine(state: &AppState) -> Result<Option<Engine>, String> {
     let store = state.writer()?;
-    let Some(settings) = settings::load(&store).map_err(|_| LOCAL_DB_ERROR.to_string())? else {
+    let Some(settings) = load_settings(state) else {
         return Ok(None);
     };
-    let key = state
-        .secrets
-        .get(SecretKey::ApiKey)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "A chave de integração não está salva.".to_string())?;
+    let key = match state.secrets.get(SecretKey::ApiKey) {
+        Ok(Some(key)) => key,
+        Ok(None) => return Err(settings::KEY_MISSING.into()),
+        Err(e) => {
+            tracing::error!(error = %e, "integration key unreadable");
+            return Err(settings::KEY_MISSING.into());
+        }
+    };
     let password = state
         .secrets
         .get(SecretKey::SqlPassword)
         .map_err(|e| e.to_string())?;
     let api = HttpTicketApi::new(&settings.api_url, key).map_err(|e| e.to_string())?;
     let source = scale_shell::sources::source_for(&settings, password)?;
-    Ok(Some(Engine::new(
-        store,
-        source,
-        Box::new(api),
-        settings.engine_config(),
-    )))
+    let data_dir = state.paths.data_dir.clone();
+    Ok(Some(
+        Engine::new(store, source, Box::new(api), settings.engine_config())
+            .with_space_probe(Box::new(move || fs4::available_space(&data_dir).ok())),
+    ))
+}
+
+fn recover_now(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    match lifecycle::recover(&state.paths.database, &state.paths.backup, Utc::now()) {
+        Ok(r) => {
+            tracing::warn!(from_backup = r.from_backup, "local database recreated");
+            notify(app, RECREATED_NOTICE);
+            true
+        }
+        Err(e) => {
+            tracing::error!(error = %e.code(), "local database recovery failed");
+            false
+        }
+    }
+}
+
+pub fn prepare_store(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let paths = &state.paths;
+    let _ = scale_shell::logging::enforce_cap(&paths.logs, scale_shell::logging::MAX_TOTAL_BYTES);
+    let corrupt = match lifecycle::check_file(&paths.database) {
+        FileHealth::Corrupt => true,
+        FileHealth::Missing => false,
+        FileHealth::Ok => match Store::open(&paths.database) {
+            Ok(store) => {
+                if let Err(e) = settings::migrate_from_store(&paths.settings, &store) {
+                    tracing::error!(error = %e, "setup not moved to settings.json");
+                }
+                false
+            }
+            Err(e) => e.is_corrupt(),
+        },
+    };
+    if corrupt {
+        tracing::error!("local database corrupt at start");
+        recover_now(app);
+    }
+}
+
+async fn recover_running(app: AppHandle) {
+    let state = app.state::<AppState>();
+    if state.recovering.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    tracing::error!("local database corrupt: recreating");
+    stop(&app, STOP_GRACE).await;
+    recover_now(&app);
+    start(&app);
+    state.recovering.store(false, Ordering::Release);
+    push_status(&app);
+}
+
+fn backup_due(path: &std::path::Path) -> bool {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_none_or(|age| age >= BACKUP_EVERY)
+}
+
+async fn maintain(app: &AppHandle) {
+    let paths = app.state::<AppState>().paths.clone();
+    if let Err(e) =
+        scale_shell::logging::enforce_cap(&paths.logs, scale_shell::logging::MAX_TOTAL_BYTES)
+    {
+        tracing::warn!(error = %e, "log cap not applied");
+    }
+    if !backup_due(&paths.backup) {
+        return;
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let store = Store::open_reader(&paths.database)?;
+        if !store.quick_check()? {
+            return Ok(false);
+        }
+        store.backup_to(&paths.backup)?;
+        Ok::<bool, StoreError>(true)
+    })
+    .await;
+    match result {
+        Ok(Ok(true)) => tracing::info!("daily backup written"),
+        Ok(Ok(false)) => recover_running(app.clone()).await,
+        Ok(Err(e)) if e.is_corrupt() => recover_running(app.clone()).await,
+        Ok(Err(e)) => tracing::error!(error = %e.code(), "daily backup failed"),
+        Err(e) => tracing::error!(error = %e, "daily backup task failed"),
+    }
+}
+
+pub fn spawn_maintenance_loop(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(MAINTENANCE_FIRST).await;
+        loop {
+            maintain(&app).await;
+            tokio::time::sleep(MAINTENANCE_EVERY).await;
+        }
+    });
 }
 
 pub fn start(app: &AppHandle) -> bool {
     let state = app.state::<AppState>();
+    if state.running.lock().map(|r| r.is_some()).unwrap_or(true) {
+        tracing::warn!("sender already running; not started twice");
+        return true;
+    }
     let result = build_engine(&state);
     let (configured, error) = match result {
         Ok(Some(engine)) => {
@@ -174,8 +315,14 @@ pub async fn stop(app: &AppHandle, grace: Duration) {
         .and_then(|mut r| r.take());
     if let Some(running) = running {
         let _ = running.tx.send(Command::Shutdown).await;
-        if tokio::time::timeout(grace, running.task).await.is_err() {
-            tracing::warn!("sender did not stop in time");
+        let task = running.task;
+        let abort = task.inner().abort_handle();
+        if tokio::time::timeout(grace, task).await.is_err() {
+            tracing::warn!("sender did not stop in time; aborted");
+            abort.abort();
+            while !abort.is_finished() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
         }
     }
 }
@@ -218,7 +365,7 @@ pub struct Snapshot {
 
 pub fn snapshot(state: &AppState) -> Result<Snapshot, String> {
     let store = state.reader()?;
-    let saved = settings::load(&store).ok().flatten();
+    let saved = load_settings(state);
     let status = status_of(&store, Utc::now()).map_err(|e| {
         tracing::error!(error = %e.code(), "status unreadable");
         LOCAL_DB_ERROR.to_string()
@@ -266,6 +413,9 @@ pub fn app_status(state: &AppState) -> Result<AppStatus, String> {
 }
 
 fn refresh_tray(app: &AppHandle, state: &AppState) -> Option<AppStatus> {
+    if state.fault().as_deref() == Some(CORRUPT_FAULT) {
+        tauri::async_runtime::spawn(recover_running(app.clone()));
+    }
     let status = app_status(state).ok()?;
     let snap = snapshot(state).ok()?;
     let start_error = state.start_error.lock().ok().and_then(|e| e.clone());

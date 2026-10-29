@@ -178,3 +178,22 @@ mod tests {
         );
     }
 }
+
+pub const STORE_UNAVAILABLE: &str = "credential manager unavailable";
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct UnavailableSecretStore;
+
+impl SecretStore for UnavailableSecretStore {
+    fn get(&self, _key: SecretKey) -> Result<Option<Secret>, SecretError> {
+        Err(SecretError::Unavailable(STORE_UNAVAILABLE.into()))
+    }
+
+    fn set(&self, _key: SecretKey, _value: &Secret) -> Result<(), SecretError> {
+        Err(SecretError::Unavailable(STORE_UNAVAILABLE.into()))
+    }
+
+    fn delete(&self, _key: SecretKey) -> Result<(), SecretError> {
+        Err(SecretError::Unavailable(STORE_UNAVAILABLE.into()))
+    }
+}

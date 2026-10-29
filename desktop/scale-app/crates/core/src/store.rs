@@ -13,6 +13,7 @@ pub const ACTIVITY_KEPT: i64 = 500;
 pub const DONE_KEPT_DAYS: i64 = 30;
 pub const FAILED_KEPT_DAYS: i64 = 30;
 pub const QUEUE_MAX_DAYS: i64 = 90;
+pub const QUEUE_WARN_DAYS: i64 = 60;
 pub const EXPIRED_CODE: &str = "queue_expired";
 
 const MIGRATIONS: &[&str] = &[
@@ -102,7 +103,20 @@ pub enum StoreError {
 }
 
 impl StoreError {
+    pub fn is_corrupt(&self) -> bool {
+        matches!(
+            self,
+            StoreError::Sql(e) if matches!(
+                e.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+            )
+        )
+    }
+
     pub fn code(&self) -> String {
+        if self.is_corrupt() {
+            return "sqlite_corrupt".into();
+        }
         match self {
             StoreError::Sql(e) => e.sqlite_error_code().map_or_else(
                 || "sqlite".to_string(),
@@ -417,6 +431,16 @@ impl Store {
                 r.get(0)
             })
             .optional()?)
+    }
+
+    pub fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub fn delete_setting(&self, key: &str) -> StoreResult<()> {
+        self.conn
+            .execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> StoreResult<()> {
@@ -1208,6 +1232,23 @@ impl Store {
             )
             .collect::<StoreResult<Vec<_>>>()?;
         Ok((entries, total))
+    }
+
+    pub fn ageing(&self, now: DateTime<Utc>) -> StoreResult<Option<(u64, DateTime<Utc>)>> {
+        let (count, oldest): (i64, Option<String>) = self.conn.query_row(
+            "SELECT COUNT(*), MIN(enqueued_at) FROM outbox WHERE state IN ('pending', 'blocked') AND enqueued_at < ?1",
+            [ts(now - chrono::Duration::days(QUEUE_WARN_DAYS))],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        oldest
+            .filter(|_| count > 0)
+            .map(|o| {
+                Ok((
+                    count as u64,
+                    parse_ts(&o)? + chrono::Duration::days(QUEUE_MAX_DAYS),
+                ))
+            })
+            .transpose()
     }
 
     pub fn in_queue(&self, external_id: &str) -> StoreResult<bool> {

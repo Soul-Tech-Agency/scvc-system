@@ -6,7 +6,7 @@ import "./styles.css";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { api, type AppStatus } from "./api";
+import { api, type AppStatus, errorText } from "./api";
 import { confirmDialog } from "./dialog";
 import { clear, h } from "./dom";
 import { SetupScreen } from "./setup";
@@ -86,8 +86,8 @@ async function refresh(): Promise<void> {
   try {
     lastStatus = await api.status();
     status.update(lastStatus);
-  } catch {
-    status.showReadError();
+  } catch (error) {
+    status.showReadError(errorText(error));
   }
 }
 
@@ -135,6 +135,9 @@ async function start(): Promise<void> {
   });
   await listen("open-settings", () => void show("settings", true));
   await listen("confirm-quit", () => void askQuit());
+  const pending = await api.takePending().catch(() => ({ settings: false, quit: false }));
+  if (pending.settings) void show("settings", true);
+  if (pending.quit) void askQuit();
 }
 
 void start();

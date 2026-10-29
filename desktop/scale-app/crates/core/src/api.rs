@@ -28,6 +28,8 @@ pub enum ApiConfigError {
     InvalidUrl,
     #[error("O endereço do sistema precisa começar com https://.")]
     InsecureUrl,
+    #[error("O endereço do sistema não pode ter usuário ou senha.")]
+    Credentials,
     #[error("Não foi possível preparar a conexão.")]
     Client,
 }
@@ -59,7 +61,10 @@ pub fn parse_base_url(raw: &str) -> Result<Url, ApiConfigError> {
         "http" => return Err(ApiConfigError::InsecureUrl),
         _ => return Err(ApiConfigError::InvalidUrl),
     }
-    if url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(ApiConfigError::Credentials);
+    }
+    if url.host_str().is_none() {
         return Err(ApiConfigError::InvalidUrl);
     }
     url.set_query(None);

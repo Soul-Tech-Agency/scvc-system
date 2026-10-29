@@ -77,6 +77,7 @@ pub fn state(health: &Health<'_>) -> TrayState {
     } else if status.manual_pause {
         TrayState::Paused
     } else if matches!(status.overall, Overall::Offline | Overall::SourceDown(_))
+        || status.low_disk
         || errors(status) > 0
     {
         TrayState::Attention
@@ -102,6 +103,7 @@ pub fn tooltip(health: &Health<'_>, zone: Tz) -> String {
             stop_reason(status).unwrap_or("configuração inválida")
         ),
         TrayState::Paused => "Balança: envio pausado".into(),
+        TrayState::Attention if status.low_disk => "Balança: pouco espaço em disco".into(),
         TrayState::Attention => match &status.overall {
             Overall::SourceDown(_) => "Balança: sem conexão com o banco da balança".into(),
             Overall::Offline => "Balança: sem conexão com o sistema".into(),
