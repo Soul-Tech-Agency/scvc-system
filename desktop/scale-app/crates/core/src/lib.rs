@@ -2,6 +2,7 @@ pub mod answer;
 pub mod api;
 pub mod body;
 pub mod engine;
+pub mod lifecycle;
 pub mod source;
 pub mod start;
 pub mod store;

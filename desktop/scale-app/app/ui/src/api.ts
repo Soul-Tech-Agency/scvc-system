@@ -38,6 +38,7 @@ export interface AppStatus {
   counters: Counters;
   backlog: string | null;
   clock_wrong: string | null;
+  recreated: string | null;
   version: string;
   update_ready: string | null;
   update_error: string | null;
@@ -143,6 +144,7 @@ export const api = {
   checkUpdate: () => invoke<string>("check_update"),
   restartNow: () => invoke<void>("restart_now"),
   quit: () => invoke<void>("quit"),
+  takePending: () => invoke<{ settings: boolean; quit: boolean }>("take_pending"),
 };
 
 export function errorText(error: unknown): string {

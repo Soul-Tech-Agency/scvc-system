@@ -72,8 +72,7 @@ pub fn get_list(
 
 #[tauri::command]
 pub fn get_setup(state: State<'_, AppState>) -> Result<SetupView, String> {
-    let store = state.reader().or_else(|_| state.writer())?;
-    settings::view(&store, state.secrets.as_ref(), Utc::now()).map_err(|e| {
+    settings::view(&state.paths.settings, state.secrets.as_ref(), Utc::now()).map_err(|e| {
         tracing::error!(error = %e, "setup unreadable");
         settings::save_failed_text(&e)
     })
@@ -88,11 +87,12 @@ pub async fn save_setup(
     let _busy = Busy::take(&state.saving).ok_or_else(|| BUSY.to_string())?;
     runtime::stop(&app, runtime::STOP_GRACE).await;
     let result = state.writer().and_then(|mut store| {
-        let zone = settings::load(&store)
+        let path = &state.paths.settings;
+        let zone = settings::load(path)
             .ok()
             .flatten()
             .map_or(scale_core::DEFAULT_TIME_ZONE, |s| s.time_zone);
-        settings::save(&mut store, state.secrets.as_ref(), &form, today(zone)).map_err(|e| {
+        settings::save(&mut store, path, state.secrets.as_ref(), &form, today(zone)).map_err(|e| {
             tracing::error!(error = %e, "setup not saved");
             settings::save_failed_text(&e)
         })
@@ -243,6 +243,7 @@ pub fn diagnostics(state: State<'_, AppState>) -> Result<String, String> {
     let store = state.reader()?;
     scale_shell::diagnostics::report(
         &store,
+        &state.paths.settings,
         state.secrets.as_ref(),
         env!("CARGO_PKG_VERSION"),
         Utc::now(),
@@ -263,4 +264,13 @@ pub async fn restart_now(app: AppHandle) {
 #[tauri::command]
 pub async fn quit(app: AppHandle) {
     runtime::quit(&app).await;
+}
+
+#[tauri::command]
+pub fn take_pending(state: State<'_, AppState>) -> runtime::Pending {
+    state
+        .pending
+        .lock()
+        .map(|mut p| std::mem::take(&mut *p))
+        .unwrap_or_default()
 }

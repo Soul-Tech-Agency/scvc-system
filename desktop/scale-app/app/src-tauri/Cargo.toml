@@ -11,6 +11,7 @@ tauri-build = { version = "2.7.4", features = [] }
 [dependencies]
 chrono.workspace = true
 chrono-tz.workspace = true
+fs4.workspace = true
 scale-core = { path = "../../crates/core" }
 scale-secrets = { path = "../../crates/secrets" }
 scale-shell = { path = "../../crates/shell" }

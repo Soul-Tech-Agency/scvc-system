@@ -116,7 +116,7 @@ export class StatusScreen {
     clear(this.counters, h("div", { class: "skeleton skeleton-lines" }));
   }
 
-  showReadError(): void {
+  showReadError(message?: string): void {
     const copy = h("button", { type: "button", class: "btn btn-outline btn-sm" }, "Copiar diagnóstico");
     copy.addEventListener("click", () => void copyDiagnostics());
     clear(
@@ -125,7 +125,13 @@ export class StatusScreen {
         "div",
         { class: "alert alert-destructive", role: "alert" },
         icon("x"),
-        h("div", {}, h("p", {}, "Não foi possível ler o estado do aplicativo."), copy),
+        h(
+          "div",
+          {},
+          h("p", {}, "Não foi possível ler o estado do aplicativo."),
+          message ? h("p", {}, message) : null,
+          copy,
+        ),
       ),
     );
     this.readError.hidden = false;
@@ -253,6 +259,7 @@ export class StatusScreen {
       h("p", {}, status.last_sent),
       h("p", { class: "muted" }, status.last_read),
       status.backlog ? h("p", { class: "backlog" }, status.backlog) : null,
+      status.recreated ? h("p", { class: "muted" }, status.recreated) : null,
     );
   }
 

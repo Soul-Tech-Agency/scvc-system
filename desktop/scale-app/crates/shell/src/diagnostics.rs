@@ -8,6 +8,7 @@ pub const ACTIVITY_LINES: u32 = 50;
 
 pub fn report(
     store: &Store,
+    settings_path: &std::path::Path,
     secrets: &dyn SecretStore,
     version: &str,
     now: DateTime<Utc>,
@@ -16,7 +17,7 @@ pub fn report(
         format!("SCVC Balança {version}"),
         format!("Gerado em: {}", now.to_rfc3339()),
     ];
-    match settings::load(store)? {
+    match settings::load(settings_path)? {
         Some(s) => {
             out.push(format!("Sistema: {}", s.api_url));
             out.push(format!("Balança: {}", s.scale_id));

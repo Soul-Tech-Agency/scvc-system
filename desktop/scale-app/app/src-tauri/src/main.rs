@@ -1,12 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cli;
 mod commands;
 mod runtime;
 
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 use scale_shell::tray::{self, TrayState};
@@ -14,17 +15,56 @@ use scale_shell::tray::{self, TrayState};
 pub const HIDDEN_ARG: &str = "--hidden";
 pub const TRAY_ID: &str = "main";
 
-pub fn show_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+pub const MAIN_WINDOW: &str = "main";
+
+pub fn show_main(app: &AppHandle) -> bool {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        return false;
+    }
+    let Some(config) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == MAIN_WINDOW)
+        .cloned()
+    else {
+        return false;
+    };
+    match WebviewWindowBuilder::from_config(app, &config).and_then(|b| b.build()) {
+        Ok(window) => {
+            let _ = window.show();
+            let _ = window.set_focus();
+            true
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "window not created");
+            false
+        }
+    }
+}
+
+fn open_settings(app: &AppHandle) {
+    if show_main(app) {
+        if let Ok(mut pending) = app.state::<runtime::AppState>().pending.lock() {
+            pending.settings = true;
+        }
+    } else {
+        let _ = app.emit("open-settings", ());
     }
 }
 
 fn ask_quit(app: &AppHandle) {
-    show_main(app);
-    let _ = app.emit("confirm-quit", ());
+    if show_main(app) {
+        if let Ok(mut pending) = app.state::<runtime::AppState>().pending.lock() {
+            pending.quit = true;
+        }
+    } else {
+        let _ = app.emit("confirm-quit", ());
+    }
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -66,11 +106,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
-            "open" => show_main(app),
-            "settings" => {
+            "open" => {
                 show_main(app);
-                let _ = app.emit("open-settings", ());
             }
+            "settings" => open_settings(app),
             "pause" => {
                 runtime::toggle_pause(app);
                 runtime::push_status(app);
@@ -87,7 +126,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             | TrayIconEvent::DoubleClick {
                 button: MouseButton::Left,
                 ..
-            } => show_main(icon.app_handle()),
+            } => {
+                show_main(icon.app_handle());
+            }
             _ => {}
         })
         .build(app)?;
@@ -95,6 +136,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    if let Some(code) = cli::run(std::env::args().skip(1)) {
+        std::process::exit(code);
+    }
     let paths = scale_shell::paths::AppPaths::from_env()
         .expect("LOCALAPPDATA must point to the user's local app data folder");
     let log_guard = scale_shell::logging::init(&paths.logs).ok();
@@ -122,18 +166,18 @@ fn main() {
                 tracing::warn!(error = %e, "start with Windows could not be enabled");
             }
             build_tray(&handle)?;
+            runtime::prepare_store(&handle);
             let configured = runtime::start(&handle);
             if !configured || !started_hidden {
                 show_main(&handle);
             }
             runtime::spawn_status_loop(handle.clone());
+            runtime::spawn_maintenance_loop(handle.clone());
             runtime::spawn_update_loop(handle);
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+            if let WindowEvent::CloseRequested { .. } = event {
                 runtime::hidden_notice_once(window.app_handle());
             }
         })
@@ -151,7 +195,15 @@ fn main() {
             commands::check_update,
             commands::restart_now,
             commands::quit,
+            commands::take_pending,
         ])
-        .run(tauri::generate_context!())
-        .expect("the app failed to start");
+        .build(tauri::generate_context!())
+        .expect("the app failed to start")
+        .run(|_app, event| {
+            if let RunEvent::ExitRequested { api, code, .. } = event
+                && code.is_none()
+            {
+                api.prevent_exit();
+            }
+        });
 }

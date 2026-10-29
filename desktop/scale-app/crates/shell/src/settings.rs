@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use scale_core::StartPoint;
@@ -16,6 +18,9 @@ pub const BULK_WARNING_DAYS: i64 = 30;
 pub const CONFIRM_SOURCE_CHANGE: &str =
     "Mudar a balança ou o banco muda quais tickets são enviados. Continuar?";
 pub const CONFIRM_START_TEXT: &str = "O aplicativo vai enviar ao sistema todos os tickets finalizados desde essa data, do mais antigo para o mais novo. Eles entram no estoque e isso não se desfaz por aqui. Antes de continuar, confirme que o fluxo antigo (n8n) está desligado.";
+pub const KEY_MISSING: &str = "Configuração inválida: informe a chave de novo.";
+pub const DATA_TOO_NEW: &str =
+    "Esta versão é mais antiga que os dados deste computador. Instale a versão mais recente.";
 pub const QUEUE_NOT_EMPTY: &str =
     "Há tickets aguardando envio. Espere o envio terminar antes de mudar a balança ou o banco.";
 
@@ -169,6 +174,8 @@ pub enum SettingsError {
     Secret(#[from] SecretError),
     #[error("saved setup unreadable: {0}")]
     Corrupt(String),
+    #[error("settings file: {0}")]
+    Io(std::io::ErrorKind),
 }
 
 impl SettingsError {
@@ -178,6 +185,7 @@ impl SettingsError {
             SettingsError::Store(_) | SettingsError::Corrupt(_) => {
                 "o banco local do aplicativo não respondeu"
             }
+            SettingsError::Io(_) => "a pasta de dados do aplicativo não aceitou a gravação",
         }
     }
 }
@@ -189,11 +197,43 @@ pub fn save_failed_text(error: &SettingsError) -> String {
     )
 }
 
-pub fn load(store: &Store) -> Result<Option<Settings>, SettingsError> {
-    store
-        .setting(SETUP_KEY)?
-        .map(|raw| serde_json::from_str(&raw).map_err(|e| SettingsError::Corrupt(e.to_string())))
-        .transpose()
+pub fn load(path: &Path) -> Result<Option<Settings>, SettingsError> {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(SettingsError::Io(e.kind())),
+    };
+    serde_json::from_str(&raw)
+        .map(Some)
+        .map_err(|e| SettingsError::Corrupt(e.to_string()))
+}
+
+pub fn write(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
+    let raw = serde_json::to_string_pretty(settings)
+        .map_err(|e| SettingsError::Corrupt(e.to_string()))?;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| SettingsError::Io(e.kind()))?;
+    }
+    std::fs::write(&tmp, raw).map_err(|e| SettingsError::Io(e.kind()))?;
+    std::fs::rename(&tmp, path).map_err(|e| SettingsError::Io(e.kind()))
+}
+
+pub fn migrate_from_store(path: &Path, store: &Store) -> Result<bool, SettingsError> {
+    if path.exists() {
+        return Ok(false);
+    }
+    let Some(raw) = store.setting(SETUP_KEY)? else {
+        return Ok(false);
+    };
+    let settings: Settings =
+        serde_json::from_str(&raw).map_err(|e| SettingsError::Corrupt(e.to_string()))?;
+    write(path, &settings)?;
+    store.delete_setting(SETUP_KEY)?;
+    tracing::info!("setup moved to settings.json");
+    Ok(true)
 }
 
 fn filled(v: &Option<String>) -> Option<&str> {
@@ -428,13 +468,14 @@ fn restore_secrets(secrets: &dyn SecretStore, changes: &[SecretChange]) {
 
 pub fn save(
     store: &mut Store,
+    path: &Path,
     secrets: &dyn SecretStore,
     form: &SetupForm,
     today: NaiveDate,
 ) -> Result<SaveResult, SettingsError> {
     let has_key = secrets.has(SecretKey::ApiKey)?;
     let has_password = secrets.has(SecretKey::SqlPassword)?;
-    let previous = load(store)?;
+    let previous = load(path).ok().flatten();
     let settings = match parse(
         form,
         today,
@@ -503,15 +544,14 @@ pub fn save(
     }
     apply_secrets(secrets, &changes)?;
 
-    let raw = serde_json::to_string(&settings).map_err(|e| SettingsError::Corrupt(e.to_string()));
-    let written = raw.and_then(|raw| {
+    let written = (|| {
         if source_changed {
             store.reset_source()?;
         }
-        store.set_setting(SETUP_KEY, &raw)?;
         store.set_pause(None, None, 0)?;
-        Ok(())
-    });
+        write(path, &settings)?;
+        Ok::<(), SettingsError>(())
+    })();
     if let Err(e) = written {
         restore_secrets(secrets, &changes);
         return Err(e);
@@ -543,14 +583,70 @@ pub struct SetupView {
     pub bulk_warning_before: String,
 }
 
+fn draft(path: &Path) -> SetupView {
+    let value: serde_json::Value = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    let text = |v: &serde_json::Value| v.as_str().map(str::to_string);
+    let source = &value["source"];
+    let mut server = text(&source["host"]).unwrap_or_default();
+    if let Some(instance) = text(&source["instance"]) {
+        server = format!("{server}\\{instance}");
+    }
+    if let Some(port) = source["port"].as_u64() {
+        server = format!("{server},{port}");
+    }
+    SetupView {
+        configured: false,
+        api_url: text(&value["api_url"]).unwrap_or_default(),
+        key_saved: false,
+        scale_id: text(&value["scale_id"]).unwrap_or_default(),
+        brand: text(&value["brand"]).unwrap_or_else(|| sources::DEFAULT_BRAND.into()),
+        db_server: server,
+        db_name: text(&source["database"]).unwrap_or_default(),
+        db_auth: if text(&source["auth"]).as_deref() == Some("windows") {
+            DbAuth::Windows
+        } else {
+            DbAuth::Sql
+        },
+        db_user: text(&source["user"]),
+        password_saved: false,
+        start_date: text(&value["start_date"])
+            .and_then(|d| parse_date(&d))
+            .map(format_date),
+        start_locked: false,
+        time_zone: text(&value["time_zone"])
+            .unwrap_or_else(|| scale_core::DEFAULT_TIME_ZONE.name().to_string()),
+        window_days: value["window_days"].as_i64().unwrap_or(DEFAULT_WINDOW_DAYS),
+        today: String::new(),
+        bulk_warning_before: String::new(),
+    }
+}
+
 pub fn view(
-    store: &Store,
+    path: &Path,
     secrets: &dyn SecretStore,
     now: DateTime<Utc>,
 ) -> Result<SetupView, SettingsError> {
     let key_saved = secrets.has(SecretKey::ApiKey)?;
     let password_saved = secrets.has(SecretKey::SqlPassword)?;
-    let saved = load(store)?;
+    let saved = match load(path) {
+        Ok(saved) => saved,
+        Err(e) => {
+            tracing::warn!(error = %e, "settings.json unreadable; showing what could be read");
+            let today = now
+                .with_timezone(&scale_core::DEFAULT_TIME_ZONE)
+                .date_naive();
+            return Ok(SetupView {
+                key_saved,
+                password_saved,
+                today: format_date(today),
+                bulk_warning_before: format_date(today - chrono::Duration::days(BULK_WARNING_DAYS)),
+                ..draft(path)
+            });
+        }
+    };
     let zone = saved
         .as_ref()
         .map_or(scale_core::DEFAULT_TIME_ZONE, |s| s.time_zone);

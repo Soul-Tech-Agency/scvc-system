@@ -137,5 +137,6 @@ pub fn cancelled(scale_code: Option<&str>, external_id: &str) -> String {
 
 pub const CANCELLED_NOT_SENT: &str = "Cancelado na balança — não enviado.";
 pub const ALREADY_QUEUED: &str = "Este ticket já está na fila.";
+pub const LOW_DISK: &str = "Pouco espaço em disco: o aplicativo parou de ler tickets novos e continua enviando os que estão na fila.";
 pub const ALL_CLEAR: &str = "Tudo em dia.";
 pub const CLOCK_WRONG: &str = "O relógio do computador está errado.";

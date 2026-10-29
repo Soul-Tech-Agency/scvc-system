@@ -57,6 +57,10 @@ pub enum EngineError {
 }
 
 impl EngineError {
+    pub fn is_corrupt(&self) -> bool {
+        matches!(self, EngineError::Store(e) if e.is_corrupt())
+    }
+
     pub fn code(&self) -> String {
         match self {
             EngineError::Store(e) => format!("store_{}", e.code()),
@@ -70,6 +74,7 @@ impl EngineError {
 pub type Fault = std::sync::Arc<std::sync::Mutex<Option<String>>>;
 
 pub const LOCAL_DB_FAULT: &str = "Erro no banco local do aplicativo";
+pub const CORRUPT_FAULT: &str = "store_sqlite_corrupt";
 
 enum Handled {
     Nothing,
@@ -131,6 +136,8 @@ pub struct Status {
     pub manual_pause: bool,
     pub pause_cause: Option<PauseCause>,
     pub paused_until: Option<DateTime<Utc>>,
+    pub low_disk: bool,
+    pub recreated_at: Option<DateTime<Utc>>,
     pub errors: Vec<ErrorLine>,
     pub cancelled: Vec<CancelledLine>,
 }
@@ -226,7 +233,11 @@ pub struct Engine {
     fault: Fault,
     send_failures: u32,
     send_hold_until: Option<DateTime<Utc>>,
+    space: Option<SpaceProbe>,
+    stopped: bool,
 }
+
+pub type SpaceProbe = Box<dyn Fn() -> Option<u64> + Send + Sync>;
 
 fn later(at: DateTime<Utc>, d: Duration) -> DateTime<Utc> {
     at + chrono::Duration::from_std(d).unwrap_or(chrono::Duration::MAX)
@@ -248,20 +259,49 @@ impl Engine {
             fault: Fault::default(),
             send_failures: 0,
             send_hold_until: None,
+            space: None,
+            stopped: false,
         }
+    }
+
+    pub fn with_space_probe(mut self, probe: SpaceProbe) -> Self {
+        self.space = Some(probe);
+        self
+    }
+
+    pub fn disk_low(&mut self, now: DateTime<Utc>) -> Result<bool, EngineError> {
+        let Some(available) = self.space.as_ref().and_then(|probe| probe()) else {
+            return Ok(false);
+        };
+        let was = self.store.low_disk()?;
+        let low = crate::lifecycle::disk_low(was, available);
+        if low != was {
+            self.store.set_low_disk(low)?;
+            let mb = available / (1024 * 1024);
+            if low {
+                tracing::warn!(available_mb = mb, "low disk space: reading stopped");
+                self.activity(now, "disk", None, None, texts::LOW_DISK.to_string())?;
+            } else {
+                tracing::info!(available_mb = mb, "disk space back: reading resumed");
+            }
+        }
+        Ok(low)
     }
 
     pub fn fault(&self) -> Fault {
         self.fault.clone()
     }
 
-    fn note(&self, what: &str, result: Result<(), EngineError>, clears: bool) {
+    fn note(&mut self, what: &str, result: Result<(), EngineError>, clears: bool) {
         let fault = match result {
             Ok(()) if clears => None,
             Ok(()) | Err(EngineError::Source(_)) => return,
             Err(e) => {
                 let code = e.code();
                 tracing::error!(error = %code, step = what, "engine step failed");
+                if e.is_corrupt() {
+                    self.stopped = true;
+                }
                 Some(code)
             }
         };
@@ -292,6 +332,9 @@ impl Engine {
     }
 
     pub async fn read_cycle(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
+        if self.disk_low(now)? {
+            return Ok(());
+        }
         let result = self.read_cycle_inner(now).await;
         match &result {
             Ok(()) => self.store.record_read(now, None)?,
@@ -396,6 +439,9 @@ impl Engine {
     }
 
     pub async fn edit_scan(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
+        if self.store.low_disk()? {
+            return Ok(());
+        }
         if !matches!(self.store.read_position()?, ReadPosition::Following { .. }) {
             return Ok(());
         }
@@ -851,6 +897,10 @@ impl Engine {
         let mut next_scan = later(Utc::now(), SCAN_EVERY);
         let mut next_housekeeping = Utc::now();
         loop {
+            if self.stopped {
+                tracing::error!("sender stopped: local database corrupt");
+                return;
+            }
             if std::mem::take(&mut self.read_now) {
                 next_read = Utc::now();
             }
@@ -884,7 +934,8 @@ impl Engine {
                     Err(mpsc::error::TryRecvError::Disconnected) => return,
                 }
                 let now = Utc::now();
-                if now >= next_read || self.send_hold_until.is_some_and(|h| h > now) {
+                if self.stopped || now >= next_read || self.send_hold_until.is_some_and(|h| h > now)
+                {
                     break;
                 }
                 let step = self.send_next(now).await;
@@ -1078,6 +1129,8 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
         manual_pause: state.manual_pause,
         pause_cause,
         paused_until: state.paused_until.filter(|until| *until > now),
+        low_disk: store.low_disk()?,
+        recreated_at: store.recreated_at()?,
         errors,
         cancelled: store
             .cancelled_tickets()?

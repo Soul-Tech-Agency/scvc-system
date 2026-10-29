@@ -102,7 +102,20 @@ pub enum StoreError {
 }
 
 impl StoreError {
+    pub fn is_corrupt(&self) -> bool {
+        matches!(
+            self,
+            StoreError::Sql(e) if matches!(
+                e.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+            )
+        )
+    }
+
     pub fn code(&self) -> String {
+        if self.is_corrupt() {
+            return "sqlite_corrupt".into();
+        }
         match self {
             StoreError::Sql(e) => e.sqlite_error_code().map_or_else(
                 || "sqlite".to_string(),
@@ -417,6 +430,16 @@ impl Store {
                 r.get(0)
             })
             .optional()?)
+    }
+
+    pub fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub fn delete_setting(&self, key: &str) -> StoreResult<()> {
+        self.conn
+            .execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> StoreResult<()> {

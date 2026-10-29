@@ -16,6 +16,7 @@ hex.workspace = true
 rand.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
+fs4.workspace = true
 rust_decimal.workspace = true
 scale-secrets = { path = "../secrets" }
 serde.workspace = true

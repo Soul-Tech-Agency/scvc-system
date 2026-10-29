@@ -22,7 +22,8 @@
         "minHeight": 520,
         "visible": false,
         "center": true,
-        "maximizable": true
+        "maximizable": true,
+        "create": false
       }
     ],
     "security": {
@@ -54,7 +55,11 @@
         "languages": [
           "PortugueseBR"
         ],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerHooks": "./windows/hooks.nsh",
+        "customLanguageFiles": {
+          "PortugueseBR": "./windows/PortugueseBR.nsh"
+        }
       }
     }
   },
