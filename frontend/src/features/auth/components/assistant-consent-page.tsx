@@ -16,7 +16,6 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { removeCurrentSession, useEndSession } from "@/lib/account/end-session";
 import { useMe } from "@/lib/account/queries";
-import { useActiveCompanyId } from "@/lib/active-company";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { APP_NAME } from "@/lib/brand";
 import { notify } from "@/lib/notify";
@@ -223,7 +222,6 @@ function Consent({
 }) {
   const me = useMe();
   const online = useOnlineStatus();
-  const activeId = useActiveCompanyId();
   const consent = useConsentAssistant(requestId);
   const deny = useDenyAssistant(requestId);
   const groupLabelId = useId();
@@ -249,8 +247,8 @@ function Consent({
       }
       return initial;
     }
-    const active = eligible.find((company) => company.id === activeId);
-    return active ? { [active.id]: defaultScope } : {};
+    const first = eligible[0];
+    return first ? { [first.id]: defaultScope } : {};
   });
   const [choiceError, setChoiceError] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);

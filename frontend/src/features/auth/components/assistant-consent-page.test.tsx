@@ -15,7 +15,6 @@ import type { AssistantAuthorization } from "../api/assistant";
 import {
   AssistantConsentPage,
   CHOOSE_COMPANIES_ERROR,
-  CHOOSE_COMPANY_ERROR,
   COMPANIES_QUESTION,
   COMPANY_QUESTION,
   DATA_NOTICE,
@@ -253,20 +252,15 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
     const { consents } = serve(anAuthorization({ multi_company: false }));
     renderPage();
     const group = await screen.findByRole("radiogroup", { name: COMPANY_QUESTION });
-    expect(within(group).getByRole("radio", { name: /Fazenda Três Marias/ })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: /Cerealista Boa Safra/ })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: /Fazenda Três Marias/ })).not.toBeChecked();
+    await userEvent.click(within(group).getByRole("radio", { name: /Fazenda Três Marias/ }));
+    await userEvent.click(within(group).getByRole("radio", { name: /Cerealista Boa Safra/ }));
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     await userEvent.click(within(group).getByRole("radio", { name: /Cerealista Boa Safra/ }));
     await userEvent.click(screen.getByRole("button", { name: "Permitir" }));
     await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
     expect(consents).toEqual([{ companies: [{ company_id: MERCHANT, scope: "read" }] }]);
-  });
-
-  it("asks to choose the company while multi_company is off and none is active", async () => {
-    const { consents } = serve(anAuthorization({ multi_company: false }));
-    renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Permitir" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(CHOOSE_COMPANY_ERROR);
-    expect(consents).toEqual([]);
   });
 
   it("ticks the companies of a replaced connection with their scope and says it replaces", async () => {
