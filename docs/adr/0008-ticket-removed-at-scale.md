@@ -102,15 +102,15 @@ A new table `weighing.ticket_scale_removals`, a child of the Ticket aggregate. I
 | `ticket_id` | `UUID` FK → `weighing.tickets`, `ON DELETE CASCADE` |
 | `detected_at`, `created_at` | `TIMESTAMPTZ NOT NULL` |
 | `removed_at_scale_at`, `kept_at`, `returned_at` | `TIMESTAMPTZ NULL` |
-| `kept_by_user_id` | `UUID NULL`, **no FK** (users belong to `auth`, as a correction's `user_id`); `CHECK` that it is set exactly when `kept_at` is set |
+| `kept_by_user_id` | `UUID NULL`, **no FK** (users belong to `auth`, as a correction's `user_id`); `CHECK` `ticket_scale_removals_kept_check`: set exactly when `kept_at` is set |
 
 `weighing.tickets` gains two nullable columns: `last_presence_observed_at TIMESTAMPTZ NULL` (M-1) and `scale_removal_notified_at TIMESTAMPTZ NULL` (M-2). Both are additive and have no backfill. Neither is part of the fingerprint or of the import's data.
 
-Constraints and indexes (E4, E5; names as the Database Architect proposed them):
-- `UNIQUE (ticket_id, detected_at)`: one episode per ticket and moment; it also serves the 24-hour count. It replaces the plain index on `(ticket_id, detected_at)`.
-- the partial unique index `open_key` on `(ticket_id) WHERE returned_at IS NULL`, so at most one episode per ticket is not returned;
-- the partial index `unkept_idx` on `(ticket_id) WHERE returned_at IS NULL AND kept_at IS NULL`, for the list filter. The filter `removed_at_scale=true` is written as `EXISTS (SELECT 1 FROM weighing.ticket_scale_removals r WHERE r.ticket_id = t.id AND r.returned_at IS NULL AND r.kept_at IS NULL)`, never as a join, so a ticket appears once;
-- `CHECK (returned_at IS NULL OR returned_at >= detected_at)` and `CHECK (kept_at IS NULL OR kept_at >= detected_at)` (E5), with the names from the Database Architect's review;
+Constraints and indexes (E4, E5; names from the Database Architect's migration, `inbox/scale-removal-migration/`):
+- `ticket_scale_removals_detected_key`, `UNIQUE (ticket_id, detected_at)`: one episode per ticket and moment; it also serves the 24-hour count. It replaces the plain index on `(ticket_id, detected_at)`.
+- the partial unique index `ticket_scale_removals_open_key` on `(ticket_id) WHERE returned_at IS NULL`, so at most one episode per ticket is not returned;
+- the partial index `ticket_scale_removals_unkept_idx` on `(ticket_id) WHERE returned_at IS NULL AND kept_at IS NULL`, for the list filter. The filter `removed_at_scale=true` is written as `EXISTS (SELECT 1 FROM weighing.ticket_scale_removals r WHERE r.ticket_id = t.id AND r.returned_at IS NULL AND r.kept_at IS NULL)`, never as a join, so a ticket appears once;
+- `ticket_scale_removals_returned_check`, `CHECK (returned_at IS NULL OR returned_at >= detected_at)`, and `ticket_scale_removals_kept_after_detected_check`, `CHECK (kept_at IS NULL OR kept_at >= detected_at)` (E5). There is deliberately no check between `kept_at` and `returned_at`;
 - **no index** on the two new columns of `weighing.tickets`: they are read only with the ticket, by its primary key.
 
 **Migration.** One file, additive, with `SET lock_timeout = '5s'`: the new table with its constraints and indexes, and **one** `ALTER TABLE weighing.tickets` that adds both nullable columns (no default, no backfill, so no table rewrite). Its down file drops them, for local and test use; **in production a mistake is fixed forward** with a new migration (see Reversibility). The build also updates:
