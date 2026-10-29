@@ -4,6 +4,8 @@ mod queries;
 pub mod schema;
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -46,7 +48,17 @@ impl BjConfig {
 #[derive(Debug, Clone)]
 pub struct BjSource {
     config: BjConfig,
+    lowest: Arc<Mutex<Option<LowestCache>>>,
 }
+
+#[derive(Debug, Clone, Copy)]
+struct LowestCache {
+    since: DateTime<Utc>,
+    lowest: Option<i64>,
+    at: Instant,
+}
+
+const LOWEST_TTL: Duration = Duration::from_secs(300);
 
 fn decoded_rows(rows: &[Row]) -> Vec<Decoded> {
     rows.iter()
@@ -69,7 +81,10 @@ fn decoded_id(decoded: &Decoded) -> i64 {
 
 impl BjSource {
     pub fn new(config: BjConfig) -> Self {
-        BjSource { config }
+        BjSource {
+            config,
+            lowest: Arc::new(Mutex::new(None)),
+        }
     }
 
     fn options(&self) -> MapOptions {
@@ -194,13 +209,30 @@ impl BjSource {
         &self,
         session: &mut db::Session,
         since: DateTime<Utc>,
+        refresh: bool,
     ) -> Result<Option<i64>, SourceError> {
-        let since = self.local(since);
-        let rows = session.rows(&queries::lowest_id_since(), &[&since]).await?;
-        Ok(rows
+        if !refresh
+            && let Ok(guard) = self.lowest.lock()
+            && let Some(cached) = *guard
+            && cached.since == since
+            && cached.at.elapsed() < LOWEST_TTL
+        {
+            return Ok(cached.lowest);
+        }
+        let local = self.local(since);
+        let rows = session.rows(&queries::lowest_id_since(), &[&local]).await?;
+        let lowest = rows
             .first()
             .and_then(|r| db::any_int(r, "Lowest").ok())
-            .flatten())
+            .flatten();
+        if let Ok(mut guard) = self.lowest.lock() {
+            *guard = Some(LowestCache {
+                since,
+                lowest,
+                at: Instant::now(),
+            });
+        }
+        Ok(lowest)
     }
 }
 
@@ -242,7 +274,7 @@ impl ScaleSource for BjSource {
 
     async fn start_cursor(&self, since: DateTime<Utc>) -> Result<SourceCursor, SourceError> {
         let mut session = self.config.connection.open().await?;
-        let id = match self.lowest_id_since(&mut session, since).await? {
+        let id = match self.lowest_id_since(&mut session, since, true).await? {
             Some(lowest) => lowest.saturating_sub(1),
             None => session
                 .rows(&queries::highest_id(), &[])
@@ -308,7 +340,10 @@ impl ScaleSource for BjSource {
         let limit = clamp_limit(limit) as usize;
         let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
         let mut session = self.config.connection.open().await?;
-        let Some(low) = self.lowest_id_since(&mut session, since).await? else {
+        let Some(low) = self
+            .lowest_id_since(&mut session, since, after.is_none())
+            .await?
+        else {
             return Ok(WindowPage {
                 items: Vec::new(),
                 next_after: None,
@@ -360,7 +395,7 @@ impl ScaleSource for BjSource {
 
     async fn count_window(&self, since: DateTime<Utc>) -> Result<Option<u64>, SourceError> {
         let mut session = self.config.connection.open().await?;
-        let Some(low) = self.lowest_id_since(&mut session, since).await? else {
+        let Some(low) = self.lowest_id_since(&mut session, since, false).await? else {
             return Ok(Some(0));
         };
         let since_local = self.local(since);

@@ -29,7 +29,7 @@ fn inbound() -> RawTicket {
     RawTicket {
         id: 1,
         code: Some("T001".to_owned()),
-        ticket_type: 0,
+        ticket_type: Some(0),
         gross: 48000,
         tare: 16000,
         net: 32000,
@@ -95,7 +95,7 @@ fn inbound_maps_every_field() {
 #[test]
 fn outbound_takes_tare_first_and_sends_no_discounts() {
     let mut raw = inbound();
-    raw.ticket_type = 1;
+    raw.ticket_type = Some(1);
     raw.tare_at = at(13, 14, 20);
     raw.gross_at = at(13, 14, 35);
     let mut rel = related();
@@ -314,9 +314,27 @@ fn weights_at_the_boundary_are_finished_and_zero_is_open() {
 }
 
 #[test]
+fn null_type_is_open_when_unfinished_and_unknown_when_finished() {
+    let mut raw = inbound();
+    raw.ticket_type = None;
+    match map_ticket(&raw, &related(), &options()) {
+        SourceRead::Invalid {
+            problem: TicketProblem::UnknownDirection { value },
+            ..
+        } => assert_eq!(value, "vazio"),
+        other => panic!("{other:?}"),
+    }
+    raw.tare = 0;
+    assert!(matches!(
+        map_ticket(&raw, &related(), &options()),
+        SourceRead::Open { .. }
+    ));
+}
+
+#[test]
 fn unknown_type_and_net_mismatch_are_invalid() {
     let mut raw = inbound();
-    raw.ticket_type = 7;
+    raw.ticket_type = Some(7);
     assert!(matches!(
         map_ticket(&raw, &related(), &options()),
         SourceRead::Invalid {

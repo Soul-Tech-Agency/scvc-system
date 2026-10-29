@@ -216,7 +216,7 @@ fn decode_fields(row: &Row, id: i64) -> Result<RawTicket, ()> {
     Ok(RawTicket {
         id,
         code: text(row, TICKET_CODE)?,
-        ticket_type: small(row, TICKET_TYPE)?.ok_or(())?,
+        ticket_type: small(row, TICKET_TYPE)?,
         gross: small(row, TICKET_GROSS)?.unwrap_or(0),
         tare: small(row, TICKET_TARE)?.unwrap_or(0),
         net: small(row, TICKET_NET)?.unwrap_or(0),
