@@ -9,6 +9,7 @@ license.workspace = true
 tauri-build = { version = "2.7.4", features = [] }
 
 [dependencies]
+auto-launch = "0.6.0"
 chrono.workspace = true
 chrono-tz.workspace = true
 fs4.workspace = true
@@ -18,7 +19,6 @@ scale-shell = { path = "../../crates/shell" }
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2.12.5", features = ["tray-icon"] }
-tauri-plugin-autostart = "2.7.0"
 tauri-plugin-notification = "~2.6.0"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-updater = "2.14.1"
