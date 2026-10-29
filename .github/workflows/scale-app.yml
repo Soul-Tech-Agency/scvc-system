@@ -25,6 +25,7 @@ concurrency:
 env:
   RUST_TOOLCHAIN: "1.94.0"
   TAURI_CLI_VERSION: "2.12.4"
+  NSIS_COPY_BUNDLER_VERSION: "2.10.4"
   NODE_VERSION: "24"
   WORKSPACE_DIR: desktop/scale-app
   TAURI_PACKAGE: scale-app
@@ -175,6 +176,24 @@ jobs:
         if: steps.ws.outputs.present == 'true'
         run: cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
 
+      - name: Check the NSIS language copy against the bundler
+        if: steps.ws.outputs.present == 'true'
+        run: |
+          src="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/tauri-bundler-* | head -n 1)"
+          [ -d "$src" ] || { echo "::error::tauri-bundler source not found in the Cargo registry."; exit 1; }
+          echo "Bundler: $(basename "$src")"
+          if [ "$(basename "$src")" != "tauri-bundler-$NSIS_COPY_BUNDLER_VERSION" ]; then
+            echo "::error::windows/PortugueseBR.nsh is a copy of tauri-bundler $NSIS_COPY_BUNDLER_VERSION, but the CLI $TAURI_CLI_VERSION uses $(basename "$src"). Compare the two files and update the copy and NSIS_COPY_BUNDLER_VERSION."
+            exit 1
+          fi
+          python - "$src/src/bundle/windows/nsis/languages/PortugueseBR.nsh" "$WORKSPACE_DIR/app/src-tauri/windows/PortugueseBR.nsh" <<'PY'
+          import re, sys
+          names = lambda path: set(re.findall(r"^LangString (\w+)", open(path, encoding="utf-8-sig").read(), re.M))
+          upstream, ours = names(sys.argv[1]), names(sys.argv[2])
+          if upstream - ours:
+              sys.exit("The bundler's PortugueseBR.nsh has strings missing from our copy: " + ", ".join(sorted(upstream - ours)))
+          PY
+
       - name: Set up pnpm
         if: steps.ws.outputs.present == 'true' && hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
         uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
@@ -282,6 +301,23 @@ jobs:
 
       - name: Install the Tauri CLI
         run: cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+
+      - name: Check the NSIS language copy against the bundler
+        run: |
+          src="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/tauri-bundler-* | head -n 1)"
+          [ -d "$src" ] || { echo "::error::tauri-bundler source not found in the Cargo registry."; exit 1; }
+          echo "Bundler: $(basename "$src")"
+          if [ "$(basename "$src")" != "tauri-bundler-$NSIS_COPY_BUNDLER_VERSION" ]; then
+            echo "::error::windows/PortugueseBR.nsh is a copy of tauri-bundler $NSIS_COPY_BUNDLER_VERSION, but the CLI $TAURI_CLI_VERSION uses $(basename "$src"). Compare the two files and update the copy and NSIS_COPY_BUNDLER_VERSION."
+            exit 1
+          fi
+          python - "$src/src/bundle/windows/nsis/languages/PortugueseBR.nsh" "$WORKSPACE_DIR/app/src-tauri/windows/PortugueseBR.nsh" <<'PY'
+          import re, sys
+          names = lambda path: set(re.findall(r"^LangString (\w+)", open(path, encoding="utf-8-sig").read(), re.M))
+          upstream, ours = names(sys.argv[1]), names(sys.argv[2])
+          if upstream - ours:
+              sys.exit("The bundler's PortugueseBR.nsh has strings missing from our copy: " + ", ".join(sorted(upstream - ours)))
+          PY
 
       - name: Set up pnpm
         if: hashFiles('desktop/scale-app/app/ui/pnpm-lock.yaml') != ''
