@@ -46,12 +46,6 @@ jobs:
           MSSQL_SA_PASSWORD: "Ci-only-Passw0rd-1"
         ports:
           - 1433:1433
-        options: >-
-          --health-cmd '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "SELECT 1"'
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 12
-          --health-start-period 20s
     env:
       SCALE_TEST_MSSQL_HOST: 127.0.0.1
       SCALE_TEST_MSSQL_PORT: "1433"
@@ -72,6 +66,22 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
             echo "::notice::$WORKSPACE_DIR/Cargo.toml does not exist yet: skeleton run, nothing to test."
           fi
+
+      - name: Wait for SQL Server
+        if: steps.ws.outputs.present == 'true'
+        run: |
+          cid="$(docker ps --quiet --filter publish=1433 | head -n 1)"
+          [ -n "$cid" ] || { echo "::error::The SQL Server service container is not running."; docker ps -a; exit 1; }
+          for attempt in $(seq 1 40); do
+            if docker exec "$cid" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SCALE_TEST_MSSQL_PASSWORD" -Q "SELECT 1" > /dev/null 2>&1; then
+              echo "SQL Server is ready after $attempt attempt(s)."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::SQL Server did not answer in 120 s."
+          docker logs --tail 50 "$cid"
+          exit 1
 
       - name: Install system packages
         if: steps.ws.outputs.present == 'true'
