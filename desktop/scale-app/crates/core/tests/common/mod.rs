@@ -255,6 +255,7 @@ impl ScaleSource for FakeSource {
             marks: marks[from..to].to_vec(),
             next: SourceCursor::new(to.to_string()),
             more: to < marks.len(),
+            future_rows: 0,
         }))
     }
 }
