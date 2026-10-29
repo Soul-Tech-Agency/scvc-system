@@ -1,6 +1,6 @@
 # ADR 0006: The scale desktop app (replaces the n8n flow)
 
-**Status:** accepted (2026-10-28; user: Q-1, Q-3, Q-10, the technology and the process model; provisional, Maestro: Q-2, Q-4 to Q-9, Q-11 to Q-13), not built · **Author:** Software Architect · **Intake:** [scale-app-intake](../product/scale-app-intake.md) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "scale desktop app" · **Contract it calls:** [weighing: scales and import](../../backend/crates/weighing/docs/scales-and-import.md) (`POST /tickets`), specs [scale-resend-by-event](../product/features/scale-resend-by-event.md), [stock-final-weight](../product/features/stock-final-weight.md), [third-party-weighing](../product/features/third-party-weighing.md)
+**Status:** accepted (2026-10-28; user: Q-1, Q-3, Q-10, the technology and the process model; user 2026-10-29: Q-5; provisional, Maestro: Q-2, Q-4, Q-6 to Q-9, Q-11 to Q-13; Decision 16 proposed 2026-10-29), not built · **Author:** Software Architect · **Intake:** [scale-app-intake](../product/scale-app-intake.md) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "scale desktop app" · **Contract it calls:** [weighing: scales and import](../../backend/crates/weighing/docs/scales-and-import.md) (`POST /tickets`), specs [scale-resend-by-event](../product/features/scale-resend-by-event.md), [stock-final-weight](../product/features/stock-final-weight.md), [third-party-weighing](../product/features/third-party-weighing.md)
 
 ## Context
 
@@ -85,7 +85,7 @@ pub struct ScaleTicket {                                     // brand-free, maps
 | `first_weighing_at`, `second_weighing_at` | inbound: gross time then tare time; outbound: tare then gross (time columns ?) |
 | `tractor_plate`, `trailer_plates` | `PlacaCavalo`; trailer plates ? |
 | `product` | `ProdutoTicket.ProdutosId` and its name (`Produtos.Nome`?) |
-| `participants` | `ProdutorId` → `producer`; `ClienteFornecedorId` → `customer` (Q-5); `external_id` = `Pessoas.Id`, `name` = `Pessoas.Nome` |
+| `participants` | `ProdutorId` → `producer`: always the grain's owner, in both directions (the stock's `owner_id`); `ClienteFornecedorId` → `customer` in both directions: on an outbound ticket the buyer (the stock's `counterparty_id`, for `finance`), on an inbound ticket informative only (the system ignores `Customer` on inbound for the stock, `weighing/docs/stock.md`) (Q-5, user 2026-10-29); `external_id` = `Pessoas.Id`, `name` = `Pessoas.Nome` |
 | `discounts` | `DescontoGraoId` 1 "Umidade", 2 "Impureza": highest `Porcentagem`, `discount_percentage` = it, `weight_kg` = the scale's stored kg when the table has one, else `Porcentagem`/100 × `PesoLiquido` in exact decimal (Q-11 when more than 3 places); `measured_value` when stored |
 | `third_party` | the BJ avulsa flag, if any (Q-6); `false` until known |
 
@@ -225,6 +225,69 @@ Volume is a fact still to collect (Facts needed, item 8); these budgets assume a
 
 A budget missed in D5 is a defect for the Desktop Application Engineer, unless the facts show a higher volume, in which case the Architect revises the budget.
 
+## Decision 16: tickets removed at the scale, and the change log (slice 3)
+
+**Status:** proposed (2026-10-29), Software Architect; the `Operacao` mapping is closed with the facts (item 2); SA-19 decided by the user (2026-10-29): the alert applies to a sent ticket of any age. The system side is [ADR 0008](0008-ticket-removed-at-scale.md). Slice 3 is labelled "D6" in the [spec](../product/features/scale-app.md#ticket-removed-at-the-scale-slice-3-d6-user-decision-2026-10-29); in this ADR's slices table D6 is the security review, so the work items here are **S3-a** and **S3-b**. The system side (the alert and the call that raises it, SA-16) is [ADR 0008](0008-ticket-removed-at-scale.md).
+
+**Facts (user, 2026-10-29, guide `inbox/balanca/guia-banco-bj-2026-10-29.md`, items 3 and 6).** `TicketsLog` holds a full snapshot of the ticket plus `Id` bigint, `Operacao` nvarchar and `DataAlteracao` datetime. `Operacao` has two values: `ATUALIZAÇÃO` (8,056 rows, 1,109 ids) and `EXCLUSÃO` (67 rows, 67 ids, **none of them still in `Tickets`**, the last on 2026-10-28). There is no insert row. So `TicketsLog.Id` is `Tickets.Id`, and a delete really removes the row. 1,042 live tickets + 67 deleted = 1,109, which matches the ids with an update: every ticket gets at least one `ATUALIZAÇÃO`, most likely at the second weighing. That is evidence that the program logs its own saves. It does not prove that an edit made only in `DescontoGraoTickets` or `ProdutoTicket` writes a log row, and it does not prove that the log is never purged.
+
+**Decision.** The BJ adapter reads `TicketsLog` as a **change feed**. It is the main signal for deletes and a fast path for edits. The existing detectors stay as the safety net.
+
+1. **Reading.** Every 10 s cycle (Decision 4), after `read_since`:
+   ```sql
+   SET LOCK_TIMEOUT 2000;
+   SELECT TOP (@limit) Id, Operacao, DataAlteracao
+   FROM dbo.TicketsLog
+   WHERE DataAlteracao > @t OR (DataAlteracao = @t AND Id > @id)
+   ORDER BY DataAlteracao, Id;
+   ```
+   This is a keyset page of 200 rows, inside the same `READ COMMITTED` and lock-timeout rules (Decision 7). The adapter's opaque cursor is the last `(DataAlteracao, Id)` it read, stored **as the raw local value** with no zone conversion, so a time-zone setting never moves it. The first page of each cycle starts at the cursor minus **10 minutes of overlap**. The overlap catches a row committed late with an earlier `DataAlteracao` and small clock corrections. On the first run, or after a lost local database, the cursor starts at the setup date (Q-1). The core drops marks it has already handled, by `(external_id, kind, at)`, so the overlap costs nothing more than the query. The query is cheap: about 8,000 rows over the database's lifetime.
+2. **`Operacao` is mapped by exact value in Rust (closed 2026-10-29, fact 11).** The column is `nvarchar` with the collation `Latin1_General_CI_AS`. Only two values exist, both precomposed, with no trailing spaces:
+
+   | Value | UTF-16LE bytes | `LEN` / `DATALENGTH` | Kind |
+   |---|---|---|---|
+   | `ATUALIZAÇÃO` | `0x41005400550041004C0049005A004100C700C3004F00` (`Ç` U+00C7, `Ã` U+00C3) | 11 / 22 | `Updated` |
+   | `EXCLUSÃO` | `0x4500580043004C0055005300C3004F00` (`Ã` U+00C3) | 8 / 16 | `Deleted` |
+
+   The adapter compares the decoded `String` by exact equality with constants written as `"ATUALIZA\u{C7}\u{C3}O"` and `"EXCLUS\u{C3}O"`. It does not trim, does not normalize and does not ignore case. Any other value maps to `Other(value)`: it is handled as `Updated` (the ticket is re-read, which is harmless), counted, and shown in "Copiar diagnóstico" with the raw value (not personal data). It never raises an alert. The query still does **not** filter on `Operacao`. A `WHERE Operacao = @op` with an `nvarchar` parameter `N'EXCLUSÃO'` would compare correctly under this collation, but the feed needs both values (edits use `ATUALIZAÇÃO`), and a filter would hide a value a future program version adds. The fixture loads both values from these exact bytes (`CONVERT(nvarchar(20), 0x...)`), plus one unknown value. A test checks that the constants' UTF-16LE encoding equals the bytes in this table.
+3. **Deletes.** For a `Deleted` mark on a ticket the app has a record of (sent and not closed, AC-55), the core calls `read_one(id)`:
+   - **absent** → confirmed **in this cycle**. The log row and the absence are two independent signals, and they replace AC-48's second absence check. The notice to the system is a presence report (`PUT /scales/{scale_id}/tickets/{external_id}/presence`, ADR 0008) that goes through the queue (AC-49). A ticket that comes back is reported `present: true` before any new version. `detected_at` is the moment the app confirmed the delete; the scale's `DataAlteracao`, converted with Decision 8, goes along as `removed_at_scale_at`.
+   - **present** → not confirmed (the log row may have been written before the delete committed, or the delete was undone). The id stays "suspeito" and is checked again each cycle. Presence always wins (AC-54).
+   - a ticket in the queue whose first send has not been accepted → taken out of the queue (AC-57); a ticket never sent → ignored (AC-57).
+   - **Absence without a log row** (the log purged, a clock step, a vendor change) keeps AC-48 as written: absent in two consecutive window rescans.
+   - **Older than the window (SA-19, user 2026-10-29: yes).** The log is read by `DataAlteracao`, not by the ticket's date, so a deleted ticket older than the 30-day window is seen too, and it is alerted like any other: the app keeps a record of every sent ticket (the fingerprint and the answer stay in `tickets`, Decision 5; only `outbox` bodies are deleted). The absence path stays limited to the window, because it relies on the rescan.
+4. **Edits.** An `Updated` (or `Other`) mark on a sent or open ticket → `read_one`, then the fingerprint, then a new version if it differs (Decision 4). An edit then reaches the system in about 30 s instead of up to 5 minutes. **The fingerprint stays the decision, and the 30-day rescan stays at every 5 minutes for the pilot.** Reason: a child-table edit may not be logged. During the pilot, a diagnostics counter "edição sem registro no log" counts the rescan diffs that no `Updated` mark announced in the previous 10 minutes. If the counter is zero over the pilot, the Architect may lower the rescan to once an hour (Decision 15's budget improves). If it is not zero, the rescan stays. Either way, the change is a recorded revision of this decision.
+5. **Clock and failures.** `DataAlteracao` is the scale PC's local `datetime` (precision about 3 ms). If the clock is set back by more than the overlap, log rows can be skipped. The rescan (edits) and the absence path (deletes) still catch them, only later. A failed or timed-out log query skips that part of the cycle. It is never read as "no changes", and it never confirms a delete.
+6. **The presence report (ADR 0008, amended after the QA [Security] review).**
+   - **Path:** the app percent-encodes every segment of `PUT /scales/{scale_id}/tickets/{external_id}/presence` (`/`, `%`, `.` and spaces included). It never builds the path by concatenating raw text.
+   - **`observed_at`** is the moment the app confirmed, by the PC's clock, always with its offset. It is never the year 0001 or 9999 (a failed clock read sends nothing and retries the next cycle).
+   - **`removed_at_scale_at`** is sent only when it is valid: with its offset, not the year 0001 or 9999, not later than `observed_at` plus 5 minutes, and not earlier than the ticket's first accepted send (the app's own record). Otherwise the field is left out and the report goes without it. The server checks the same bounds (L-1).
+   - **Clock difference (L-2):** the app compares the PC's clock with the `Date` header of the API's answers (the D3 clock check). When the difference is more than 5 minutes, either way, the status screen shows "O relógio deste computador está {n} minutos {adiantado|atrasado} em relação ao sistema. Acerte a data e a hora do Windows." App rule (N-3): the server clamps a clock up to 5 minutes fast; beyond that it answers 422 `clock_skew`. The app then keeps the report pending (not `failed`), shows the warning, and retries after 1 hour with a new `observed_at` read from the clock at that time, so the report passes as soon as the clock is fixed. A slow clock (more than 5 minutes behind the ticket's arrival in the system) can put `observed_at` below the floor (422 `invalid`), and the warning tells why.
+   - **Answers:** 429 (`too_many_requests`, `scale_removal_limit`) keeps the report pending and retries it after `Retry-After`, or after 1 hour; the same body each time (ADR 0008, Limits).
+
+**Contract delta (core ↔ adapter), v2, additive.** The `ScaleSource` trait gains one method with a default. A brand without a change log keeps compiling and gets the absence-only behavior.
+```rust
+pub enum ChangeKind { Updated, Deleted, Other(String) }
+pub struct ChangeMark { pub external_id: String, pub kind: ChangeKind, pub at: DateTime<FixedOffset> }
+pub struct ChangePage { pub marks: Vec<ChangeMark>, pub next: SourceCursor, pub more: bool }
+
+/// `Ok(None)`: this brand has no change log. The cursor is opaque and owned by the adapter.
+/// `None` as the cursor: start at `since`.
+async fn read_changes(&self, cursor: Option<&SourceCursor>, since: DateTime<Utc>, limit: u32)
+    -> Result<Option<ChangePage>, SourceError> { Ok(None) }
+```
+The core stores the change cursor next to the ticket cursor (Decision 5's `settings`), and it saves the cursor only after it has handled the page. Presence is checked with the existing `read_one`, so no new presence method is needed.
+
+**Read-only grant (Decision 7), one line more.** Only the three columns the feed uses:
+```sql
+GRANT SELECT ON OBJECT::dbo.TicketsLog (Id, Operacao, DataAlteracao) TO [$(READER_LOGIN)];
+```
+No other `TicketsLog` column is granted: not `Observacoes`, not the snapshot's names, plates, weights, `Codigo`, `ProdutosId`/`Descontos`/`DescontosGrao`, `HashtagTicket`, `BalancaBrutoId`/`BalancaTaraId`, `SINCRONIZADO`, or `PesoManualBruto`/`PesoManualTara`. The adapter's queries name their columns (never `*`), so the column grant is enough. `tests/grants.rs` gains this line and a test that `SELECT Observacoes FROM dbo.TicketsLog` is refused. The rule is enforced in two places (QA [Security]): every `TicketsLog` query in `queries.rs` names its three columns and never uses `*`, and a test fails if any adapter query contains `SELECT *`. `tests/grants.rs` proves, against SQL Server in Docker with the grant script applied, that the reader login can run the feed query and is refused (permission error 230) on `SELECT Observacoes FROM dbo.TicketsLog` and on `SELECT * FROM dbo.TicketsLog`.
+
+**Work items.** S3-a, Desktop Application Engineer A (`crates/core`): the trait method, the mark handling and dedupe, the "suspeito" state, the change cursor, the counter, the queue removal of AC-57; it starts now with a fake source. S3-b, Desktop Application Engineer B (`crates/source-bj`): the query, the exact mapping, the grant line, `TicketsLog` in `tests/fixtures/bj/schema.sql`, and fixtures for an update, a delete with the row absent, a delete row with the ticket still present, an unknown `Operacao`, trailing spaces, and a page boundary inside one `DataAlteracao`. S3-b starts after S3-a's trait is committed; the mapping is closed, and only the keyset's cost note waits for the table's indexes (fact 11). The presence report and its answers follow ADR 0008; until the backend has the route, S3-a works against a fake API. Review: QA [Security] on the grant line, as in D6.
+
+**Consequences.** Deletes are confirmed in one cycle (about 10 s) instead of two rescans (up to 10 min), with no false alert from a failed read. Edits arrive faster. The scale database sees one more indexed-or-small query every 10 s. The adapter now depends on the BJ program writing `TicketsLog`; if it stops, the app falls back to the slice 1–2 behavior, so nothing is lost. **Reversible:** remove the method's BJ implementation.
+
 ## Facts needed from the scale computer
 
 Collected by the user or a remote session (D0), before D2 is finished:
@@ -241,6 +304,8 @@ Collected by the user or a remote session (D0), before D2 is finished:
 9. Which fields the operator edits after a ticket is finished, and how long after.
    - **Answered (user, 2026-10-29):** the operator sometimes edits a finished ticket, right away or a few days later. Covered: the content fingerprint over the 30-day window (Decision 4, Q-9) catches both; an older edit goes through "Reenviar". Which fields are edited is still to confirm with the schema.
 10. Ten anonymized rows of each table (names and plates replaced) for the fixtures.
+11. **`TicketsLog` (Decision 16), schema only:** its columns, keys and indexes (SSMS "Gerar scripts"). Optional: whether an edit made only to a discount writes a log row (edit one discount on a test ticket, then `SELECT TOP 3 Id, Operacao, DataAlteracao FROM dbo.TicketsLog ORDER BY DataAlteracao DESC;`).
+   - **Answered (user, 2026-10-29, guide item 8), collation and bytes:** `Operacao` is `nvarchar`, `Latin1_General_CI_AS`, two values with no trailing spaces (bytes in Decision 16, item 2). The script with keys and indexes and the discount-only edit test are still pending with the user.
 
 ## Slices, owners, and dependencies
 
@@ -274,7 +339,7 @@ Parallel start: **D0, D1, D3a, D4 (skeleton), and the D5 plan start now**; D2 st
 | Q-2 | Windows accounts | one account; per-user install | Maestro, provisional |
 | Q-3 | Updates | automatic, checked once a day, signed packages from our own host | user |
 | Q-4 | The key's permissions | a dedicated key with `ticket:create` and `scale:read` | Maestro, provisional |
-| Q-5 | Roles | `ProdutorId` = producer, `ClienteFornecedorId` = customer in both directions, unless the schema shows otherwise | Maestro, provisional |
+| Q-5 | Roles | `ProdutorId` = producer, always the owner; `ClienteFornecedorId` = customer in both directions: the buyer on outbound, informative on inbound (answers SA-4; decided 2026-10-29) | user |
 | Q-6 | Pesagem avulsa | `third_party` `false` until BJ's flag is known | Maestro, provisional |
 | Q-7 | Product 2 | stays skipped; named on the status screen | Maestro, provisional |
 | Q-8 | Deleted or cancelled at the scale | not sent; nothing removed in the system; shown on the status screen | Maestro, provisional |
