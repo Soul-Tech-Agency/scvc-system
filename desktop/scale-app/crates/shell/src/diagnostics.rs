@@ -78,7 +78,7 @@ pub fn report(
     ));
     let log = change_log_diagnostics(store)?;
     out.push(format!(
-        "Log de alterações: {} · tipos desconhecidos {}{} · edição sem registro no log {}",
+        "Log de alterações: {} · tipos desconhecidos {}{} · edição sem registro no log {} · linhas no futuro {}",
         match log.available {
             Some(true) => "sim",
             Some(false) => "não",
@@ -88,7 +88,8 @@ pub fn report(
         log.last_other_kind
             .map(|v| format!(" (último: {v})"))
             .unwrap_or_default(),
-        log.edits_without_log
+        log.edits_without_log,
+        log.future_rows
     ));
     out.push(format!("Banco local: versão {}", store.schema_version()?));
     out.push("Atividade recente:".into());

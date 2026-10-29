@@ -84,6 +84,8 @@ pub struct SourceState {
     pub changes: Option<Vec<ChangeMark>>,
     pub fail_changes: Option<SourceError>,
     pub change_calls: Vec<Option<String>>,
+    /// Reported on every change page.
+    pub future_rows: u32,
 }
 
 #[derive(Clone, Default)]
@@ -249,12 +251,16 @@ impl ScaleSource for FakeSource {
         let Some(marks) = &s.changes else {
             return Ok(None);
         };
-        let from: usize = cursor.map_or(0, |c| c.as_str().parse().unwrap());
+        // An opaque cursor: "c{index}", never a bare number the core could read.
+        let from: usize = cursor.map_or(0, |c| {
+            c.as_str().strip_prefix('c').unwrap().parse().unwrap()
+        });
         let to = (from + limit as usize).min(marks.len());
         Ok(Some(ChangePage {
             marks: marks[from..to].to_vec(),
-            next: SourceCursor::new(to.to_string()),
+            next: SourceCursor::new(format!("c{to}")),
             more: to < marks.len(),
+            future_rows: s.future_rows,
         }))
     }
 }

@@ -131,14 +131,11 @@ pub fn source_error(error: &SourceError) -> &'static str {
     }
 }
 
-pub const CANCELLED_KEPT: &str = "Este ticket foi excluído ou cancelado na balança e continua no sistema. Para remover, um usuário precisa excluí-lo na tela de tickets do sistema.";
-
 pub fn cancelled(scale_code: Option<&str>, external_id: &str) -> String {
     let code = code_or(scale_code, external_id);
     format!("Ticket {code}: excluído ou cancelado na balança, não enviado.")
 }
 
-pub const CANCELLED_NOT_SENT: &str = "Cancelado na balança — não enviado.";
 pub const ALREADY_QUEUED: &str = "Este ticket já está na fila.";
 pub const LOW_DISK: &str = "Pouco espaço em disco: o aplicativo parou de ler tickets novos e continua enviando os que estão na fila.";
 pub const ALL_CLEAR: &str = "Tudo em dia.";
@@ -146,10 +143,6 @@ pub const CLOCK_WRONG: &str = "O relógio deste computador está errado.";
 
 /// AC-56: the line of a sent ticket removed at the scale.
 pub const REMOVED_AT_SCALE: &str = "Este ticket foi excluído na balança e continua no sistema. O alerta está na tela de tickets do sistema.";
-
-/// AC-55, AC-57: a ticket removed at the scale that the system no longer has.
-pub const REMOVED_IN_SYSTEM: &str =
-    "Este ticket foi excluído na balança e também não está mais no sistema.";
 
 pub fn removed_at_scale(scale_code: Option<&str>, external_id: &str) -> String {
     let code = code_or(scale_code, external_id);

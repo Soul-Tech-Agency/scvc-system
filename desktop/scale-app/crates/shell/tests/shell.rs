@@ -567,6 +567,7 @@ fn the_diagnostic_carries_no_secret() {
     assert!(text.contains("Ticket C1 enviado."));
     assert!(text.contains("Excluídos na balança: com alerta 0"));
     assert!(text.contains("Log de alterações: -"));
+    assert!(text.contains("linhas no futuro 0"));
     assert!(text.contains("Chave salva: sim"));
     assert!(text.contains(SCALE));
     for secret in ["s3cretvalue", "pw-very-secret", "k1."] {
