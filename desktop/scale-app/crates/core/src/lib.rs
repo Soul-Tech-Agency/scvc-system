@@ -3,6 +3,7 @@ pub mod api;
 pub mod body;
 pub mod engine;
 pub mod lifecycle;
+pub mod presence;
 pub mod source;
 pub mod start;
 pub mod store;

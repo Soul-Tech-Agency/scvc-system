@@ -28,9 +28,9 @@ const LISTS: { name: ListName; label: string; short?: string; empty: string }[] 
   { name: "sent", label: "Enviados", empty: "Nenhum ticket enviado ainda." },
   {
     name: "ignored",
-    label: "Ignorados e cancelados",
+    label: "Ignorados e excluídos",
     short: "Ignorados",
-    empty: "Nenhum ticket ignorado ou cancelado.",
+    empty: "Nenhum ticket ignorado ou excluído.",
   },
 ];
 
@@ -256,7 +256,15 @@ export class StatusScreen {
     if (status.clock_wrong) {
       parts.push(h("div", { class: "alert alert-warning" }, icon("alert"), h("p", {}, status.clock_wrong)));
     }
-    const key = JSON.stringify([status.update_ready, status.update_error, status.clock_wrong]);
+    for (const notice of status.removal_notices) {
+      parts.push(h("div", { class: "alert alert-warning" }, icon("alert"), h("p", {}, notice)));
+    }
+    const key = JSON.stringify([
+      status.update_ready,
+      status.update_error,
+      status.clock_wrong,
+      status.removal_notices,
+    ]);
     if (this.updateSlot.dataset.key !== key) {
       this.updateSlot.dataset.key = key;
       clear(this.updateSlot, ...parts);
@@ -304,7 +312,8 @@ export class StatusScreen {
       item("Com erro", c.with_error, "errors"),
       item("Aguardando a balança", c.incomplete, undefined, "(incompletos)"),
       item("Ignorados", c.ignored, "ignored", "(produto 2)"),
-      item("Cancelados na balança", c.cancelled, "ignored"),
+      item("Excluídos na balança", c.cancelled, "ignored"),
+      c.removed_in_system > 0 ? item("Removidos também do sistema", c.removed_in_system) : null,
     );
   }
 

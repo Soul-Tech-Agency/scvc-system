@@ -142,4 +142,100 @@ pub const CANCELLED_NOT_SENT: &str = "Cancelado na balança — não enviado.";
 pub const ALREADY_QUEUED: &str = "Este ticket já está na fila.";
 pub const LOW_DISK: &str = "Pouco espaço em disco: o aplicativo parou de ler tickets novos e continua enviando os que estão na fila.";
 pub const ALL_CLEAR: &str = "Tudo em dia.";
-pub const CLOCK_WRONG: &str = "O relógio do computador está errado.";
+pub const CLOCK_WRONG: &str = "O relógio deste computador está errado.";
+
+/// AC-56: the line of a sent ticket removed at the scale.
+pub const REMOVED_AT_SCALE: &str = "Este ticket foi excluído na balança e continua no sistema. O alerta está na tela de tickets do sistema.";
+
+/// AC-55, AC-57: a ticket removed at the scale that the system no longer has.
+pub const REMOVED_IN_SYSTEM: &str =
+    "Este ticket foi excluído na balança e também não está mais no sistema.";
+
+pub fn removed_at_scale(scale_code: Option<&str>, external_id: &str) -> String {
+    let code = code_or(scale_code, external_id);
+    format!(
+        "Ticket {code}: excluído na balança. O sistema mostra um alerta e o ticket continua nele."
+    )
+}
+
+pub fn back_at_scale(scale_code: Option<&str>, external_id: &str) -> String {
+    let code = code_or(scale_code, external_id);
+    format!("Ticket {code}: voltou na balança.")
+}
+
+pub fn presence_reported(present: bool, scale_code: Option<&str>, external_id: &str) -> String {
+    let code = code_or(scale_code, external_id);
+    if present {
+        format!("Ticket {code}: o sistema foi avisado de que o ticket voltou na balança.")
+    } else {
+        format!("Ticket {code}: o sistema foi avisado de que o ticket foi excluído na balança.")
+    }
+}
+
+pub fn presence_closed(scale_code: Option<&str>, external_id: &str) -> String {
+    let code = code_or(scale_code, external_id);
+    format!("Ticket {code}: foi removido do sistema; o aplicativo deixou de acompanhá-lo.")
+}
+
+pub fn presence_failed(
+    field: Option<&str>,
+    message: Option<&str>,
+    scale_code: Option<&str>,
+    external_id: &str,
+) -> String {
+    let code = code_or(scale_code, external_id);
+    let message = message
+        .map(|m| m.trim().trim_end_matches('.'))
+        .filter(|m| !m.is_empty())
+        .unwrap_or("sem detalhe");
+    let text =
+        format!("Ticket {code}: o sistema recusou o aviso de exclusão na balança ({message}).");
+    if field == Some("observed_at") {
+        format!("{text} {CLOCK_SLOW}")
+    } else {
+        text
+    }
+}
+
+pub const CLOCK_SLOW: &str =
+    "O relógio deste computador pode estar atrasado. Acerte a data e a hora do Windows.";
+pub const CLOCK_FAST_REFUSED: &str = "O sistema recusou um aviso porque o relógio deste computador está adiantado. Acerte a data e a hora do Windows; depois disso o aplicativo reenvia o aviso em até 1 hora.";
+pub const PRESENCE_ROUTE_MISSING: &str = "O sistema ainda não recebe avisos de exclusão na balança. O aplicativo tenta de novo a cada hora.";
+
+/// ADR 0006 Decision 16: the PC's clock against the API's `Date` header. `skew_seconds` is
+/// the PC minus the server; `None` within 5 minutes.
+pub fn clock_skew(skew_seconds: i64) -> Option<String> {
+    let seconds = skew_seconds.unsigned_abs();
+    if seconds <= 5 * 60 {
+        return None;
+    }
+    let minutes = (seconds + 30) / 60;
+    let amount = if minutes <= 120 {
+        format!("{minutes} minutos")
+    } else if minutes <= 48 * 60 {
+        format!("{} horas", (minutes + 30) / 60)
+    } else {
+        let days = (minutes + 12 * 60) / (24 * 60);
+        format!("{} dias", thousands(days))
+    };
+    let way = if skew_seconds > 0 {
+        "adiantado"
+    } else {
+        "atrasado"
+    };
+    Some(format!(
+        "O relógio deste computador está {amount} {way} em relação ao sistema. Acerte a data e a hora do Windows."
+    ))
+}
+
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('.');
+        }
+        out.push(ch);
+    }
+    out
+}

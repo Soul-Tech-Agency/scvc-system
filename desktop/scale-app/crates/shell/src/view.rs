@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use scale_core::answer::PauseCause;
-use scale_core::engine::{ListPage, Overall, Status};
+use scale_core::engine::{ListPage, Overall, RemovalStatus, Status};
 use scale_core::texts;
 use serde::Serialize;
 
@@ -43,7 +43,11 @@ pub struct Counters {
     pub with_error: u64,
     pub incomplete: u64,
     pub ignored: u64,
+    /// Deleted at the scale ("Excluídos na balança", AC-56): never sent, or sent and
+    /// with the alert in the system.
     pub cancelled: u64,
+    /// Of those, the ones the system no longer has (AC-55, AC-57).
+    pub removed_in_system: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -58,7 +62,9 @@ pub struct StatusView {
     pub last_read: String,
     pub counters: Counters,
     pub backlog: Option<String>,
-    pub clock_wrong: Option<&'static str>,
+    pub clock_wrong: Option<String>,
+    /// Why a report to the system waits or failed (clock, no route yet).
+    pub removal_notices: Vec<String>,
     pub recreated: Option<String>,
     pub expiring: Option<String>,
 }
@@ -283,6 +289,7 @@ pub fn status(
             incomplete: status.counts.open,
             ignored: status.counts.skipped,
             cancelled: status.counts.cancelled,
+            removed_in_system: 0,
         },
         backlog: status.backlog.as_ref().map(|b| {
             let date = b.since.with_timezone(&zone).format("%d/%m/%Y");
@@ -298,7 +305,10 @@ pub fn status(
                 ),
             }
         }),
-        clock_wrong: status.clock_wrong.then_some(texts::CLOCK_WRONG),
+        clock_wrong: status
+            .clock_wrong
+            .then(|| texts::CLOCK_WRONG.to_string()),
+        removal_notices: Vec::new(),
         expiring: status.expiring.map(|(count, at)| {
             let date = at.with_timezone(&zone).format("%d/%m/%Y");
             if count == 1 {
@@ -314,6 +324,17 @@ pub fn status(
             )
         }),
     }
+}
+
+/// Slice 3 on the status screen (ADR 0006 Decision 16): the clock against the system
+/// in minutes, hours or days, and the notices of the presence reports.
+pub fn with_removal(mut view: StatusView, removal: &RemovalStatus) -> StatusView {
+    if let Some(text) = &removal.clock_warning {
+        view.clock_wrong = Some(text.clone());
+    }
+    view.removal_notices = removal.notices.iter().map(|n| n.to_string()).collect();
+    view.counters.removed_in_system = removal.counts.closed;
+    view
 }
 
 pub fn health<'a>(

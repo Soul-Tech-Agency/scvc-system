@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use scale_core::engine::change_log_diagnostics;
 use scale_core::store::Store;
 use scale_secrets::{SecretKey, SecretStore};
 
@@ -64,6 +65,30 @@ pub fn report(
             .last_read_at
             .map(|t| t.to_rfc3339())
             .unwrap_or_else(|| "-".into()),
+    ));
+    let removal = store.presence_counts()?;
+    out.push(format!(
+        "Excluídos na balança: com alerta {} · avisos na fila {} · avisos com erro {} · removidos do sistema {} · relógio recusado {} · sem rota {}",
+        removal.removed,
+        removal.pending,
+        removal.failed,
+        removal.closed,
+        yes(removal.clock_refused),
+        yes(removal.waiting_route)
+    ));
+    let log = change_log_diagnostics(store)?;
+    out.push(format!(
+        "Log de alterações: {} · tipos desconhecidos {}{} · edição sem registro no log {}",
+        match log.available {
+            Some(true) => "sim",
+            Some(false) => "não",
+            None => "-",
+        },
+        log.other_kinds,
+        log.last_other_kind
+            .map(|v| format!(" (último: {v})"))
+            .unwrap_or_default(),
+        log.edits_without_log
     ));
     out.push(format!("Banco local: versão {}", store.schema_version()?));
     out.push("Atividade recente:".into());
