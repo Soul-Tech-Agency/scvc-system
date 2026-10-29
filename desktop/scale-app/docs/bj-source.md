@@ -1,0 +1,78 @@
+# BJ source adapter (`crates/source-bj`)
+
+Reads the Balanças Jundiaí scale program's (`gerenciadorpesagem.exe`) SQL Server database and yields brand-free `ScaleTicket`s through the core's `ScaleSource` trait ([ADR 0006](../../../docs/adr/0006-scale-desktop-app.md) Decision 3). It only reads. Spec: [scale-app](../../../docs/product/features/scale-app.md) ("Mapping", "Skip rules", AC-8 to AC-22).
+
+**Status:** mapping, read-only login script and fixtures are written from the intake (the n8n flow). Read tests run by the user on 2026-10-29 (`inbox/balanca/guia-banco-bj-2026-10-29.md`, "Resultados dos testes") confirmed SA-1, SA-2, SA-5 and the weighing order (marked **CONFIRMED** below). Everything else is still **ASSUMED** and tied to a spec question (SA-n); the real schema is a change to one file, see below.
+
+## Where the schema lives
+
+All table and column names are constants in one module, `crates/source-bj/src/schema.rs`; the SQL text is built from them once, in `crates/source-bj/src/queries.rs`. No other file names a column. When the real schema arrives, edit `schema.rs` and `tests/fixtures/bj/schema.sql`; the mapping code changes only if a rule changes (a unit, a time type, a new flag).
+
+## Mapping
+
+| `ScaleTicket` field | Source | Status |
+|---|---|---|
+| `external_id` | `Tickets.Id` as text | from the n8n |
+| `scale_code` | `Tickets.Codigo`; empty → waits | from the n8n |
+| `direction` | `Tickets.TicketType`: 0 inbound, 1 outbound; **3 and 4 → `Skipped` (`UnsupportedTicketType`, never sent, counted)**; other → error "tipo de ticket desconhecido ({valor})" (AC-16) | from the n8n |
+| `gross_weight_kg`, `tare_weight_kg` | `Tickets.PesoBruto`, `Tickets.PesoTara`, whole kg | unit **CONFIRMED** kg (SA-1, 2026-10-29: 3540 × 13% = 460,2 kg); the integer type of `PesoBruto`/`PesoTara` is not stated by the tests |
+| (check) | `Tickets.PesoLiquido` > 0 and `= PesoBruto − PesoTara`, else error (AC-14). **`PesoFinalTotal` check (user decision):** expected = `PesoLiquido` minus the discount kg actually sent (inbound) or `PesoLiquido` itself (outbound, no discounts); a difference **> 1 kg**, a **negative** value or a **NULL** holds the ticket as `Invalid` ("peso final total ({x} kg) difere do esperado ({y} kg)" / "negativo" / "ausente"), read again on change. Relation confirmed 2026-10-29: `PesoFinalTotal = PesoLiquido × (1 − Σ Porcentagem / 100)`, with float noise (825,599999999999) | from the n8n / spec |
+| `first_weighing_at`, `second_weighing_at` | inbound: `DataPesoBruto` then `DataPesoTara`; outbound: `DataPesoTara` then `DataPesoBruto`; `datetime` read as local time of the setup's IANA zone (Decision 8), second never before first | order **CONFIRMED** (SA-2, 2026-10-29): inbound gross before tare (653 of 655), outbound tare before gross (382 of 387); the few reversed tickets (1 + 1) are expected to fail "second never before first"; column names, type and zone as in the SA-2 line of "Open" |
+| `tractor_plate` | `Tickets.PlacaCavalo`, empty → none | from the n8n |
+| `trailer_plates` | `PlacaCarreta` then `PlacaCarreta2`, trimmed, blank dropped | from the survey (`PlacaVagao` not read) |
+| `product` | `ProdutoTicket` rows (composite key, no `Id` column; ordered by ticket and product) of the ticket, distinct ids (AC-13a): all excluded → skipped; excluded + exactly one other → that product plus a `ProductIgnored` note; more than one other → invalid "tem mais de um produto"; none → no product. Name from `Produtos.Nome` | id from the n8n; name table **ASSUMED** (SA-3) |
+| `participants` producer | `Pessoas` where `Id = Tickets.ProdutorId`, `external_id = Id`, `name = Nome`; no id → none; id without row or empty `Nome` → code only (AC-20) | from the n8n |
+| `participants` customer | same with `Tickets.ClienteFornecedorId` | role for inbound is SA-4 (Q-5 provisional) |
+| `discounts` | inbound only: `DescontoGraoTickets` where `TicketId = Tickets.Id`; ids 1 "Umidade", 2 "Impureza", 3 "Ardido", 4 "Quebrado", 5 "Avariado"; highest `Porcentagem` per id → `discount_percentage`; `weight_kg` = `Porcentagem` / 100 × `PesoLiquido` in exact decimal, rounded half up to 3 places when longer and the rounding reported (Q-11); other ids (not 1 to 5) not sent and reported (AC-17); total above net → error (AC-18) | from the n8n; no stored kg column assumed (SA-7a), no `measured_value` (SA-7c) |
+| `third_party` | `false`; **CONFIRMED** (SA-5, 2026-10-29): there is no standalone weighing. Customer/Fornecedor = buyer of the corn (outbound); equal to the producer = producer stocking own grain (inbound) | SA-5 closed |
+
+## Read results
+
+| Case | `SourceRead` |
+|---|---|
+| `PesoTara`, `PesoBruto` or `PesoLiquido` ≤ 0, or empty `Codigo` | `Open` (watched, re-read each cycle) |
+| product id in `skip_product_ids` (default `[2]`) | `Skipped` (reason shown on the status screen) |
+| no product row | `Finished` without product (SA-3, until answered) |
+| `TicketType` 3 or 4 | `Skipped` (reason `UnsupportedTicketType`) |
+| unknown `TicketType`, net mismatch, `PesoFinalTotal` off by more than 1 kg / negative / NULL, discounts above net | not sent; reported as an error with the spec's pt-BR text |
+| otherwise | `Finished(ScaleTicket)` |
+
+## Reading rules
+
+- Fixed parameterized `SELECT`s only; each batch runs `SET LOCK_TIMEOUT 2000` at `READ COMMITTED` (no `NOLOCK`); error 1222 (lock timeout) skips the cycle and sends nothing (Decision 7).
+- `read_since`: `Tickets.Id > cursor` in `Id` order (at most `limit`) plus the ids of the open set; the cursor is the highest `Id` read, as text.
+- `read_window`: tickets whose second weighing time is on or after `since`, in `(second weighing time, Id)` order, paged with `after`; used for edit detection and for the setup's chosen start date (Q-1 as decided: every ticket since a date, oldest first).
+- `read_one`: a ticket by `Id`, for "Reenviar".
+- Child rows are loaded with the batch (`IN` lists of the batch's ids), not one query per ticket.
+
+## Schema facts reflected in the code
+
+`PesoBruto`, `PesoTara`, `PesoLiquido`, `PesoFinalTotal`, `Porcentagem`, `Indice` are `float` (weights must be whole kg, else the row is unreadable; floats become the shortest decimal, 12.7 stays 12.7); `Codigo` is `int` (text accepted); times are `datetime2` without zone (queries cast to `datetime2`, the "missing time" sentinel is `datetime2`, the paging token keeps 100 ns). `Indice` is read but not sent (SA-7c).
+
+## Fixtures and tests
+
+`tests/fixtures/bj/` has the surveyed schema (`schema.sql`), anonymized rows (`seed.sql`), and a Docker Compose SQL Server with `load.sh` for a machine that has Docker. Cases: finished inbound with several discount rows (highest wins) and two trailers, finished outbound (tare first), open ticket, product 2, no `Codigo`, no product row and no people, net mismatch, empty person name, unknown type, customer without a `Pessoas` row, discount needing rounding, other discount id (9), types 3 and 4, final total off by 10 kg, negative final total, outbound final total ≠ net, five discounts with a 0.5 kg difference (accepted).
+
+- `tests/mapping.rs`: pure mapping tests (`map_ticket` on plain rows); run everywhere, no database.
+- `tests/mssql.rs`: one test against a real SQL Server, for GitHub Actions. It runs only when `SCALE_TEST_MSSQL_HOST`, `_PORT`, `_USER` and `_PASSWORD` are set (an admin login, e.g. `sa`); otherwise it prints a skip line and passes. It drops and recreates database `scale_test_bj` (only if it carries the test's own marker; it refuses a non-loopback host unless `SCALE_TEST_MSSQL_ALLOW_REMOTE=1`), loads `schema.sql` and `seed.sql`, runs the login script (variables substituted) for `scale_test_bj_reader`, then reads as it: window order and paging, `read_since` with the open set, `start_cursor`, `read_one`, wrong password (`Config`), a write refused to the reader, a child-table edit changing the output, and a lock held by another session (`LockTimeout` in about 2 s). It must not share a SQL Server with a database named `bj` that matters.
+
+## Behaviors to know
+
+- Connection: a new connection per call, TCP (host and port, or a named instance through SQL Browser), `EncryptionLevel::On`, 10 s connect timeout and 15 s per query (session dropped on expiry); `trust_server_certificate` is accepted only for `localhost`, `127.0.0.1`, `::1` (else a `Config` error). Each session sets `LOCK_TIMEOUT 2000`, `DEADLOCK_PRIORITY LOW`, `READ COMMITTED`; every query ends with `OPTION (MAXDOP 1)`; limits are clamped to 500.
+- A row that cannot be decoded (NULL `TicketType`, bigint/float where an int is expected, float `Porcentagem`) becomes `Invalid` with the fixed message "linha do banco da balança em formato inesperado" and the batch goes on; a row whose `Id` cannot be read is skipped with a log line without data.
+- `read_window` finds the lowest `Id` that can matter (first weighing within 2 days before the start date, or second weighing on or after it) and bounds the page query with `Id >=` that value. A ticket opened more than 2 days before the start date and still unfinished is not watched by `start_cursor`; the edit scan catches it once finished. Ties on the same second weighing are ordered by numeric `Id`; the `after` token is `"<second weighing, ms>|<Id>"`. If a full page has no row with a readable token the call fails with a `Query` error.
+- `read_since` returns a fresh read of every open id that still exists, also beyond `limit`; the next cursor is the highest `Id` of the page after the cursor.
+- A related row that cannot be used makes the ticket `Invalid` ("linha do banco da balança em formato inesperado") instead of being sent without it: a discount row with NULL `DescontoGraoId` or NULL `Porcentagem` (a missing discount would reach the stock), and a person (`Pessoas.Nome`) that cannot be decoded. A NULL or empty `Nome` is still allowed (code only, AC-20).
+- The window sort key (second weighing, with a `1753-01-01` sentinel for NULL) is computed once per row in a `CROSS APPLY`. The key is an expression over two columns, so it cannot use an index; the `Id >=` bound limits the scan. Measure paging in the pilot.
+- `count_window(since)` counts the finished tickets in the window that `read_window` would return, product-2 (skipped) and invalid ones included; it is not a count of tickets that will be sent.
+- The lowest-`Id` lookup is computed once per scan and cached for 5 minutes per start date (`start_cursor` and the first page refresh it; later pages and `count_window` reuse it). A finished ticket with no second-weighing time is included (sorted first) and mapped to `Invalid` (horário ausente) while its `Id` is at or above that bound; one older than the bound is not found.
+- The finished test (weights above 0 with NULL as 0, `Codigo` not empty after trimming spaces) is the same in SQL and in Rust, so `read_window` never returns `Open`.
+- A discount percentage below 0 or above 100 makes the ticket `Invalid` (`DiscountOutOfRange`); a discount whose kg is zero is not sent; percentages and kg are normalized so the column scale does not change the fingerprint.
+
+## Read-only login
+
+`sql/create-readonly-login-windows.sql` (preferred, no password) or `sql/create-readonly-login.sql` (SQL login, `CHECK_POLICY = ON`; admin password in `SQLCMDPASSWORD`, reader password in the `READER_PASSWORD` environment variable, never `-v`/`-P`). Both include `sql/readonly-grants.sql`: column-level `SELECT` on exactly the columns listed in `schema.rs::read_columns()` (a test keeps them equal). A value with a quote or bracket breaks the script on purpose.
+
+## Open (needs the scale computer)
+
+SA-2 time columns, type and zone (order is confirmed);  SA-3 product name table, no-product-row rule; SA-4 customer role on inbound; SA-7 stored discount kg / `measured_value` / "largest" rule; cancelled or deleted flag (Q-8); a change column (would only narrow the window).

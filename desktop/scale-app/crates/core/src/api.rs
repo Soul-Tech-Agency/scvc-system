@@ -1,0 +1,187 @@
+use std::time::Duration;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use reqwest::{StatusCode, Url, header};
+use scale_secrets::Secret;
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::answer::ApiAnswer;
+
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TransportError {
+    #[error("timeout")]
+    Timeout,
+    #[error("connection failed: {0}")]
+    Connect(String),
+    #[error("request failed: {0}")]
+    Other(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ApiConfigError {
+    #[error("Endereço do sistema inválido.")]
+    InvalidUrl,
+    #[error("O endereço do sistema precisa começar com https://.")]
+    InsecureUrl,
+    #[error("Não foi possível preparar a conexão.")]
+    Client,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScaleInfo {
+    pub answer: ApiAnswer,
+    pub name: Option<String>,
+}
+
+#[async_trait]
+pub trait TicketApi: Send + Sync {
+    async fn post_ticket(&self, body: &Value) -> Result<ApiAnswer, TransportError>;
+    async fn get_scale(&self, scale_id: Uuid) -> Result<ScaleInfo, TransportError>;
+}
+
+pub struct HttpTicketApi {
+    client: reqwest::Client,
+    base: Url,
+    key: Secret,
+}
+
+pub fn parse_base_url(raw: &str) -> Result<Url, ApiConfigError> {
+    let mut url = Url::parse(raw.trim()).map_err(|_| ApiConfigError::InvalidUrl)?;
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    match url.scheme() {
+        "https" => {}
+        "http" if local => {}
+        "http" => return Err(ApiConfigError::InsecureUrl),
+        _ => return Err(ApiConfigError::InvalidUrl),
+    }
+    if url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+        return Err(ApiConfigError::InvalidUrl);
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+    if !url.path().ends_with('/') {
+        let path = format!("{}/", url.path());
+        url.set_path(&path);
+    }
+    Ok(url)
+}
+
+impl HttpTicketApi {
+    pub fn new(base_url: &str, key: Secret) -> Result<Self, ApiConfigError> {
+        let base = parse_base_url(base_url)?;
+        let client = reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("scvc-balanca/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|_| ApiConfigError::Client)?;
+        Ok(HttpTicketApi { client, base, key })
+    }
+
+    fn url(&self, path: &str) -> Url {
+        self.base
+            .join(path)
+            .expect("relative path joins the base url")
+    }
+}
+
+fn transport(error: reqwest::Error) -> TransportError {
+    if error.is_timeout() {
+        TransportError::Timeout
+    } else if error.is_connect() {
+        TransportError::Connect(error.without_url().to_string())
+    } else {
+        TransportError::Other(error.without_url().to_string())
+    }
+}
+
+fn retry_after(headers: &header::HeaderMap) -> Option<Duration> {
+    let raw = headers.get(header::RETRY_AFTER)?.to_str().ok()?.trim();
+    if let Ok(seconds) = raw.parse::<u64>() {
+        return Some(Duration::from_secs(seconds));
+    }
+    let at = DateTime::parse_from_rfc2822(raw).ok()?.with_timezone(&Utc);
+    (at - Utc::now()).to_std().ok()
+}
+
+fn server_date(headers: &header::HeaderMap) -> Option<DateTime<Utc>> {
+    let raw = headers.get(header::DATE)?.to_str().ok()?;
+    DateTime::parse_from_rfc2822(raw)
+        .ok()
+        .map(|d| d.with_timezone(&Utc))
+}
+
+pub fn answer_from(
+    status: u16,
+    retry: Option<Duration>,
+    date: Option<DateTime<Utc>>,
+    body: &Value,
+) -> ApiAnswer {
+    let error = body.get("error");
+    let text = |v: Option<&Value>, k: &str| {
+        v.and_then(|e| e.get(k))
+            .and_then(Value::as_str)
+            .map(String::from)
+    };
+    let data = body.get("data");
+    ApiAnswer {
+        status,
+        code: text(error, "code"),
+        field: text(error, "field"),
+        message: text(error, "message"),
+        ticket_id: text(data, "id"),
+        retry_after: retry,
+        server_date: date,
+    }
+}
+
+async fn read(response: reqwest::Response) -> Result<(ApiAnswer, Value), TransportError> {
+    let status = response.status();
+    let retry = retry_after(response.headers());
+    let date = server_date(response.headers());
+    let bytes = response.bytes().await.map_err(transport)?;
+    let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    Ok((answer_from(status.as_u16(), retry, date, &body), body))
+}
+
+#[async_trait]
+impl TicketApi for HttpTicketApi {
+    async fn post_ticket(&self, body: &Value) -> Result<ApiAnswer, TransportError> {
+        let response = self
+            .client
+            .post(self.url("tickets"))
+            .bearer_auth(self.key.expose())
+            .json(body)
+            .send()
+            .await
+            .map_err(transport)?;
+        Ok(read(response).await?.0)
+    }
+
+    async fn get_scale(&self, scale_id: Uuid) -> Result<ScaleInfo, TransportError> {
+        let response = self
+            .client
+            .get(self.url(&format!("scales/{scale_id}")))
+            .bearer_auth(self.key.expose())
+            .send()
+            .await
+            .map_err(transport)?;
+        let ok = response.status() == StatusCode::OK;
+        let (answer, body) = read(response).await?;
+        let name = ok
+            .then(|| {
+                body.get("data")
+                    .and_then(|d| d.get("name"))
+                    .and_then(Value::as_str)
+                    .map(String::from)
+            })
+            .flatten();
+        Ok(ScaleInfo { answer, name })
+    }
+}
