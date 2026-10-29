@@ -266,6 +266,16 @@ pub fn small_int(row: &Row, column: &str) -> Result<Option<i32>, ()> {
     small(row, column)
 }
 
+/// A `TicketsLog` row: the time must be readable (else the whole call fails, never "no changes");
+/// an unreadable or NULL id only costs that row.
+pub fn log_row(row: &Row) -> Result<crate::changes::LogRow, ()> {
+    Ok(crate::changes::LogRow {
+        id: any_int(row, "LogId").ok().flatten(),
+        operation: text(row, "Operation")?,
+        at: moment(row, "ChangedAt")?.ok_or(())?,
+    })
+}
+
 fn decode_fields(row: &Row, id: i64) -> Result<RawTicket, ()> {
     // AC-16a: the type is decoded first. A skipped type (3, 4) keeps only what the skip message needs, so a
     // fractional weight or a missing code in a ticket we never send cannot make the row unreadable.

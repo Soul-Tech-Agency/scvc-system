@@ -1,6 +1,7 @@
 use chrono::{TimeZone, Utc};
 use scale_core::{
-    ReadNote, ScaleSource, SkipReason, SourceCursor, SourceError, SourceRead, TicketProblem,
+    ChangeKind, ReadNote, ScaleSource, SkipReason, SourceCursor, SourceError, SourceRead,
+    TicketProblem,
 };
 use scale_secrets::Secret;
 use scale_source_bj::{BjConfig, BjSource, Connection, SqlAuth, is_loopback};
@@ -167,6 +168,32 @@ fn connection(env: &Env, password: &str) -> Connection {
         },
         trust_server_certificate: true,
     }
+}
+
+fn server_code(error: &tiberius::error::Error) -> Option<u32> {
+    match error {
+        tiberius::error::Error::Server(token) => Some(token.code()),
+        _ => None,
+    }
+}
+
+fn marks(page: &scale_core::ChangePage) -> Vec<(String, ChangeKind)> {
+    page.marks
+        .iter()
+        .map(|m| (m.external_id.clone(), m.kind.clone()))
+        .collect()
+}
+
+fn updated(id: &str) -> (String, ChangeKind) {
+    (id.to_owned(), ChangeKind::Updated)
+}
+
+fn deleted(id: &str) -> (String, ChangeKind) {
+    (id.to_owned(), ChangeKind::Deleted)
+}
+
+fn other(id: &str, value: &str) -> (String, ChangeKind) {
+    (id.to_owned(), ChangeKind::Other(value.to_owned()))
 }
 
 fn ids(items: &[SourceRead]) -> Vec<&str> {
@@ -453,6 +480,84 @@ async fn bj_adapter_against_sql_server() {
     assert!(bj.read_one("999").await.unwrap().is_none());
     assert!(bj.read_one("abc").await.unwrap().is_none());
 
+    // the change feed
+    let page = bj.read_changes(None, local(1), 200).await.unwrap().unwrap();
+    assert!(!page.more);
+    let got = marks(&page);
+    assert_eq!(got.len(), 10);
+    // order by time then id; the two operations of id 12 share a key and may come in either order
+    assert_eq!(
+        got[..5],
+        [
+            updated("1"),
+            deleted("77"),
+            deleted("2"),
+            other("9", "ALTERA\u{C7}\u{C3}O"),
+            other("10", "ATUALIZA\u{C7}\u{C3}O "),
+        ]
+    );
+    assert_eq!(got[5], updated("11"));
+    assert!(got[6..8].contains(&updated("12")) && got[6..8].contains(&deleted("12")));
+    assert_eq!(got[8..], [updated("13"), other("14", "")]);
+    assert_eq!(
+        page.marks[0].at.to_rfc3339(),
+        "2026-10-14T08:35:00.003-03:00"
+    );
+    assert_eq!(
+        page.marks[5].at.to_rfc3339(),
+        "2026-10-17T12:00:00.007-03:00"
+    );
+
+    // a delete whose ticket is gone, and a delete row whose ticket is still there (the core decides)
+    assert!(bj.read_one("77").await.unwrap().is_none());
+    assert!(bj.read_one("2").await.unwrap().is_some());
+
+    // paging, with page boundaries inside the time shared by ids 11, 12 and 13, and inside the pair of id 12
+    for limit in [2u32, 3, 4, 5, 6, 7, 9] {
+        let mut cursor = None;
+        let mut seen = Vec::new();
+        for _ in 0..20 {
+            let p = bj
+                .read_changes(cursor.as_ref(), local(1), limit)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(p.marks.len() <= limit as usize, "{limit}");
+            seen.extend(marks(&p));
+            cursor = Some(p.next.clone());
+            if !p.more {
+                break;
+            }
+        }
+        assert_eq!(seen.len(), 10, "limit {limit}: {seen:?}");
+        for expected in [updated("11"), updated("12"), deleted("12"), updated("13")] {
+            assert!(seen.contains(&expected), "limit {limit}: {expected:?}");
+        }
+    }
+
+    // the cursor rests at the last position; the next call re-reads 10 minutes before it and no more
+    let again = bj
+        .read_changes(Some(&page.next), local(1), 200)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(marks(&again), [other("14", "")]);
+    assert_eq!(again.next, page.next);
+    assert!(!again.more);
+    // a start date later than the first rows
+    let later = bj
+        .read_changes(None, local(16), 200)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(later.marks.len(), 7);
+    let none = bj
+        .read_changes(None, local(30), 200)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(none.marks.is_empty() && !none.more);
+
     let wrong = BjSource::new(BjConfig::new(connection(&env, "wrong")));
     assert!(matches!(wrong.check().await, Err(SourceError::Config(_))));
 
@@ -480,6 +585,34 @@ async fn bj_adapter_against_sql_server() {
         };
         assert!(denied, "{refused}");
     }
+    // the change log: only Id, Operacao and DataAlteracao are readable; anything else is permission error 230
+    for refused in [
+        "SELECT Observacoes FROM dbo.TicketsLog",
+        "SELECT Codigo FROM dbo.TicketsLog",
+        "SELECT SINCRONIZADO FROM dbo.TicketsLog",
+        "SELECT * FROM dbo.TicketsLog",
+        "SELECT Id, Observacoes FROM dbo.TicketsLog",
+        "INSERT dbo.TicketsLog (Id, DataAlteracao) VALUES (1, GETDATE())",
+        "DELETE FROM dbo.TicketsLog",
+    ] {
+        let code = match reader.simple_query(refused).await {
+            Err(error) => server_code(&error),
+            Ok(stream) => stream
+                .into_results()
+                .await
+                .err()
+                .and_then(|e| server_code(&e)),
+        };
+        assert_eq!(code, Some(230), "{refused}");
+    }
+    let granted = reader
+        .simple_query("SELECT Id, Operacao, DataAlteracao FROM dbo.TicketsLog")
+        .await
+        .unwrap()
+        .into_results()
+        .await
+        .unwrap();
+    assert_eq!(granted[0].len(), 10);
 
     run_script(
         &mut sa,
