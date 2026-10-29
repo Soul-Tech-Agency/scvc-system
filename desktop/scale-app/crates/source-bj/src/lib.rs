@@ -3,7 +3,9 @@ mod mapping;
 mod queries;
 pub mod schema;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -21,7 +23,9 @@ pub use mapping::{
 
 const IN_LIST_CHUNK: usize = 500;
 const MAX_PAGE: u32 = 500;
-const AFTER_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.3f";
+const AFTER_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.9f";
+/// Parsing takes any number of fraction digits, so a token written with `%.3f` by an older build still reads.
+const AFTER_PARSE_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.f";
 
 #[derive(Debug, Clone)]
 pub struct BjConfig {
@@ -46,7 +50,17 @@ impl BjConfig {
 #[derive(Debug, Clone)]
 pub struct BjSource {
     config: BjConfig,
+    lowest: Arc<Mutex<Option<LowestCache>>>,
 }
+
+#[derive(Debug, Clone, Copy)]
+struct LowestCache {
+    since: DateTime<Utc>,
+    lowest: Option<i64>,
+    at: Instant,
+}
+
+const LOWEST_TTL: Duration = Duration::from_secs(300);
 
 fn decoded_rows(rows: &[Row]) -> Vec<Decoded> {
     rows.iter()
@@ -69,7 +83,10 @@ fn decoded_id(decoded: &Decoded) -> i64 {
 
 impl BjSource {
     pub fn new(config: BjConfig) -> Self {
-        BjSource { config }
+        BjSource {
+            config,
+            lowest: Arc::new(Mutex::new(None)),
+        }
     }
 
     fn options(&self) -> MapOptions {
@@ -130,7 +147,6 @@ impl BjSource {
                     (Ok(Some(kind)), Ok(Some(percentage))) => {
                         entry.discounts.push(RawDiscount { kind, percentage })
                     }
-                    (Ok(None), _) | (_, Ok(None)) => {}
                     _ => entry.undecodable = true,
                 }
             }
@@ -144,11 +160,19 @@ impl BjSource {
         person_ids.sort_unstable();
         person_ids.dedup();
         let mut names: HashMap<i64, Option<String>> = HashMap::new();
+        let mut unreadable_names: HashSet<i64> = HashSet::new();
         for chunk in person_ids.chunks(IN_LIST_CHUNK) {
             let params: Vec<&dyn ToSql> = chunk.iter().map(|v| v as &dyn ToSql).collect();
             for row in session.rows(&queries::people(chunk.len()), &params).await? {
                 if let Ok(Some(id)) = db::any_int(&row, "PersonId") {
-                    names.insert(id, db::text(&row, "PersonName").unwrap_or(None));
+                    match db::text(&row, "PersonName") {
+                        Ok(name) => {
+                            names.insert(id, name);
+                        }
+                        Err(()) => {
+                            unreadable_names.insert(id);
+                        }
+                    }
                 }
             }
         }
@@ -158,6 +182,9 @@ impl BjSource {
                     .into_iter()
                     .flatten()
                 {
+                    if unreadable_names.contains(&id) {
+                        entry.undecodable = true;
+                    }
                     if let Some(name) = names.get(&id) {
                         entry.people.insert(id, name.clone());
                     }
@@ -194,13 +221,30 @@ impl BjSource {
         &self,
         session: &mut db::Session,
         since: DateTime<Utc>,
+        refresh: bool,
     ) -> Result<Option<i64>, SourceError> {
-        let since = self.local(since);
-        let rows = session.rows(&queries::lowest_id_since(), &[&since]).await?;
-        Ok(rows
+        if !refresh
+            && let Ok(guard) = self.lowest.lock()
+            && let Some(cached) = *guard
+            && cached.since == since
+            && cached.at.elapsed() < LOWEST_TTL
+        {
+            return Ok(cached.lowest);
+        }
+        let local = self.local(since);
+        let rows = session.rows(&queries::lowest_id_since(), &[&local]).await?;
+        let lowest = rows
             .first()
             .and_then(|r| db::any_int(r, "Lowest").ok())
-            .flatten())
+            .flatten();
+        if let Ok(mut guard) = self.lowest.lock() {
+            *guard = Some(LowestCache {
+                since,
+                lowest,
+                at: Instant::now(),
+            });
+        }
+        Ok(lowest)
     }
 }
 
@@ -219,7 +263,7 @@ pub fn parse_after(after: &str) -> Result<(NaiveDateTime, i64), SourceError> {
     let bad = || SourceError::Config("página de leitura inválida".to_owned());
     let (moment, id) = after.split_once('|').ok_or_else(bad)?;
     Ok((
-        NaiveDateTime::parse_from_str(moment, AFTER_FORMAT).map_err(|_| bad())?,
+        NaiveDateTime::parse_from_str(moment, AFTER_PARSE_FORMAT).map_err(|_| bad())?,
         id.parse().map_err(|_| bad())?,
     ))
 }
@@ -242,7 +286,7 @@ impl ScaleSource for BjSource {
 
     async fn start_cursor(&self, since: DateTime<Utc>) -> Result<SourceCursor, SourceError> {
         let mut session = self.config.connection.open().await?;
-        let id = match self.lowest_id_since(&mut session, since).await? {
+        let id = match self.lowest_id_since(&mut session, since, true).await? {
             Some(lowest) => lowest.saturating_sub(1),
             None => session
                 .rows(&queries::highest_id(), &[])
@@ -308,7 +352,10 @@ impl ScaleSource for BjSource {
         let limit = clamp_limit(limit) as usize;
         let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
         let mut session = self.config.connection.open().await?;
-        let Some(low) = self.lowest_id_since(&mut session, since).await? else {
+        let Some(low) = self
+            .lowest_id_since(&mut session, since, after.is_none())
+            .await?
+        else {
             return Ok(WindowPage {
                 items: Vec::new(),
                 next_after: None,
@@ -360,7 +407,7 @@ impl ScaleSource for BjSource {
 
     async fn count_window(&self, since: DateTime<Utc>) -> Result<Option<u64>, SourceError> {
         let mut session = self.config.connection.open().await?;
-        let Some(low) = self.lowest_id_since(&mut session, since).await? else {
+        let Some(low) = self.lowest_id_since(&mut session, since, false).await? else {
             return Ok(Some(0));
         };
         let since_local = self.local(since);
@@ -395,12 +442,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn after_token_roundtrips_with_milliseconds() {
-        let at = NaiveDateTime::parse_from_str("2026-10-16 08:20:00.003", "%Y-%m-%d %H:%M:%S%.3f")
-            .unwrap();
+    fn after_token_roundtrips_with_100ns_precision() {
+        let at =
+            NaiveDateTime::parse_from_str("2026-10-16 08:20:00.0030003", "%Y-%m-%d %H:%M:%S%.f")
+                .unwrap();
         let token = after_token(at, 11);
-        assert_eq!(token, "2026-10-16T08:20:00.003|11");
+        assert_eq!(token, "2026-10-16T08:20:00.003000300|11");
         assert_eq!(parse_after(&token).unwrap(), (at, 11));
+        let old = NaiveDateTime::parse_from_str("2026-10-16 08:20:00.003", "%Y-%m-%d %H:%M:%S%.f")
+            .unwrap();
+        assert_eq!(
+            parse_after("2026-10-16T08:20:00.003|11").unwrap(),
+            (old, 11)
+        );
         assert!(parse_after("garbage").is_err());
         assert!(parse_after("2026-10-16T08:20:00.000|x").is_err());
     }

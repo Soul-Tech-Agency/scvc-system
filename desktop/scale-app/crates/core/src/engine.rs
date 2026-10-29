@@ -496,7 +496,8 @@ impl Engine {
                 let text = texts::skipped(&reason, scale_code.as_deref(), &external_id);
                 let state = match reason {
                     SkipReason::Cancelled => "cancelled",
-                    SkipReason::ExcludedProduct { .. } => "skipped",
+                    SkipReason::ExcludedProduct { .. }
+                    | SkipReason::UnsupportedTicketType { .. } => "skipped",
                 };
                 if self
                     .store

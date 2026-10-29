@@ -22,8 +22,14 @@ impl SourceCursor {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SkipReason {
-    ExcludedProduct { product_id: String },
+    ExcludedProduct {
+        product_id: String,
+    },
     Cancelled,
+    /// A ticket type the source reads but does not send (BJ types 3 and 4: other flows).
+    UnsupportedTicketType {
+        ticket_type: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

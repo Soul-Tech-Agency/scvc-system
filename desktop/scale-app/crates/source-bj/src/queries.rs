@@ -14,8 +14,23 @@ fn ticket_columns() -> String {
 
 fn finished_predicate() -> String {
     format!(
-        "ISNULL({TICKET_GROSS}, 0) > 0 AND ISNULL({TICKET_TARE}, 0) > 0 AND ISNULL({TICKET_NET}, 0) > 0 AND LTRIM(RTRIM(ISNULL({TICKET_CODE}, ''))) <> ''"
+        "ISNULL({TICKET_GROSS}, 0) > 0 AND ISNULL({TICKET_TARE}, 0) > 0 AND ISNULL({TICKET_NET}, 0) > 0 AND {TICKET_CODE} IS NOT NULL AND ({TICKET_TYPE} <> {TYPE_INBOUND} OR {TICKET_FINAL_TOTAL} IS NOT NULL)"
     )
+}
+
+const MISSING_TIME: &str = "CAST('17530101' AS datetime2)";
+
+const SORT_KEY: &str = "k.SortKey";
+
+fn sort_key_apply() -> String {
+    format!(
+        "CROSS APPLY (SELECT {sec} AS RawKey, ISNULL({sec}, {MISSING_TIME}) AS SortKey) k",
+        sec = second_weighing_at()
+    )
+}
+
+fn in_window(param: &str) -> String {
+    format!("({SORT_KEY} >= CAST({param} AS datetime2) OR k.RawKey IS NULL)")
 }
 
 fn second_weighing_at() -> String {
@@ -48,34 +63,39 @@ pub fn tickets_by_ids(count: usize) -> String {
 
 pub fn lowest_id_since() -> String {
     format!(
-        "SELECT MIN({TICKET_ID}) AS Lowest FROM {TICKETS} WHERE COALESCE({TICKET_GROSS_AT}, {TICKET_TARE_AT}) >= DATEADD(day, -{OPEN_LOOKBACK_DAYS}, CAST(@P1 AS datetime)) OR {sec} >= CAST(@P1 AS datetime) {OPTIONS}",
+        "SELECT MIN({TICKET_ID}) AS Lowest FROM {TICKETS} WHERE COALESCE({TICKET_GROSS_AT}, {TICKET_TARE_AT}) >= DATEADD(day, -{OPEN_LOOKBACK_DAYS}, CAST(@P1 AS datetime2)) OR {sec} >= CAST(@P1 AS datetime2) {OPTIONS}",
         sec = second_weighing_at()
     )
 }
 
 pub fn window_first_page() -> String {
     format!(
-        "SELECT TOP (@P1) {}, {sec} AS SecondAt FROM {TICKETS} WHERE {TICKET_ID} >= @P2 AND {} AND {sec} >= CAST(@P3 AS datetime) ORDER BY {sec}, {TICKET_ID} {OPTIONS}",
+        "SELECT TOP (@P1) {}, {key} AS SecondAt FROM {TICKETS} {apply} WHERE {TICKET_ID} >= @P2 AND {} AND {} ORDER BY {key}, {TICKET_ID} {OPTIONS}",
         ticket_columns(),
         finished_predicate(),
-        sec = second_weighing_at()
+        in_window("@P3"),
+        key = SORT_KEY,
+        apply = sort_key_apply()
     )
 }
 
 pub fn window_next_page() -> String {
     format!(
-        "SELECT TOP (@P1) {}, {sec} AS SecondAt FROM {TICKETS} WHERE {TICKET_ID} >= @P2 AND {} AND {sec} >= CAST(@P3 AS datetime) AND ({sec} > CAST(@P4 AS datetime) OR ({sec} = CAST(@P4 AS datetime) AND {TICKET_ID} > @P5)) ORDER BY {sec}, {TICKET_ID} {OPTIONS}",
+        "SELECT TOP (@P1) {}, {key} AS SecondAt FROM {TICKETS} {apply} WHERE {TICKET_ID} >= @P2 AND {} AND {} AND ({key} > CAST(@P4 AS datetime2) OR ({key} = CAST(@P4 AS datetime2) AND {TICKET_ID} > @P5)) ORDER BY {key}, {TICKET_ID} {OPTIONS}",
         ticket_columns(),
         finished_predicate(),
-        sec = second_weighing_at()
+        in_window("@P3"),
+        key = SORT_KEY,
+        apply = sort_key_apply()
     )
 }
 
 pub fn count_window() -> String {
     format!(
-        "SELECT COUNT_BIG(*) AS Total FROM {TICKETS} WHERE {TICKET_ID} >= @P1 AND {} AND {sec} >= CAST(@P2 AS datetime) {OPTIONS}",
+        "SELECT COUNT_BIG(*) AS Total FROM {TICKETS} {apply} WHERE {TICKET_ID} >= @P1 AND {} AND {} {OPTIONS}",
         finished_predicate(),
-        sec = second_weighing_at()
+        in_window("@P2"),
+        apply = sort_key_apply()
     )
 }
 
@@ -87,11 +107,11 @@ pub fn products(count: usize) -> String {
     let in_list = placeholders(1, count);
     match PRODUCT_NAMES {
         Some(names) => format!(
-            "SELECT l.{PRODUCT_LINK_TICKET} AS TicketId, l.{PRODUCT_LINK_PRODUCT} AS ProductId, n.{} AS ProductName FROM {PRODUCT_LINK} l LEFT JOIN {} n ON n.{} = l.{PRODUCT_LINK_PRODUCT} WHERE l.{PRODUCT_LINK_TICKET} IN ({in_list}) ORDER BY l.{PRODUCT_LINK_ID} {OPTIONS}",
+            "SELECT l.{PRODUCT_LINK_TICKET} AS TicketId, l.{PRODUCT_LINK_PRODUCT} AS ProductId, n.{} AS ProductName FROM {PRODUCT_LINK} l LEFT JOIN {} n ON n.{} = l.{PRODUCT_LINK_PRODUCT} WHERE l.{PRODUCT_LINK_TICKET} IN ({in_list}) ORDER BY l.{PRODUCT_LINK_TICKET}, l.{PRODUCT_LINK_PRODUCT} {OPTIONS}",
             names.name, names.table, names.id
         ),
         None => format!(
-            "SELECT l.{PRODUCT_LINK_TICKET} AS TicketId, l.{PRODUCT_LINK_PRODUCT} AS ProductId, CAST(NULL AS nvarchar(100)) AS ProductName FROM {PRODUCT_LINK} l WHERE l.{PRODUCT_LINK_TICKET} IN ({in_list}) ORDER BY l.{PRODUCT_LINK_ID} {OPTIONS}"
+            "SELECT l.{PRODUCT_LINK_TICKET} AS TicketId, l.{PRODUCT_LINK_PRODUCT} AS ProductId, CAST(NULL AS nvarchar(100)) AS ProductName FROM {PRODUCT_LINK} l WHERE l.{PRODUCT_LINK_TICKET} IN ({in_list}) ORDER BY l.{PRODUCT_LINK_TICKET}, l.{PRODUCT_LINK_PRODUCT} {OPTIONS}"
         ),
     }
 }
@@ -117,6 +137,25 @@ pub fn probe() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_queries_keep_finished_tickets_without_a_second_weighing_time() {
+        for sql in [window_first_page(), window_next_page(), count_window()] {
+            assert!(sql.contains("IS NULL)"), "{sql}");
+        }
+        for sql in [window_first_page(), window_next_page()] {
+            assert!(sql.contains("ISNULL("), "{sql}");
+            assert!(sql.contains("CAST('17530101' AS datetime2)"), "{sql}");
+        }
+    }
+
+    #[test]
+    fn the_sort_key_is_computed_once_in_a_cross_apply() {
+        for sql in [window_first_page(), window_next_page(), count_window()] {
+            assert!(sql.contains("CROSS APPLY"), "{sql}");
+            assert_eq!(sql.matches("CASE").count(), 2, "{sql}");
+        }
+    }
 
     #[test]
     fn every_query_is_single_threaded_and_read_only() {
@@ -146,7 +185,11 @@ mod tests {
             assert!(sql.contains("ISNULL(PesoBruto, 0) > 0"), "{sql}");
             assert!(sql.contains("ISNULL(PesoTara, 0) > 0"), "{sql}");
             assert!(sql.contains("ISNULL(PesoLiquido, 0) > 0"), "{sql}");
-            assert!(sql.contains("LTRIM(RTRIM(ISNULL(Codigo, '')))"), "{sql}");
+            assert!(sql.contains("Codigo IS NOT NULL"), "{sql}");
+            assert!(
+                sql.contains("(TicketType <> 0 OR PesoFinalTotal IS NOT NULL)"),
+                "{sql}"
+            );
         }
     }
 

@@ -49,6 +49,9 @@ pub fn skipped(reason: &SkipReason, scale_code: Option<&str>, external_id: &str)
             format!("Ticket {code}: produto {product_id}, não enviado.")
         }
         SkipReason::Cancelled => cancelled(scale_code, external_id),
+        SkipReason::UnsupportedTicketType { ticket_type } => {
+            format!("Ticket {code}: tipo de ticket {ticket_type}, não enviado.")
+        }
     }
 }
 

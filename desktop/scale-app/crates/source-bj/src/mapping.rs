@@ -14,11 +14,15 @@ use crate::schema;
 pub struct RawTicket {
     pub id: i64,
     pub code: Option<String>,
-    pub ticket_type: i32,
+    pub ticket_type: Option<i32>,
     pub gross: i32,
     pub tare: i32,
     pub net: i32,
+    /// `PesoFinalTotal` (float): net after the grain discounts, may be negative on reversals.
+    pub final_total: Option<Decimal>,
     pub plate: Option<String>,
+    pub trailer_1: Option<String>,
+    pub trailer_2: Option<String>,
     pub producer_id: Option<i64>,
     pub customer_id: Option<i64>,
     pub gross_at: Option<NaiveDateTime>,
@@ -52,6 +56,7 @@ pub struct MapOptions {
 }
 
 pub const UNREADABLE_ROW: &str = "linha do banco da balança em formato inesperado";
+pub const NUMBER_OVERFLOW: &str = "valor numérico fora do limite";
 pub const SEVERAL_PRODUCTS: &str = "tem mais de um produto";
 
 fn trim_code(value: &Option<String>) -> Option<String> {
@@ -71,7 +76,16 @@ fn clean(value: &Option<String>) -> Option<String> {
 }
 
 pub fn is_finished(ticket: &RawTicket) -> bool {
-    ticket.gross > 0 && ticket.tare > 0 && ticket.net > 0 && trim_code(&ticket.code).is_some()
+    ticket.gross > 0
+        && ticket.tare > 0
+        && ticket.net > 0
+        && trim_code(&ticket.code).is_some()
+        && !waits_for_final_total(ticket)
+}
+
+/// An inbound ticket without `PesoFinalTotal` is not closed yet (BJ may fill it at the end): it waits.
+fn waits_for_final_total(ticket: &RawTicket) -> bool {
+    ticket.ticket_type == Some(schema::TYPE_INBOUND) && ticket.final_total.is_none()
 }
 
 fn localize(zone: Tz, value: NaiveDateTime) -> Option<DateTime<FixedOffset>> {
@@ -93,10 +107,21 @@ fn participant(
     })
 }
 
+const PERCENTAGE_PLACES: u32 = 3;
+
+fn overflow() -> TicketProblem {
+    TicketProblem::Other {
+        message: NUMBER_OVERFLOW.to_owned(),
+    }
+}
+
 fn discount_name(kind: i32) -> Option<&'static str> {
     match kind {
         schema::DISCOUNT_MOISTURE => Some("Umidade"),
         schema::DISCOUNT_IMPURITY => Some("Impureza"),
+        schema::DISCOUNT_BURNT => Some("Ardido"),
+        schema::DISCOUNT_BROKEN => Some("Quebrado"),
+        schema::DISCOUNT_DAMAGED => Some("Avariado"),
         _ => None,
     }
 }
@@ -104,7 +129,7 @@ fn discount_name(kind: i32) -> Option<&'static str> {
 fn map_discounts(
     net: i32,
     raw: &[RawDiscount],
-) -> Result<(Vec<Discount>, Vec<ReadNote>), TicketProblem> {
+) -> Result<(Vec<Discount>, Vec<ReadNote>, Decimal), TicketProblem> {
     let mut highest: HashMap<i32, Decimal> = HashMap::new();
     let mut ignored = BTreeSet::new();
     for row in raw {
@@ -112,23 +137,33 @@ fn map_discounts(
             ignored.insert(row.kind);
             continue;
         }
-        if row.percentage < Decimal::ZERO || row.percentage > Decimal::from(100) {
+        // `Porcentagem` is a float: 13.000000000000002 must reach the backend as 13 (3 places at most).
+        let percentage = row
+            .percentage
+            .round_dp_with_strategy(PERCENTAGE_PLACES, RoundingStrategy::MidpointAwayFromZero);
+        if percentage < Decimal::ZERO || percentage > Decimal::from(100) {
             return Err(TicketProblem::DiscountOutOfRange {
                 discount_id: row.kind.to_string(),
             });
         }
-        let entry = highest.entry(row.kind).or_insert(row.percentage);
-        if row.percentage > *entry {
-            *entry = row.percentage;
+        let entry = highest.entry(row.kind).or_insert(percentage);
+        if percentage > *entry {
+            *entry = percentage;
         }
     }
     let mut kinds: Vec<i32> = highest.keys().copied().collect();
     kinds.sort_unstable();
     let mut discounts = Vec::new();
     let mut notes = Vec::new();
+    let mut total_kg = Decimal::ZERO;
     for kind in kinds {
         let percentage = highest[&kind];
-        let computed = (Decimal::from(net) * percentage / Decimal::from(100)).normalize();
+        let computed = Decimal::from(net)
+            .checked_mul(percentage)
+            .and_then(|v| v.checked_div(Decimal::from(100)))
+            .ok_or_else(overflow)?
+            .normalize();
+        total_kg = total_kg.checked_add(computed).ok_or_else(overflow)?;
         if computed.is_zero() {
             continue;
         }
@@ -155,7 +190,32 @@ fn map_discounts(
             discount_id: kind.to_string(),
         });
     }
-    Ok((discounts, notes))
+    Ok((discounts, notes, total_kg))
+}
+
+/// Inbound only (AC-18a). `PesoFinalTotal` must be the net minus the discount kg as computed (not
+/// rounded, not the kg sent), within `FINAL_TOTAL_TOLERANCE_KG`; a negative value holds the ticket.
+/// The caller has already made sure the value exists.
+fn check_final_total(actual: Decimal, net: i32, discounts_kg: Decimal) -> Result<(), String> {
+    if actual < Decimal::ZERO {
+        return Err(format!(
+            "peso final negativo na balança ({} kg)",
+            actual.normalize()
+        ));
+    }
+    let off_limits = || NUMBER_OVERFLOW.to_owned();
+    let expected = Decimal::from(net)
+        .checked_sub(discounts_kg)
+        .ok_or_else(off_limits)?;
+    let difference = actual.checked_sub(expected).ok_or_else(off_limits)?.abs();
+    if difference > Decimal::from(schema::FINAL_TOTAL_TOLERANCE_KG) {
+        return Err(format!(
+            "o peso final não bate com o da balança (sistema {} kg, balança {} kg)",
+            expected.round_dp(3).normalize(),
+            actual.normalize()
+        ));
+    }
+    Ok(())
 }
 
 pub enum Decoded {
@@ -215,10 +275,23 @@ fn choose_product(products: &[RawProduct], skip: &[String]) -> ProductChoice {
 
 pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -> SourceRead {
     let external_id = ticket.id.to_string();
+    // AC-16a: the type comes first; a type 3 or 4 ticket is skipped whatever else is wrong with it.
+    if let Some(kind) = ticket
+        .ticket_type
+        .filter(|t| schema::SKIPPED_TYPES.contains(t))
+    {
+        return SourceRead::Skipped {
+            external_id,
+            scale_code: trim_code(&ticket.code),
+            reason: SkipReason::UnsupportedTicketType {
+                ticket_type: kind.to_string(),
+            },
+        };
+    }
     let Some(scale_code) = trim_code(&ticket.code) else {
         return SourceRead::Open { external_id };
     };
-    if ticket.gross <= 0 || ticket.tare <= 0 || ticket.net <= 0 {
+    if ticket.gross <= 0 || ticket.tare <= 0 || ticket.net <= 0 || waits_for_final_total(ticket) {
         return SourceRead::Open { external_id };
     }
     let invalid = |problem| SourceRead::Invalid {
@@ -255,11 +328,11 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
     };
 
     let direction = match ticket.ticket_type {
-        schema::TYPE_INBOUND => Direction::Inbound,
-        schema::TYPE_OUTBOUND => Direction::Outbound,
+        Some(schema::TYPE_INBOUND) => Direction::Inbound,
+        Some(schema::TYPE_OUTBOUND) => Direction::Outbound,
         other => {
             return invalid(TicketProblem::UnknownDirection {
-                value: other.to_string(),
+                value: other.map_or_else(|| "vazio".to_owned(), |v| v.to_string()),
             });
         }
     };
@@ -299,13 +372,22 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
     ));
 
     let discounts = match direction {
-        Direction::Inbound => match map_discounts(ticket.net, &related.discounts) {
-            Ok((discounts, discount_notes)) => {
-                notes.extend(discount_notes);
-                discounts
+        Direction::Inbound => {
+            let (discounts, discount_notes, discounts_kg) =
+                match map_discounts(ticket.net, &related.discounts) {
+                    Ok(mapped) => mapped,
+                    Err(problem) => return invalid(problem),
+                };
+            notes.extend(discount_notes);
+            // `waits_for_final_total` already returned `Open` for a missing value.
+            if let Some(actual) = ticket.final_total
+                && let Err(message) = check_final_total(actual, ticket.net, discounts_kg)
+            {
+                return other(&message);
             }
-            Err(problem) => return invalid(problem),
-        },
+            discounts
+        }
+        // AC-18a: PesoFinalTotal is not compared on outbound tickets.
         Direction::Outbound => Vec::new(),
     };
 
@@ -319,7 +401,10 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
             first_weighing_at: first,
             second_weighing_at: second,
             tractor_plate: clean(&ticket.plate),
-            trailer_plates: Vec::new(),
+            trailer_plates: [&ticket.trailer_1, &ticket.trailer_2]
+                .into_iter()
+                .filter_map(clean)
+                .collect(),
             product,
             participants,
             discounts,
