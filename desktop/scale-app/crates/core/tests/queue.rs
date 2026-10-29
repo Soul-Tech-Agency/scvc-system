@@ -983,3 +983,18 @@ fn a_failing_send_step_backs_off_and_raises_a_fault() {
     assert_eq!(e.send_hold_until(), None);
     assert_eq!(*fault.lock().unwrap(), None);
 }
+
+#[tokio::test]
+async fn items_waiting_over_60_days_show_when_they_leave_the_queue() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    assert_eq!(e.status(now() + Duration::days(60)).unwrap().expiring, None);
+    let later = now() + Duration::days(61);
+    assert_eq!(
+        e.status(later).unwrap().expiring,
+        Some((1, now() + Duration::days(90)))
+    );
+}

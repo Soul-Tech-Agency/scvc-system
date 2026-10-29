@@ -50,6 +50,7 @@ describe("fields", () => {
     expect(urlError("")).toBe("Informe o endereço do sistema.");
     expect(urlError("http://api.exemplo.com.br")).toBe("O endereço deve começar com https://.");
     expect(urlError("http://localhost:8080")).toBeNull();
+    expect(urlError("https://u:p@api.exemplo.com.br")).toBe("O endereço não pode ter usuário ou senha.");
     expect(urlError("https://api.exemplo.com.br/")).toBeNull();
     expect(trimUrl(" https://a.b/// ")).toBe("https://a.b");
   });
@@ -59,6 +60,7 @@ describe("fields", () => {
     expect(keyError("", true)).toBeNull();
     expect(keyError("semponto", false)).toBe("Cole a chave inteira, como o sistema mostrou.");
     expect(keyError("k1.s3cret", false)).toBeNull();
+    expect(keyError(" k1.s3cret ", false)).toBe("Cole a chave inteira, como o sistema mostrou.");
     expect(scaleIdError("123")).toMatch(/formato/);
     expect(scaleIdError("7b0d3c8e-2f4a-4d1e-9a6b-1c2d3e4f5a6b")).toBeNull();
     expect(serverError("localhost\\SQLEXPRESS")).toBeNull();

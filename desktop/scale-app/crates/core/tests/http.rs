@@ -33,7 +33,11 @@ fn base_url_rules() {
     );
     assert_eq!(
         parse_base_url("https://u:p@x.com"),
-        Err(ApiConfigError::InvalidUrl)
+        Err(ApiConfigError::Credentials)
+    );
+    assert_eq!(
+        parse_base_url("https://u@x.com"),
+        Err(ApiConfigError::Credentials)
     );
     assert_eq!(parse_base_url("nada"), Err(ApiConfigError::InvalidUrl));
 }

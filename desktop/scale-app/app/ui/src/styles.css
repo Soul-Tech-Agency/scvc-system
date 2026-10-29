@@ -532,6 +532,13 @@ p {
   gap: 2px;
 }
 
+.expiring {
+  color: var(--warning);
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
 .backlog {
   font-weight: 500;
 }

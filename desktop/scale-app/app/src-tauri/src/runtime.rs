@@ -76,14 +76,19 @@ pub struct AppState {
     _log_guard: Guard,
 }
 
+#[cfg(windows)]
 fn secret_store() -> Arc<dyn SecretStore> {
-    #[cfg(windows)]
-    {
-        match scale_secrets::CredentialSecretStore::windows() {
-            Ok(store) => return Arc::new(store),
-            Err(e) => tracing::error!(error = %e, "credential manager unavailable"),
+    match scale_secrets::CredentialSecretStore::windows() {
+        Ok(store) => Arc::new(store),
+        Err(e) => {
+            tracing::error!(error = %e, "credential manager unavailable");
+            Arc::new(scale_secrets::UnavailableSecretStore)
         }
     }
+}
+
+#[cfg(not(windows))]
+fn secret_store() -> Arc<dyn SecretStore> {
     Arc::new(scale_secrets::MemorySecretStore::new())
 }
 
@@ -273,6 +278,10 @@ pub fn spawn_maintenance_loop(app: AppHandle) {
 
 pub fn start(app: &AppHandle) -> bool {
     let state = app.state::<AppState>();
+    if state.running.lock().map(|r| r.is_some()).unwrap_or(true) {
+        tracing::warn!("sender already running; not started twice");
+        return true;
+    }
     let result = build_engine(&state);
     let (configured, error) = match result {
         Ok(Some(engine)) => {
@@ -306,8 +315,14 @@ pub async fn stop(app: &AppHandle, grace: Duration) {
         .and_then(|mut r| r.take());
     if let Some(running) = running {
         let _ = running.tx.send(Command::Shutdown).await;
-        if tokio::time::timeout(grace, running.task).await.is_err() {
-            tracing::warn!("sender did not stop in time");
+        let task = running.task;
+        let abort = task.inner().abort_handle();
+        if tokio::time::timeout(grace, task).await.is_err() {
+            tracing::warn!("sender did not stop in time; aborted");
+            abort.abort();
+            while !abort.is_finished() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
         }
     }
 }

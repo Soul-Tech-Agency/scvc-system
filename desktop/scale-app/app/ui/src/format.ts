@@ -68,13 +68,14 @@ export function urlError(value: string): string | null {
   } catch {
     return "O endereço deve começar com https://.";
   }
+  if (url.username || url.password) return "O endereço não pode ter usuário ou senha.";
   const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
   if (url.protocol === "https:" || (url.protocol === "http:" && local)) return null;
   return "O endereço deve começar com https://.";
 }
 
 export function keyError(value: string, saved: boolean): string | null {
-  const v = value.trim();
+  const v = value;
   if (!v) return saved ? null : "Informe a chave de integração.";
   const dot = v.indexOf(".");
   if (dot <= 0 || dot === v.length - 1 || /\s/.test(v)) {

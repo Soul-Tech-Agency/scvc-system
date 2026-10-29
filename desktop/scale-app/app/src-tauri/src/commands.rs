@@ -9,7 +9,7 @@ use scale_shell::checks::{self, CheckResult, TEST_TIMEOUT};
 use scale_shell::settings::{self, FieldError, SaveResult, SetupForm, SetupView};
 use scale_shell::view::{self, ListView, PAGE};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::oneshot;
 
 use crate::runtime::{self, AppState, AppStatus, LOCAL_DB_ERROR};
@@ -74,7 +74,7 @@ pub fn get_list(
 pub fn get_setup(state: State<'_, AppState>) -> Result<SetupView, String> {
     settings::view(&state.paths.settings, state.secrets.as_ref(), Utc::now()).map_err(|e| {
         tracing::error!(error = %e, "setup unreadable");
-        settings::save_failed_text(&e)
+        settings::read_failed_text(&e)
     })
 }
 
@@ -85,17 +85,25 @@ pub async fn save_setup(
     form: SetupForm,
 ) -> Result<SaveResult, String> {
     let _busy = Busy::take(&state.saving).ok_or_else(|| BUSY.to_string())?;
+    let path = &state.paths.settings;
+    let secrets = state.secrets.as_ref();
+    let failed = |e: settings::SettingsError| {
+        tracing::error!(error = %e, "setup not saved");
+        settings::save_failed_text(&e)
+    };
+    let zone = settings::load(path)
+        .ok()
+        .flatten()
+        .map_or(scale_core::DEFAULT_TIME_ZONE, |s| s.time_zone);
+    let reader = state.reader().or_else(|_| state.writer())?;
+    let plan = match settings::check(&reader, path, secrets, &form, today(zone)).map_err(failed)? {
+        settings::Checked::Answer(answer) => return Ok(answer),
+        settings::Checked::Ready(plan) => plan,
+    };
+    drop(reader);
     runtime::stop(&app, runtime::STOP_GRACE).await;
     let result = state.writer().and_then(|mut store| {
-        let path = &state.paths.settings;
-        let zone = settings::load(path)
-            .ok()
-            .flatten()
-            .map_or(scale_core::DEFAULT_TIME_ZONE, |s| s.time_zone);
-        settings::save(&mut store, path, state.secrets.as_ref(), &form, today(zone)).map_err(|e| {
-            tracing::error!(error = %e, "setup not saved");
-            settings::save_failed_text(&e)
-        })
+        settings::apply(&mut store, path, secrets, &form, plan).map_err(failed)
     });
     drop(form);
     runtime::start(&app);
@@ -124,17 +132,26 @@ fn failed(message: String) -> CheckResult {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct TestLine<'a> {
+    side: &'static str,
+    result: &'a CheckResult,
+}
+
 #[tauri::command]
 pub async fn test_connections(
+    app: AppHandle,
     state: State<'_, AppState>,
     form: SetupForm,
 ) -> Result<TestResult, String> {
     let _busy = Busy::take(&state.testing).ok_or_else(|| BUSY.to_string())?;
     let secrets = state.secrets.as_ref();
-    let stored_key = secrets.get(SecretKey::ApiKey).map_err(|e| e.to_string())?;
-    let stored_password = secrets
-        .get(SecretKey::SqlPassword)
-        .map_err(|e| e.to_string())?;
+    let unreadable = |e: scale_secrets::SecretError| {
+        tracing::error!(error = %e, "secret unreadable");
+        settings::read_failed_text(&settings::SettingsError::Secret(e))
+    };
+    let stored_key = secrets.get(SecretKey::ApiKey).map_err(unreadable)?;
+    let stored_password = secrets.get(SecretKey::SqlPassword).map_err(unreadable)?;
     let parsed = match settings::parse_for_test(
         &form,
         today(scale_core::DEFAULT_TIME_ZONE),
@@ -152,11 +169,24 @@ pub async fn test_connections(
     let server = parsed.source.server();
     let database_name = parsed.source.database.clone();
     let source = scale_shell::sources::source_for(&parsed, password);
+    let emit = |side: &'static str, result: CheckResult| {
+        let _ = app.emit(
+            "test-line",
+            TestLine {
+                side,
+                result: &result,
+            },
+        );
+        result
+    };
     let system = async {
         let Some(key) = key else {
-            return failed("A chave de integração não está salva.".into());
+            return emit(
+                "system",
+                failed("A chave de integração não está salva.".into()),
+            );
         };
-        match HttpTicketApi::new(&parsed.api_url, key) {
+        let result = match HttpTicketApi::new(&parsed.api_url, key) {
             Ok(api) => {
                 match tokio::time::timeout(TEST_TIMEOUT, api.get_scale(parsed.scale_id)).await {
                     Ok(result) => checks::system(&result),
@@ -164,16 +194,18 @@ pub async fn test_connections(
                 }
             }
             Err(e) => failed(e.to_string()),
-        }
+        };
+        emit("system", result)
     };
     let database = async {
-        match &source {
+        let result = match &source {
             Ok(source) => match tokio::time::timeout(TEST_TIMEOUT, source.check()).await {
                 Ok(result) => checks::database(&result, &server, &database_name),
                 Err(_) => checks::timeout_db(),
             },
             Err(message) => failed(message.clone()),
-        }
+        };
+        emit("database", result)
     };
     let (database, system) = tokio::join!(database, system);
     Ok(TestResult::Checked { database, system })

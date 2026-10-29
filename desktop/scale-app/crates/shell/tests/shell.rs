@@ -130,7 +130,7 @@ fn the_setup_lists_every_missing_field_with_the_spec_texts() {
     assert_eq!(errors[7].message, "Escolha a data inicial.");
     let mut f = form();
     f.api_url = "http://api.exemplo.com.br".into();
-    f.api_key = Some("semponto".into());
+    f.api_key = Some(" k1.s3cret ".into());
     f.scale_id = "123".into();
     f.start_date = "30/10/2026".into();
     f.db_server = "localhost,70000".into();
@@ -431,6 +431,7 @@ fn status(overall: Overall, counts: Counts) -> Status {
         paused_until: None,
         low_disk: false,
         recreated_at: None,
+        expiring: None,
         errors: vec![],
         cancelled: vec![],
     }
@@ -752,12 +753,19 @@ fn status_view_card_and_texts() {
     let mut low = status(Overall::Working, c(2, 0));
     low.low_disk = true;
     low.recreated_at = Some(Utc.with_ymd_and_hms(2026, 10, 29, 12, 0, 0).unwrap());
+    low.expiring = Some((1, Utc.with_ymd_and_hms(2026, 11, 20, 12, 0, 0).unwrap()));
     let v = view::status(&low, true, None, None, zone, now());
     assert_eq!(v.card.title, "Pouco espaço em disco");
     assert_eq!(v.tray, TrayState::Attention);
     assert_eq!(
         v.recreated.as_deref(),
         Some("Base local recriada em 29/10/2026 09:00.")
+    );
+    assert_eq!(
+        v.expiring.as_deref(),
+        Some(
+            "1 ticket espera há mais de 60 dias. Se não for enviado até 20/11/2026, ele sai da fila e precisa de Reenviar."
+        )
     );
     assert_eq!(
         tray::tooltip(&Health::Running(&low), zone),
@@ -848,4 +856,29 @@ fn a_typed_secret_is_never_printed_or_serialized() {
     assert_eq!(settings::typed_key(&f), Some("k1.s3cretvalue"));
     let debug = format!("{f:?}");
     assert!(!debug.contains("s3cret") && !debug.contains("pw-very"));
+}
+
+#[test]
+fn credentials_in_the_address_are_refused_and_never_copied() {
+    let mut f = form();
+    f.api_url = "https://user:pw@api.exemplo.com.br".into();
+    let errors = settings::parse_for_test(&f, today(), true, true).unwrap_err();
+    assert_eq!(
+        errors[0].message,
+        "O endereço não pode ter usuário ou senha."
+    );
+    assert_eq!(
+        diagnostics::redact_url("https://user:pw@api.exemplo.com.br/x"),
+        "https://***@api.exemplo.com.br/x"
+    );
+    assert_eq!(
+        diagnostics::redact_url("https://a.b/c@d"),
+        "https://a.b/c@d"
+    );
+}
+
+#[test]
+fn dependencies_log_at_warn_only() {
+    assert!(logging::LOG_FILTER.starts_with("warn,"));
+    assert!(!logging::LOG_FILTER.contains("tiberius"));
 }

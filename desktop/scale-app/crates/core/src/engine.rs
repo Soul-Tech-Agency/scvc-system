@@ -138,6 +138,7 @@ pub struct Status {
     pub paused_until: Option<DateTime<Utc>>,
     pub low_disk: bool,
     pub recreated_at: Option<DateTime<Utc>>,
+    pub expiring: Option<(u64, DateTime<Utc>)>,
     pub errors: Vec<ErrorLine>,
     pub cancelled: Vec<CancelledLine>,
 }
@@ -1131,6 +1132,7 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
         paused_until: state.paused_until.filter(|until| *until > now),
         low_disk: store.low_disk()?,
         recreated_at: store.recreated_at()?,
+        expiring: store.ageing(now)?,
         errors,
         cancelled: store
             .cancelled_tickets()?

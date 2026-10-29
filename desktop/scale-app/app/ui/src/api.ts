@@ -39,6 +39,7 @@ export interface AppStatus {
   backlog: string | null;
   clock_wrong: string | null;
   recreated: string | null;
+  expiring: string | null;
   version: string;
   update_ready: string | null;
   update_error: string | null;

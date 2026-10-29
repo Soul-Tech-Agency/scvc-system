@@ -7,6 +7,8 @@ use tracing_subscriber::EnvFilter;
 pub const FILE_PREFIX: &str = "balanca";
 pub const FILE_SUFFIX: &str = "log";
 pub const FILES_KEPT: usize = 14;
+pub const LOG_FILTER: &str =
+    "warn,scale_core=info,scale_shell=info,scale_source_bj=info,scale_secrets=info,scale_app=info";
 pub const MAX_TOTAL_BYTES: u64 = 100 * 1024 * 1024;
 
 pub fn enforce_cap(dir: &Path, max_bytes: u64) -> std::io::Result<usize> {
@@ -48,7 +50,7 @@ pub fn appender(dir: &Path) -> Result<RollingFileAppender, InitError> {
 
 pub fn init(dir: &Path) -> Result<WorkerGuard, InitError> {
     let (writer, guard) = tracing_appender::non_blocking(appender(dir)?);
-    let filter = EnvFilter::new("info,hyper=warn,reqwest=warn,rustls=warn");
+    let filter = EnvFilter::new(LOG_FILTER);
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_ansi(false)

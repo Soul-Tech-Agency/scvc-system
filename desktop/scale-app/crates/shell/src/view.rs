@@ -60,6 +60,7 @@ pub struct StatusView {
     pub backlog: Option<String>,
     pub clock_wrong: Option<&'static str>,
     pub recreated: Option<String>,
+    pub expiring: Option<String>,
 }
 
 fn wait_text(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
@@ -298,6 +299,14 @@ pub fn status(
             }
         }),
         clock_wrong: status.clock_wrong.then_some(texts::CLOCK_WRONG),
+        expiring: status.expiring.map(|(count, at)| {
+            let date = at.with_timezone(&zone).format("%d/%m/%Y");
+            if count == 1 {
+                format!("1 ticket espera há mais de 60 dias. Se não for enviado até {date}, ele sai da fila e precisa de Reenviar.")
+            } else {
+                format!("{} tickets esperam há mais de 60 dias. O mais antigo sai da fila em {date} se não for enviado; depois disso, use Reenviar.", thousands(count))
+            }
+        }),
         recreated: status.recreated_at.map(|t| {
             format!(
                 "Base local recriada em {}.",

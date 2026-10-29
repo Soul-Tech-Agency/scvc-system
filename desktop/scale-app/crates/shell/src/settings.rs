@@ -190,6 +190,13 @@ impl SettingsError {
     }
 }
 
+pub fn read_failed_text(error: &SettingsError) -> String {
+    format!(
+        "Não foi possível ler as configurações: {}. Tente de novo.",
+        error.reason()
+    )
+}
+
 pub fn save_failed_text(error: &SettingsError) -> String {
     format!(
         "Não foi possível salvar as configurações: {}. Tente de novo.",
@@ -243,7 +250,7 @@ fn filled(v: &Option<String>) -> Option<&str> {
 pub fn typed_key(form: &SetupForm) -> Option<&str> {
     form.api_key
         .as_ref()
-        .map(|k| k.text().trim())
+        .map(FormSecret::text)
         .filter(|k| !k.is_empty())
 }
 
@@ -307,8 +314,14 @@ pub fn parse(
     let api_url = form.api_url.trim().trim_end_matches('/').to_string();
     if api_url.is_empty() {
         err("api_url", "Informe o endereço do sistema.");
-    } else if scale_core::api::parse_base_url(&api_url).is_err() {
-        err("api_url", "O endereço deve começar com https://.");
+    } else {
+        match scale_core::api::parse_base_url(&api_url) {
+            Ok(_) => {}
+            Err(scale_core::api::ApiConfigError::Credentials) => {
+                err("api_url", "O endereço não pode ter usuário ou senha.")
+            }
+            Err(_) => err("api_url", "O endereço deve começar com https://."),
+        }
     }
     if typed_key(form).is_none() && !has_key {
         err("api_key", "Informe a chave de integração.");
@@ -466,13 +479,24 @@ fn restore_secrets(secrets: &dyn SecretStore, changes: &[SecretChange]) {
     }
 }
 
-pub fn save(
-    store: &mut Store,
+pub struct Plan {
+    settings: Settings,
+    source_changed: bool,
+    first_run: bool,
+}
+
+pub enum Checked {
+    Ready(Plan),
+    Answer(SaveResult),
+}
+
+pub fn check(
+    store: &Store,
     path: &Path,
     secrets: &dyn SecretStore,
     form: &SetupForm,
     today: NaiveDate,
-) -> Result<SaveResult, SettingsError> {
+) -> Result<Checked, SettingsError> {
     let has_key = secrets.has(SecretKey::ApiKey)?;
     let has_password = secrets.has(SecretKey::SqlPassword)?;
     let previous = load(path).ok().flatten();
@@ -484,7 +508,7 @@ pub fn save(
         previous.as_ref().map(|p| p.start_date),
     ) {
         Ok(s) => s,
-        Err(errors) => return Ok(SaveResult::Invalid { errors }),
+        Err(errors) => return Ok(Checked::Answer(SaveResult::Invalid { errors })),
     };
     let source_changed = previous.as_ref().is_some_and(|p| {
         p.scale_id != settings.scale_id
@@ -493,29 +517,61 @@ pub fn save(
     });
     if source_changed {
         if store.open_work()? > 0 {
-            return Ok(SaveResult::Refused {
+            return Ok(Checked::Answer(SaveResult::Refused {
                 message: QUEUE_NOT_EMPTY,
-            });
+            }));
         }
         if !form.confirmed_source_change {
-            return Ok(SaveResult::NeedsConfirmation {
+            return Ok(Checked::Answer(SaveResult::NeedsConfirmation {
                 confirm: Confirm::SourceChange,
                 title: CONFIRM_SOURCE_CHANGE.to_string(),
                 message: "",
-            });
+            }));
         }
     }
     let first_run = previous.is_none();
     if first_run && !form.confirmed_start {
-        return Ok(SaveResult::NeedsConfirmation {
+        return Ok(Checked::Answer(SaveResult::NeedsConfirmation {
             confirm: Confirm::Start,
             title: format!(
                 "Começar a enviar os tickets desde {}?",
                 format_date(settings.start_date)
             ),
             message: CONFIRM_START_TEXT,
-        });
+        }));
     }
+    Ok(Checked::Ready(Plan {
+        settings,
+        source_changed,
+        first_run,
+    }))
+}
+
+pub fn save(
+    store: &mut Store,
+    path: &Path,
+    secrets: &dyn SecretStore,
+    form: &SetupForm,
+    today: NaiveDate,
+) -> Result<SaveResult, SettingsError> {
+    match check(store, path, secrets, form, today)? {
+        Checked::Answer(answer) => Ok(answer),
+        Checked::Ready(plan) => apply(store, path, secrets, form, plan),
+    }
+}
+
+pub fn apply(
+    store: &mut Store,
+    path: &Path,
+    secrets: &dyn SecretStore,
+    form: &SetupForm,
+    plan: Plan,
+) -> Result<SaveResult, SettingsError> {
+    let Plan {
+        settings,
+        source_changed,
+        first_run,
+    } = plan;
 
     let mut changes = vec![];
     if let Some(key) = typed_key(form) {
@@ -535,7 +591,7 @@ pub fn save(
                 });
             }
         }
-        DbAuth::Windows if has_password => changes.push(SecretChange {
+        DbAuth::Windows if secrets.has(SecretKey::SqlPassword)? => changes.push(SecretChange {
             key: SecretKey::SqlPassword,
             new: None,
             old: secrets.get(SecretKey::SqlPassword)?,

@@ -19,7 +19,7 @@ pub fn report(
     ];
     match settings::load(settings_path)? {
         Some(s) => {
-            out.push(format!("Sistema: {}", s.api_url));
+            out.push(format!("Sistema: {}", redact_url(&s.api_url)));
             out.push(format!("Balança: {}", s.scale_id));
             out.push(format!("Leitor: {}", s.brand));
             out.push(format!(
@@ -75,4 +75,17 @@ pub fn report(
 
 fn yes(v: bool) -> &'static str {
     if v { "sim" } else { "não" }
+}
+
+pub fn redact_url(url: &str) -> String {
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+            match rest[..end].rfind('@') {
+                Some(at) => format!("{scheme}://***@{}", &rest[at + 1..]),
+                None => url.to_string(),
+            }
+        }
+        None => url.to_string(),
+    }
 }
