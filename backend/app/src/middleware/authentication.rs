@@ -165,13 +165,17 @@ async fn by_assistant_token(
         .map(|identity| Identity::Assistant {
             user_id: identity.user_id,
             connection_id: identity.connection_id,
-            ever_multi_company: false,
-            companies: vec![AssistantCompany {
-                row_id: identity.connection_id,
-                company_id: identity.company_id,
-                scope: identity.scope,
-                permissions: identity.permissions,
-            }],
+            ever_multi_company: identity.ever_multi_company,
+            companies: identity
+                .companies
+                .into_iter()
+                .map(|company| AssistantCompany {
+                    row_id: company.row_id,
+                    company_id: company.company_id,
+                    scope: company.scope,
+                    permissions: company.permissions,
+                })
+                .collect(),
         }))
 }
 

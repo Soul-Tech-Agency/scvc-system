@@ -5297,6 +5297,7 @@ mod tests {
                 resource: resource.to_string(),
                 redirect_uris: vec![REDIRECT_URI.to_string()],
                 introspection_secret: MCP_SECRET.to_string(),
+                multi_company: true,
             }),
             ..config(Environment::Production)
         }
@@ -5467,6 +5468,11 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{issued}");
         let access = issued["access_token"].as_str().unwrap().to_string();
         sqlx::query("UPDATE auth.assistant_connections SET scope = $1")
+            .bind(stored)
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE auth.assistant_connection_companies SET scope = $1")
             .bind(stored)
             .execute(&api.pool)
             .await
@@ -7010,6 +7016,580 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(listed["data"], json!([]));
+    }
+
+    struct TwoCompanies {
+        api: Running,
+        session: String,
+        a: String,
+        b: String,
+        access: String,
+    }
+
+    async fn new_company(api: &Running, session: &str, name: &str, document: &str) -> String {
+        let (status, _, created) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(session),
+                None,
+                Some(json!({ "name": name, "document": document, "kind": "grain_merchant" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        created["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    async fn enable_assistant(api: &Running, session: &str, company: &str) {
+        let (status, _, body) = api
+            .call(
+                "PUT",
+                "/company/assistant",
+                Some(session),
+                Some(company),
+                Some(json!({ "enabled": true })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    async fn connect_two_companies(pool: PgPool, scope_a: &str, scope_b: &str) -> TwoCompanies {
+        let api = Running::start_with(pool, assistant_config(MCP_URL)).await;
+        let session = api.sign_up_and_log_in().await;
+        let a = api.company_of(&session).await;
+        let b = new_company(&api, &session, "Cerealista Segunda", "11.444.777/0001-61").await;
+        enable_assistant(&api, &session, &a).await;
+        enable_assistant(&api, &session, &b).await;
+
+        let query = serde_urlencoded::to_string([
+            ("response_type", "code"),
+            ("client_id", CLIENT_ID),
+            ("redirect_uri", REDIRECT_URI),
+            ("state", "xyz"),
+            ("code_challenge", CHALLENGE),
+            ("code_challenge_method", "S256"),
+            ("scope", "read full"),
+            ("resource", MCP_URL),
+        ])
+        .unwrap();
+        let response = api
+            .router
+            .clone()
+            .oneshot(
+                Request::get(format!("/oauth/authorize?{query}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let request = response.headers()["location"]
+            .to_str()
+            .unwrap()
+            .strip_prefix("https://app.example.com/conectar-assistente?request=")
+            .unwrap()
+            .to_string();
+        let (status, _, allowed) = api
+            .call(
+                "POST",
+                &format!("/auth/assistant/authorizations/{request}/consent"),
+                Some(&session),
+                None,
+                Some(json!({ "companies": [
+                    { "company_id": a, "scope": scope_a },
+                    { "company_id": b, "scope": scope_b },
+                ] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{allowed}");
+        let redirect_to = allowed["data"]["redirect_to"].as_str().unwrap();
+        let pairs: Vec<(String, String)> =
+            serde_urlencoded::from_str(redirect_to.split_once('?').unwrap().1).unwrap();
+        let code = pairs
+            .iter()
+            .find(|(name, _)| name == "code")
+            .unwrap()
+            .1
+            .clone();
+        let (status, issued) = send_form(
+            &api.router,
+            "/oauth/token",
+            None,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", REDIRECT_URI),
+                ("client_id", CLIENT_ID),
+                ("code_verifier", VERIFIER),
+                ("resource", MCP_URL),
+            ],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{issued}");
+        let access = issued["access_token"].as_str().unwrap().to_string();
+        TwoCompanies {
+            api,
+            session,
+            a,
+            b,
+            access,
+        }
+    }
+
+    async fn mcp_in(
+        router: &Router,
+        method: &str,
+        path: &str,
+        access: &str,
+        companies: &[&str],
+        confirmation: Option<&str>,
+        body: Option<&Value>,
+    ) -> (StatusCode, Value, Option<Uuid>) {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {access}"))
+            .header("x-mcp-secret", MCP_SECRET);
+        for company in companies {
+            builder = builder.header("x-company-id", *company);
+        }
+        if let Some(confirmation) = confirmation {
+            builder = builder.header("assistant-confirmation", confirmation);
+        }
+        let body = match body {
+            Some(body) => {
+                builder = builder.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        let response = router
+            .clone()
+            .oneshot(builder.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let request_id = response
+            .headers()
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse().ok());
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            request_id,
+        )
+    }
+
+    async fn preview_in(
+        router: &Router,
+        access: &str,
+        company: &str,
+        method: &str,
+        path: &str,
+        body: &Value,
+    ) -> (StatusCode, Value) {
+        let (status, issued, _) = mcp_in(
+            router,
+            "POST",
+            "/assistant/confirmations",
+            access,
+            &[company],
+            None,
+            Some(&json!({
+                "tool": "party_preview_partners",
+                "items": [{ "method": method, "path": path, "body": body }]
+            })),
+        )
+        .await;
+        (status, issued)
+    }
+
+    async fn recorded_company_of(api: &Running, request_id: Uuid) -> Option<Uuid> {
+        api.dispatcher.deliver_pending().await;
+        sqlx::query_scalar("SELECT company_id FROM audit.request_records WHERE request_id = $1")
+            .bind(request_id)
+            .fetch_one(&api.pool)
+            .await
+            .unwrap()
+    }
+
+    fn unknown_record() -> Value {
+        json!({ "error": { "code": "not_found", "message": "Registro não encontrado." } })
+    }
+
+    #[sqlx::test]
+    async fn a_two_company_connection_reads_both_and_writes_only_where_it_was_consented_full(
+        pool: PgPool,
+    ) {
+        let TwoCompanies {
+            api,
+            session,
+            a,
+            b,
+            access,
+        } = connect_two_companies(pool, "full", "read").await;
+        let router = &api.router;
+        let ana = new_partner("Ana Produtora", "529.982.247-25");
+
+        for company in [&a, &b] {
+            let (status, body, request_id) =
+                mcp_in(router, "GET", "/partners", &access, &[company], None, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(
+                recorded_company_of(&api, request_id.unwrap()).await,
+                Some(company.parse().unwrap())
+            );
+        }
+
+        let (status, issued) = preview_in(router, &access, &a, "POST", "/partners", &ana).await;
+        assert_eq!(status, StatusCode::CREATED, "{issued}");
+        let header = format!(
+            "{}; item=0; batch={}",
+            issued["data"]["confirmation"].as_str().unwrap(),
+            issued["data"]["batch_sha256"].as_str().unwrap()
+        );
+        let (status, body, _) = mcp_in(
+            router,
+            "POST",
+            "/partners",
+            &access,
+            &[&a],
+            Some(&header),
+            Some(&ana),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+
+        let (status, refused) = preview_in(router, &access, &b, "POST", "/partners", &ana).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        let (status, refused, _) = mcp_in(
+            router,
+            "POST",
+            "/partners",
+            &access,
+            &[&b],
+            None,
+            Some(&ana),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 1);
+
+        for (method, path, body) in [
+            ("GET", "/partners", None),
+            ("POST", "/partners", Some(&ana)),
+            (
+                "POST",
+                "/assistant/confirmations",
+                Some(&json!({ "tool": "party_preview_partners", "items": [] })),
+            ),
+        ] {
+            let (status, refused, request_id) =
+                mcp_in(router, method, path, &access, &[], None, body).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {path}");
+            assert_eq!(
+                refused,
+                json!({ "error": { "code": "assistant_company_required", "message": "Informe a empresa desta solicitação." } })
+            );
+            assert_eq!(recorded_company_of(&api, request_id.unwrap()).await, None);
+        }
+
+        let comma = format!("{a},{b}");
+        for headers in [
+            vec![a.as_str(), a.as_str()],
+            vec![comma.as_str()],
+            vec!["42"],
+        ] {
+            let (status, refused, _) =
+                mcp_in(router, "GET", "/partners", &access, &headers, None, None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{headers:?}");
+            assert_eq!(refused["error"]["code"], json!("bad_request"));
+        }
+
+        let c = new_company(&api, &session, "Cerealista Terceira", "04.597.362/0001-62").await;
+        enable_assistant(&api, &session, &c).await;
+        for company in [c.clone(), Uuid::now_v7().to_string()] {
+            let (status, refused, request_id) =
+                mcp_in(router, "GET", "/partners", &access, &[&company], None, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(refused, unknown_record());
+            assert_eq!(recorded_company_of(&api, request_id.unwrap()).await, None);
+        }
+        let (status, unknown, _) = mcp_in(
+            router,
+            "GET",
+            &format!("/partners/{}", Uuid::now_v7()),
+            &access,
+            &[&a],
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(unknown, unknown_record());
+
+        let connection: Uuid = sqlx::query_scalar("SELECT id FROM auth.assistant_connections")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        let row: Uuid = sqlx::query_scalar(
+            "SELECT id FROM auth.assistant_connection_companies WHERE company_id = $1",
+        )
+        .bind(b.parse::<Uuid>().unwrap())
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        for connection in [connection, Uuid::now_v7()] {
+            let (status, _, _) = mcp_in(
+                router,
+                "DELETE",
+                &format!("/assistant-connections/{connection}/companies/{row}"),
+                &access,
+                &[&a],
+                None,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
+        let active: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth.assistant_connection_companies WHERE removed_at IS NULL",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(active, 2);
+    }
+
+    #[sqlx::test]
+    async fn refusals_without_a_company_spend_the_member_s_own_budget_and_no_company_s(
+        pool: PgPool,
+    ) {
+        let TwoCompanies { api, a, access, .. } = connect_two_companies(pool, "full", "read").await;
+
+        let mut statuses = Vec::new();
+        for _ in 0..61 {
+            let (status, _, _) =
+                mcp_in(&api.router, "GET", "/partners", &access, &["x"], None, None).await;
+            statuses.push(status);
+        }
+
+        assert!(
+            statuses[..60]
+                .iter()
+                .all(|status| *status == StatusCode::BAD_REQUEST)
+        );
+        assert_eq!(statuses[60], StatusCode::TOO_MANY_REQUESTS);
+        let (status, _, _) =
+            mcp_in(&api.router, "GET", "/partners", &access, &[&a], None, None).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn a_confirmation_registered_in_one_company_is_never_claimed_in_another(pool: PgPool) {
+        let TwoCompanies {
+            api, a, b, access, ..
+        } = connect_two_companies(pool, "full", "full").await;
+        let ana = new_partner("Ana Produtora", "529.982.247-25");
+        let (status, issued) =
+            preview_in(&api.router, &access, &a, "POST", "/partners", &ana).await;
+        assert_eq!(status, StatusCode::CREATED, "{issued}");
+        let header = format!(
+            "{}; item=0; batch={}",
+            issued["data"]["confirmation"].as_str().unwrap(),
+            issued["data"]["batch_sha256"].as_str().unwrap()
+        );
+
+        let (status, refused, _) = mcp_in(
+            &api.router,
+            "POST",
+            "/partners",
+            &access,
+            &[&b],
+            Some(&header),
+            Some(&ana),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+        assert_eq!(refused, unknown_record());
+        assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 0);
+        assert_eq!(confirmation_items_started(&api.pool).await, 0);
+
+        let (status, refused, _) = mcp_in(
+            &api.router,
+            "POST",
+            "/partners",
+            &access,
+            &[],
+            Some(&header),
+            Some(&ana),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(
+            refused["error"]["code"],
+            json!("assistant_company_required")
+        );
+        assert_eq!(confirmation_items_started(&api.pool).await, 0);
+
+        let (status, created, _) = mcp_in(
+            &api.router,
+            "POST",
+            "/partners",
+            &access,
+            &[&a],
+            Some(&header),
+            Some(&ana),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(partners_named(&api.pool, "Ana Produtora").await, 1);
+    }
+
+    #[sqlx::test]
+    async fn the_owner_flag_follows_each_company_of_the_connection(pool: PgPool) {
+        let TwoCompanies {
+            api, a, b, access, ..
+        } = connect_two_companies(pool, "full", "full").await;
+        sqlx::query("UPDATE party.members SET role = 'restricted' WHERE company_id = $1")
+            .bind(b.parse::<Uuid>().unwrap())
+            .execute(&api.pool)
+            .await
+            .unwrap();
+
+        let (status, listed, _) = mcp_in(
+            &api.router,
+            "GET",
+            "/assistant-connections?view=company",
+            &access,
+            &[&a],
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        let (status, refused, _) = mcp_in(
+            &api.router,
+            "GET",
+            "/assistant-connections?view=company",
+            &access,
+            &[&b],
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    }
+
+    #[sqlx::test]
+    async fn a_company_that_disables_the_assistant_leaves_the_connection_with_the_neutral_answer(
+        pool: PgPool,
+    ) {
+        let TwoCompanies {
+            api, a, b, access, ..
+        } = connect_two_companies(pool, "full", "read").await;
+        sqlx::query("UPDATE party.companies SET assistant_enabled = false WHERE id = $1")
+            .bind(b.parse::<Uuid>().unwrap())
+            .execute(&api.pool)
+            .await
+            .unwrap();
+
+        let (status, refused, request_id) =
+            mcp_in(&api.router, "GET", "/partners", &access, &[&b], None, None).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(refused, unknown_record());
+        assert_eq!(recorded_company_of(&api, request_id.unwrap()).await, None);
+        let reason: Option<String> = sqlx::query_scalar(
+            "SELECT removed_reason FROM auth.assistant_connection_companies WHERE company_id = $1",
+        )
+        .bind(b.parse::<Uuid>().unwrap())
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(reason.as_deref(), Some("company_disabled"));
+        let (status, _, _) =
+            mcp_in(&api.router, "GET", "/partners", &access, &[&a], None, None).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn a_company_that_leaves_ends_only_its_access_and_the_last_one_ends_the_connection(
+        pool: PgPool,
+    ) {
+        let TwoCompanies {
+            api, a, b, access, ..
+        } = connect_two_companies(pool, "full", "full").await;
+        let router = &api.router;
+        let user_id: Uuid = sqlx::query_scalar("SELECT user_id FROM auth.assistant_connections")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE party.members SET deleted_at = now() WHERE company_id = $1 AND user_id = $2",
+        )
+        .bind(b.parse::<Uuid>().unwrap())
+        .bind(user_id)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+
+        let (status, refused, request_id) =
+            mcp_in(router, "GET", "/partners", &access, &[&b], None, None).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(refused, unknown_record());
+        assert_eq!(recorded_company_of(&api, request_id.unwrap()).await, None);
+        let reason: Option<String> = sqlx::query_scalar(
+            "SELECT removed_reason FROM auth.assistant_connection_companies WHERE company_id = $1",
+        )
+        .bind(b.parse::<Uuid>().unwrap())
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(reason.as_deref(), Some("membership_lost"));
+        let (status, refused, _) =
+            mcp_in(router, "GET", "/partners", &access, &[&b], None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(refused, unknown_record());
+        let (status, _, _) = mcp_in(router, "GET", "/partners", &access, &[&a], None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, _) = mcp_in(router, "GET", "/partners", &access, &[], None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, refused, _) = mcp_in(
+            router,
+            "POST",
+            "/assistant/confirmations",
+            &access,
+            &[],
+            None,
+            Some(&json!({ "tool": "party_preview_partners", "items": [] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(
+            refused["error"]["code"],
+            json!("assistant_company_required")
+        );
+
+        sqlx::query("UPDATE party.companies SET assistant_enabled = false WHERE id = $1")
+            .bind(a.parse::<Uuid>().unwrap())
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let (status, _, _) = mcp_in(router, "GET", "/partners", &access, &[&a], None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let revoked: Option<String> =
+            sqlx::query_scalar("SELECT revoked_reason FROM auth.assistant_connections")
+                .fetch_one(&api.pool)
+                .await
+                .unwrap();
+        assert_eq!(revoked.as_deref(), Some("no_company"));
+        let (status, _, _) = mcp_in(router, "GET", "/partners", &access, &[&a], None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
     #[sqlx::test]

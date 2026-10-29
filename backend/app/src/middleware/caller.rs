@@ -356,6 +356,9 @@ impl Assistant {
             }
         };
         record(RecordedCompany::Always(company.company_id));
+        if let Err(error) = auth::record_assistant_company_use(&state.pool, company.row_id).await {
+            tracing::error!(connection_id = %self.connection_id, %error, "assistant company use not recorded");
+        }
 
         request.extensions_mut().insert(call);
         request.extensions_mut().insert(caller.clone());
@@ -410,18 +413,27 @@ impl Assistant {
     }
 
     async fn remove(&self, pool: &PgPool, company: &AssistantCompany, lost: Lost) -> Response {
-        let _ = lost;
-        if let Err(error) = auth::revoke_assistant_connection(
+        let reason = match lost {
+            Lost::Membership => auth::AssistantCompanyRemovalReason::MembershipLost,
+            Lost::Enablement => auth::AssistantCompanyRemovalReason::CompanyDisabled,
+        };
+        match auth::remove_assistant_connection_company(
             pool.clone(),
             self.request_id,
-            company.company_id,
             self.connection_id,
+            company.row_id,
+            reason,
         )
         .await
         {
-            return error.into_response();
+            Ok(auth::AssistantCompanyRemoval::ConnectionRevoked) => {
+                UseCaseError::Unauthenticated.into_response()
+            }
+            Ok(
+                auth::AssistantCompanyRemoval::Removed | auth::AssistantCompanyRemoval::NotActive,
+            ) => CompanyRefusal::Outside.into_response(),
+            Err(error) => error.into_response(),
         }
-        UseCaseError::Unauthenticated.into_response()
     }
 }
 

@@ -1410,7 +1410,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The active company's connections not revoked, last used first and never used last: the member's own (`view=own`, the default) or every member's (`view=company`, owner only)",
+            "description": "Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies",
             "content": {
               "application/json": {
                 "schema": {
@@ -1513,7 +1513,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The connection, revoked: its tokens stop working at once",
+            "description": "The connection's member (or the assistant on its own connection) revokes it in every company: its tokens stop working at once (the `view=own` shape). The owner of the active company who is not its member removes only his company's row (the `view=company` shape)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1553,7 +1553,7 @@
             }
           },
           "404": {
-            "description": "No such connection in the company, or it was already revoked (`not_found`)",
+            "description": "No such connection, revoked, not in the active company for an owner, or another connection for the assistant (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1563,7 +1563,117 @@
             }
           },
           "409": {
-            "description": "It was revoked at the same time (`conflict`)",
+            "description": "It was revoked or removed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/assistant-connections/{id}/companies/{row_id}": {
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_assistant_connection_company_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "row_id",
+            "in": "path",
+            "description": "The id of the connection's company row (`companies[].row_id` or `row_id`)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The row removed: the connection's member may remove any active company of his connection (the `view=own` shape); the owner of the active company only that company's row (the `view=company` shape). Removing the last active company revokes the connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another member's connection without being the owner, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such connection or active row, a row of another company for an owner, or an assistant caller (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was removed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1851,7 +1961,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The pending request: the client, the member's companies with whether the owner enabled the assistant, and the scopes asked",
+            "description": "The pending request: the client, the member's companies with whether the owner enabled the assistant, the scopes asked, whether several companies may be chosen (`multi_company`), and the active companies of the member's connection this consent would replace (same client, redirect, and resource), or null",
             "content": {
               "application/json": {
                 "schema": {
@@ -1950,6 +2060,7 @@
           }
         ],
         "requestBody": {
+          "description": "`{ companies: [{ company_id, scope }] }` (1 to 50 distinct companies, each with its own scope; more than one only while `multi_company` is on), or the previous `{ company_id, scope }` as a one-company list",
           "content": {
             "application/json": {
               "schema": {
@@ -1999,7 +2110,7 @@
             }
           },
           "403": {
-            "description": "Not a member of that company, or not a user (`forbidden`)",
+            "description": "Not a member of one of the companies, or not a user (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2019,7 +2130,7 @@
             }
           },
           "409": {
-            "description": "The owner has not enabled the assistant in that company (`assistant_disabled`), or the request was decided at the same time (`conflict`)",
+            "description": "The owner has not enabled the assistant in one of the companies (`assistant_disabled`), or the request was decided at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2029,7 +2140,7 @@
             }
           },
           "422": {
-            "description": "A scope the request did not ask (`invalid`, field `scope`)",
+            "description": "A scope the request did not ask (`invalid`, field `scope`), or no company, more than 50, a repeated one, or more than one while `multi_company` is off (`invalid`, field `companies`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -21937,7 +22048,7 @@
         },
         "responses": {
           "200": {
-            "description": "RFC 7662: `active` with the member (`sub`), company, connection, scope, and audience (`aud`, the MCP server's URL) of a live access token; only `active: false` otherwise. Each call counts as the connection's last use (written at most once a minute)",
+            "description": "RFC 7662: `active` with the member (`sub`), the connection, its active companies with the scope of each (`companies`), and the audience (`aud`, the MCP server's URL) of a live access token; `company_id` and `scope` at the top only when the connection has exactly one active company; only `active: false` otherwise, also for a connection with no active company. Each call counts as the connection's last use (written at most once a minute)",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -41841,7 +41952,9 @@
           "client",
           "companies",
           "scopes",
-          "expires_at"
+          "expires_at",
+          "multi_company",
+          "replaces_connection"
         ],
         "properties": {
           "client": {
@@ -41860,6 +41973,19 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "multi_company": {
+            "type": "boolean"
+          },
+          "replaces_connection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReplacedConnection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "scopes": {
             "type": "array",
@@ -44042,13 +44168,71 @@
           }
         }
       },
+      "ConnectionCompanyData": {
+        "type": "object",
+        "required": [
+          "row_id",
+          "company_id",
+          "company_name",
+          "scope",
+          "added_at",
+          "last_used_at",
+          "removed_at",
+          "removed_reason"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "company_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Cerealista Boa Safra"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "removed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "removed_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "owner"
+          },
+          "row_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope": {
+            "type": "string",
+            "example": "read"
+          }
+        }
+      },
       "ConnectionData": {
         "type": "object",
         "required": [
           "id",
           "client_name",
           "user_id",
-          "scope",
           "created_at",
           "last_used_at",
           "revoked_at"
@@ -44057,6 +44241,15 @@
           "client_name": {
             "type": "string",
             "example": "Claude"
+          },
+          "companies": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConnectionCompanyData"
+            }
           },
           "created_at": {
             "type": "string",
@@ -44073,6 +44266,13 @@
             ],
             "format": "date-time"
           },
+          "other_companies": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "revoked_at": {
             "type": [
               "string",
@@ -44080,8 +44280,18 @@
             ],
             "format": "date-time"
           },
+          "row_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "scope": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "read"
           },
           "user_id": {
@@ -44109,6 +44319,31 @@
         }
       },
       "ConsentBody": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ConsentCompanies"
+          },
+          {
+            "$ref": "#/components/schemas/ConsentCompany"
+          }
+        ]
+      },
+      "ConsentCompanies": {
+        "type": "object",
+        "required": [
+          "companies"
+        ],
+        "properties": {
+          "companies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsentCompany"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConsentCompany": {
         "type": "object",
         "required": [
           "company_id",
@@ -47391,6 +47626,15 @@
               "null"
             ]
           },
+          "companies": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/IntrospectionCompany"
+            }
+          },
           "company_id": {
             "type": [
               "string",
@@ -47433,6 +47677,23 @@
               "null"
             ],
             "example": "Bearer"
+          }
+        }
+      },
+      "IntrospectionCompany": {
+        "type": "object",
+        "required": [
+          "company_id",
+          "scope"
+        ],
+        "properties": {
+          "company_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope": {
+            "type": "string",
+            "example": "read"
           }
         }
       },
@@ -53763,6 +54024,44 @@
           }
         }
       },
+      "ReplacedCompany": {
+        "type": "object",
+        "required": [
+          "company_id",
+          "scope"
+        ],
+        "properties": {
+          "company_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "company_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Cerealista Boa Safra"
+          },
+          "scope": {
+            "type": "string",
+            "example": "read"
+          }
+        }
+      },
+      "ReplacedConnection": {
+        "type": "object",
+        "required": [
+          "companies"
+        ],
+        "properties": {
+          "companies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReplacedCompany"
+            }
+          }
+        }
+      },
       "ReportAreaData": {
         "type": "object",
         "required": [
@@ -57224,7 +57523,7 @@
           },
           "scope": {
             "type": "string",
-            "example": "read"
+            "example": "read full"
           },
           "token_type": {
             "type": "string",
