@@ -20,16 +20,17 @@ fn finished_predicate() -> String {
 
 const MISSING_TIME: &str = "CAST('17530101' AS datetime)";
 
-fn window_key() -> String {
-    format!("ISNULL({}, {MISSING_TIME})", second_weighing_at())
+const SORT_KEY: &str = "k.SortKey";
+
+fn sort_key_apply() -> String {
+    format!(
+        "CROSS APPLY (SELECT {sec} AS RawKey, ISNULL({sec}, {MISSING_TIME}) AS SortKey) k",
+        sec = second_weighing_at()
+    )
 }
 
 fn in_window(param: &str) -> String {
-    format!(
-        "({key} >= CAST({param} AS datetime) OR {sec} IS NULL)",
-        key = window_key(),
-        sec = second_weighing_at()
-    )
+    format!("({SORT_KEY} >= CAST({param} AS datetime) OR k.RawKey IS NULL)")
 }
 
 fn second_weighing_at() -> String {
@@ -69,29 +70,32 @@ pub fn lowest_id_since() -> String {
 
 pub fn window_first_page() -> String {
     format!(
-        "SELECT TOP (@P1) {}, {key} AS SecondAt FROM {TICKETS} WHERE {TICKET_ID} >= @P2 AND {} AND {} ORDER BY {key}, {TICKET_ID} {OPTIONS}",
+        "SELECT TOP (@P1) {}, {key} AS SecondAt FROM {TICKETS} {apply} WHERE {TICKET_ID} >= @P2 AND {} AND {} ORDER BY {key}, {TICKET_ID} {OPTIONS}",
         ticket_columns(),
         finished_predicate(),
         in_window("@P3"),
-        key = window_key()
+        key = SORT_KEY,
+        apply = sort_key_apply()
     )
 }
 
 pub fn window_next_page() -> String {
     format!(
-        "SELECT TOP (@P1) {}, {key} AS SecondAt FROM {TICKETS} WHERE {TICKET_ID} >= @P2 AND {} AND {} AND ({key} > CAST(@P4 AS datetime) OR ({key} = CAST(@P4 AS datetime) AND {TICKET_ID} > @P5)) ORDER BY {key}, {TICKET_ID} {OPTIONS}",
+        "SELECT TOP (@P1) {}, {key} AS SecondAt FROM {TICKETS} {apply} WHERE {TICKET_ID} >= @P2 AND {} AND {} AND ({key} > CAST(@P4 AS datetime) OR ({key} = CAST(@P4 AS datetime) AND {TICKET_ID} > @P5)) ORDER BY {key}, {TICKET_ID} {OPTIONS}",
         ticket_columns(),
         finished_predicate(),
         in_window("@P3"),
-        key = window_key()
+        key = SORT_KEY,
+        apply = sort_key_apply()
     )
 }
 
 pub fn count_window() -> String {
     format!(
-        "SELECT COUNT_BIG(*) AS Total FROM {TICKETS} WHERE {TICKET_ID} >= @P1 AND {} AND {} {OPTIONS}",
+        "SELECT COUNT_BIG(*) AS Total FROM {TICKETS} {apply} WHERE {TICKET_ID} >= @P1 AND {} AND {} {OPTIONS}",
         finished_predicate(),
-        in_window("@P2")
+        in_window("@P2"),
+        apply = sort_key_apply()
     )
 }
 
@@ -142,6 +146,14 @@ mod tests {
         for sql in [window_first_page(), window_next_page()] {
             assert!(sql.contains("ISNULL("), "{sql}");
             assert!(sql.contains("17530101"), "{sql}");
+        }
+    }
+
+    #[test]
+    fn the_sort_key_is_computed_once_in_a_cross_apply() {
+        for sql in [window_first_page(), window_next_page(), count_window()] {
+            assert!(sql.contains("CROSS APPLY"), "{sql}");
+            assert_eq!(sql.matches("CASE").count(), 2, "{sql}");
         }
     }
 
