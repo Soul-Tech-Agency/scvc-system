@@ -1,6 +1,6 @@
 # ADR 0006: The scale desktop app (replaces the n8n flow)
 
-**Status:** proposed (2026-10-28), not built · **Author:** Software Architect · **Intake:** [scale-app-intake](../product/scale-app-intake.md) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "scale desktop app" · **Contract it calls:** [weighing: scales and import](../../backend/crates/weighing/docs/scales-and-import.md) (`POST /tickets`), specs [scale-resend-by-event](../product/features/scale-resend-by-event.md), [stock-final-weight](../product/features/stock-final-weight.md), [third-party-weighing](../product/features/third-party-weighing.md)
+**Status:** accepted (2026-10-28; user: Q-1, Q-3, Q-10, the technology and the process model; provisional, Maestro: Q-2, Q-4 to Q-9, Q-11 to Q-13), not built · **Author:** Software Architect · **Intake:** [scale-app-intake](../product/scale-app-intake.md) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "scale desktop app" · **Contract it calls:** [weighing: scales and import](../../backend/crates/weighing/docs/scales-and-import.md) (`POST /tickets`), specs [scale-resend-by-event](../product/features/scale-resend-by-event.md), [stock-final-weight](../product/features/stock-final-weight.md), [third-party-weighing](../product/features/third-party-weighing.md)
 
 ## Context
 
@@ -104,7 +104,7 @@ pub struct ScaleTicket {                                     // brand-free, maps
 
 ## Decision 5: the local queue and the answers
 
-**SQLite** in `%LOCALAPPDATA%\SCVC\Balanca\balanca.db` (WAL, `synchronous=FULL`, one writer). Tables: `settings` (non-secret: API URL, `scale_id`, brand, SQL host/instance/database, window, start point), `cursor`, `open_tickets`, `tickets` (per `external_id`: last read fingerprint, last sent fingerprint, version `n`, system ticket id, last answer), `outbox` (`external_id`, `event_id`, `body`, `fingerprint`, `state` pending | sending | done | blocked | failed, `attempts`, `next_attempt_at`, `last_status`, `last_code`, `last_message`, `enqueued_at`), `activity` (the status screen's recent events, 500 rows kept).
+**SQLite** in `%LOCALAPPDATA%\SCVC\Balanca\balanca.db` (WAL, `synchronous=FULL`, one writer, `user_version` as its schema version). The non-secret settings (API URL, `scale_id`, brand, SQL host/instance/database, window, start date) live apart in `settings.json` in the same folder, written atomically (temporary file + rename), so a damaged database never loses the setup (Decision 14). Tables: `cursor`, `open_tickets`, `tickets` (per `external_id`: last read fingerprint, last sent fingerprint, version `n`, system ticket id, last answer), `outbox` (`external_id`, `event_id`, `body`, `fingerprint`, `state` pending | sending | done | blocked | failed, `attempts`, `next_attempt_at`, `last_status`, `last_code`, `last_message`, `enqueued_at`), `activity` (the status screen's recent events, 500 rows kept).
 
 - **At most one pending item per ticket:** a newer version replaces an older item still `pending` (not one `sending`); its event id is discarded, never sent, so the next is the newer content.
 - **Order:** oldest second weighing first (the import's retroactive rule), one request at a time.
@@ -147,14 +147,14 @@ The weighing times are taken from the BJ columns as the scale program wrote them
 
 ## Decision 10: screens
 
-pt-BR, in the Tauri window (opened from the tray): **Configuração** (API address, key, scale chosen by its id and shown by name, SQL connection with "Testar", start point, window), **Status** (link and SQL state, last ticket sent, the queue with counts by state, errors with their message, "Reenviar" per ticket and "Reenviar ticket nº" by code), and the tray icon's state (ok, sending, paused, error) and menu (Abrir, Pausar envio, Sair). Strict CSP, no remote content, only the app's own Tauri commands enabled in its capabilities, devtools off in release. The designer specifies them (D3a).
+pt-BR, in the Tauri window (opened from the tray): **Configuração** (API address, key, scale chosen by its id and shown by name, SQL connection with "Testar", start date, window), with the backlog's progress ("Enviando tickets desde {data}: 120 de 1.430") on the status screen, **Status** (link and SQL state, last ticket sent, the queue with counts by state, errors with their message, "Reenviar" per ticket and "Reenviar ticket nº" by code), and the tray icon's state (ok, sending, paused, error) and menu (Abrir, Pausar envio, Sair). Strict CSP, no remote content, only the app's own Tauri commands enabled in its capabilities, devtools off in release. The designer specifies them (D3a).
 
 ## Decision 11: install and update
 
 - **Installer:** Tauri's NSIS, **per-user** (no admin, `%LOCALAPPDATA%\Programs`), WebView2 bootstrapper embedded, unsigned (the user accepted the SmartScreen warning). Downloaded only from our domain over HTTPS, its SHA-256 published next to it.
-- **First run:** the setup screen; nothing is read until it is saved and tested. The **start point** (Q-1) decides which tickets are sent: by default those whose second weighing is from the setup's day on; older ones only if the user asks (the import accepts them oldest first).
-- **Updates:** Tauri updater, checking once a day and on "Verificar atualização"; the update package is **signed with the updater's key** (minisign; private key only in CI secrets, public key built into the app), served over HTTPS from our infrastructure (Q-3), installed when the queue is idle. A failed or unsigned update is refused and logged. Authenticode signing later replaces only the SmartScreen warning.
-- **Cutover:** stop the n8n flow the day the app is set up (Q-10), so nothing else writes for this scale.
+- **First run:** the setup screen; nothing is read until it is saved and tested. The setup asks a **start date** (required, Q-1, user): the app sends **every finished ticket whose second weighing is on or after that date, oldest first** (the import's retroactive rule), then follows new ones. The BJ adapter's first cursor is the lowest `Id` with a second weighing on or after the date; the backlog is read in pages of 200 per cycle and queued in second-weighing order, so a long backlog never holds a large query or a large request. Tickets before the date are never read. Changing the date later only widens: an earlier date sends the older tickets (already sent ones repeat harmlessly, Decision 4); a later date stops nothing already queued.
+- **Updates:** Tauri updater, checking once a day and on "Verificar atualização"; the update package is **signed with the updater's key** (minisign; private key only in CI secrets, public key built into the app), served over HTTPS from our own host (Q-3, user: checked once a day and on demand), installed when the queue is idle. A failed or unsigned update is refused and logged. **No downgrade:** an update whose version isn't strictly greater than the running one is refused (the updater's version check, plus a test), even if signed, so a replayed old signed package can't bring back a fixed defect; a bad release is fixed forward with a higher version. Authenticode signing later replaces only the SmartScreen warning.
+- **Cutover** (Q-10, user): the n8n flow is stopped the day the app is set up; no parallel run.
 
 ## Decision 12: where the code lives, CI, and tests
 
@@ -193,6 +193,37 @@ desktop/scale-app/
 | Lost or duplicated ticket | Durable queue, same event id on retries, version `n` on edits |
 
 `security-qa` reviews D1, D2, D3, and D4 before the pilot.
+
+## Decision 14: local data lifecycle and failures
+
+All local state is in `%LOCALAPPDATA%\SCVC\Balanca\` (`settings.json`, `balanca.db`, `balanca.bak.db`, `logs\`) plus the two Credential Manager entries. The scale's database is the source of truth: everything local except the secrets and the queue's not-yet-sent versions can be rebuilt by reading it again from the start date, and a rebuilt send is harmless (Decision 4).
+
+- **Uninstall:** removes the program; **keeps the data folder and the credentials** by default, so a reinstall or a repair continues where it stopped (same cursor, queue, and version numbers, nothing resent). The uninstaller offers an unchecked option "Apagar também os dados e a chave deste computador"; when checked it deletes the folder and both credentials (an NSIS uninstall hook), and when the queue holds unsent items it first says "{n} tickets ainda não foram enviados ao sistema. Eles serão enviados de novo só se você instalar e escolher a data de início de novo."
+- **Reinstall after a wipe:** a first run: setup, key, start date. Tickets already in the system are sent again with version 1 and answered 200 unchanged (or applied when they changed at the scale since). The only loss: a ticket whose current content equals an earlier version than its last one sent is answered as a repeat; the status screen shows "Base local recriada em {data}" so support knows.
+- **Schema of `balanca.db`:** forward-only, additive migrations at start, numbered by `user_version`. An app older than the database's `user_version` (a manual downgrade) **refuses to run** and says "Esta versão é mais antiga que os dados deste computador. Instale a versão mais recente." (fail closed, never writes an older shape).
+- **Corrupt database:** at start, and before each daily backup, `PRAGMA quick_check`; any `SQLITE_CORRUPT`/`SQLITE_NOTADB` at run time triggers the same path. Sending stops; the file is renamed `balanca.corrupt-{timestamp}.db` (kept for support, never read again); then the app restores **`balanca.bak.db`** if it passes `quick_check`, else creates an empty database. Either way it then reads from the backup's cursor (or the start date) and the 30-day window catches up; the status and the tray show "Base local recriada", logged. The **daily backup** is SQLite's online backup API to `balanca.bak.db` (one copy, replaced only after the new one passes `quick_check`).
+- **`settings.json` unreadable:** the setup screen opens with the fields it could read; the database and the credentials are untouched.
+- **Disk full or almost:** every write (enqueue + cursor advance) is one transaction, so a failed write advances nothing and nothing is lost (the scale's database still has the ticket). Each cycle checks the volume's free space: **below 200 MB** the app stops reading new tickets and keeps sending (sending frees space, Decision 5), the status and the tray show "Pouco espaço em disco", and it resumes above 300 MB. It never fills the disk the scale program writes to. Logs are capped at **100 MB** in total (oldest files deleted first, besides the 14-day rotation); a failed log write is dropped, never an error.
+- **Credential missing or unreadable** (another Windows profile, a wiped vault): the queue pauses with "Configuração inválida: informe a chave de novo"; nothing is lost.
+
+## Decision 15: performance budgets
+
+Volume is a fact still to collect (Facts needed, item 8); these budgets assume a single scale's volume (hundreds of tickets a day) and are checked by QA [Desktop] in D5 on a Windows 10 VM with 2 vCPU and 4 GB, then revisited with the real numbers.
+
+| Budget | Value |
+|---|---|
+| A new finished ticket reaches the system (link up) | ≤ 30 s at p95 (10 s cycle + send) |
+| Backlog throughput (first run, after an outage), link up | ≥ 60 tickets/min sustained (one request at a time); a 10,000-ticket backlog in under 3 h |
+| CPU, idle (tray only, nothing to send) | ≤ 1% of one core averaged over 5 min |
+| CPU, during the 5-minute window rescan | ≤ 2 s of SQL time per scan, ≤ 10% of one core averaged over the scan |
+| Each SQL query | ≤ 200 ms at p95; pages of 200 rows; `LOCK_TIMEOUT` 2 s (Decision 7) |
+| Memory, window closed | ≤ 60 MB working set (the window is **destroyed** on close, so WebView2's processes exit; recreated on open) |
+| Memory, window open | ≤ 250 MB including WebView2 |
+| Start at logon to tray icon | ≤ 5 s |
+| Disk | `balanca.db` ≤ 50 MB with 30 days of tickets (bodies deleted once sent); logs ≤ 100 MB; backup = one copy |
+| Installer | ≤ 15 MB (WebView2 bootstrapper embedded, not the offline runtime) |
+
+A budget missed in D5 is a defect for the Desktop Application Engineer, unless the facts show a higher volume, in which case the Architect revises the budget.
 
 ## Facts needed from the scale computer
 
@@ -233,20 +264,22 @@ Parallel start: **D0, D1, D3a, D4 (skeleton), and the D5 plan start now**; D2 st
 - **Costs:** a Windows build and an update host to run; WebView2 as a dependency; an unsigned installer until Authenticode; a desktop app the team must support remotely ("Copiar diagnóstico").
 - **Reversibility:** the n8n flow can be restarted (it writes only the sheet); the app sends through the public import, so stopping it loses nothing already sent.
 
-## Questions for the user (recommendations first)
+## Answers (2026-10-28)
 
-| # | Question | Recommendation |
-|---|---|---|
-| Q-1 | First run: which tickets are sent? | From the setup day on; older ones only on request (the import takes them oldest first) |
-| Q-2 | Who operates the scale PC: one Windows account or several? | One account; per-user install (no admin) |
-| Q-3 | Automatic updates, and where to host them? | Yes, checked daily, signed packages on our own domain (the storage bucket or the API's host) |
-| Q-4 | The key's permissions | A dedicated key with `ticket:create` and `scale:read` (setup shows the scale's name) |
-| Q-5 | Roles: `ProdutorId` = producer, `ClienteFornecedorId` = customer in both directions? | Yes, unless the facts show `ClienteFornecedor` is the supplier on inbound tickets |
-| Q-6 | How BJ marks a pesagem avulsa | Send `third_party` from that flag once known; `false` until then |
-| Q-7 | Product 2: what is it? (still skipped, the user's decision) | Keep skipped; name it on the status screen |
-| Q-8 | A ticket deleted or cancelled at the scale | Not sent, nothing removed in the system; the status screen shows it; a user removes it on the system's screen |
-| Q-9 | How old an edit is caught automatically | 30 days; older through "Reenviar" |
-| Q-10 | Cutover | Stop the n8n the day the app is set up; no parallel run |
-| Q-11 | A computed discount with more than 3 decimals | Use the scale's stored kg if it has one; else round half up to 3 places (grams) and log it |
-| Q-12 | If no SQL admin access exists for a read-only login | Use the n8n's credentials for the pilot, create the login within the first month |
-| Q-13 | Authenticode signing | Later, before a second customer installs the app |
+| # | Question | Answer | By |
+|---|---|---|---|
+| Q-1 | Which tickets the first run sends | every finished ticket since a date chosen at setup, oldest first (Decision 11) | user |
+| Q-2 | Windows accounts | one account; per-user install | Maestro, provisional |
+| Q-3 | Updates | automatic, checked once a day, signed packages from our own host | user |
+| Q-4 | The key's permissions | a dedicated key with `ticket:create` and `scale:read` | Maestro, provisional |
+| Q-5 | Roles | `ProdutorId` = producer, `ClienteFornecedorId` = customer in both directions, unless the schema shows otherwise | Maestro, provisional |
+| Q-6 | Pesagem avulsa | `third_party` `false` until BJ's flag is known | Maestro, provisional |
+| Q-7 | Product 2 | stays skipped; named on the status screen | Maestro, provisional |
+| Q-8 | Deleted or cancelled at the scale | not sent; nothing removed in the system; shown on the status screen | Maestro, provisional |
+| Q-9 | Edit window | 30 days automatically; older through "Reenviar" | Maestro, provisional |
+| Q-10 | Cutover | the n8n stopped the day the app is set up; no parallel run | user |
+| Q-11 | Discount with more than 3 decimals | the scale's stored kg if any; else round half up to 3 places and log | Maestro, provisional |
+| Q-12 | No SQL admin access | the n8n's credentials for the pilot; a read-only login within the first month | Maestro, provisional |
+| Q-13 | Authenticode | before a second customer | Maestro, provisional |
+
+Technology (Decision 1 A, Tauri 2 with a Rust core) and process model (Decision 2 A, tray app in the operator's session): user.
