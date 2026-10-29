@@ -434,6 +434,32 @@ impl PgAssistantRepository {
         if used.rows_affected() != 1 {
             return Err(conflict("auth.assistant_codes"));
         }
+        let consented: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT company_id FROM auth.assistant_code_companies WHERE authorization_id = $1",
+        )
+        .bind(authorization.id())
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut kept = connection.clone();
+        kept.companies
+            .retain(|company| consented.contains(&company.company_id));
+        if kept.companies.is_empty() {
+            return Err(conflict("auth.assistant_code_companies"));
+        }
+        let actions: Vec<ActionPerformed> = actions
+            .iter()
+            .filter(|action| {
+                action.company_id.is_none_or(|company_id| {
+                    consented.contains(&company_id)
+                        || !connection
+                            .companies
+                            .iter()
+                            .any(|company| company.company_id == company_id)
+                })
+            })
+            .cloned()
+            .collect();
+        let connection = &kept;
         sqlx::query(
             "UPDATE auth.assistant_connections SET revoked_at = $2, revoked_reason = 'replaced'
              WHERE id = ANY($1) AND revoked_at IS NULL
@@ -467,7 +493,7 @@ impl PgAssistantRepository {
         .await?;
         insert_companies(&mut tx, connection).await?;
         insert_tokens(&mut tx, tokens).await?;
-        enqueue_all(&mut tx, actions).await?;
+        enqueue_all(&mut tx, &actions).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -538,9 +564,6 @@ impl PgAssistantRepository {
                 .bind(company_id)
                 .fetch_all(&mut *tx)
                 .await?;
-                // A redeem_code committed between the two locks opened a connection the first
-                // pass could not see; redeem locks connections before its code, so the order
-                // stays and a new statement (new snapshot) catches it.
                 ids.extend(purge_company_rows(&mut tx, company_id).await?);
                 sqlx::query("DELETE FROM auth.assistant_confirmations WHERE company_id = $1")
                     .bind(company_id)
@@ -1166,9 +1189,7 @@ mod tests {
     use shared_kernel::Caller;
 
     use super::*;
-    use crate::application::usecases::fixtures::{
-        allowed_authorization, connection_in, pending_authorization, token,
-    };
+    use crate::application::usecases::fixtures::{connection_in, pending_authorization, token};
     use crate::infra::database::testing::{migrate, outbox_types};
 
     fn action() -> ActionPerformed {
@@ -1204,16 +1225,7 @@ mod tests {
         AssistantConnection,
         Vec<(String, AssistantToken)>,
     ) {
-        let mut authorization =
-            allowed_authorization(user_id, companies[0].0, &Uuid::now_v7().to_string());
-        repository
-            .register_authorization(&authorization, &action())
-            .await
-            .unwrap();
-        repository
-            .decide_authorization(&authorization, &[action()])
-            .await
-            .unwrap();
+        let mut authorization = granted_by(repository, user_id, companies).await;
         let connection = connection_in(user_id, companies);
         authorization
             .redeem(connection.id, shared_kernel::now())
@@ -1227,6 +1239,14 @@ mod tests {
 
     async fn granted(
         repository: &PgAssistantRepository,
+        companies: &[(Uuid, AssistantScope)],
+    ) -> AssistantAuthorization {
+        granted_by(repository, Uuid::now_v7(), companies).await
+    }
+
+    async fn granted_by(
+        repository: &PgAssistantRepository,
+        user_id: Uuid,
         companies: &[(Uuid, AssistantScope)],
     ) -> AssistantAuthorization {
         let mut authorization = AssistantAuthorization::new(
@@ -1243,7 +1263,7 @@ mod tests {
             .unwrap();
         authorization
             .allow(
-                Uuid::now_v7(),
+                user_id,
                 companies
                     .iter()
                     .map(|(company_id, scope)| GrantCompany {
@@ -2012,6 +2032,106 @@ mod tests {
             repository.find_authorization(pending.id()).await.unwrap(),
             None
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_redeem_after_a_purge_opens_rows_only_for_the_companies_still_consented(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let repository = PgAssistantRepository::new(pool.clone());
+        let (farm, merchant) = (Uuid::now_v7(), Uuid::now_v7());
+        let consent = [
+            (farm, AssistantScope::Full),
+            (merchant, AssistantScope::Read),
+        ];
+        let mut both = granted(&repository, &consent).await;
+        let mut only_merchant = granted(&repository, &consent).await;
+        assert!(
+            repository
+                .purge_connections(
+                    ConnectionOwner::Company(merchant),
+                    &action(),
+                    &InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "auth.assistant.CompanyPurged",
+                    },
+                )
+                .await
+                .unwrap()
+        );
+        let per_company = |company_id: Uuid| ActionPerformed {
+            company_id: Some(company_id),
+            ..action()
+        };
+        let events = || async {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM outbox.events")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        };
+
+        let user_id = Uuid::now_v7();
+        let connection = connection_in(user_id, &consent);
+        both.redeem(connection.id, shared_kernel::now()).unwrap();
+        let tokens = [token(&connection, TokenKind::Access).1];
+        let before = events().await;
+        repository
+            .redeem_code(
+                &both,
+                &connection,
+                &tokens,
+                &[],
+                &[per_company(farm), per_company(merchant)],
+            )
+            .await
+            .unwrap();
+
+        let opened = repository
+            .find_connection(connection.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let companies: Vec<Uuid> = opened
+            .companies
+            .iter()
+            .map(|company| company.company_id)
+            .collect();
+        assert_eq!(companies, [farm]);
+        assert_eq!(
+            mirror(&pool, connection.id).await,
+            (Some(farm), Some("full".to_string()))
+        );
+        assert_eq!(events().await, before + 1);
+
+        let lost_farm = connection_in(Uuid::now_v7(), &[(merchant, AssistantScope::Read)]);
+        only_merchant
+            .redeem(lost_farm.id, shared_kernel::now())
+            .unwrap();
+        assert!(matches!(
+            repository
+                .redeem_code(
+                    &only_merchant,
+                    &lost_farm,
+                    &[token(&lost_farm, TokenKind::Access).1],
+                    &[],
+                    &[per_company(merchant)],
+                )
+                .await,
+            Err(RepositoryError::Conflict(_))
+        ));
+        assert_eq!(
+            repository.find_connection(lost_farm.id).await.unwrap(),
+            None
+        );
+        let code_used: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT used_at FROM auth.assistant_codes WHERE authorization_id = $1",
+        )
+        .bind(only_merchant.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(code_used, None);
     }
 
     #[sqlx::test(migrations = false)]

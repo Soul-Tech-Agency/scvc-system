@@ -389,7 +389,10 @@ mod tests {
         companies: &[(Uuid, AssistantScope)],
     ) -> (AssistantConnection, String, String) {
         use crate::application::repositories::traits::assistant_repository::AssistantRepository;
-        use crate::application::usecases::fixtures::{allowed_authorization, connection_in, token};
+        use crate::application::usecases::fixtures::{authorization_params, connection_in, token};
+        use crate::enterprise::entities::assistant_authorization::{
+            AssistantAuthorization, AuthorizationParams, GrantCompany,
+        };
         use crate::infra::database::assistant_repository::PgAssistantRepository;
 
         let repository = PgAssistantRepository::new(pool.clone());
@@ -400,11 +403,31 @@ mod tests {
             Uuid::now_v7(),
         );
         let user_id = Uuid::now_v7();
-        let mut authorization =
-            allowed_authorization(user_id, companies[0].0, &Uuid::now_v7().to_string());
+        let mut authorization = AssistantAuthorization::new(
+            AuthorizationParams {
+                scopes: vec![AssistantScope::Read, AssistantScope::Full],
+                ..authorization_params()
+            },
+            Utc::now(),
+        )
+        .unwrap();
         repository
             .register_authorization(&authorization, &action)
             .await
+            .unwrap();
+        authorization
+            .allow(
+                user_id,
+                companies
+                    .iter()
+                    .map(|(company_id, scope)| GrantCompany {
+                        company_id: *company_id,
+                        scope: *scope,
+                    })
+                    .collect(),
+                SecretHash::of(&Uuid::now_v7().to_string()),
+                Utc::now(),
+            )
             .unwrap();
         repository
             .decide_authorization(&authorization, std::slice::from_ref(&action))
