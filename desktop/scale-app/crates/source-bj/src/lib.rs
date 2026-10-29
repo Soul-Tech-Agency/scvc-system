@@ -3,7 +3,7 @@ mod mapping;
 mod queries;
 pub mod schema;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -145,7 +145,6 @@ impl BjSource {
                     (Ok(Some(kind)), Ok(Some(percentage))) => {
                         entry.discounts.push(RawDiscount { kind, percentage })
                     }
-                    (Ok(None), _) | (_, Ok(None)) => {}
                     _ => entry.undecodable = true,
                 }
             }
@@ -159,11 +158,19 @@ impl BjSource {
         person_ids.sort_unstable();
         person_ids.dedup();
         let mut names: HashMap<i64, Option<String>> = HashMap::new();
+        let mut unreadable_names: HashSet<i64> = HashSet::new();
         for chunk in person_ids.chunks(IN_LIST_CHUNK) {
             let params: Vec<&dyn ToSql> = chunk.iter().map(|v| v as &dyn ToSql).collect();
             for row in session.rows(&queries::people(chunk.len()), &params).await? {
                 if let Ok(Some(id)) = db::any_int(&row, "PersonId") {
-                    names.insert(id, db::text(&row, "PersonName").unwrap_or(None));
+                    match db::text(&row, "PersonName") {
+                        Ok(name) => {
+                            names.insert(id, name);
+                        }
+                        Err(()) => {
+                            unreadable_names.insert(id);
+                        }
+                    }
                 }
             }
         }
@@ -173,6 +180,9 @@ impl BjSource {
                     .into_iter()
                     .flatten()
                 {
+                    if unreadable_names.contains(&id) {
+                        entry.undecodable = true;
+                    }
                     if let Some(name) = names.get(&id) {
                         entry.people.insert(id, name.clone());
                     }
