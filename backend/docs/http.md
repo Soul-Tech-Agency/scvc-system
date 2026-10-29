@@ -18,6 +18,7 @@ Errors are only `shared_kernel` types, written with `thiserror`. Modules never d
 | `RepositoryError::Unexpected(source)` | any other database error | 500 `internal` |
 
 - Entities and value objects return `DomainError`, repositories `RepositoryError`, and usecases `UseCaseError`; `?` converts.
+- The authentication layer answers one code of its own, outside the table: 400 `assistant_company_required` ("Informe a empresa desta solicitação."), when an assistant request doesn't name its company with `X-Company-Id` and the connection needs it (see item 9 in `app/docs/middleware.md`).
 - A repository returns `Option` when the record may not exist, and the usecase turns `None` into `NotFound`.
 - In `infra/database`, a unique or foreign key violation becomes `RepositoryError::Conflict`, and any other sqlx error becomes `Unexpected`, keeping it as the source.
 - `message` is shown to users, so it is in pt-BR (`"Saldo insuficiente."`); `code` and `field` are English snake_case.

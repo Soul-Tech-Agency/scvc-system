@@ -23,6 +23,7 @@ pub struct AssistantSettings {
     pub resource: String,
     pub redirect_uris: Vec<String>,
     pub introspection_secret: String,
+    pub multi_company: bool,
 }
 
 impl fmt::Debug for AssistantSettings {
@@ -33,6 +34,7 @@ impl fmt::Debug for AssistantSettings {
             .field("app_url", &self.app_url)
             .field("resource", &self.resource)
             .field("redirect_uris", &self.redirect_uris)
+            .field("multi_company", &self.multi_company)
             .finish_non_exhaustive()
     }
 }

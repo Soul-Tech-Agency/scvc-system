@@ -12,10 +12,10 @@ use crate::application::ports::assistant_companies::AssistantCompany;
 use crate::application::ports::user_directory::DirectoryUser;
 use crate::application::usecases::assistant::AssistantPolicy;
 use crate::enterprise::entities::assistant_authorization::{
-    AssistantAuthorization, AuthorizationParams,
+    AssistantAuthorization, AuthorizationParams, GrantCompany,
 };
 use crate::enterprise::entities::assistant_connection::{
-    AssistantConnection, AssistantToken, TokenKind,
+    AssistantConnection, AssistantToken, ConnectionCompany, TokenKind,
 };
 use crate::enterprise::entities::integration_key::IntegrationKey;
 use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
@@ -160,6 +160,7 @@ pub fn policy() -> AssistantPolicy {
             "http://localhost/callback".to_string(),
         ])
         .unwrap(),
+        multi_company: true,
     }
 }
 
@@ -200,8 +201,10 @@ pub fn allowed_authorization(
     authorization
         .allow(
             user_id,
-            company_id,
-            AssistantScope::Read,
+            vec![GrantCompany {
+                company_id,
+                scope: AssistantScope::Read,
+            }],
             SecretHash::of(code),
             shared_kernel::now(),
         )
@@ -219,18 +222,27 @@ pub fn assistant_company(company_id: Uuid, owner: bool, enabled: bool) -> Assist
 }
 
 pub fn connection(user_id: Uuid, company_id: Uuid) -> AssistantConnection {
+    connection_in(user_id, &[(company_id, AssistantScope::Read)])
+}
+
+pub fn connection_in(user_id: Uuid, companies: &[(Uuid, AssistantScope)]) -> AssistantConnection {
+    let now = shared_kernel::now();
     AssistantConnection {
         id: Uuid::now_v7(),
         user_id,
-        company_id,
         client_id: CLIENT_ID.to_string(),
         client_name: "Claude".to_string(),
-        scope: AssistantScope::Read,
+        redirect_uri: Some(REDIRECT_URI.to_string()),
         resource: RESOURCE.to_string(),
-        created_at: shared_kernel::now(),
+        created_at: now,
         last_used_at: None,
         last_refreshed_at: None,
         revoked_at: None,
+        revoked_reason: None,
+        companies: companies
+            .iter()
+            .map(|(company_id, scope)| ConnectionCompany::new(*company_id, *scope, now))
+            .collect(),
     }
 }
 
