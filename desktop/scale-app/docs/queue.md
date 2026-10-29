@@ -1,0 +1,89 @@
+# Queue, event id, answers, and scheduler
+
+Implements ADR 0006 Decisions 4, 5, and 11 in `crates/core` (`body.rs`, `store.rs`, `answer.rs`, `api.rs`, `engine.rs`). Texts the operator reads are in `texts.rs`.
+
+## Start date and read position
+
+- The setup's **start date** (`StartPoint`: a date and the setup's IANA zone, default `America/Sao_Paulo`) is required (Q-1, user, 2026-10-28). `since()` is that date's local midnight. Every finished ticket whose second weighing is on or after it is sent, oldest first; older ones are never sent (the core drops them even if an adapter returns them).
+- `ReadPosition` (table `read_position`, one row, JSON) moves through:
+  1. `NotStarted`: the first cycle takes `start_cursor(since)` (and `count_window(since)` for the progress, when the adapter has it) **before** reading the backlog, so nothing that finishes during the backlog is missed;
+  2. `Backlog { since, after, follow }`: one `read_window(since, 200, after)` page per cycle, oldest second weighing first;
+  3. `Following { cursor }`: `read_since(cursor, open set, 200)` every 10 s.
+- Setting the position back to `NotStarted` (an earlier start date) reads the backlog again; tickets already sent with the same content are not resent.
+- Status shows the backlog as `Backlog { since, total, sent }` ("Enviando tickets desde {data}: {sent} de {total}"); `total` is `None` when the adapter can't count.
+
+## Open set
+
+`Open` tickets go into `open_tickets` and are passed to every `read_since` until they come back finished, skipped, or invalid. An entry older than the edit window (30 days) is dropped. An open id that `read_since` does not return is taken as deleted at the scale: it leaves the open set and the ticket is `cancelled` (AC-36b).
+
+## Body, fingerprint, `event_id`
+
+- The body is `RegisterTicketBody`: absent fields are left out (never `null`), blank plates and blank codes are left out, decimals are strings without trailing zeros (`"857.5"`), times are ISO 8601 with the adapter's offset.
+- Fingerprint: SHA-256 of the canonical JSON (keys sorted, no spaces) of the body without `scale_id` and `event_id`.
+- `event_id` = `{brand}:{external_id}:{n}:{first 16 hex of the fingerprint}`, made once at enqueue, stored with the item, reused on every retry. `n` is the ticket's local version: +1 for every new item (an edit, a revert, "Reenviar"). An `external_id` that would make it longer than 200 characters is replaced by the first 32 hex of its SHA-256.
+- Before queuing, the core checks the brand-free rules (`body::validate`): gross > 0, tare ≥ 0, gross not below tare (`WeightOutOfRange`, checked before the discounts), second weighing not before the first, no discount on an outbound ticket, discount kg not negative and at most 3 decimal places, discount percentage from 0 to 100, total of the discounts not above net. A failure is an `Invalid` ticket.
+
+## Outbox
+
+SQLite at the path the shell gives (`%LOCALAPPDATA%\SCVC\Balanca\balanca.db`), WAL, `synchronous=FULL`, migrations by `PRAGMA user_version` (a database newer than the app refuses to open: `StoreError::TooNew`; migration 2 adds `tickets.last_failed_fp`). One writer: the engine.
+
+| Read | Action |
+|---|---|
+| finished, same fingerprint as an open item | nothing |
+| finished, same fingerprint as the last sent and no open item | nothing (AC-40) |
+| finished, same fingerprint as the last **failed** item | nothing until it changes or "Reenviar" (AC-44) |
+| finished, other fingerprint | the open item (pending or blocked) becomes `superseded` (body deleted); a new `pending` item with `n + 1` |
+| finished, back to the last sent content while the open item was never attempted | the open item is `superseded`, nothing new is sent |
+| skipped (product 2), cancelled or deleted (AC-36b), or invalid | the open item, if any, is `superseded`; the ticket shows as skipped or with its problem (once, not every cycle); a ticket already sent and then moved to product 2 stays sent; one cancelled or deleted is listed under "Excluídos ou cancelados" (with the "continua no sistema" text when it was sent); nothing is ever removed in the system |
+| "Reenviar" | a new item with `n + 1`, even with the same content; refused with "Este ticket já está na fila." while an item of the ticket is pending or sending (a blocked one is replaced) |
+
+- At most one open item (`pending`, `sending`, `blocked`) per ticket (unique index).
+- Items go out one at a time, oldest second weighing first. An item is `sending` while its request is in flight; at start-up `sending` becomes `pending` again with the same `event_id` (safe: the API applies an event once).
+- Bodies are deleted when an item is `done`, `failed`, or `superseded`; only `pending` and `blocked` keep one. `activity` keeps the last 500 lines.
+- Retention (`Store::housekeeping`, hourly): from **60 days** waiting the status screen warns ("{n} tickets esperam há mais de 60 dias. O mais antigo sai da fila em {data} se não for enviado; depois disso, use Reenviar.", QA Security; my text, the spec has none); a `pending` or `blocked` item enqueued more than **90 days** ago becomes `failed` with code `queue_expired`, its body deleted ("Ticket {código}: ficou mais de 90 dias sem ser enviado e saiu da fila. Use Reenviar.", in the error list and the activity); `done` and `superseded` rows are deleted 30 days after they finish; `failed` rows (API text, `event_id`) are deleted 30 days after they failed, and the ticket keeps only that item's fingerprint (`tickets.last_failed_fp`) so the same content is still not queued again (AC-44) until it changes or "Reenviar". A failure older than 30 days therefore leaves the "Com erro" list (QA Security, low 1).
+- Writes are committed per ticket (each `offer`/`withdraw` is its own transaction) and the read position after the page, not "enqueue + cursor advance" in one transaction as ADR 0006 Decision 14 words it; a failed write (disk full) or a crash mid-page reads the page again, and the fingerprints make that a no-op, so nothing is lost or sent twice (Maestro, 2026-10-29: the per-ticket commit is accepted).
+
+## Answers
+
+| Answer | Item | Queue |
+|---|---|---|
+| 201, 200 | `done`; the fingerprint becomes the last sent, the system id is kept | the offline backoff resets |
+| 409 `ticket_in_stock` | `blocked`; retried every hour with the **same** `event_id` | goes on |
+| 409 `ticket_conflict` | `failed`, never retried | goes on |
+| 409 `event_id_reused` | `failed`; logged as a defect; "Reenviar" makes a new version | goes on |
+| 409 `conflict` (concurrent write) | stays `pending`, retried after its own backoff | goes on |
+| 404 with code `not_found` | stays `pending` | **paused** 15 minutes, or until the setup is saved (the scale does not exist) |
+| 404 with any other code or none (wrong route, an HTML page) | stays `pending` | paused with the offline backoff, cause `server_error` ("O sistema respondeu de um jeito inesperado…"; status card: confira o endereço) |
+| 422, 400, any other 4xx | `failed` with the code, field, and message | goes on |
+| 401, 403 | stays `pending` | **paused** 15 minutes, or until the setup is saved (`Command::SetupSaved`, or `settings::save` directly) |
+| 429 | stays `pending` | paused for `Retry-After` (1 s to 1 h), else 60 s |
+| 408, 5xx, timeout, connection, DNS, TLS | stays `pending` | paused with backoff 5 s doubling to 10 minutes, jitter 50-100 %, no attempt limit |
+
+- Any HTTP answer clears an `offline` or `server_error` pause (also `ticket_in_stock` and other non-final answers); `status()` ignores a pause whose time has passed.
+- Timeouts: 10 s to connect, 30 s per request; no redirects followed; the address must be `https://` (`http://` only for `localhost`); an answer body over 1 MiB is not read (the status code still counts).
+- "Reenviar" after a lost answer is a correction, not a second ticket: the system keeps `external_id` unique per scale and a new `event_id` for it updates that ticket (backend `scales-and-import.md`); `tests/queue.rs` checks that the body keeps the same `external_id` and only `n` changes.
+- The `Date` header of every answer gives the clock skew; more than 5 minutes shows "O relógio do computador está errado."
+
+## Scheduler (`Engine::run`)
+
+One task owns the store and does, in a loop: a read cycle every 10 s, the edit scan every 5 minutes (only when `Following`: `read_window(max(now − 30 days, start), …)` page by page), housekeeping every hour, and sends items until the next read is due. Between them it sleeps until the next read, the next due item, or a command. Commands from the shell: `Resend`, `ResendCode`, `SetPaused` ("Pausar envio"), `SetupSaved`, `TryNow` ("Tentar agora": lifts an offline wait and reads at once), `Shutdown`; closing the channel also stops it.
+
+- A local database error in a read, the edit scan, housekeeping, or a send step is logged with its code only (`EngineError::code`, e.g. `store_sqlite_diskfull`) and published through `Engine::fault()`; the status screen shows "Envio parado: erro no banco local do aplicativo" with the code, and the tray is Parado. A successful read or send clears it. Scale database errors are not faults: they show as "Sem conexão com o banco da balança".
+- A failing send step waits 5 s, doubling to 5 minutes, before the next try (no busy loop).
+
+## Lists (status screen)
+
+`engine::list_of(store, kind, offset, limit)`: newest first, 20 per page. `Errors`: invalid tickets (their problem text) and each ticket's latest `failed` or `blocked` item (the answer text; blocked ones with the next try); a failed item of a ticket that later became invalid, skipped, or cancelled is not listed (nor counted). `Sent`: tickets with a send time, newest first, `corrected` when more than one version was accepted. `Ignored`: skipped (product 2) and cancelled or deleted tickets.
+
+"Reenviar" texts: queued → "Ticket {código}: na fila para envio." (the screen says "Na fila; vai sair quando a conexão voltar." while offline); "Este ticket já está na fila."; "O ticket {código} é do produto 2 e não é enviado."; "O ticket {código} ainda não foi finalizado na balança."; by number, unknown → "Não encontramos o ticket {código} na balança.".
+
+## Logs
+
+`tracing` events carry only `external_id`, `event_id`, status, error code and field, counts, and timings: never bodies, names, plates, the API's message text, the key, or the SQL connection. `tests/logs.rs` checks it.
+
+## Assumptions and open points
+
+- `409 conflict` (two writes at once) is not in the ADR's table: treated as a transient retry of the item.
+- 401/403/404 keep the item `pending` (not `failed`): nothing is discarded, as AC-27 asks.
+- The 90-day cap on waiting items and the 30-day purge of failed rows are QA Security's numbers (2026-10-29), not the spec's.
+- `event_id_reused` is `failed` (ADR) rather than retried (spec AC-27): a retry with the same id can only get the same answer.

@@ -1,0 +1,1277 @@
+use std::path::Path;
+use std::time::Duration;
+
+use chrono::{DateTime, SecondsFormat, Utc};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde_json::Value;
+
+use crate::answer::PauseCause;
+use crate::body::Fingerprint;
+use crate::start::ReadPosition;
+
+pub const ACTIVITY_KEPT: i64 = 500;
+pub const DONE_KEPT_DAYS: i64 = 30;
+pub const FAILED_KEPT_DAYS: i64 = 30;
+pub const QUEUE_MAX_DAYS: i64 = 90;
+pub const QUEUE_WARN_DAYS: i64 = 60;
+pub const EXPIRED_CODE: &str = "queue_expired";
+
+const MIGRATIONS: &[&str] = &[
+    r#"
+CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE read_position (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    value TEXT NOT NULL
+);
+CREATE TABLE open_tickets (
+    external_id TEXT PRIMARY KEY,
+    first_seen_at TEXT NOT NULL
+);
+CREATE TABLE tickets (
+    external_id TEXT PRIMARY KEY,
+    scale_code TEXT,
+    second_weighing_at TEXT,
+    state TEXT NOT NULL CHECK (state IN ('queued', 'sent', 'skipped', 'invalid', 'cancelled')),
+    problem TEXT,
+    last_read_fp TEXT,
+    last_sent_fp TEXT,
+    version INTEGER NOT NULL DEFAULT 0,
+    system_ticket_id TEXT,
+    last_event_id TEXT,
+    sent_at TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    external_id TEXT NOT NULL,
+    scale_code TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    event_id TEXT NOT NULL UNIQUE,
+    body TEXT,
+    fingerprint TEXT NOT NULL,
+    second_weighing_at TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'sending', 'done', 'blocked', 'failed', 'superseded')),
+    manual INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT NOT NULL,
+    last_status INTEGER,
+    last_code TEXT,
+    last_field TEXT,
+    last_message TEXT,
+    enqueued_at TEXT NOT NULL,
+    finished_at TEXT
+);
+CREATE UNIQUE INDEX outbox_one_open ON outbox (external_id) WHERE state IN ('pending', 'sending', 'blocked');
+CREATE INDEX outbox_next ON outbox (state, second_weighing_at, id);
+CREATE TABLE sender_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    pause_cause TEXT,
+    paused_until TEXT,
+    backoff_step INTEGER NOT NULL DEFAULT 0,
+    manual_pause INTEGER NOT NULL DEFAULT 0,
+    clock_skew_seconds INTEGER,
+    last_read_at TEXT,
+    last_read_error TEXT,
+    last_send_at TEXT
+);
+INSERT INTO sender_state (id) VALUES (1);
+CREATE TABLE activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    external_id TEXT,
+    scale_code TEXT,
+    message TEXT NOT NULL
+);
+"#,
+    r#"
+ALTER TABLE tickets ADD COLUMN last_failed_fp TEXT;
+"#,
+];
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("local database: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("local database holds unreadable data: {0}")]
+    Corrupt(String),
+    #[error("local database is newer than this app (version {0})")]
+    TooNew(i64),
+}
+
+impl StoreError {
+    pub fn is_corrupt(&self) -> bool {
+        matches!(
+            self,
+            StoreError::Sql(e) if matches!(
+                e.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+            )
+        )
+    }
+
+    pub fn code(&self) -> String {
+        if self.is_corrupt() {
+            return "sqlite_corrupt".into();
+        }
+        match self {
+            StoreError::Sql(e) => e.sqlite_error_code().map_or_else(
+                || "sqlite".to_string(),
+                |c| format!("sqlite_{c:?}").to_lowercase(),
+            ),
+            StoreError::Corrupt(_) => "corrupt".into(),
+            StoreError::TooNew(_) => "too_new".into(),
+        }
+    }
+}
+
+pub type StoreResult<T> = Result<T, StoreError>;
+
+pub fn ts(at: DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+fn parse_ts(value: &str) -> StoreResult<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value)
+        .map(|d| d.with_timezone(&Utc))
+        .map_err(|e| StoreError::Corrupt(e.to_string()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemState {
+    Pending,
+    Sending,
+    Done,
+    Blocked,
+    Failed,
+    Superseded,
+}
+
+impl ItemState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ItemState::Pending => "pending",
+            ItemState::Sending => "sending",
+            ItemState::Done => "done",
+            ItemState::Blocked => "blocked",
+            ItemState::Failed => "failed",
+            ItemState::Superseded => "superseded",
+        }
+    }
+
+    fn parse(value: &str) -> StoreResult<Self> {
+        Ok(match value {
+            "pending" => ItemState::Pending,
+            "sending" => ItemState::Sending,
+            "done" => ItemState::Done,
+            "blocked" => ItemState::Blocked,
+            "failed" => ItemState::Failed,
+            "superseded" => ItemState::Superseded,
+            other => return Err(StoreError::Corrupt(format!("outbox state {other}"))),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboxItem {
+    pub id: i64,
+    pub external_id: String,
+    pub scale_code: String,
+    pub version: u32,
+    pub event_id: String,
+    pub body: Option<String>,
+    pub fingerprint: Fingerprint,
+    pub second_weighing_at: DateTime<Utc>,
+    pub state: ItemState,
+    pub manual: bool,
+    pub attempts: u32,
+    pub next_attempt_at: DateTime<Utc>,
+    pub last_status: Option<u16>,
+    pub last_code: Option<String>,
+    pub last_field: Option<String>,
+    pub last_message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer<'a> {
+    pub brand: &'a str,
+    pub external_id: &'a str,
+    pub scale_code: &'a str,
+    pub second_weighing_at: DateTime<Utc>,
+    pub content: &'a Value,
+    pub fingerprint: &'a Fingerprint,
+    pub manual: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OfferResult {
+    Enqueued { event_id: String, version: u32 },
+    Unchanged,
+    Withdrawn,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SenderState {
+    pub pause_cause: Option<PauseCause>,
+    pub paused_until: Option<DateTime<Utc>>,
+    pub backoff_step: u32,
+    pub manual_pause: bool,
+    pub clock_skew_seconds: Option<i64>,
+    pub last_read_at: Option<DateTime<Utc>>,
+    pub last_read_error: Option<String>,
+    pub last_send_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Activity {
+    pub at: DateTime<Utc>,
+    pub kind: String,
+    pub external_id: Option<String>,
+    pub scale_code: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Counts {
+    pub pending: u64,
+    pub blocked: u64,
+    pub failed: u64,
+    pub skipped: u64,
+    pub cancelled: u64,
+    pub invalid: u64,
+    pub open: u64,
+    pub sent: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CancelledTicket {
+    pub external_id: String,
+    pub scale_code: Option<String>,
+    pub second_weighing_at: Option<DateTime<Utc>>,
+    pub was_sent: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Housekeeping {
+    pub purged: usize,
+    pub expired: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastSent {
+    pub external_id: String,
+    pub scale_code: Option<String>,
+    pub sent_at: DateTime<Utc>,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+const ITEM_COLUMNS: &str = "id, external_id, scale_code, version, event_id, body, fingerprint, second_weighing_at, state, manual, attempts, next_attempt_at, last_status, last_code, last_field, last_message";
+
+fn item_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawItem> {
+    Ok(RawItem {
+        id: row.get(0)?,
+        external_id: row.get(1)?,
+        scale_code: row.get(2)?,
+        version: row.get(3)?,
+        event_id: row.get(4)?,
+        body: row.get(5)?,
+        fingerprint: row.get(6)?,
+        second_weighing_at: row.get(7)?,
+        state: row.get(8)?,
+        manual: row.get(9)?,
+        attempts: row.get(10)?,
+        next_attempt_at: row.get(11)?,
+        last_status: row.get(12)?,
+        last_code: row.get(13)?,
+        last_field: row.get(14)?,
+        last_message: row.get(15)?,
+    })
+}
+
+struct RawItem {
+    id: i64,
+    external_id: String,
+    scale_code: String,
+    version: u32,
+    event_id: String,
+    body: Option<String>,
+    fingerprint: String,
+    second_weighing_at: String,
+    state: String,
+    manual: bool,
+    attempts: u32,
+    next_attempt_at: String,
+    last_status: Option<u16>,
+    last_code: Option<String>,
+    last_field: Option<String>,
+    last_message: Option<String>,
+}
+
+impl RawItem {
+    fn into_item(self) -> StoreResult<OutboxItem> {
+        Ok(OutboxItem {
+            id: self.id,
+            external_id: self.external_id,
+            scale_code: self.scale_code,
+            version: self.version,
+            event_id: self.event_id,
+            body: self.body,
+            fingerprint: Fingerprint::from_hex(self.fingerprint),
+            second_weighing_at: parse_ts(&self.second_weighing_at)?,
+            state: ItemState::parse(&self.state)?,
+            manual: self.manual,
+            attempts: self.attempts,
+            next_attempt_at: parse_ts(&self.next_attempt_at)?,
+            last_status: self.last_status,
+            last_code: self.last_code,
+            last_field: self.last_field,
+            last_message: self.last_message,
+        })
+    }
+}
+
+fn open_item(tx: &Transaction<'_>, external_id: &str) -> StoreResult<Option<OutboxItem>> {
+    tx.query_row(
+        &format!("SELECT {ITEM_COLUMNS} FROM outbox WHERE external_id = ?1 AND state IN ('pending', 'sending', 'blocked')"),
+        [external_id],
+        item_from_row,
+    )
+    .optional()?
+    .map(RawItem::into_item)
+    .transpose()
+}
+
+fn supersede(tx: &Transaction<'_>, id: i64, now: DateTime<Utc>) -> StoreResult<()> {
+    tx.execute(
+        "UPDATE outbox SET state = 'superseded', body = NULL, finished_at = ?2 WHERE id = ?1",
+        params![id, ts(now)],
+    )?;
+    Ok(())
+}
+
+impl Store {
+    pub fn open(path: &Path) -> StoreResult<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| StoreError::Corrupt(format!("cannot create the data folder: {e}")))?;
+        }
+        Self::init(Connection::open(path)?)
+    }
+
+    pub fn open_reader(path: &Path) -> StoreResult<Self> {
+        let conn = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        let store = Store { conn };
+        let version = store.schema_version()?;
+        if version > MIGRATIONS.len() as i64 {
+            return Err(StoreError::TooNew(version));
+        }
+        Ok(store)
+    }
+
+    pub fn open_in_memory() -> StoreResult<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> StoreResult<Self> {
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let mut store = Store { conn };
+        store.migrate()?;
+        store.recover()?;
+        Ok(store)
+    }
+
+    fn migrate(&mut self) -> StoreResult<()> {
+        let current: i64 = self
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let latest = MIGRATIONS.len() as i64;
+        if current > latest {
+            return Err(StoreError::TooNew(current));
+        }
+        for (index, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", (index + 1) as i64)?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    pub fn schema_version(&self) -> StoreResult<i64> {
+        Ok(self
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))?)
+    }
+
+    fn recover(&mut self) -> StoreResult<()> {
+        self.conn.execute(
+            "UPDATE outbox SET state = 'pending' WHERE state = 'sending'",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub fn setting(&self, key: &str) -> StoreResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub fn delete_setting(&self, key: &str) -> StoreResult<()> {
+        self.conn
+            .execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> StoreResult<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn read_position(&self) -> StoreResult<ReadPosition> {
+        let raw: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM read_position WHERE id = 1", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        match raw {
+            None => Ok(ReadPosition::NotStarted),
+            Some(v) => serde_json::from_str(&v).map_err(|e| StoreError::Corrupt(e.to_string())),
+        }
+    }
+
+    pub fn set_read_position(&self, position: &ReadPosition) -> StoreResult<()> {
+        let value =
+            serde_json::to_string(position).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+        self.conn.execute(
+            "INSERT INTO read_position (id, value) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET value = excluded.value",
+            [value],
+        )?;
+        Ok(())
+    }
+
+    pub fn open_ids(&self) -> StoreResult<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT external_id FROM open_tickets ORDER BY first_seen_at, external_id")?;
+        let ids = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(ids)
+    }
+
+    pub fn mark_open(&self, external_id: &str, now: DateTime<Utc>) -> StoreResult<()> {
+        self.conn.execute(
+            "INSERT INTO open_tickets (external_id, first_seen_at) VALUES (?1, ?2) ON CONFLICT (external_id) DO NOTHING",
+            params![external_id, ts(now)],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_open(&self, external_id: &str) -> StoreResult<()> {
+        self.conn.execute(
+            "DELETE FROM open_tickets WHERE external_id = ?1",
+            [external_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn drop_open_older_than(&self, cutoff: DateTime<Utc>) -> StoreResult<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM open_tickets WHERE first_seen_at < ?1",
+            [ts(cutoff)],
+        )?)
+    }
+
+    pub fn offer(&mut self, offer: &Offer<'_>, now: DateTime<Utc>) -> StoreResult<OfferResult> {
+        let tx = self.conn.transaction()?;
+        let fp = offer.fingerprint.as_str();
+        let ticket: Option<(Option<String>, u32)> = tx
+            .query_row(
+                "SELECT last_sent_fp, version FROM tickets WHERE external_id = ?1",
+                [offer.external_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (last_sent, version) = ticket.unwrap_or((None, 0));
+        let current = open_item(&tx, offer.external_id)?;
+
+        if !offer.manual {
+            if let Some(item) = &current {
+                if item.fingerprint.as_str() == fp {
+                    tx.commit()?;
+                    return Ok(OfferResult::Unchanged);
+                }
+                if item.attempts == 0 && last_sent.as_deref() == Some(fp) {
+                    supersede(&tx, item.id, now)?;
+                    tx.execute(
+                        "UPDATE tickets SET state = 'sent', problem = NULL, last_read_fp = ?2, updated_at = ?3 WHERE external_id = ?1",
+                        params![offer.external_id, fp, ts(now)],
+                    )?;
+                    tx.commit()?;
+                    return Ok(OfferResult::Withdrawn);
+                }
+            } else {
+                if last_sent.as_deref() == Some(fp) {
+                    tx.execute(
+                        "UPDATE tickets SET state = 'sent', problem = NULL, last_read_fp = ?2, updated_at = ?3 WHERE external_id = ?1",
+                        params![offer.external_id, fp, ts(now)],
+                    )?;
+                    tx.commit()?;
+                    return Ok(OfferResult::Unchanged);
+                }
+                let last_closed: Option<(String, String)> = tx
+                    .query_row(
+                        "SELECT state, fingerprint FROM outbox WHERE external_id = ?1 AND state IN ('failed', 'done') ORDER BY id DESC LIMIT 1",
+                        [offer.external_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                let purged_failed: Option<String> = tx
+                    .query_row(
+                        "SELECT last_failed_fp FROM tickets WHERE external_id = ?1",
+                        [offer.external_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .flatten();
+                let failed_same = match &last_closed {
+                    Some((state, f)) => state == "failed" && f == fp,
+                    None => purged_failed.as_deref() == Some(fp),
+                };
+                if failed_same {
+                    tx.commit()?;
+                    return Ok(OfferResult::Unchanged);
+                }
+            }
+        }
+
+        if let Some(item) = &current {
+            if item.state == ItemState::Sending {
+                tx.commit()?;
+                return Ok(OfferResult::Unchanged);
+            }
+            supersede(&tx, item.id, now)?;
+        }
+
+        let next = version + 1;
+        let event_id =
+            crate::body::event_id(offer.brand, offer.external_id, next, offer.fingerprint);
+        let body =
+            serde_json::to_string(offer.content).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+        tx.execute(
+            "INSERT INTO outbox (external_id, scale_code, version, event_id, body, fingerprint, second_weighing_at, state, manual, next_attempt_at, enqueued_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?9)",
+            params![
+                offer.external_id,
+                offer.scale_code,
+                next,
+                event_id,
+                body,
+                fp,
+                ts(offer.second_weighing_at),
+                offer.manual,
+                ts(now)
+            ],
+        )?;
+        tx.execute(
+            "INSERT INTO tickets (external_id, scale_code, second_weighing_at, state, last_read_fp, version, updated_at)
+             VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?6)
+             ON CONFLICT (external_id) DO UPDATE SET scale_code = excluded.scale_code, second_weighing_at = excluded.second_weighing_at,
+               state = 'queued', problem = NULL, last_read_fp = excluded.last_read_fp, last_failed_fp = NULL, version = excluded.version, updated_at = excluded.updated_at",
+            params![
+                offer.external_id,
+                offer.scale_code,
+                ts(offer.second_weighing_at),
+                fp,
+                next,
+                ts(now)
+            ],
+        )?;
+        tx.commit()?;
+        Ok(OfferResult::Enqueued {
+            event_id,
+            version: next,
+        })
+    }
+
+    pub fn withdraw(
+        &mut self,
+        external_id: &str,
+        scale_code: Option<&str>,
+        state: &str,
+        problem: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> StoreResult<bool> {
+        let tx = self.conn.transaction()?;
+        let previous: Option<(String, Option<String>)> = tx
+            .query_row(
+                "SELECT state, problem FROM tickets WHERE external_id = ?1",
+                [external_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some(item) = open_item(&tx, external_id)?
+            && item.state != ItemState::Sending
+        {
+            supersede(&tx, item.id, now)?;
+        }
+        let was_sent: bool = tx
+            .query_row(
+                "SELECT last_sent_fp IS NOT NULL FROM tickets WHERE external_id = ?1",
+                [external_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+        let new_state = if state == "skipped" && was_sent {
+            "sent"
+        } else {
+            state
+        };
+        tx.execute(
+            "INSERT INTO tickets (external_id, scale_code, state, problem, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (external_id) DO UPDATE SET scale_code = COALESCE(excluded.scale_code, tickets.scale_code),
+               state = ?3, problem = ?4, updated_at = ?5",
+            params![external_id, scale_code, new_state, problem, ts(now)],
+        )?;
+        tx.commit()?;
+        let changed = previous
+            .map(|(s, p)| s != new_state || p.as_deref() != problem)
+            .unwrap_or(true);
+        Ok(changed)
+    }
+
+    pub fn next_due(&self, now: DateTime<Utc>) -> StoreResult<Option<OutboxItem>> {
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT {ITEM_COLUMNS} FROM outbox WHERE state IN ('pending', 'blocked') AND next_attempt_at <= ?1
+                     ORDER BY second_weighing_at, id LIMIT 1"
+                ),
+                [ts(now)],
+                item_from_row,
+            )
+            .optional()?
+            .map(RawItem::into_item)
+            .transpose()
+    }
+
+    pub fn next_attempt_at(&self) -> StoreResult<Option<DateTime<Utc>>> {
+        let raw: Option<String> = self.conn.query_row(
+            "SELECT MIN(next_attempt_at) FROM outbox WHERE state IN ('pending', 'blocked')",
+            [],
+            |r| r.get(0),
+        )?;
+        raw.as_deref().map(parse_ts).transpose()
+    }
+
+    pub fn mark_sending(&self, id: i64) -> StoreResult<()> {
+        self.conn.execute(
+            "UPDATE outbox SET state = 'sending', attempts = attempts + 1 WHERE id = ?1",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record_answer(
+        tx: &Transaction<'_>,
+        id: i64,
+        state: ItemState,
+        status: Option<u16>,
+        code: Option<&str>,
+        field: Option<&str>,
+        message: Option<&str>,
+        next_attempt_at: DateTime<Utc>,
+        keep_body: bool,
+        now: DateTime<Utc>,
+    ) -> StoreResult<()> {
+        let finished = matches!(state, ItemState::Done | ItemState::Failed).then(|| ts(now));
+        tx.execute(
+            "UPDATE outbox SET state = ?2, last_status = ?3, last_code = ?4, last_field = ?5, last_message = ?6,
+               next_attempt_at = ?7, finished_at = ?8, body = CASE WHEN ?9 THEN body ELSE NULL END WHERE id = ?1",
+            params![
+                id,
+                state.as_str(),
+                status,
+                code,
+                field,
+                message,
+                ts(next_attempt_at),
+                finished,
+                keep_body
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn mark_done(
+        &mut self,
+        item: &OutboxItem,
+        status: u16,
+        system_ticket_id: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> StoreResult<()> {
+        let tx = self.conn.transaction()?;
+        Self::record_answer(
+            &tx,
+            item.id,
+            ItemState::Done,
+            Some(status),
+            None,
+            None,
+            None,
+            now,
+            false,
+            now,
+        )?;
+        tx.execute(
+            "UPDATE tickets SET state = CASE WHEN state = 'queued' THEN 'sent' ELSE state END,
+               last_sent_fp = ?2, system_ticket_id = COALESCE(?3, system_ticket_id), last_event_id = ?4, sent_at = ?5, updated_at = ?5
+             WHERE external_id = ?1",
+            params![
+                item.external_id,
+                item.fingerprint.as_str(),
+                system_ticket_id,
+                item.event_id,
+                ts(now)
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn mark_answered(
+        &mut self,
+        item: &OutboxItem,
+        state: ItemState,
+        status: Option<u16>,
+        code: Option<&str>,
+        field: Option<&str>,
+        message: Option<&str>,
+        next_attempt_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> StoreResult<()> {
+        let keep_body = matches!(state, ItemState::Pending | ItemState::Blocked);
+        let tx = self.conn.transaction()?;
+        Self::record_answer(
+            &tx,
+            item.id,
+            state,
+            status,
+            code,
+            field,
+            message,
+            next_attempt_at,
+            keep_body,
+            now,
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn sender_state(&self) -> StoreResult<SenderState> {
+        let row = self.conn.query_row(
+            "SELECT pause_cause, paused_until, backoff_step, manual_pause, clock_skew_seconds, last_read_at, last_read_error, last_send_at
+             FROM sender_state WHERE id = 1",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, u32>(2)?,
+                    r.get::<_, bool>(3)?,
+                    r.get::<_, Option<i64>>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                ))
+            },
+        )?;
+        let cause = row
+            .0
+            .map(|c| {
+                serde_json::from_value(Value::String(c))
+                    .map_err(|e| StoreError::Corrupt(e.to_string()))
+            })
+            .transpose()?;
+        Ok(SenderState {
+            pause_cause: cause,
+            paused_until: row.1.as_deref().map(parse_ts).transpose()?,
+            backoff_step: row.2,
+            manual_pause: row.3,
+            clock_skew_seconds: row.4,
+            last_read_at: row.5.as_deref().map(parse_ts).transpose()?,
+            last_read_error: row.6,
+            last_send_at: row.7.as_deref().map(parse_ts).transpose()?,
+        })
+    }
+
+    pub fn set_pause(
+        &self,
+        cause: Option<PauseCause>,
+        until: Option<DateTime<Utc>>,
+        backoff_step: u32,
+    ) -> StoreResult<()> {
+        let cause = cause.and_then(|c| {
+            serde_json::to_value(c)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+        });
+        self.conn.execute(
+            "UPDATE sender_state SET pause_cause = ?1, paused_until = ?2, backoff_step = ?3 WHERE id = 1",
+            params![cause, until.map(ts), backoff_step],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_manual_pause(&self, paused: bool) -> StoreResult<()> {
+        self.conn.execute(
+            "UPDATE sender_state SET manual_pause = ?1 WHERE id = 1",
+            [paused],
+        )?;
+        Ok(())
+    }
+
+    pub fn record_read(&self, now: DateTime<Utc>, error: Option<&str>) -> StoreResult<()> {
+        self.conn.execute(
+            "UPDATE sender_state SET last_read_at = CASE WHEN ?2 IS NULL THEN ?1 ELSE last_read_at END, last_read_error = ?2 WHERE id = 1",
+            params![ts(now), error],
+        )?;
+        Ok(())
+    }
+
+    pub fn record_send(
+        &self,
+        now: DateTime<Utc>,
+        clock_skew_seconds: Option<i64>,
+    ) -> StoreResult<()> {
+        self.conn.execute(
+            "UPDATE sender_state SET last_send_at = ?1, clock_skew_seconds = COALESCE(?2, clock_skew_seconds) WHERE id = 1",
+            params![ts(now), clock_skew_seconds],
+        )?;
+        Ok(())
+    }
+
+    pub fn log_activity(&self, activity: &Activity) -> StoreResult<()> {
+        self.conn.execute(
+            "INSERT INTO activity (at, kind, external_id, scale_code, message) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                ts(activity.at),
+                activity.kind,
+                activity.external_id,
+                activity.scale_code,
+                activity.message
+            ],
+        )?;
+        self.conn.execute(
+            "DELETE FROM activity WHERE id <= (SELECT MAX(id) FROM activity) - ?1",
+            [ACTIVITY_KEPT],
+        )?;
+        Ok(())
+    }
+
+    pub fn recent_activity(&self, limit: u32) -> StoreResult<Vec<Activity>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT at, kind, external_id, scale_code, message FROM activity ORDER BY id DESC LIMIT ?1",
+        )?;
+        let rows = stmt
+            .query_map([limit], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(at, kind, external_id, scale_code, message)| {
+                Ok(Activity {
+                    at: parse_ts(&at)?,
+                    kind,
+                    external_id,
+                    scale_code,
+                    message,
+                })
+            })
+            .collect()
+    }
+
+    pub fn items(&self, states: &[ItemState]) -> StoreResult<Vec<OutboxItem>> {
+        let list = states
+            .iter()
+            .map(|s| format!("'{}'", s.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {ITEM_COLUMNS} FROM outbox WHERE state IN ({list}) ORDER BY second_weighing_at, id"
+        ))?;
+        let raws = stmt
+            .query_map([], item_from_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        raws.into_iter().map(RawItem::into_item).collect()
+    }
+
+    pub fn ticket_external_id_by_code(&self, scale_code: &str) -> StoreResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT external_id FROM tickets WHERE scale_code = ?1 ORDER BY second_weighing_at DESC LIMIT 1",
+                [scale_code],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn counts(&self) -> StoreResult<Counts> {
+        let count = |sql: &str| -> StoreResult<u64> {
+            Ok(self.conn.query_row(sql, [], |r| r.get::<_, i64>(0))? as u64)
+        };
+        Ok(Counts {
+            pending: count("SELECT COUNT(*) FROM outbox WHERE state IN ('pending', 'sending')")?,
+            blocked: count("SELECT COUNT(*) FROM outbox WHERE state = 'blocked'")?,
+            failed: count(&format!(
+                "SELECT COUNT(*) FROM outbox o WHERE {SHOWN_FAILED}"
+            ))?,
+            skipped: count("SELECT COUNT(*) FROM tickets WHERE state = 'skipped'")?,
+            cancelled: count("SELECT COUNT(*) FROM tickets WHERE state = 'cancelled'")?,
+            invalid: count("SELECT COUNT(*) FROM tickets WHERE state = 'invalid'")?,
+            open: count("SELECT COUNT(*) FROM open_tickets")?,
+            sent: count("SELECT COUNT(*) FROM tickets WHERE last_sent_fp IS NOT NULL")?,
+        })
+    }
+
+    pub fn last_sent(&self) -> StoreResult<Option<LastSent>> {
+        let row: Option<(String, Option<String>, String)> = self
+            .conn
+            .query_row(
+                "SELECT external_id, scale_code, sent_at FROM tickets WHERE sent_at IS NOT NULL ORDER BY sent_at DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        row.map(|(external_id, scale_code, sent_at)| {
+            Ok(LastSent {
+                external_id,
+                scale_code,
+                sent_at: parse_ts(&sent_at)?,
+            })
+        })
+        .transpose()
+    }
+
+    pub fn cancelled_tickets(&self) -> StoreResult<Vec<CancelledTicket>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT external_id, scale_code, second_weighing_at, last_sent_fp IS NOT NULL FROM tickets
+             WHERE state = 'cancelled' ORDER BY updated_at DESC, external_id",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(external_id, scale_code, at, was_sent)| {
+                Ok(CancelledTicket {
+                    external_id,
+                    scale_code,
+                    second_weighing_at: at.as_deref().map(parse_ts).transpose()?,
+                    was_sent,
+                })
+            })
+            .collect()
+    }
+
+    pub fn open_work(&self) -> StoreResult<u64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM outbox WHERE state IN ('pending', 'sending', 'blocked')",
+            [],
+            |r| r.get::<_, i64>(0),
+        )? as u64)
+    }
+
+    pub fn reset_source(&mut self) -> StoreResult<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(
+            "DELETE FROM read_position; DELETE FROM open_tickets; DELETE FROM outbox; DELETE FROM tickets;
+             UPDATE sender_state SET pause_cause = NULL, paused_until = NULL, backoff_step = 0, last_read_error = NULL WHERE id = 1;",
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn restart_backlog(&self) -> StoreResult<()> {
+        self.conn.execute("DELETE FROM read_position", [])?;
+        Ok(())
+    }
+
+    pub fn sent_since(&self, since: DateTime<Utc>) -> StoreResult<u64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM tickets WHERE last_sent_fp IS NOT NULL AND second_weighing_at >= ?1",
+            [ts(since)],
+            |r| r.get::<_, i64>(0),
+        )? as u64)
+    }
+
+    pub fn housekeeping(&mut self, now: DateTime<Utc>) -> StoreResult<Housekeeping> {
+        let done_cutoff = ts(now - chrono::Duration::days(DONE_KEPT_DAYS));
+        let failed_cutoff = ts(now - chrono::Duration::days(FAILED_KEPT_DAYS));
+        let queue_cutoff = ts(now - chrono::Duration::days(QUEUE_MAX_DAYS));
+        let tx = self.conn.transaction()?;
+        let expired = {
+            let mut stmt = tx.prepare(
+                "SELECT external_id, scale_code FROM outbox WHERE state IN ('pending', 'blocked') AND enqueued_at < ?1 ORDER BY id",
+            )?;
+            stmt.query_map([&queue_cutoff], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<(String, String)>, _>>()?
+        };
+        tx.execute(
+            "UPDATE outbox SET state = 'failed', body = NULL, last_status = 0, last_code = ?2, last_field = NULL, last_message = NULL, finished_at = ?3
+             WHERE state IN ('pending', 'blocked') AND enqueued_at < ?1",
+            params![queue_cutoff, EXPIRED_CODE, ts(now)],
+        )?;
+        tx.execute(
+            "UPDATE tickets SET last_failed_fp = (SELECT o.fingerprint FROM outbox o WHERE o.external_id = tickets.external_id ORDER BY o.id DESC LIMIT 1)
+             WHERE external_id IN (SELECT o.external_id FROM outbox o WHERE o.state = 'failed' AND COALESCE(o.finished_at, o.enqueued_at) < ?1
+               AND o.id = (SELECT MAX(id) FROM outbox WHERE external_id = o.external_id))",
+            [&failed_cutoff],
+        )?;
+        let purged_failed = tx.execute(
+            "DELETE FROM outbox WHERE state = 'failed' AND COALESCE(finished_at, enqueued_at) < ?1",
+            [&failed_cutoff],
+        )?;
+        let purged_done = tx.execute(
+            "DELETE FROM outbox WHERE state IN ('done', 'superseded') AND COALESCE(finished_at, enqueued_at) < ?1",
+            [&done_cutoff],
+        )?;
+        tx.commit()?;
+        Ok(Housekeeping {
+            purged: purged_failed + purged_done,
+            expired,
+        })
+    }
+
+    pub fn bodies_held(&self) -> StoreResult<u64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM outbox WHERE body IS NOT NULL",
+            [],
+            |r| r.get::<_, i64>(0),
+        )? as u64)
+    }
+}
+
+const SHOWN_FAILED: &str = "o.state = 'failed' AND o.id = (SELECT MAX(id) FROM outbox WHERE external_id = o.external_id)
+     AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.external_id = o.external_id AND t.state IN ('invalid', 'skipped', 'cancelled'))";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListKind {
+    Errors,
+    Sent,
+    Ignored,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListEntry {
+    pub external_id: String,
+    pub scale_code: Option<String>,
+    pub second_weighing_at: Option<DateTime<Utc>>,
+    pub sent_at: Option<DateTime<Utc>>,
+    pub problem: Option<String>,
+    pub last_status: Option<u16>,
+    pub last_code: Option<String>,
+    pub last_message: Option<String>,
+    pub blocked: bool,
+    pub next_attempt_at: Option<DateTime<Utc>>,
+    pub corrected: bool,
+    pub cancelled: bool,
+    pub was_sent: bool,
+}
+
+type RawEntry = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<i64>,
+    Option<String>,
+    Option<String>,
+    bool,
+    Option<String>,
+    bool,
+    bool,
+    bool,
+);
+
+impl Store {
+    pub fn list(
+        &self,
+        kind: ListKind,
+        offset: u32,
+        limit: u32,
+    ) -> StoreResult<(Vec<ListEntry>, u64)> {
+        let source = match kind {
+            ListKind::Errors => format!(
+                "SELECT external_id, scale_code, second_weighing_at, NULL AS sent_at, problem,
+                        NULL AS last_status, NULL AS last_code, NULL AS last_message, 0 AS blocked,
+                        NULL AS next_attempt_at, 0 AS corrected, 0 AS cancelled, 0 AS was_sent, updated_at AS ord
+                 FROM tickets WHERE state = 'invalid'
+                 UNION ALL
+                 SELECT o.external_id, o.scale_code, o.second_weighing_at, NULL, NULL,
+                        o.last_status, o.last_code, o.last_message, o.state = 'blocked',
+                        CASE WHEN o.state = 'blocked' THEN o.next_attempt_at END, 0, 0, 0,
+                        COALESCE(o.finished_at, o.enqueued_at)
+                 FROM outbox o WHERE o.state = 'blocked' OR ({SHOWN_FAILED})"
+            ),
+            ListKind::Sent => "SELECT t.external_id, t.scale_code, t.second_weighing_at, t.sent_at, NULL,
+                        NULL, NULL, NULL, 0, NULL,
+                        (SELECT COUNT(*) FROM outbox d WHERE d.external_id = t.external_id AND d.state = 'done') > 1,
+                        0, 1, t.sent_at AS ord
+                 FROM tickets t WHERE t.sent_at IS NOT NULL"
+                .to_string(),
+            ListKind::Ignored => "SELECT external_id, scale_code, second_weighing_at, sent_at, problem,
+                        NULL, NULL, NULL, 0, NULL, 0, state = 'cancelled', last_sent_fp IS NOT NULL, updated_at AS ord
+                 FROM tickets WHERE state IN ('skipped', 'cancelled')"
+                .to_string(),
+        };
+        let total = self
+            .conn
+            .query_row(&format!("SELECT COUNT(*) FROM ({source})"), [], |r| {
+                r.get::<_, i64>(0)
+            })? as u64;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT * FROM ({source}) ORDER BY ord DESC, external_id DESC LIMIT ?1 OFFSET ?2"
+        ))?;
+        let raws: Vec<RawEntry> = stmt
+            .query_map(params![limit, offset], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                    r.get(9)?,
+                    r.get(10)?,
+                    r.get(11)?,
+                    r.get(12)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let at = |v: Option<String>| v.as_deref().map(parse_ts).transpose();
+        let entries = raws
+            .into_iter()
+            .map(
+                |(
+                    external_id,
+                    scale_code,
+                    weighed,
+                    sent,
+                    problem,
+                    last_status,
+                    last_code,
+                    last_message,
+                    blocked,
+                    next,
+                    corrected,
+                    cancelled,
+                    was_sent,
+                )| {
+                    Ok(ListEntry {
+                        external_id,
+                        scale_code,
+                        second_weighing_at: at(weighed)?,
+                        sent_at: at(sent)?,
+                        problem,
+                        last_status: last_status.and_then(|s| u16::try_from(s).ok()),
+                        last_code,
+                        last_message,
+                        blocked,
+                        next_attempt_at: at(next)?,
+                        corrected,
+                        cancelled,
+                        was_sent,
+                    })
+                },
+            )
+            .collect::<StoreResult<Vec<_>>>()?;
+        Ok((entries, total))
+    }
+
+    pub fn ageing(&self, now: DateTime<Utc>) -> StoreResult<Option<(u64, DateTime<Utc>)>> {
+        let (count, oldest): (i64, Option<String>) = self.conn.query_row(
+            "SELECT COUNT(*), MIN(enqueued_at) FROM outbox WHERE state IN ('pending', 'blocked') AND enqueued_at < ?1",
+            [ts(now - chrono::Duration::days(QUEUE_WARN_DAYS))],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        oldest
+            .filter(|_| count > 0)
+            .map(|o| {
+                Ok((
+                    count as u64,
+                    parse_ts(&o)? + chrono::Duration::days(QUEUE_MAX_DAYS),
+                ))
+            })
+            .transpose()
+    }
+
+    pub fn in_queue(&self, external_id: &str) -> StoreResult<bool> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM outbox WHERE external_id = ?1 AND state IN ('pending', 'sending')",
+            [external_id],
+            |r| r.get::<_, i64>(0),
+        )? > 0)
+    }
+
+    pub fn ticket_scale_code(&self, external_id: &str) -> StoreResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT scale_code FROM tickets WHERE external_id = ?1",
+                [external_id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    pub fn manual_pause(&self) -> StoreResult<bool> {
+        Ok(self.sender_state()?.manual_pause)
+    }
+}

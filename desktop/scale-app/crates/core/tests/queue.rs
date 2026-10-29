@@ -1,0 +1,1000 @@
+mod common;
+
+use chrono::{DateTime, Duration, TimeZone, Utc};
+use common::{FakeApi, FakeSource, brt, finished, scale_id, start, ticket};
+use scale_core::answer::{ApiAnswer, PauseCause};
+use scale_core::api::TransportError;
+use scale_core::engine::{Engine, EngineConfig, Overall, SendStep, list_of};
+use scale_core::store::{ItemState, ListKind, Store};
+use scale_core::{ReadPosition, SkipReason, SourceRead, StartPoint, TicketProblem};
+
+fn now() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 10, 29, 12, 0, 0).unwrap()
+}
+
+fn engine_with(store: Store, source: &FakeSource, api: &FakeApi, start: StartPoint) -> Engine {
+    let mut config = EngineConfig::new(scale_id(), start);
+    config.page_size = 2;
+    Engine::new(
+        store,
+        Box::new(source.clone()),
+        Box::new(api.clone()),
+        config,
+    )
+}
+
+fn engine(source: &FakeSource, api: &FakeApi) -> Engine {
+    engine_with(
+        Store::open_in_memory().unwrap(),
+        source,
+        api,
+        start(2026, 10, 1),
+    )
+}
+
+async fn drain(e: &mut Engine, at: DateTime<Utc>) -> Vec<SendStep> {
+    let mut steps = vec![];
+    loop {
+        let step = e.send_next(at).await.unwrap();
+        steps.push(step);
+        if !matches!(step, SendStep::Sent | SendStep::Answered) {
+            return steps;
+        }
+    }
+}
+
+async fn read_all(e: &mut Engine, at: DateTime<Utc>) {
+    for _ in 0..20 {
+        e.read_cycle(at).await.unwrap();
+        if matches!(
+            e.store().read_position().unwrap(),
+            ReadPosition::Following { .. }
+        ) {
+            break;
+        }
+    }
+    e.read_cycle(at).await.unwrap();
+}
+
+#[tokio::test]
+async fn first_run_sends_every_ticket_since_the_start_date_oldest_first() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 9, 30, 23, 59))));
+    source.put(2, finished(ticket(2, brt(2026, 10, 5, 10, 0))));
+    source.put(3, finished(ticket(3, brt(2026, 10, 2, 10, 0))));
+    source.put(
+        4,
+        SourceRead::Open {
+            external_id: "4".into(),
+        },
+    );
+    source.put(5, finished(ticket(5, brt(2026, 10, 1, 0, 0))));
+    source.put(6, finished(ticket(6, brt(2026, 10, 3, 8, 0))));
+    let mut e = engine(&source, &api);
+
+    e.read_cycle(now()).await.unwrap();
+    drain(&mut e, now()).await;
+    let backlog = e.status(now()).unwrap().backlog.unwrap();
+    assert_eq!((backlog.total, backlog.sent), (Some(4), 2));
+    read_all(&mut e, now()).await;
+    e.read_cycle(now()).await.unwrap();
+    e.read_cycle(now()).await.unwrap();
+    drain(&mut e, now()).await;
+    assert!(e.status(now()).unwrap().backlog.is_none());
+
+    let sent: Vec<String> = api
+        .received()
+        .iter()
+        .map(|b| b["external_id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(sent, ["5", "3", "6", "2"]);
+    let since = start(2026, 10, 1).since();
+    assert_eq!(since, Utc.with_ymd_and_hms(2026, 10, 1, 3, 0, 0).unwrap());
+    let s = source.state();
+    assert_eq!(s.start_cursor_calls, vec![since]);
+    assert!(s.window_calls.iter().all(|(t, _)| *t == since));
+    assert!(s.window_calls.len() >= 2, "the backlog is paged");
+    assert_eq!(
+        s.since_calls.last().unwrap().1,
+        vec!["4".to_string()],
+        "open tickets are read again"
+    );
+}
+
+#[tokio::test]
+async fn following_picks_new_and_open_tickets_once_finished() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(10, finished(ticket(10, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    source.put(
+        11,
+        SourceRead::Open {
+            external_id: "11".into(),
+        },
+    );
+    e.read_cycle(now()).await.unwrap();
+    assert_eq!(e.store().open_ids().unwrap(), vec!["11".to_string()]);
+    source.put(11, finished(ticket(11, brt(2026, 10, 29, 8, 0))));
+    e.read_cycle(now()).await.unwrap();
+    assert!(e.store().open_ids().unwrap().is_empty());
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 2);
+}
+
+#[tokio::test]
+async fn a_retry_reuses_the_event_id_and_pauses_the_queue_while_offline() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+
+    api.answer(Err(TransportError::Timeout));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Offline);
+    assert_eq!(
+        e.send_next(now()).await.unwrap(),
+        SendStep::Paused,
+        "head of line waits"
+    );
+    let state = e.store().sender_state().unwrap();
+    assert_eq!(state.pause_cause, Some(PauseCause::Offline));
+    let until = state.paused_until.unwrap();
+    assert!(until >= now() + Duration::seconds(5) && until <= now() + Duration::seconds(10));
+    assert_eq!(e.status(now()).unwrap().overall, Overall::Offline);
+
+    api.status(503, Some("timeout"));
+    assert_eq!(e.send_next(until).await.unwrap(), SendStep::Offline);
+    let until2 = e.store().sender_state().unwrap().paused_until.unwrap();
+    assert!(until2 - until >= Duration::seconds(5));
+
+    drain(&mut e, until2).await;
+    let ids = api.event_ids();
+    assert_eq!(ids.len(), 4);
+    assert_eq!(ids[0], ids[1]);
+    assert_eq!(ids[1], ids[2]);
+    assert!(ids[0].starts_with("fake:1:1:"));
+    assert!(ids[3].starts_with("fake:2:1:"));
+    assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
+}
+
+#[tokio::test]
+async fn the_queue_survives_a_killed_process_mid_send() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("SCVC/Balanca/balanca.db");
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    {
+        let mut e = engine_with(
+            Store::open(&path).unwrap(),
+            &source,
+            &api,
+            start(2026, 10, 1),
+        );
+        read_all(&mut e, now()).await;
+        let item = e.store().next_due(now()).unwrap().unwrap();
+        e.store().mark_sending(item.id).unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 2);
+    let pending = store.items(&[ItemState::Pending]).unwrap();
+    assert_eq!(pending.len(), 1, "a send cut off is pending again");
+    let event = pending[0].event_id.clone();
+    let mut e = engine_with(store, &source, &api, start(2026, 10, 1));
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    assert_eq!(api.event_ids(), vec![event]);
+    assert_eq!(
+        e.store().bodies_held().unwrap(),
+        0,
+        "sent bodies are deleted"
+    );
+}
+
+#[tokio::test]
+async fn an_edit_is_a_new_version_and_a_revert_is_applied_again() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let original = ticket(1, brt(2026, 10, 20, 8, 0));
+    source.put(1, finished(original.clone()));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+
+    e.edit_scan(now()).await.unwrap();
+    drain(&mut e, now()).await;
+    assert_eq!(
+        api.received().len(),
+        1,
+        "an unchanged ticket is never resent"
+    );
+
+    let mut edited = original.clone();
+    edited.gross_weight_kg = 49_320;
+    source.put(1, finished(edited));
+    e.edit_scan(now()).await.unwrap();
+    drain(&mut e, now()).await;
+
+    source.put(1, finished(original));
+    e.edit_scan(now()).await.unwrap();
+    drain(&mut e, now()).await;
+
+    let ids = api.event_ids();
+    assert_eq!(ids.len(), 3);
+    assert!(ids[0].starts_with("fake:1:1:"));
+    assert!(ids[1].starts_with("fake:1:2:"));
+    assert!(ids[2].starts_with("fake:1:3:"));
+    assert_eq!(ids[0][9..], ids[2][9..], "same content, same fingerprint");
+    assert_ne!(ids[0], ids[2]);
+}
+
+#[tokio::test]
+async fn one_pending_item_per_ticket_with_the_newest_content() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let t = ticket(1, brt(2026, 10, 20, 8, 0));
+    source.put(1, finished(t.clone()));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    let mut edited = t.clone();
+    edited.tractor_plate = Some("XYZ9A87".into());
+    source.put(1, finished(edited));
+    e.edit_scan(now()).await.unwrap();
+    assert_eq!(e.store().items(&[ItemState::Pending]).unwrap().len(), 1);
+    assert_eq!(e.store().items(&[ItemState::Superseded]).unwrap().len(), 1);
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 1);
+    assert_eq!(api.received()[0]["tractor_plate"], "XYZ9A87");
+}
+
+#[tokio::test]
+async fn an_unsent_edit_reverted_to_the_sent_content_is_withdrawn() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let t = ticket(1, brt(2026, 10, 20, 8, 0));
+    source.put(1, finished(t.clone()));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    let mut edited = t.clone();
+    edited.gross_weight_kg += 20;
+    source.put(1, finished(edited));
+    e.edit_scan(now()).await.unwrap();
+    source.put(1, finished(t));
+    e.edit_scan(now()).await.unwrap();
+    assert!(e.store().items(&[ItemState::Pending]).unwrap().is_empty());
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 1);
+}
+
+#[tokio::test]
+async fn setup_errors_pause_everything_until_the_setup_is_saved() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(401, Some("unauthenticated"));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Paused);
+    assert_eq!(
+        e.send_next(now() + Duration::minutes(14)).await.unwrap(),
+        SendStep::Paused
+    );
+    match e.status(now()).unwrap().overall {
+        Overall::Paused(text) => assert!(text.contains("chave de integração não foi aceita")),
+        other => panic!("{other:?}"),
+    }
+    e.setup_saved().unwrap();
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Sent);
+    let ids = api.event_ids();
+    assert_eq!(ids[0], ids[1]);
+}
+
+#[tokio::test]
+async fn rate_limit_waits_as_long_as_the_system_asks() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    let mut a = ApiAnswer::status(429);
+    a.retry_after = Some(std::time::Duration::from_secs(120));
+    api.answer(Ok(a));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Paused);
+    assert_eq!(
+        e.store().sender_state().unwrap().paused_until,
+        Some(now() + Duration::seconds(120))
+    );
+    assert_eq!(
+        e.send_next(now() + Duration::seconds(119)).await.unwrap(),
+        SendStep::Paused
+    );
+    assert_eq!(
+        e.send_next(now() + Duration::seconds(120)).await.unwrap(),
+        SendStep::Sent
+    );
+}
+
+#[tokio::test]
+async fn a_refused_ticket_does_not_block_the_others_and_is_not_retried_unchanged() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(422, Some("invalid"));
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 2);
+    e.edit_scan(now()).await.unwrap();
+    drain(&mut e, now() + Duration::hours(2)).await;
+    assert_eq!(api.received().len(), 2, "the same content is not retried");
+    let status = e.status(now()).unwrap();
+    assert_eq!(status.counts.failed, 1);
+    assert_eq!(
+        status.errors[0].text,
+        "Ticket C1: o sistema recusou (mensagem invalid)."
+    );
+
+    let text = e.resend("1", now()).await.unwrap();
+    assert_eq!(text, "Ticket C1: na fila para envio.");
+    drain(&mut e, now()).await;
+    let ids = api.event_ids();
+    assert!(
+        ids[2].starts_with("fake:1:2:"),
+        "Reenviar makes a new version"
+    );
+    assert_eq!(e.status(now()).unwrap().counts.failed, 0);
+}
+
+#[tokio::test]
+async fn ticket_in_stock_is_blocked_and_retried_hourly_with_the_same_event_id() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(409, Some("ticket_in_stock"));
+    drain(&mut e, now()).await;
+    assert_eq!(e.store().items(&[ItemState::Blocked]).unwrap().len(), 1);
+    assert!(e.status(now()).unwrap().errors[0].blocked);
+    assert_eq!(
+        e.send_next(now() + Duration::minutes(59)).await.unwrap(),
+        SendStep::Idle
+    );
+    assert_eq!(
+        e.send_next(now() + Duration::minutes(60)).await.unwrap(),
+        SendStep::Sent
+    );
+    let ids = api.event_ids();
+    assert_eq!(ids[0], ids[1]);
+}
+
+#[tokio::test]
+async fn ticket_conflict_fails_for_good() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(409, Some("ticket_conflict"));
+    drain(&mut e, now()).await;
+    drain(&mut e, now() + Duration::days(1)).await;
+    assert_eq!(api.received().len(), 1);
+    assert!(
+        e.status(now()).unwrap().errors[0]
+            .text
+            .contains("foi removido do sistema")
+    );
+}
+
+#[tokio::test]
+async fn skipped_and_invalid_tickets_are_never_queued() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(
+        1,
+        SourceRead::Skipped {
+            external_id: "1".into(),
+            scale_code: Some("C1".into()),
+            reason: SkipReason::ExcludedProduct {
+                product_id: "2".into(),
+            },
+        },
+    );
+    source.put(
+        2,
+        SourceRead::Invalid {
+            external_id: "2".into(),
+            scale_code: Some("C2".into()),
+            problem: TicketProblem::NetMismatch {
+                net_kg: 1,
+                gross_kg: 3,
+                tare_kg: 1,
+            },
+        },
+    );
+    let mut bad = ticket(3, brt(2026, 10, 20, 8, 0));
+    bad.discounts[0].weight_kg = rust_decimal::Decimal::new(40_000, 0);
+    source.put(3, finished(bad));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    e.read_cycle(now()).await.unwrap();
+    drain(&mut e, now()).await;
+    assert!(api.received().is_empty());
+    let status = e.status(now()).unwrap();
+    assert_eq!(status.counts.skipped, 1);
+    assert_eq!(status.counts.invalid, 2);
+    let activity = e.store().recent_activity(10).unwrap();
+    let texts: Vec<&str> = activity.iter().map(|a| a.message.as_str()).collect();
+    assert!(texts.contains(&"Ticket C2: o peso líquido não bate com bruto menos tara."));
+    assert!(texts.contains(&"Ticket C3: os descontos passam do peso líquido."));
+    assert_eq!(texts.len(), 3, "a problem is logged once, not every cycle");
+}
+
+#[tokio::test]
+async fn a_sent_ticket_later_moved_to_a_skipped_product_is_left_alone() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    source.put(
+        1,
+        SourceRead::Skipped {
+            external_id: "1".into(),
+            scale_code: Some("C1".into()),
+            reason: SkipReason::ExcludedProduct {
+                product_id: "2".into(),
+            },
+        },
+    );
+    e.resend("1", now()).await.unwrap_err();
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 1);
+    assert_eq!(e.status(now()).unwrap().counts.skipped, 0);
+}
+
+#[tokio::test]
+async fn source_down_is_shown_and_nothing_is_lost() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    source.state().fail = Some(scale_core::SourceError::LockTimeout);
+    assert!(e.read_cycle(now()).await.is_err());
+    assert!(matches!(
+        e.status(now()).unwrap().overall,
+        Overall::SourceDown(_)
+    ));
+    source.state().fail = None;
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 1);
+    assert_eq!(e.status(now()).unwrap().overall, Overall::AllClear);
+}
+
+#[tokio::test]
+async fn clock_skew_is_detected_from_the_date_header() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    let mut a = ApiAnswer::status(201);
+    a.server_date = Some(now() - Duration::minutes(7));
+    api.answer(Ok(a));
+    drain(&mut e, now()).await;
+    assert!(e.status(now()).unwrap().clock_wrong);
+}
+
+#[tokio::test]
+async fn the_run_loop_sends_answers_commands_and_stops() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let e = engine(&source, &api);
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    let handle = tokio::spawn(e.run(rx));
+    for _ in 0..100 {
+        if api.received().len() == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(api.received().len(), 1);
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    tx.send(scale_core::engine::Command::Resend {
+        external_id: "1".into(),
+        reply,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        answer.await.unwrap(),
+        Ok("Ticket C1: na fila para envio.".to_string())
+    );
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    tx.send(scale_core::engine::Command::ResendCode {
+        scale_code: "nao-existe".into(),
+        reply,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        answer.await.unwrap(),
+        Err("Não encontramos o ticket nao-existe na balança.".to_string())
+    );
+    tx.send(scale_core::engine::Command::Shutdown)
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), handle)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(api.received().len(), 2);
+}
+
+#[tokio::test]
+async fn an_invalid_ticket_never_blocks_the_others() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut bad = ticket(1, brt(2026, 10, 20, 8, 0));
+    bad.first_weighing_at = bad.second_weighing_at + Duration::hours(1);
+    source.put(1, finished(bad));
+    let mut pct = ticket(2, brt(2026, 10, 20, 9, 0));
+    pct.discounts[0].discount_percentage = Some(rust_decimal::Decimal::new(101, 0));
+    source.put(2, finished(pct));
+    source.put(3, finished(ticket(3, brt(2026, 10, 20, 10, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    let sent: Vec<String> = api
+        .received()
+        .iter()
+        .map(|b| b["external_id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(sent, ["3"]);
+    let texts: Vec<String> = e
+        .store()
+        .recent_activity(10)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.message)
+        .collect();
+    assert!(texts.contains(&"Ticket C1: a segunda pesagem é anterior à primeira.".to_string()));
+    assert!(texts.contains(
+        &"Ticket C2: o desconto 1 tem peso ou percentual fora do permitido.".to_string()
+    ));
+    assert_eq!(e.status(now()).unwrap().counts.invalid, 2);
+}
+
+#[tokio::test]
+async fn an_open_ticket_deleted_at_the_scale_leaves_the_open_set_and_is_listed() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    source.put(
+        2,
+        SourceRead::Open {
+            external_id: "2".into(),
+        },
+    );
+    e.read_cycle(now()).await.unwrap();
+    assert_eq!(e.store().open_ids().unwrap(), vec!["2".to_string()]);
+    source.state().tickets.remove(&2);
+    e.read_cycle(now()).await.unwrap();
+    assert!(e.store().open_ids().unwrap().is_empty());
+    let status = e.status(now()).unwrap();
+    assert_eq!(status.counts.cancelled, 1);
+    assert_eq!(status.cancelled.len(), 1);
+    assert!(!status.cancelled[0].was_sent);
+    assert_eq!(
+        status.cancelled[0].text,
+        "Ticket 2: excluído ou cancelado na balança, não enviado."
+    );
+    assert_eq!(
+        status.counts.failed + status.counts.invalid,
+        0,
+        "not an error"
+    );
+    e.read_cycle(now()).await.unwrap();
+    assert_eq!(
+        e.store()
+            .recent_activity(50)
+            .unwrap()
+            .iter()
+            .filter(|a| a.kind == "skipped")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_sent_ticket_cancelled_at_the_scale_stays_in_the_system_and_is_listed() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    source.put(
+        1,
+        SourceRead::Skipped {
+            external_id: "1".into(),
+            scale_code: Some("C1".into()),
+            reason: SkipReason::Cancelled,
+        },
+    );
+    assert!(e.resend("1", now()).await.is_err());
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 1, "nothing is sent to remove it");
+    let status = e.status(now()).unwrap();
+    assert_eq!(status.cancelled.len(), 1);
+    assert!(status.cancelled[0].was_sent);
+    assert_eq!(status.cancelled[0].scale_code.as_deref(), Some("C1"));
+    assert!(status.cancelled[0].second_weighing_at.is_some());
+    assert!(
+        status.cancelled[0]
+            .text
+            .starts_with("Este ticket foi excluído ou cancelado na balança e continua no sistema.")
+    );
+}
+
+#[tokio::test]
+async fn an_ignored_product_row_is_sent_and_noted_once() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(
+        1,
+        SourceRead::Finished {
+            ticket: ticket(1, brt(2026, 10, 20, 8, 0)),
+            notes: vec![scale_core::ReadNote::ProductIgnored {
+                product_id: "2".into(),
+            }],
+        },
+    );
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    e.edit_scan(now()).await.unwrap();
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 1);
+    assert_eq!(api.received()[0]["product"]["external_id"], "3");
+    let notes: Vec<_> = e
+        .store()
+        .recent_activity(50)
+        .unwrap()
+        .into_iter()
+        .filter(|a| a.kind == "ignored")
+        .collect();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].message, "Ticket C1: linha do produto 2 ignorada.");
+}
+
+#[tokio::test]
+async fn the_lists_show_errors_sent_and_ignored_newest_first_in_pages() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(
+        1,
+        SourceRead::Skipped {
+            external_id: "1".into(),
+            scale_code: Some("C1".into()),
+            reason: SkipReason::ExcludedProduct {
+                product_id: "2".into(),
+            },
+        },
+    );
+    source.put(
+        2,
+        SourceRead::Invalid {
+            external_id: "2".into(),
+            scale_code: Some("C2".into()),
+            problem: TicketProblem::DiscountsExceedNet,
+        },
+    );
+    for id in 3..=5 {
+        source.put(id, finished(ticket(id, brt(2026, 10, 20, 8, id))));
+    }
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(422, Some("invalid"));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Answered);
+    api.status(201, None);
+    drain(&mut e, now() + Duration::minutes(1)).await;
+
+    let errors = list_of(e.store(), ListKind::Errors, 0, 20).unwrap();
+    assert_eq!(errors.total, 2);
+    let texts: Vec<&str> = errors
+        .rows
+        .iter()
+        .filter_map(|r| r.text.as_deref())
+        .collect();
+    assert!(texts.contains(&"Ticket C2: os descontos passam do peso líquido."));
+    assert!(texts.contains(&"Ticket C3: o sistema recusou (mensagem invalid)."));
+    assert!(errors.rows.iter().all(|r| r.can_resend && !r.blocked));
+    assert_eq!(e.status(now()).unwrap().counts.failed, 1);
+
+    let sent = list_of(e.store(), ListKind::Sent, 0, 1).unwrap();
+    assert_eq!(sent.total, 2);
+    assert_eq!(sent.rows.len(), 1);
+    let rest = list_of(e.store(), ListKind::Sent, 1, 1).unwrap();
+    assert_ne!(sent.rows[0].external_id, rest.rows[0].external_id);
+    assert!(!sent.rows[0].corrected);
+
+    e.resend("4", now() + Duration::minutes(2)).await.unwrap();
+    drain(&mut e, now() + Duration::minutes(2)).await;
+    let sent = list_of(e.store(), ListKind::Sent, 0, 20).unwrap();
+    assert_eq!(sent.rows[0].external_id, "4", "newest sent first");
+    assert!(sent.rows[0].corrected);
+
+    let ignored = list_of(e.store(), ListKind::Ignored, 0, 20).unwrap();
+    assert_eq!(ignored.total, 1);
+    assert_eq!(ignored.rows[0].scale_code, "C1");
+    assert!(!ignored.rows[0].can_resend);
+}
+
+#[tokio::test]
+async fn a_failed_ticket_that_becomes_invalid_is_listed_once() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(422, Some("invalid"));
+    drain(&mut e, now()).await;
+    source.put(
+        1,
+        SourceRead::Invalid {
+            external_id: "1".into(),
+            scale_code: Some("C1".into()),
+            problem: TicketProblem::SecondBeforeFirst,
+        },
+    );
+    e.edit_scan(now()).await.unwrap();
+    let errors = list_of(e.store(), ListKind::Errors, 0, 20).unwrap();
+    assert_eq!(errors.total, 1);
+    let counts = e.status(now()).unwrap().counts;
+    assert_eq!(counts.failed + counts.invalid, 1);
+}
+
+#[tokio::test]
+async fn try_now_lifts_the_offline_wait_and_keeps_the_manual_pause() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.answer(Err(TransportError::Timeout));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Offline);
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Paused);
+    e.try_now().unwrap();
+    api.status(201, None);
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Sent);
+
+    e.store().set_manual_pause(true).unwrap();
+    e.try_now().unwrap();
+    let status = e.status(now()).unwrap();
+    assert!(status.manual_pause);
+    assert!(
+        e.store().manual_pause().unwrap(),
+        "the pause is kept in the store"
+    );
+}
+
+#[tokio::test]
+async fn a_404_without_not_found_is_a_server_error_retried_with_backoff() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(404, None);
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Offline);
+    let state = e.store().sender_state().unwrap();
+    assert_eq!(state.pause_cause, Some(PauseCause::ServerError));
+    let until = state.paused_until.unwrap();
+    assert!(until >= now() + Duration::seconds(2) && until <= now() + Duration::seconds(10));
+    let status = e.status(now()).unwrap();
+    assert_eq!(status.overall, Overall::Offline);
+    assert_eq!(status.counts.pending, 1, "nothing is discarded");
+    let activity = e.store().recent_activity(5).unwrap();
+    assert!(
+        activity[0]
+            .message
+            .contains("respondeu de um jeito inesperado")
+    );
+
+    api.status(404, Some("not_found"));
+    assert_eq!(e.send_next(until).await.unwrap(), SendStep::Paused);
+    assert_eq!(
+        e.store().sender_state().unwrap().pause_cause,
+        Some(PauseCause::ScaleNotFound)
+    );
+}
+
+#[tokio::test]
+async fn resend_texts_for_a_queued_a_skipped_an_open_and_an_unknown_ticket() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    source.put(
+        2,
+        SourceRead::Skipped {
+            external_id: "2".into(),
+            scale_code: Some("C2".into()),
+            reason: SkipReason::ExcludedProduct {
+                product_id: "2".into(),
+            },
+        },
+    );
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    let text = |r: Result<String, scale_core::engine::EngineError>| match r {
+        Err(scale_core::engine::EngineError::Refused(t)) => t,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        text(e.resend("1", now()).await),
+        "Este ticket já está na fila."
+    );
+    assert_eq!(
+        text(e.resend_code("C2", now()).await),
+        "O ticket C2 é do produto 2 e não é enviado."
+    );
+    assert_eq!(
+        text(e.resend_code("C9", now()).await),
+        "Não encontramos o ticket C9 na balança."
+    );
+    drain(&mut e, now()).await;
+    source.put(
+        1,
+        SourceRead::Open {
+            external_id: "1".into(),
+        },
+    );
+    assert_eq!(
+        text(e.resend_code("C1", now()).await),
+        "O ticket C1 ainda não foi finalizado na balança."
+    );
+}
+
+#[tokio::test]
+async fn items_waiting_over_90_days_fail_and_failed_rows_are_purged_after_30_days() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.status(422, Some("invalid"));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Answered);
+
+    let later = now() + Duration::days(91);
+    e.housekeeping(later).unwrap();
+    assert_eq!(
+        e.store().bodies_held().unwrap(),
+        0,
+        "no plaintext body kept"
+    );
+    let errors = list_of(e.store(), ListKind::Errors, 0, 20).unwrap();
+    assert_eq!(
+        errors.total, 1,
+        "the 422 from day 0 is older than 30 days and purged"
+    );
+    assert_eq!(
+        errors.rows[0].text.as_deref(),
+        Some("Ticket C2: ficou mais de 90 dias sem ser enviado e saiu da fila. Use Reenviar.")
+    );
+    let activity = e.store().recent_activity(5).unwrap();
+    assert_eq!(activity[0].kind, "expired");
+
+    e.housekeeping(later + Duration::days(31)).unwrap();
+    assert_eq!(
+        list_of(e.store(), ListKind::Errors, 0, 20).unwrap().total,
+        0
+    );
+    assert!(e.store().items(&[ItemState::Failed]).unwrap().is_empty());
+    e.edit_scan(later).await.unwrap();
+    assert_eq!(
+        e.status(later).unwrap().counts.pending,
+        0,
+        "a purged failure still keeps the same content out of the queue"
+    );
+    assert!(e.resend("1", later).await.is_ok(), "Reenviar still works");
+}
+
+#[tokio::test]
+async fn reenviar_after_a_lost_answer_is_a_correction_not_a_second_ticket() {
+    // The system keeps external_id unique per scale; a new event_id with the same
+    // external_id updates that ticket (backend scales-and-import.md), so n+1 never
+    // duplicates stock. Here: the body keeps the same external_id and only n changes.
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.answer(Err(TransportError::Timeout));
+    e.send_next(now()).await.unwrap();
+    api.status(201, None);
+    drain(&mut e, now() + Duration::minutes(5)).await;
+    e.resend("1", now() + Duration::minutes(6)).await.unwrap();
+    drain(&mut e, now() + Duration::minutes(6)).await;
+    let bodies = api.received();
+    let ids = api.event_ids();
+    assert!(ids[1].starts_with("fake:1:1:") && ids[2].starts_with("fake:1:2:"));
+    assert_eq!(bodies[1]["external_id"], bodies[2]["external_id"]);
+}
+
+#[tokio::test]
+async fn any_http_answer_clears_the_offline_state_and_an_expired_pause_is_not_shown() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    api.answer(Err(TransportError::Timeout));
+    assert_eq!(e.send_next(now()).await.unwrap(), SendStep::Offline);
+    let until = e.store().sender_state().unwrap().paused_until.unwrap();
+    assert_eq!(e.status(now()).unwrap().overall, Overall::Offline);
+    let after = until + Duration::seconds(1);
+    let status = e.status(after).unwrap();
+    assert_ne!(
+        status.overall,
+        Overall::Offline,
+        "an expired pause is ignored"
+    );
+    assert_eq!(status.pause_cause, None);
+
+    api.status(409, Some("ticket_in_stock"));
+    assert_eq!(e.send_next(after).await.unwrap(), SendStep::Answered);
+    assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
+    assert_eq!(e.status(after).unwrap().counts.blocked, 1);
+}
+
+#[test]
+fn a_failing_send_step_backs_off_and_raises_a_fault() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = engine(&source, &api);
+    let fault = e.fault();
+    let err = || {
+        Err(scale_core::engine::EngineError::Store(
+            scale_core::store::StoreError::Corrupt("x".into()),
+        ))
+    };
+    e.record_send_result(now(), err());
+    assert_eq!(e.send_hold_until(), Some(now() + Duration::seconds(5)));
+    assert_eq!(fault.lock().unwrap().as_deref(), Some("store_corrupt"));
+    e.record_send_result(now(), err());
+    assert_eq!(e.send_hold_until(), Some(now() + Duration::seconds(10)));
+    for _ in 0..20 {
+        e.record_send_result(now(), err());
+    }
+    assert_eq!(e.send_hold_until(), Some(now() + Duration::minutes(5)));
+    e.record_send_result(now(), Ok(()));
+    assert_eq!(e.send_hold_until(), None);
+    assert_eq!(*fault.lock().unwrap(), None);
+}
+
+#[tokio::test]
+async fn items_waiting_over_60_days_show_when_they_leave_the_queue() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    assert_eq!(e.status(now() + Duration::days(60)).unwrap().expiring, None);
+    let later = now() + Duration::days(61);
+    assert_eq!(
+        e.status(later).unwrap().expiring,
+        Some((1, now() + Duration::days(90)))
+    );
+}

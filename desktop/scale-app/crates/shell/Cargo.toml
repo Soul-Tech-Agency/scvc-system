@@ -1,0 +1,28 @@
+[package]
+name = "scale-shell"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "scale_shell"
+
+[dependencies]
+chrono.workspace = true
+chrono-tz.workspace = true
+scale-core = { path = "../core" }
+scale-secrets = { path = "../secrets" }
+scale-source-bj = { path = "../source-bj" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+tempfile = "3.27.0"
