@@ -215,6 +215,12 @@ jobs:
           cp "$WORKSPACE_DIR"/target/release/bundle/nsis/*-setup.exe dist/
           (cd dist && sha256sum -- *-setup.exe > SHA256SUMS)
           cat dist/SHA256SUMS
+          cat > dist/NOT-FOR-INSTALLATION.txt <<'TXT'
+          CI build for testing only. The updater is not configured in this installer
+          (tauri.conf.json still holds the SET_BY_RELEASE_PIPELINE placeholder, and no update package
+          is signed), so it never updates itself. Install only the installer of a signed release
+          (job "release", tag scale-app-vX.Y.Z).
+          TXT
 
       - name: Upload the installer
         if: steps.ws.outputs.present == 'true'
@@ -305,7 +311,17 @@ jobs:
           UPDATER_PUBKEY: ${{ vars.SCALE_UPDATER_PUBKEY }}
         run: |
           config="$(UPDATE_BASE_URL="${UPDATE_BASE_URL%/}" python -c 'import json,os; print(json.dumps({"bundle":{"createUpdaterArtifacts":True},"plugins":{"updater":{"pubkey":os.environ["UPDATER_PUBKEY"],"endpoints":[os.environ["UPDATE_BASE_URL"]+"/latest.json"]}}}))')"
+          case "$config" in
+            *SET_BY_RELEASE_PIPELINE*) echo "::error::The updater settings still hold the SET_BY_RELEASE_PIPELINE placeholder."; exit 1 ;;
+          esac
           cargo tauri build --ci --bundles nsis --config "$config"
+
+      - name: Refuse an installer that still has the placeholder
+        run: |
+          if grep -qaF "SET_BY_RELEASE_PIPELINE" "$WORKSPACE_DIR/target/release/scvc-balanca.exe"; then
+            echo "::error::The built app still contains SET_BY_RELEASE_PIPELINE: the updater key or endpoint was not injected."
+            exit 1
+          fi
 
       - name: Write the release files
         env:
