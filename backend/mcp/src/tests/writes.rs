@@ -202,6 +202,7 @@ async fn a_writer_connection_lists_the_previews_and_apply_confirmed() {
         names,
         [
             "whoami",
+            "list_companies",
             "list_read_operations",
             "read",
             "list_operations",
@@ -212,16 +213,16 @@ async fn a_writer_connection_lists_the_previews_and_apply_confirmed() {
             "apply_confirmed"
         ]
     );
-    let apply = &tools[8]["annotations"];
+    let apply = &tools[9]["annotations"];
     assert_eq!(apply["readOnlyHint"], false);
     assert_eq!(apply["destructiveHint"], true);
     assert_eq!(apply["idempotentHint"], true);
     assert!(
-        tools[3..5]
+        tools[4..6]
             .iter()
             .all(|tool| tool["annotations"]["readOnlyHint"] == true)
     );
-    assert!(!tools[3].to_string().contains("$ref"));
+    assert!(!tools[4].to_string().contains("$ref"));
 }
 
 #[tokio::test]
@@ -446,7 +447,7 @@ async fn a_preview_over_one_hundred_items_is_refused_whole() {
     assert!(is_error);
     assert_eq!(
         text,
-        "Muitas solicitações do assistente. Tente novamente em instantes."
+        "Muitas solicitações do assistente em Fazenda Boa. Tente novamente em instantes."
     );
     assert!(ledger.lock().unwrap().previews.is_empty());
 }

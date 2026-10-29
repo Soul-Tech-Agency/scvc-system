@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::{Client, Method, RequestBuilder, StatusCode, Url};
@@ -8,6 +9,12 @@ use uuid::Uuid;
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct CompanyScope {
+    pub company_id: Uuid,
+    pub scope: String,
+}
+
 #[derive(Clone)]
 pub struct Identity {
     pub token: String,
@@ -15,6 +22,25 @@ pub struct Identity {
     pub company_id: Uuid,
     pub connection_id: Uuid,
     pub scope: String,
+    pub companies: Arc<Vec<CompanyScope>>,
+}
+
+impl Identity {
+    pub fn in_company(&self, company_id: Uuid) -> Option<Self> {
+        let company = self
+            .companies
+            .iter()
+            .find(|company| company.company_id == company_id)?;
+        Some(Self {
+            company_id,
+            scope: company.scope.clone(),
+            ..self.clone()
+        })
+    }
+
+    pub fn has_company(&self) -> bool {
+        !self.company_id.is_nil()
+    }
 }
 
 impl std::fmt::Debug for Identity {
@@ -26,6 +52,7 @@ impl std::fmt::Debug for Identity {
             .field("company_id", &self.company_id)
             .field("connection_id", &self.connection_id)
             .field("scope", &self.scope)
+            .field("companies", &self.companies.len())
             .finish()
     }
 }
@@ -53,10 +80,8 @@ pub struct ApiResponse {
 struct Introspection {
     active: bool,
     sub: Option<Uuid>,
-    company_id: Option<Uuid>,
     connection_id: Option<Uuid>,
-    #[serde(default)]
-    scope: String,
+    companies: Option<Vec<CompanyScope>>,
     #[serde(default)]
     aud: Audience,
 }
@@ -114,17 +139,21 @@ impl Api {
         if !answer.active || !answer.aud.contains(resource) {
             return Ok(None);
         }
-        let (Some(user_id), Some(company_id), Some(connection_id)) =
-            (answer.sub, answer.company_id, answer.connection_id)
+        let (Some(user_id), Some(connection_id), Some(companies)) =
+            (answer.sub, answer.connection_id, answer.companies)
         else {
             return Ok(None);
         };
+        if companies.is_empty() {
+            return Ok(None);
+        }
         Ok(Some(Identity {
             token: token.to_owned(),
             user_id,
-            company_id,
+            company_id: Uuid::nil(),
             connection_id,
-            scope: answer.scope,
+            scope: String::new(),
+            companies: Arc::new(companies),
         }))
     }
 
@@ -171,11 +200,13 @@ impl Api {
         identity: &Identity,
         request: RequestBuilder,
     ) -> Result<ApiResponse, ApiError> {
-        let mut response = request
+        let mut request = request
             .bearer_auth(&identity.token)
-            .header("x-mcp-secret", &self.introspection_secret)
-            .send()
-            .await?;
+            .header("x-mcp-secret", &self.introspection_secret);
+        if identity.has_company() {
+            request = request.header("x-company-id", identity.company_id.to_string());
+        }
+        let mut response = request.send().await?;
         if response
             .content_length()
             .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
