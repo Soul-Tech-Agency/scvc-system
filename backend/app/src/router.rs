@@ -158,9 +158,10 @@ pub struct AssistantCompanyEntry {
     tag = "app",
     security(("integration_key" = [])),
     responses(
-        (status = 200, description = "The MCP server's internal list of the connection's active companies, in the connection's order, with each one's consented scope (`read`, `partners_titles`, `full`) and the member's owner flag there; only those that still have the member and the assistant enabled. The one route an assistant token reaches without `X-Company-Id` (the header is ignored); not counted in the assistant's limits; only for an assistant token with the MCP secret, and mounted only when the assistant is on", body = AssistantCompaniesBody),
+        (status = 200, description = "The MCP server's internal list of the connection's active companies, in the connection's order, with each one's consented scope (`read`, `partners_titles`, `full`) and the member's owner flag there; only those that still have the member and the assistant enabled. The one route an assistant token reaches without `X-Company-Id` (the header is ignored); not counted in the assistant's member and company limits but in its own budget of 60 per minute per connection; only for an assistant token with the MCP secret, and mounted only when the assistant is on", body = AssistantCompaniesBody),
         (status = 401, description = "Not authenticated (`unauthenticated`)", body = ErrorBody),
         (status = 404, description = "Not an assistant caller, or the assistant is off (`not_found`)", body = ErrorBody),
+        (status = 429, description = "More than 60 lists a minute for this connection (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -6992,7 +6993,7 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _) = mcp_get(&api.router, "/assistant/companies", &access, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        for _ in 0..70 {
+        for _ in 0..57 {
             let (status, _) = mcp_get(
                 &api.router,
                 "/assistant/companies",
@@ -7002,6 +7003,8 @@ mod tests {
             .await;
             assert_eq!(status, StatusCode::OK);
         }
+        let (status, _) = mcp_get(&api.router, "/partners", &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::OK);
 
         sqlx::query("UPDATE party.companies SET assistant_enabled = false")
             .execute(&api.pool)
@@ -7016,6 +7019,15 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(listed["data"], json!([]));
+        let (status, refused) = mcp_get(
+            &api.router,
+            "/assistant/companies",
+            &access,
+            Some(MCP_SECRET),
+        )
+        .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused["error"]["code"], json!("too_many_requests"));
     }
 
     struct TwoCompanies {

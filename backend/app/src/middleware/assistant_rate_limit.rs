@@ -38,19 +38,19 @@ impl AssistantRateLimit {
 }
 
 #[derive(Clone)]
-pub struct RefusalBudget {
-    members: Arc<RateLimiter<Uuid>>,
+pub struct MinuteBudget {
+    keys: Arc<RateLimiter<Uuid>>,
 }
 
-impl RefusalBudget {
+impl MinuteBudget {
     pub fn new() -> Self {
         Self {
-            members: RateLimiter::shared(LIMIT, WINDOW),
+            keys: RateLimiter::shared(LIMIT, WINDOW),
         }
     }
 
-    pub fn allow(&self, user_id: Uuid) -> bool {
-        self.members.allow(user_id, Instant::now())
+    pub fn allow(&self, key: Uuid) -> bool {
+        self.keys.allow(key, Instant::now())
     }
 }
 
@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn refusals_without_a_company_count_sixty_a_minute_per_member() {
-        let budget = RefusalBudget::new();
+        let budget = MinuteBudget::new();
         let (ana, bruno) = (Uuid::now_v7(), Uuid::now_v7());
 
         assert!((0..LIMIT).all(|_| budget.allow(ana)));

@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::assistant_gate::{self, Scope};
 use crate::assistant_operations::{Operation, Operations, Parameters};
-use crate::middleware::assistant_rate_limit::{self, RefusalBudget};
+use crate::middleware::assistant_rate_limit::{self, MinuteBudget};
 use crate::middleware::audit::{RecordSlot, RecordedCompany};
 use crate::middleware::authentication::{AssistantCompany, Identity};
 use crate::middleware::client_ip;
@@ -27,7 +27,8 @@ const COMPANY_REQUIRED_MESSAGE: &str = "Informe a empresa desta solicitação.";
 pub struct Identify {
     pool: PgPool,
     operations: Arc<Operations>,
-    refusals: RefusalBudget,
+    refusals: MinuteBudget,
+    company_lists: MinuteBudget,
 }
 
 impl Identify {
@@ -35,7 +36,8 @@ impl Identify {
         Self {
             pool,
             operations,
-            refusals: RefusalBudget::new(),
+            refusals: MinuteBudget::new(),
+            company_lists: MinuteBudget::new(),
         }
     }
 }
@@ -306,6 +308,9 @@ impl Assistant {
             .is_some_and(|(operation, _)| operation.id == COMPANY_LIST)
         {
             record(RecordedCompany::None);
+            if !state.company_lists.allow(self.connection_id) {
+                return with_caller(assistant_rate_limit::too_many(), &caller);
+            }
             request.extensions_mut().insert(caller.clone());
             request.extensions_mut().insert(ConnectionCompanies {
                 user_id: self.user_id,

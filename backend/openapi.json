@@ -1711,7 +1711,7 @@
         "operationId": "app_assistant_company_list",
         "responses": {
           "200": {
-            "description": "The MCP server's internal list of the connection's active companies, in the connection's order, with each one's consented scope (`read`, `partners_titles`, `full`) and the member's owner flag there; only those that still have the member and the assistant enabled. The one route an assistant token reaches without `X-Company-Id` (the header is ignored); not counted in the assistant's limits; only for an assistant token with the MCP secret, and mounted only when the assistant is on",
+            "description": "The MCP server's internal list of the connection's active companies, in the connection's order, with each one's consented scope (`read`, `partners_titles`, `full`) and the member's owner flag there; only those that still have the member and the assistant enabled. The one route an assistant token reaches without `X-Company-Id` (the header is ignored); not counted in the assistant's member and company limits but in its own budget of 60 per minute per connection; only for an assistant token with the MCP secret, and mounted only when the assistant is on",
             "content": {
               "application/json": {
                 "schema": {
@@ -1732,6 +1732,16 @@
           },
           "404": {
             "description": "Not an assistant caller, or the assistant is off (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 60 lists a minute for this connection (`too_many_requests`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22203,7 +22213,14 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "description": "OAuth `temporarily_unavailable`: the database aborted the transaction (deadlock or serialization failure); nothing was written and the same request may be retried; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
           }
         }
       }

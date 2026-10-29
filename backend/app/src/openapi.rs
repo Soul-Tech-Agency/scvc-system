@@ -13,6 +13,7 @@ use utoipa::{Modify, OpenApi};
 pub const COMPANY_HEADER_PARAMETER: &str = "XCompanyId";
 const TIMEOUT_RESPONSE: &str = "Timeout";
 const TIMEOUT_OR_BUSY_RESPONSE: &str = "TimeoutOrBusy";
+const OWN_503_TIMEOUT: &str = "; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)";
 const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
 
 #[derive(OpenApi)]
@@ -153,11 +154,17 @@ fn document_the_timeout(spec: &mut utoipa::openapi::OpenApi) {
         .flatten()
         .chain(item.additional_operations.values_mut());
         for operation in operations {
-            operation
-                .responses
-                .responses
-                .entry("503".to_string())
-                .or_insert_with(|| RefOr::Ref(Ref::from_response_name(TIMEOUT_RESPONSE)));
+            let responses = &mut operation.responses.responses;
+            match responses.get_mut("503") {
+                Some(RefOr::T(own)) => own.description.push_str(OWN_503_TIMEOUT),
+                Some(RefOr::Ref(_)) => {}
+                None => {
+                    responses.insert(
+                        "503".to_string(),
+                        RefOr::Ref(Ref::from_response_name(TIMEOUT_RESPONSE)),
+                    );
+                }
+            }
         }
     }
 }
@@ -420,8 +427,11 @@ mod tests {
                     } else {
                         "#/components/responses/Timeout"
                     };
-                    assert_eq!(
-                        responses["503"]["$ref"], expected,
+                    let own = responses["503"]["description"]
+                        .as_str()
+                        .is_some_and(|description| description.ends_with(OWN_503_TIMEOUT));
+                    assert!(
+                        own || responses["503"]["$ref"] == expected,
                         "{method} {path} has no 503"
                     );
                 }
