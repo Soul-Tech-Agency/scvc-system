@@ -26,6 +26,17 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 | `discounts` | inbound only: `DescontoGraoTickets` where `TicketId = Tickets.Id`; ids 1 "Umidade", 2 "Impureza", 3 "Ardido", 4 "Quebrado", 5 "Avariado"; highest `Porcentagem` per id → `discount_percentage`; `weight_kg` = `Porcentagem` / 100 × `PesoLiquido` in exact decimal, rounded half up to 3 places when longer and the rounding reported (Q-11); other ids (not 1 to 5) not sent and reported (AC-17); total above net → error (AC-18) | from the n8n; no stored kg column assumed (SA-7a), no `measured_value` (SA-7c) |
 | `third_party` | `false`; **CONFIRMED** (SA-5, 2026-10-29): there is no standalone weighing. Customer/Fornecedor = buyer of the corn (outbound); equal to the producer = producer stocking own grain (inbound) | SA-5 closed |
 
+## Change feed (`read_changes`, ADR 0006 Decision 16)
+
+Reads `dbo.TicketsLog` as a feed of `ChangeMark`s: `external_id` = `Id` (the ticket's id), `at` = `DataAlteracao` (a `datetime`, local time of the PC) converted with the setup's zone, `kind` from `Operacao`.
+
+- **Query** (`queries::log_page`): `SELECT TOP (@limit+1) Id, Operacao, DataAlteracao FROM dbo.TicketsLog WHERE DataAlteracao > @t OR (DataAlteracao = @t AND Id > @id) ORDER BY DataAlteracao, Id`. Named columns, never `*`, no filter on `Operacao`, same session rules as every read (`READ COMMITTED`, lock timeout 2 s, `MAXDOP 1`). A failed query or an unreadable `DataAlteracao` fails the call; it is never "no changes".
+- **Grant:** `GRANT SELECT ON dbo.TicketsLog (Id, Operacao, DataAlteracao)` and nothing else of that table. `tests/grants.rs` checks the line; `tests/mssql.rs` proves against SQL Server that `SELECT Observacoes`, `Codigo`, `SINCRONIZADO`, `SELECT *`, an insert and a delete on `TicketsLog` are refused with permission error 230 and that the three columns can be read.
+- **`Operacao` mapping, exact:** `"ATUALIZA\u{C7}\u{C3}O"` → `Updated`, `"EXCLUS\u{C3}O"` → `Deleted`; everything else, trailing spaces, other case, decomposed accents, NULL included, → `Other(value)` (NULL → empty text, long values cut to 64 characters). No trim, no normalization, no case folding. A unit test checks that the constants' UTF-16LE bytes equal the guide's item 8.
+- **Cursor** (opaque, owned here, raw local time, no zone): `r|<time>|<id>` when a call finished (the highest position read, never moving back), `c|<time>|<id>|<time>|<id>` while a call has more pages (where the next page starts, and the highest position before the call). The first page of a call starting from `r|…` begins **10 minutes before** its time (not before the setup date); the core drops the repeated marks. No cursor starts at the setup date (`since`); an unreadable cursor does too (more rows, never fewer).
+- **Pages:** the page is cut so that it never ends inside a run of rows with the same `(DataAlteracao, Id)`; the run goes to the next page. A run longer than the whole page is split (the page size is 200 in production; the log has at most a few rows per ticket and time). A row whose `Id` is NULL or unreadable makes no mark and does not stop the cursor.
+- **Fixtures:** `TicketsLog` in `schema.sql` (the three columns by the guide; the snapshot columns are assumed, only to prove the grant). `seed.sql` loads `Operacao` from the guide's exact bytes: an update, a delete with the ticket absent (77), a delete row with the ticket still present (2), an unknown value, a value with a trailing space, three ids and two operations of one id at one time, a NULL `Operacao`.
+
 ## Read results
 
 | Case | `SourceRead` |
@@ -75,4 +86,4 @@ All table and column names are constants in one module, `crates/source-bj/src/sc
 
 ## Open (needs the scale computer)
 
-SA-2 time columns, type and zone (order is confirmed);  SA-3 product name table, no-product-row rule; SA-4 customer role on inbound; SA-7 stored discount kg / `measured_value` / "largest" rule; cancelled or deleted flag (Q-8); a change column (would only narrow the window).
+`TicketsLog` keys and indexes, and whether an edit made only to a discount writes a log row (ADR fact 11); SA-2 time columns, type and zone (order is confirmed);  SA-3 product name table, no-product-row rule; SA-4 customer role on inbound; SA-7 stored discount kg / `measured_value` / "largest" rule; cancelled or deleted flag (Q-8); a change column (would only narrow the window).

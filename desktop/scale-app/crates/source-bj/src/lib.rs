@@ -1,3 +1,4 @@
+mod changes;
 mod db;
 mod mapping;
 mod queries;
@@ -11,7 +12,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use scale_core::{
-    DEFAULT_TIME_ZONE, ScaleSource, SourceBatch, SourceCursor, SourceError, SourceRead, WindowPage,
+    ChangePage, DEFAULT_TIME_ZONE, ScaleSource, SourceBatch, SourceCursor, SourceError, SourceRead,
+    WindowPage,
 };
 use tiberius::{Row, ToSql};
 
@@ -21,6 +23,7 @@ pub use mapping::{
     unreadable,
 };
 
+const UNREADABLE_LOG_ROW: &str = "linha do histórico da balança em formato inesperado";
 const IN_LIST_CHUNK: usize = 500;
 const MAX_PAGE: u32 = 500;
 const AFTER_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.9f";
@@ -434,6 +437,30 @@ impl ScaleSource for BjSource {
         }
         let mut items = self.map_all(&mut session, &decoded).await?;
         Ok(items.pop())
+    }
+
+    async fn read_changes(
+        &self,
+        cursor: Option<&SourceCursor>,
+        since: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<Option<ChangePage>, SourceError> {
+        let start = changes::start(cursor, self.local(since));
+        let limit = clamp_limit(limit) as usize;
+        let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
+        let mut session = self.config.connection.open().await?;
+        let rows = session
+            .rows(
+                &queries::log_page(),
+                &[&fetch, &start.from.0, &start.from.1],
+            )
+            .await?;
+        let rows: Vec<changes::LogRow> = rows
+            .iter()
+            .map(db::log_row)
+            .collect::<Result<_, _>>()
+            .map_err(|()| SourceError::Query(UNREADABLE_LOG_ROW.to_owned()))?;
+        Ok(Some(changes::page(&rows, limit, &start, self.config.zone)))
     }
 }
 
