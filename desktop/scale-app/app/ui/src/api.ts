@@ -102,6 +102,7 @@ export interface SetupForm {
   window_days: string | null;
   confirmed_source_change: boolean;
   confirmed_start: boolean;
+  confirmed_overwrite: boolean;
 }
 
 export interface FieldError {
@@ -120,7 +121,7 @@ export type SaveResult =
   | { kind: "saved"; first_run: boolean; source_changed: boolean }
   | {
       kind: "needs_confirmation";
-      confirm: "source_change" | "start";
+      confirm: "source_change" | "start" | "overwrite";
       title: string;
       message: string;
     }

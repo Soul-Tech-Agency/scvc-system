@@ -19,6 +19,9 @@ pub const CONFIRM_SOURCE_CHANGE: &str =
     "Mudar a balança ou o banco muda quais tickets são enviados. Continuar?";
 pub const CONFIRM_START_TEXT: &str = "O aplicativo vai enviar ao sistema todos os tickets finalizados desde essa data, do mais antigo para o mais novo. Eles entram no estoque e isso não se desfaz por aqui. Antes de continuar, confirme que o fluxo antigo (n8n) está desligado.";
 pub const KEY_MISSING: &str = "Configuração inválida: informe a chave de novo.";
+pub const CREDENTIALS_UNAVAILABLE: &str = "O Gerenciador de Credenciais do Windows não respondeu. Reinicie o computador; se continuar, chame o suporte.";
+pub const CONFIRM_OVERWRITE: &str =
+    "As configurações salvas neste computador não puderam ser lidas. Salvar estas no lugar delas?";
 pub const DATA_TOO_NEW: &str =
     "Esta versão é mais antiga que os dados deste computador. Instale a versão mais recente.";
 pub const QUEUE_NOT_EMPTY: &str =
@@ -131,6 +134,7 @@ pub struct SetupForm {
     pub window_days: Option<String>,
     pub confirmed_source_change: bool,
     pub confirmed_start: bool,
+    pub confirmed_overwrite: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -144,6 +148,7 @@ pub struct FieldError {
 pub enum Confirm {
     SourceChange,
     Start,
+    Overwrite,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -224,8 +229,14 @@ pub fn write(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| SettingsError::Io(e.kind()))?;
     }
-    std::fs::write(&tmp, raw).map_err(|e| SettingsError::Io(e.kind()))?;
-    std::fs::rename(&tmp, path).map_err(|e| SettingsError::Io(e.kind()))
+    let io = |e: std::io::Error| SettingsError::Io(e.kind());
+    {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&tmp).map_err(io)?;
+        file.write_all(raw.as_bytes()).map_err(io)?;
+        file.sync_all().map_err(io)?;
+    }
+    std::fs::rename(&tmp, path).map_err(io)
 }
 
 pub fn migrate_from_store(path: &Path, store: &Store) -> Result<bool, SettingsError> {
@@ -499,7 +510,20 @@ pub fn check(
 ) -> Result<Checked, SettingsError> {
     let has_key = secrets.has(SecretKey::ApiKey)?;
     let has_password = secrets.has(SecretKey::SqlPassword)?;
-    let previous = load(path).ok().flatten();
+    let previous = match load(path) {
+        Ok(previous) => previous,
+        Err(e) => {
+            tracing::warn!(error = %e, "settings.json unreadable at save");
+            if !form.confirmed_overwrite {
+                return Ok(Checked::Answer(SaveResult::NeedsConfirmation {
+                    confirm: Confirm::Overwrite,
+                    title: CONFIRM_OVERWRITE.to_string(),
+                    message: "",
+                }));
+            }
+            None
+        }
+    };
     let settings = match parse(
         form,
         today,

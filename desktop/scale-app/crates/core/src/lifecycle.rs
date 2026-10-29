@@ -9,6 +9,7 @@ pub const LOW_DISK_BYTES: u64 = 200 * 1024 * 1024;
 pub const RESUME_DISK_BYTES: u64 = 300 * 1024 * 1024;
 pub const RECREATED_KEY: &str = "recreated_at";
 pub const LOW_DISK_KEY: &str = "low_disk";
+pub const CORRUPT_KEPT: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileHealth {
@@ -29,6 +30,16 @@ fn quick_check_conn(conn: &Connection) -> rusqlite::Result<bool> {
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows.len() == 1 && rows[0] == "ok")
+}
+
+pub fn verified(path: &Path) -> bool {
+    path.exists()
+        && Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .and_then(|conn| quick_check_conn(&conn))
+        .unwrap_or(false)
 }
 
 pub fn check_file(path: &Path) -> FileHealth {
@@ -60,15 +71,69 @@ fn sidecars(path: &Path) -> [PathBuf; 2] {
     [with("-wal"), with("-shm")]
 }
 
-fn corrupt_name(path: &Path, now: DateTime<Utc>) -> PathBuf {
-    let stem = path
-        .file_stem()
+fn stem(path: &Path) -> &str {
+    path.file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("balanca");
-    path.with_file_name(format!(
-        "{stem}.corrupt-{}.db",
-        now.format("%Y%m%dT%H%M%SZ")
-    ))
+        .unwrap_or("balanca")
+}
+
+fn corrupt_name(path: &Path, now: DateTime<Utc>) -> PathBuf {
+    let base = format!("{}.corrupt-{}", stem(path), now.format("%Y%m%dT%H%M%SZ"));
+    let used = corrupt_files(path)
+        .iter()
+        .filter_map(|p| {
+            let name = p.file_name()?.to_str()?;
+            let rest = name.strip_prefix(&base)?.strip_suffix(".db")?;
+            match rest {
+                "" => Some(1),
+                _ => rest.strip_prefix('-')?.parse::<u32>().ok(),
+            }
+        })
+        .max();
+    match used {
+        None => path.with_file_name(format!("{base}.db")),
+        Some(n) => path.with_file_name(format!("{base}-{}.db", n + 1)),
+    }
+}
+
+fn corrupt_files(path: &Path) -> Vec<PathBuf> {
+    let Some(dir) = path.parent() else {
+        return vec![];
+    };
+    let prefix = format!("{}.corrupt-", stem(path));
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".db"))
+        })
+        .collect()
+}
+
+pub fn prune_corrupt(path: &Path, keep: usize) -> usize {
+    let prefix = format!("{}.corrupt-", stem(path));
+    let mut found = corrupt_files(path);
+    found.sort_by_key(|p| {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let rest = &name[prefix.len()..name.len() - 3];
+        let (stamp, n) = rest.split_once('-').unwrap_or((rest, "1"));
+        (stamp.to_string(), n.parse::<u32>().unwrap_or(1))
+    });
+    found.reverse();
+    let mut removed = 0;
+    for old in found.into_iter().skip(keep) {
+        if std::fs::remove_file(&old).is_ok() {
+            removed += 1;
+        }
+        for side in sidecars(&old) {
+            let _ = std::fs::remove_file(side);
+        }
+    }
+    removed
 }
 
 fn io(e: std::io::Error) -> StoreError {
@@ -86,8 +151,9 @@ pub fn recover(db: &Path, backup: &Path, now: DateTime<Utc>) -> StoreResult<Reco
             }
         }
         kept_as = Some(target);
+        prune_corrupt(db, CORRUPT_KEPT);
     }
-    let from_backup = check_file(backup) == FileHealth::Ok;
+    let from_backup = verified(backup);
     if from_backup {
         std::fs::copy(backup, db).map_err(io)?;
     }
@@ -111,7 +177,7 @@ impl Store {
         let tmp = PathBuf::from(tmp);
         let _ = std::fs::remove_file(&tmp);
         self.connection().backup(rusqlite::MAIN_DB, &tmp, None)?;
-        if check_file(&tmp) != FileHealth::Ok {
+        if !verified(&tmp) {
             let _ = std::fs::remove_file(&tmp);
             return Err(StoreError::Corrupt("backup copy failed its check".into()));
         }

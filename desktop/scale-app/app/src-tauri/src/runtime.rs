@@ -60,6 +60,22 @@ pub struct TrayHandles {
     pub pause: MenuItem<Wry>,
 }
 
+pub struct Busy<'a>(&'a AtomicBool);
+
+impl<'a> Busy<'a> {
+    pub fn take(flag: &'a AtomicBool) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Busy(flag))
+    }
+}
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 pub struct AppState {
     pub paths: AppPaths,
     pub secrets: Arc<dyn SecretStore>,
@@ -71,7 +87,7 @@ pub struct AppState {
     tray_state: Mutex<Option<TrayState>>,
     ready_update: Mutex<Option<ReadyUpdate>>,
     update_error: Mutex<Option<String>>,
-    recovering: AtomicBool,
+    downloading: AtomicBool,
     pub pending: Mutex<Pending>,
     _log_guard: Guard,
 }
@@ -105,7 +121,7 @@ impl AppState {
             tray_state: Mutex::new(None),
             ready_update: Mutex::new(None),
             update_error: Mutex::new(None),
-            recovering: AtomicBool::new(false),
+            downloading: AtomicBool::new(false),
             pending: Mutex::new(Pending::default()),
             _log_guard: log_guard,
         }
@@ -163,7 +179,7 @@ fn build_engine(state: &AppState) -> Result<Option<Engine>, String> {
         Ok(None) => return Err(settings::KEY_MISSING.into()),
         Err(e) => {
             tracing::error!(error = %e, "integration key unreadable");
-            return Err(settings::KEY_MISSING.into());
+            return Err(settings::CREDENTIALS_UNAVAILABLE.into());
         }
     };
     let password = state
@@ -219,14 +235,14 @@ pub fn prepare_store(app: &AppHandle) {
 
 async fn recover_running(app: AppHandle) {
     let state = app.state::<AppState>();
-    if state.recovering.swap(true, Ordering::AcqRel) {
+    let Some(_busy) = Busy::take(&state.saving) else {
         return;
-    }
+    };
     tracing::error!("local database corrupt: recreating");
     stop(&app, STOP_GRACE).await;
     recover_now(&app);
     start(&app);
-    state.recovering.store(false, Ordering::Release);
+    drop(_busy);
     push_status(&app);
 }
 
@@ -281,6 +297,10 @@ pub fn start(app: &AppHandle) -> bool {
     if state.running.lock().map(|r| r.is_some()).unwrap_or(true) {
         tracing::warn!("sender already running; not started twice");
         return true;
+    }
+    if lifecycle::check_file(&state.paths.database) == FileHealth::Corrupt {
+        tracing::error!("local database corrupt at sender start");
+        recover_now(app);
     }
     let result = build_engine(&state);
     let (configured, error) = match result {
@@ -535,7 +555,12 @@ async fn download(app: &AppHandle, update: Update) {
     push_status(app);
 }
 
+const DOWNLOADING: &str = "A nova versão está sendo baixada.";
+
 pub async fn check_update(app: &AppHandle) -> String {
+    if app.state::<AppState>().downloading.load(Ordering::Acquire) {
+        return DOWNLOADING.into();
+    }
     if let Some(version) = app
         .state::<AppState>()
         .ready_update
@@ -556,9 +581,23 @@ pub async fn check_update(app: &AppHandle) -> String {
         Ok(None) => "Você está na versão mais recente.".into(),
         Ok(Some(update)) => {
             let version = update.version.clone();
+            let state = app.state::<AppState>();
+            if state
+                .downloading
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
+                return DOWNLOADING.into();
+            }
             tracing::info!(version = %version, "update found");
             let handle = app.clone();
-            tauri::async_runtime::spawn(async move { download(&handle, update).await });
+            tauri::async_runtime::spawn(async move {
+                download(&handle, update).await;
+                handle
+                    .state::<AppState>()
+                    .downloading
+                    .store(false, Ordering::Release);
+            });
             format!("Nova versão {version} encontrada.")
         }
         Err(e) => {
