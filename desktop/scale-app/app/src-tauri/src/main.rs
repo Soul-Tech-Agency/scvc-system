@@ -4,11 +4,11 @@ mod cli;
 mod commands;
 mod runtime;
 
+use auto_launch::{AutoLaunchBuilder, WindowsEnableMode};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 use scale_shell::tray::{self, TrayState};
 
@@ -135,6 +135,21 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Start with Windows: HKCU `Run` value named after the product, quoted exe path plus
+/// `--hidden`. Written at every start so it follows the installed exe. CurrentUser mode:
+/// the default (Dynamic) writes HKLM when the process is elevated.
+fn enable_autostart(app: &AppHandle) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    AutoLaunchBuilder::new()
+        .set_app_name(&app.package_info().name)
+        .set_app_path(&format!("\"{}\"", exe.display()))
+        .set_windows_enable_mode(WindowsEnableMode::CurrentUser)
+        .set_args(&[HIDDEN_ARG])
+        .build()
+        .and_then(|autostart| autostart.enable())
+        .map_err(|e| e.to_string())
+}
+
 fn main() {
     if let Some(code) = cli::run(std::env::args().skip(1)) {
         std::process::exit(code);
@@ -149,20 +164,13 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
         }))
-        .plugin(tauri_plugin_autostart::init(
-            MacosLauncher::LaunchAgent,
-            Some(vec![HIDDEN_ARG]),
-        ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(runtime::AppState::new(paths, log_guard))
         .setup(move |app| {
             let handle = app.handle().clone();
-            let autostart = handle.autolaunch();
-            if !autostart.is_enabled().unwrap_or(false)
-                && let Err(e) = autostart.enable()
-            {
+            if let Err(e) = enable_autostart(&handle) {
                 tracing::warn!(error = %e, "start with Windows could not be enabled");
             }
             build_tray(&handle)?;
