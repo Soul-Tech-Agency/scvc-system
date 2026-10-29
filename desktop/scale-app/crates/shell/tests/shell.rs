@@ -335,7 +335,9 @@ fn a_failed_save_leaves_the_secrets_as_they_were() {
 
     std::fs::create_dir_all(cfg()).unwrap();
     let mut store = Store::open_in_memory().unwrap();
-    let error = settings::save(&mut store, &cfg(), &secrets, &form(), today()).unwrap_err();
+    let mut f = form();
+    f.confirmed_overwrite = true;
+    let error = settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap_err();
     assert_eq!(
         settings::save_failed_text(&error),
         "Não foi possível salvar as configurações: a pasta de dados do aplicativo não aceitou a gravação. Tente de novo."
@@ -367,6 +369,39 @@ fn an_old_setup_moves_to_settings_json_and_an_unreadable_file_shows_what_it_can(
     assert_eq!(v.db_server, "localhost\\SQLEXPRESS");
     assert_eq!(v.start_date.as_deref(), Some("01/10/2026"));
     assert!(v.key_saved, "the credentials are untouched");
+
+    let mut seed2 = Store::open_in_memory().unwrap();
+    let mut f = form();
+    f.confirmed_start = false;
+    assert!(matches!(
+        settings::save(&mut seed2, &cfg(), &secrets, &f, today()).unwrap(),
+        SaveResult::NeedsConfirmation {
+            confirm: Confirm::Overwrite,
+            ..
+        }
+    ));
+    assert_eq!(
+        std::fs::read_to_string(cfg()).unwrap(),
+        broken,
+        "not overwritten without asking"
+    );
+    f.confirmed_overwrite = true;
+    assert!(matches!(
+        settings::save(&mut seed2, &cfg(), &secrets, &f, today()).unwrap(),
+        SaveResult::NeedsConfirmation {
+            confirm: Confirm::Start,
+            ..
+        }
+    ));
+    f.confirmed_start = true;
+    assert!(matches!(
+        settings::save(&mut seed2, &cfg(), &secrets, &f, today()).unwrap(),
+        SaveResult::Saved {
+            first_run: true,
+            ..
+        }
+    ));
+    assert!(settings::load(&cfg()).unwrap().is_some());
 }
 
 #[test]

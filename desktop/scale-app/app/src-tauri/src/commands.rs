@@ -1,5 +1,3 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use chrono::Utc;
 use scale_core::api::{HttpTicketApi, TicketApi};
 use scale_core::engine::{Command, Overall, list_of};
@@ -17,21 +15,7 @@ use crate::runtime::{self, AppState, AppStatus, LOCAL_DB_ERROR};
 const NOT_RUNNING: &str = "Não foi possível reenviar agora. Tente de novo.";
 const BUSY: &str = "Aguarde: a ação anterior ainda está em andamento.";
 
-struct Busy<'a>(&'a AtomicBool);
-
-impl<'a> Busy<'a> {
-    fn take(flag: &'a AtomicBool) -> Option<Self> {
-        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .ok()
-            .map(|_| Busy(flag))
-    }
-}
-
-impl Drop for Busy<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
+use crate::runtime::Busy;
 
 fn today(zone: chrono_tz::Tz) -> chrono::NaiveDate {
     Utc::now().with_timezone(&zone).date_naive()

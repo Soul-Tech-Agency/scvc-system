@@ -129,3 +129,120 @@ async fn low_disk_stops_reading_but_not_sending() {
     assert!(!status.low_disk);
     assert_eq!(status.counts.pending, 1, "ticket 2 is read again");
 }
+
+fn corrupt_pages(db: &std::path::Path) {
+    let mut bytes = std::fs::read(db).unwrap();
+    for b in bytes[4096..].iter_mut() {
+        *b = 0x5a;
+    }
+    std::fs::write(db, &bytes).unwrap();
+}
+
+async fn until(what: &str, mut ok: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if ok() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[tokio::test]
+async fn a_running_engine_stops_on_corruption_and_restarts_from_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("balanca.db");
+    let bak = dir.path().join("balanca.bak.db");
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let store = Store::open(&db).unwrap();
+    for i in 0..400 {
+        store
+            .set_setting(&format!("pad{i}"), &"x".repeat(900))
+            .unwrap();
+    }
+    let config = || EngineConfig::new(scale_id(), start(2026, 10, 1));
+    let e = Engine::new(
+        store,
+        Box::new(source.clone()),
+        Box::new(api.clone()),
+        config(),
+    );
+    let fault = e.fault();
+    e.store()
+        .connection()
+        .execute_batch("PRAGMA cache_size = 1; PRAGMA mmap_size = 0;")
+        .unwrap();
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    let task = tokio::spawn(e.run(rx));
+    until("first send", || api.received().len() == 1).await;
+    Store::open_reader(&db).unwrap().backup_to(&bak).unwrap();
+
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    corrupt_pages(&db);
+    tx.send(scale_core::engine::Command::TryNow).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), task)
+        .await
+        .expect("the sender stops on its own")
+        .unwrap();
+    assert_eq!(
+        fault.lock().unwrap().as_deref(),
+        Some(scale_core::engine::CORRUPT_FAULT)
+    );
+    assert_eq!(api.received().len(), 1, "nothing sent from a corrupt store");
+
+    let r = recover(&db, &bak, now()).unwrap();
+    assert!(r.from_backup);
+    let e = Engine::new(
+        Store::open(&db).unwrap(),
+        Box::new(source.clone()),
+        Box::new(api.clone()),
+        config(),
+    );
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    let task = tokio::spawn(e.run(rx));
+    until("ticket 2 after the restart", || api.received().len() == 2).await;
+    assert_eq!(api.received()[1]["external_id"], "2");
+    assert_eq!(api.received().len(), 2, "ticket 1 is not sent again");
+    tx.send(scale_core::engine::Command::Shutdown)
+        .await
+        .unwrap();
+    task.await.unwrap();
+    assert!(Store::open(&db).unwrap().recreated_at().unwrap().is_some());
+}
+
+#[test]
+fn only_the_newest_three_corrupt_copies_are_kept_and_names_never_collide() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("balanca.db");
+    let bak = dir.path().join("balanca.bak.db");
+    for _ in 0..5 {
+        std::fs::write(&db, vec![0x13u8; 4096]).unwrap();
+        recover(&db, &bak, now()).unwrap();
+        drop(std::fs::remove_file(&db));
+    }
+    let mut kept: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.contains(".corrupt-"))
+        .collect();
+    kept.sort();
+    assert_eq!(
+        kept,
+        [
+            "balanca.corrupt-20261029T120000Z-3.db",
+            "balanca.corrupt-20261029T120000Z-4.db",
+            "balanca.corrupt-20261029T120000Z-5.db",
+        ]
+    );
+}
+
+#[test]
+fn an_unchecked_copy_never_replaces_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(!lifecycle::verified(&dir.path().join("missing.db")));
+    let bad = dir.path().join("bad.db");
+    std::fs::write(&bad, vec![0x42u8; 8192]).unwrap();
+    assert!(!lifecycle::verified(&bad));
+}

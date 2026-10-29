@@ -950,6 +950,10 @@ impl Engine {
                     break;
                 }
             }
+            if self.stopped {
+                tracing::error!("sender stopped: local database corrupt");
+                return;
+            }
             let wait = self.wait_until(next_read);
             tokio::select! {
                 command = commands.recv() => match command {

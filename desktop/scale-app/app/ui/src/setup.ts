@@ -476,6 +476,7 @@ export class SetupScreen {
       window_days: this.value("window_days").trim() || null,
       confirmed_source_change: false,
       confirmed_start: false,
+      confirmed_overwrite: false,
     };
   }
 
@@ -685,11 +686,12 @@ export class SetupScreen {
             title: result.title,
             text: result.message || undefined,
             cancel: "Voltar",
-            confirm: start ? "Salvar e começar" : "Continuar",
+            confirm: start ? "Salvar e começar" : result.confirm === "overwrite" ? "Salvar por cima" : "Continuar",
             dismissable: !start,
           });
           if (!go) return;
           if (start) form.confirmed_start = true;
+          else if (result.confirm === "overwrite") form.confirmed_overwrite = true;
           else form.confirmed_source_change = true;
           continue;
         }
