@@ -209,6 +209,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_responsible_without_a_proven_phone_falls_back_to_the_owners() {
+        let company_id = Uuid::now_v7();
+        let (mut ana, bruno) = (ana(), bruno());
+        ana.phone_proven = false;
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&bruno), member(&ana)]),
+        );
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request(ana.user_id))
+            .await
+            .unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].destination, "+5514988888888");
+    }
+
+    #[tokio::test]
+    async fn nothing_is_sent_and_the_event_is_done_when_no_one_has_a_proven_phone() {
+        let company_id = Uuid::now_v7();
+        let (mut ana, mut bruno) = (ana(), bruno());
+        ana.phone_proven = false;
+        bruno.phone_proven = false;
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&bruno), member(&ana)]),
+        );
+        let request = request(ana.user_id);
+        let entry = request.inbox;
+
+        let deliveries = setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request)
+            .await
+            .unwrap()
+            .data;
+
+        assert!(deliveries.is_empty());
+        assert!(setup.gateway.sent().is_empty());
+        assert!(setup.repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
     async fn a_company_without_members_records_only_the_inbox_entry() {
         let setup = setup(FakeRecipientDirectory::default());
         let request = request(Uuid::now_v7());

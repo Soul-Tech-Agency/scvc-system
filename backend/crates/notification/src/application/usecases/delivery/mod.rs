@@ -70,10 +70,9 @@ fn responsible_or_owners(
     members: &[MemberRecipient],
     responsible_user_id: Uuid,
 ) -> Vec<&Recipient> {
-    match members
-        .iter()
-        .find(|member| member.recipient.user_id == responsible_user_id)
-    {
+    match members.iter().find(|member| {
+        member.recipient.user_id == responsible_user_id && member.recipient.usable_phone().is_some()
+    }) {
         Some(responsible) => vec![&responsible.recipient],
         None => owners(members).collect(),
     }

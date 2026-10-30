@@ -421,6 +421,30 @@ fn tickets_awaiting_stock(
 }
 
 const SUMMARY_PRODUCTS_SHOWN: usize = 5;
+const SCALE_TEXT_MAX_CHARS: usize = 80;
+
+fn scale_text(value: &str) -> String {
+    let without_format: String = value
+        .chars()
+        .filter(|character| {
+            !matches!(
+                character,
+                '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'
+            )
+        })
+        .collect();
+    let cleaned = without_format
+        .split(|character: char| character.is_control() || character.is_whitespace())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if cleaned.chars().count() > SCALE_TEXT_MAX_CHARS {
+        let kept: String = cleaned.chars().take(SCALE_TEXT_MAX_CHARS - 1).collect();
+        format!("{}…", kept.trim_end())
+    } else {
+        cleaned
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 fn ticket_awaiting_link(
@@ -443,8 +467,10 @@ fn ticket_awaiting_link(
             return Err(invalid("missing", "Nenhum vínculo faltando."));
         }
     };
+    let scale_name = scale_text(scale_name);
+    let scale_code = scale_text(scale_code);
     let producer = match producer_name {
-        Some(name) => format!(", produtor {}", name.as_str()),
+        Some(name) => format!(", produtor {}", scale_text(name.as_str())),
         None => String::new(),
     };
     let night = if held {
@@ -460,15 +486,16 @@ fn ticket_awaiting_link(
 }
 
 fn product_text(product: &MissingProduct) -> String {
+    let code = scale_text(&product.code);
     match &product.name {
-        Some(name) => format!("produto «{name}» (código {})", product.code),
-        None => format!("produto (código {})", product.code),
+        Some(name) => format!("produto «{}» (código {code})", scale_text(name)),
+        None => format!("produto (código {code})"),
     }
 }
 
 fn producer_text(producer: &MissingProducer) -> String {
     match &producer.code {
-        Some(code) => format!("produtor (código {})", code.as_str()),
+        Some(code) => format!("produtor (código {})", scale_text(code.as_str())),
         None => "produtor (o ticket veio sem produtor)".to_string(),
     }
 }
@@ -488,6 +515,7 @@ fn tickets_awaiting_link_summary(
     if product_code_count < 0 || producer_code_count < 0 {
         return Err(invalid("code_count", "Quantidade de códigos inválida."));
     }
+    let scale_name = scale_text(scale_name);
     let single = ticket_count == 1;
     let tickets = if single {
         "1 ticket".to_string()
@@ -534,8 +562,8 @@ fn tickets_awaiting_link_summary(
             .iter()
             .take(SUMMARY_PRODUCTS_SHOWN)
             .map(|product| match &product.name {
-                Some(name) => format!("{name} ({})", product.code),
-                None => product.code.clone(),
+                Some(name) => format!("{} ({})", scale_text(name), scale_text(&product.code)),
+                None => scale_text(&product.code),
             })
             .collect();
         let more = product_code_count - shown.len() as i64;
@@ -850,6 +878,74 @@ mod tests {
 
         assert!(!debug.contains("João"), "{debug}");
         assert!(!debug.contains("12345678901"), "{debug}");
+    }
+
+    #[test]
+    fn texts_from_the_scale_lose_control_characters_and_line_breaks() {
+        let mut content = single(
+            Some(product("P\n1", Some("Soja\r\nGrão\t\u{7}x"))),
+            Some(MissingProducer {
+                code: Some(Personal::new("12\n34")),
+            }),
+            false,
+        );
+        if let Content::TicketAwaitingLink {
+            producer_name,
+            scale_name,
+            ..
+        } = &mut content
+        {
+            *producer_name = Some(Personal::new("João\nda\u{0}Silva\u{202e}"));
+            *scale_name = "Entrada\n\nFALSO".to_string();
+        }
+
+        let body = whatsapp_text(&content);
+
+        assert!(!body.contains('\r') && !body.contains('\t') && !body.contains('\u{7}'));
+        assert_eq!(body.matches('\n').count(), 0, "{body}");
+        assert!(body.contains("Balança Entrada FALSO:"), "{body}");
+        assert!(body.contains("produtor João da Silva,"), "{body}");
+        assert!(
+            body.contains("produto «Soja Grão x» (código P 1)"),
+            "{body}"
+        );
+        assert!(body.contains("produtor (código 12 34)"), "{body}");
+    }
+
+    #[test]
+    fn long_texts_from_the_scale_are_cut_with_an_ellipsis() {
+        let long = "a".repeat(200);
+        let mut content = single(Some(product("P1", Some(&long))), None, false);
+        if let Content::TicketAwaitingLink { producer_name, .. } = &mut content {
+            *producer_name = Some(Personal::new(long.clone()));
+        }
+
+        let body = whatsapp_text(&content);
+
+        let cut = format!("{}…", "a".repeat(79));
+        assert!(body.contains(&format!("produtor {cut},")), "{body}");
+        assert!(body.contains(&format!("«{cut}»")), "{body}");
+        assert!(!body.contains(&"a".repeat(80)), "{body}");
+    }
+
+    #[test]
+    fn the_summary_cleans_the_scale_and_product_texts_too() {
+        let mut content = summary(SummaryReason::Night, 4, 1, 0);
+        if let Content::TicketsAwaitingLinkSummary {
+            scale_name,
+            product_codes,
+            ..
+        } = &mut content
+        {
+            *scale_name = "En\ntrada".to_string();
+            product_codes[0].name = Some(format!("So\nja{}", "b".repeat(100)));
+        }
+
+        let body = whatsapp_text(&content);
+
+        assert!(body.contains("Balança En trada:"), "{body}");
+        assert!(!body.contains('\n'), "{body}");
+        assert!(body.contains('…'), "{body}");
     }
 
     #[test]
