@@ -115,6 +115,7 @@ export function OptionCombobox({
       emptyAction={emptyAction}
       clearLabel={isFilter ? undefined : clearLabel}
       disabled={disabled}
+      fit={isFilter}
       className={className}
       onBlur={onBlur}
       aria-label={isFilter ? (shown ?? label) : undefined}

@@ -144,6 +144,7 @@ describe("TasksPage", () => {
     expect(query.get("search")).toBe("12");
     expect(query.get("from")).toBe("2026-10-01");
     expect(query.get("to")).toBe("2026-10-31");
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
     expect(screen.getByRole("checkbox", { name: "Só de quem saiu da companhia" })).toBeChecked();
   });
 

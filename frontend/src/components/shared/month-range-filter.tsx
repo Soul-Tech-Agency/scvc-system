@@ -119,7 +119,7 @@ export function MonthRangeFilter({
 
   const isAll = value.preset === "todos";
   const trigger = (
-    <Button type="button" variant="outline" className={cn("max-md:w-full", className)}>
+    <Button type="button" variant="outline" className={cn("w-full md:w-auto", className)}>
       {isAll ? null : (
         <>
           <span className="sr-only">{label}:</span>{" "}

@@ -1,16 +1,15 @@
 "use client";
 
 import { parseAsString, parseAsStringLiteral } from "nuqs";
-import { useId, useState } from "react";
+import { useId } from "react";
 
-import { FilterBar, useInsideFilterSheet } from "@/components/shared/filter-bar";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { MemberCombobox } from "@/components/shared/member-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { SearchInput } from "@/components/shared/search-input";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Label } from "@/components/ui/label";
 import { searchParser } from "@/lib/list-params";
 import type { PeriodParams, PeriodValue } from "@/lib/period";
@@ -27,7 +26,6 @@ export const PRIORITIES = ["high", "medium", "low"] as const;
 export const FORMER = "ex";
 export const FORMER_LABEL = "Quem saiu da companhia";
 export const FORMER_CHECKBOX = "Só de quem saiu da companhia";
-export const MORE_FILTERS = "Mais filtros";
 
 const STATUS_FILTER_LABELS: Record<Exclude<StatusFilter, "open">, string> = {
   to_do: "A fazer",
@@ -109,36 +107,6 @@ function FormerCheckbox({ checked, onChange }: { checked: boolean; onChange: (ch
   );
 }
 
-function MoreFilters({
-  active,
-  children,
-}: {
-  active: boolean;
-  children: React.ReactNode;
-}) {
-  const inSheet = useInsideFilterSheet();
-  const contentId = useId();
-  const [open, setOpen] = useState(active);
-  if (inSheet) return <>{children}</>;
-  const shown = open || active;
-  return (
-    <Collapsible open={shown} onOpenChange={setOpen} className="contents">
-      <Button
-        type="button"
-        variant="outline"
-        aria-expanded={shown}
-        aria-controls={contentId}
-        onClick={() => setOpen(!shown)}
-      >
-        {MORE_FILTERS}
-      </Button>
-      <CollapsibleContent id={contentId} className="flex basis-full flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
-        {children}
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
 export function TasksFilters({
   busca,
   values,
@@ -158,8 +126,10 @@ export function TasksFilters({
   activeCount: number;
   onClear: () => void;
 }) {
-  const moreActive =
-    MORE_KEYS.some((key) => values[key] !== null) || values.responsavel === FORMER || period.value.preset !== "todos";
+  const moreActiveCount =
+    MORE_KEYS.filter((key) => values[key] !== null).length +
+    (values.responsavel === FORMER ? 1 : 0) +
+    (period.value.preset !== "todos" ? 1 : 0);
   return (
     <FilterBar<TaskFilterValues>
       search={
@@ -174,71 +144,90 @@ export function TasksFilters({
       onChange={onChange}
       renderFilters={(draft, change) => (
         <>
-          <FilterSelect
-            label="Status"
-            allLabel="Abertas"
-            options={STATUS_OPTIONS}
-            value={draft.status === "open" ? null : draft.status}
-            onChange={(next) => change({ status: pick(STATUS_FILTERS, next) ?? "open" })}
-          />
-          <FilterSelect
-            label="Situação"
-            allLabel="Todas"
-            options={SITUATION_OPTIONS}
-            value={draft.situacao}
-            onChange={(next) => change({ situacao: pick(SITUATIONS, next) })}
-          />
-          <AreaSelect
-            variant="filter"
-            value={draft.area}
-            onChange={(area) => change({ area, setor: null })}
-          />
-          <MemberCombobox
-            variant="filter"
-            label="Responsável"
-            allLabel="Todos"
-            leadingOptions={[{ value: FORMER, label: FORMER_LABEL }]}
-            value={draft.responsavel}
-            onChange={(responsavel) => change({ responsavel })}
-            className="md:w-56"
-          />
-          <FilterSelect
-            label="Prioridade"
-            allLabel="Todas"
-            options={PRIORITY_OPTIONS}
-            value={draft.prioridade}
-            onChange={(next) => change({ prioridade: pick(PRIORITIES, next) })}
-          />
-          <MoreFilters active={moreActive}>
+          <FilterField kind="select">
+            <FilterSelect
+              label="Status"
+              allLabel="Abertas"
+              options={STATUS_OPTIONS}
+              value={draft.status === "open" ? null : draft.status}
+              onChange={(next) => change({ status: pick(STATUS_FILTERS, next) ?? "open" })}
+            />
+          </FilterField>
+          <FilterField kind="select">
+            <FilterSelect
+              label="Situação"
+              allLabel="Todas"
+              options={SITUATION_OPTIONS}
+              value={draft.situacao}
+              onChange={(next) => change({ situacao: pick(SITUATIONS, next) })}
+            />
+          </FilterField>
+          <FilterField kind="select">
+            <AreaSelect
+              variant="filter"
+              value={draft.area}
+              onChange={(area) => change({ area, setor: null })}
+            />
+          </FilterField>
+          <FilterField kind="combobox">
+            <MemberCombobox
+              variant="filter"
+              label="Responsável"
+              allLabel="Todos"
+              leadingOptions={[{ value: FORMER, label: FORMER_LABEL }]}
+              value={draft.responsavel}
+              onChange={(responsavel) => change({ responsavel })}
+            />
+          </FilterField>
+          <FilterField kind="select">
+            <FilterSelect
+              label="Prioridade"
+              allLabel="Todas"
+              options={PRIORITY_OPTIONS}
+              value={draft.prioridade}
+              onChange={(next) => change({ prioridade: pick(PRIORITIES, next) })}
+            />
+          </FilterField>
+        </>
+      )}
+      renderMore={(draft, change) => (
+        <>
+          <FilterField kind="select">
             <SectorSelect
               variant="filter"
               areaId={draft.area}
               value={draft.setor}
               onChange={(setor) => change({ setor })}
             />
+          </FilterField>
+          <FilterField kind="combobox">
             <MemberCombobox
               variant="filter"
               label="Quem pediu"
               allLabel="Todos"
               value={draft.pediu}
               onChange={(pediu) => change({ pediu })}
-              className="md:w-56"
             />
+          </FilterField>
+          <FilterField kind="period">
             <PeriodFilter
               label="Criada em"
               value={period.value}
               allowAll
               onChange={(next: PeriodValue) => period.setValue(next)}
             />
+          </FilterField>
+          <FilterField kind="switch">
             <FormerCheckbox
               checked={draft.responsavel === FORMER}
               onChange={(checked) =>
                 change({ responsavel: checked ? FORMER : draft.responsavel === FORMER ? null : draft.responsavel })
               }
             />
-          </MoreFilters>
+          </FilterField>
         </>
       )}
+      moreActiveCount={moreActiveCount}
       filterCount={9}
       activeCount={activeCount}
       isFiltered={isFiltered}
