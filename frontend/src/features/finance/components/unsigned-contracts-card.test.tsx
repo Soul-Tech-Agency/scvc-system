@@ -22,7 +22,7 @@ describe("Resumo, the contracts without a signed copy", () => {
     renderPage(<ContractsSummaryHome fallback={FALLBACK} />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Resumo" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("12 contratos abertos sem via assinada")).toBeInTheDocument();
+    expect(await screen.findByText("12 contratos abertos sem via assinada")).toBeInTheDocument();
     const query = lastQuery(served);
     expect(query.get("signed")).toBe("false");
     expect(query.get("status")).toBe("open");
@@ -62,7 +62,7 @@ describe("Resumo, the contracts without a signed copy", () => {
     expect(await screen.findByText("Não foi possível contar os contratos.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Resumo" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
-    expect(await screen.findByLabelText("3 contratos abertos sem via assinada")).toBeInTheDocument();
+    expect(await screen.findByText("3 contratos abertos sem via assinada")).toBeInTheDocument();
   });
 
   it("keeps the redirect for a member who cannot read contracts, without asking the API", async () => {

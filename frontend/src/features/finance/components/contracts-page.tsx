@@ -674,15 +674,13 @@ function ContractsList() {
           <div className="flex flex-col gap-1">
             <div className="flex items-start justify-between gap-2">
               <ContractName contract={contract} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere" />
-              <div className="flex shrink-0 items-start gap-1">
-                <span className="flex flex-wrap justify-end gap-1 pt-2">
-                  {isFarm ? null : <ContractKindBadge kind={contract.kind} />}
-                  <ContractStatusBadge status={contract.status} />
-                  <SignedBadge signed={isSigned(contract)} />
-                </span>
-                <RowActions label={menuLabel(contract)} actions={actions(contract)} />
-              </div>
+              <RowActions label={menuLabel(contract)} actions={actions(contract)} />
             </div>
+            <span className="flex flex-wrap gap-1">
+              {isFarm ? null : <ContractKindBadge kind={contract.kind} />}
+              <ContractStatusBadge status={contract.status} />
+              <SignedBadge signed={isSigned(contract)} />
+            </span>
             <span className="text-sm text-muted-foreground wrap-anywhere">
               {[contract.number ? null : NO_NUMBER_TEXT, productLine(contract)].filter(Boolean).join(" · ")}
             </span>

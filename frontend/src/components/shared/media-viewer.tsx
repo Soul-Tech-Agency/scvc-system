@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
 
 export const MEDIA_VIEWER_TEXTS = {
@@ -56,7 +57,7 @@ export function useBlobUrl(blob: Blob | undefined): string | null {
 
 function Photo({ item }: { item: MediaViewerItem }) {
   const preview = useQuery({
-    queryKey: ["media-viewer", "preview", item.id],
+    queryKey: ["media-viewer", getActiveCompanyId(), "preview", item.id],
     queryFn: ({ signal }) => (item.loadPreview ? item.loadPreview(signal) : Promise.reject(new Error("no preview"))),
     enabled: item.loadPreview !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
@@ -64,7 +65,7 @@ function Photo({ item }: { item: MediaViewerItem }) {
     retry: false,
   });
   const whole = useQuery({
-    queryKey: ["media-viewer", "whole", item.id],
+    queryKey: ["media-viewer", getActiveCompanyId(), "whole", item.id],
     queryFn: ({ signal }) => item.load(signal),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,

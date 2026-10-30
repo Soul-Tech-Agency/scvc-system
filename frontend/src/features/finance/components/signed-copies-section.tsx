@@ -47,7 +47,21 @@ export const SIGNED_COPIES_TEXTS = {
   noMember: "(não é mais membro)",
 } as const;
 
-export const BLOB_URL_LIFETIME_MS = 60_000;
+export const BLOB_URL_LIFETIME_MS = 60 * 60_000;
+export const TAB_WATCH_INTERVAL_MS = 2_000;
+
+export function revokeWhenClosed(tab: Pick<Window, "closed">, url: string): () => void {
+  const release = () => {
+    window.clearInterval(watcher);
+    window.clearTimeout(limit);
+    URL.revokeObjectURL(url);
+  };
+  const watcher = window.setInterval(() => {
+    if (tab.closed) release();
+  }, TAB_WATCH_INTERVAL_MS);
+  const limit = window.setTimeout(release, BLOB_URL_LIFETIME_MS);
+  return release;
+}
 export const PDF_TYPE = "application/pdf";
 
 export function canOpenInTab(attachment: Pick<ContractAttachment, "kind" | "content_type">): boolean {
@@ -170,7 +184,7 @@ export function SignedCopiesSection({
       const { blob } = await fetchAttachmentFile(contract.id, attachment.id);
       const url = URL.createObjectURL(new Blob([blob], { type: PDF_TYPE }));
       tab.location.href = url;
-      window.setTimeout(() => URL.revokeObjectURL(url), BLOB_URL_LIFETIME_MS);
+      revokeWhenClosed(tab, url);
     } catch (error) {
       tab.close();
       notify.error(errorMessage(error));

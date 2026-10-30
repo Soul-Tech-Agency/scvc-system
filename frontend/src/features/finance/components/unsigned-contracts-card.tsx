@@ -66,7 +66,8 @@ function CardBody({ count }: { count: ReturnType<typeof useUnsignedCount> }) {
   }
   return (
     <div className="flex flex-col items-start gap-3">
-      <p aria-label={countText(total)} className="flex flex-col gap-1">
+      <p className="flex flex-col gap-1">
+        <span className="sr-only">{countText(total)}</span>
         <span aria-hidden="true" className="text-3xl font-semibold tabular-nums">
           {total}
         </span>
@@ -107,7 +108,9 @@ export function ContractsSummaryHome({ fallback }: { fallback: ReactNode }) {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Card>
             <CardHeader>
-              <CardTitle>{SUMMARY_TEXTS.card}</CardTitle>
+              <CardTitle role="heading" aria-level={3}>
+                {SUMMARY_TEXTS.card}
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <CardBody count={count} />
