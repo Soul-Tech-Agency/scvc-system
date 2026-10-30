@@ -32,11 +32,18 @@ impl AttachmentKind {
     }
 }
 
-impl From<MediaKind> for AttachmentKind {
-    fn from(kind: MediaKind) -> Self {
+impl TryFrom<MediaKind> for AttachmentKind {
+    type Error = DomainError;
+
+    fn try_from(kind: MediaKind) -> Result<Self, Self::Error> {
         match kind {
-            MediaKind::Photo => AttachmentKind::Photo,
-            MediaKind::Video => AttachmentKind::Video,
+            MediaKind::Photo => Ok(AttachmentKind::Photo),
+            MediaKind::Video => Ok(AttachmentKind::Video),
+            MediaKind::Document => Err(DomainError::Invalid {
+                field: "file",
+                message: "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+                    .to_string(),
+            }),
         }
     }
 }
@@ -56,6 +63,22 @@ mod tests {
     fn an_observation_takes_ten_photos_and_three_videos() {
         assert_eq!(AttachmentKind::Photo.limit(), 10);
         assert_eq!(AttachmentKind::Video.limit(), 3);
+    }
+
+    #[test]
+    fn an_observation_never_takes_a_document() {
+        assert_eq!(
+            AttachmentKind::try_from(MediaKind::Photo).unwrap(),
+            AttachmentKind::Photo
+        );
+        assert_eq!(
+            AttachmentKind::try_from(MediaKind::Video).unwrap(),
+            AttachmentKind::Video
+        );
+        assert!(matches!(
+            AttachmentKind::try_from(MediaKind::Document),
+            Err(DomainError::Invalid { field: "file", .. })
+        ));
     }
 
     #[test]

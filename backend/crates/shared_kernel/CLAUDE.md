@@ -24,7 +24,7 @@ This file is the index of the kernel's docs: the features and the structure are 
 | `postgres` | the `outbox` and `inbox` functions (sqlx) | modules (for `infra/database`) and `app` |
 | `http` | `IntoResponse` for `UseCaseError`, the extractors (axum), and the OpenAPI schemas of `ErrorBody` and `PageMeta` (utoipa) | modules (for `infra/http`) and `app` |
 | `export` | `ExportEntry` and the CSV writer of the company data export (chrono-tz, rust_decimal); see `crates/shared_kernel/docs/data-export.md` | the modules with an `export_company` query, `data_export`, and `app` |
-| `storage` | the `FileStorage` gateway, `MediaType::sniff`, and the `InMemoryFileStorage` fake; see `crates/shared_kernel/docs/file-storage.md` | the modules that keep files (`data_export`, `tasks`) and `app` |
+| `storage` | the `FileStorage` gateway, `MediaType::sniff` and `sniff_for` with `MediaPolicy`, and the `InMemoryFileStorage` fake; see `crates/shared_kernel/docs/file-storage.md` | the modules that keep files (`data_export`, `tasks`) and `app` |
 
 The crate's own tests enable every feature (a dev-dependency on itself), so `cargo test -p shared_kernel` runs every test.
 
