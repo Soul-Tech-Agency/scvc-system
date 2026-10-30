@@ -194,8 +194,9 @@ export class SetupScreen {
       "final_weight_tolerance_kg",
       "Diferença aceita no peso final (kg)",
       view.final_weight_tolerance_kg,
-      { inputmode: "decimal" },
-      "Tickets de entrada cujo peso final difere mais que isso do peso da balança ficam retidos.",
+      { inputmode: "decimal", class: "input-short" },
+      "Um ticket de entrada fica retido quando o peso final calculado pelo sistema difere do peso final da balança em mais que isso. Padrão: 1 kg.",
+      "kg",
     );
 
     const form = h(
@@ -273,6 +274,7 @@ export class SetupScreen {
     value: string,
     attrs: Record<string, string> = {},
     helper?: string,
+    suffix?: string,
   ): Field {
     const id = uid(name);
     const helpId = helper ? `${id}-help` : null;
@@ -293,7 +295,9 @@ export class SetupScreen {
       "div",
       { class: "field" },
       h("label", { for: id, class: "label" }, label),
-      input,
+      suffix
+        ? h("div", { class: "input-row" }, input, h("span", { class: "suffix", "aria-hidden": "true" }, suffix))
+        : input,
       helper ? h("p", { id: helpId!, class: "helper" }, helper) : null,
       error,
     );

@@ -423,7 +423,7 @@ export class StatusScreen {
       return;
     }
     const list = h("ul", { class: "rows" });
-    for (const row of rows) list.append(this.renderRow(row));
+    for (const row of rows) list.append(this.renderRow(row, name === "held"));
     const moreButton = more
       ? h("button", { type: "button", class: "btn btn-ghost" }, "Mostrar mais")
       : null;
@@ -431,16 +431,25 @@ export class StatusScreen {
     clear(this.listPanel, list, moreButton);
   }
 
-  private renderRow(row: RowView): HTMLElement {
+  private renderRow(row: RowView, held: boolean): HTMLElement {
     const result = this.rowResults.get(row.external_id);
     const actions = h("div", { class: "row-actions" });
+    const pending = held ? "Enviando…" : "Reenviando…";
     if (row.can_resend) {
-      const resend = h("button", { type: "button", class: "btn btn-outline btn-sm" }, "Reenviar");
+      const resend = h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn-outline btn-sm",
+          "aria-label": held ? `Enviar mesmo assim o ticket ${row.code}` : null,
+        },
+        held ? "Enviar mesmo assim" : "Reenviar",
+      );
       if (this.resending.has(row.external_id)) {
         resend.disabled = true;
-        resend.textContent = "Reenviando…";
+        resend.textContent = pending;
       }
-      resend.addEventListener("click", () => void this.resendRow(row, resend));
+      resend.addEventListener("click", () => void this.resendRow(row, resend, pending));
       actions.append(resend);
     }
     if (row.copy) {
@@ -459,6 +468,9 @@ export class StatusScreen {
         h("p", { class: "row-title" }, row.title, row.corrected ? h("span", { class: "badge" }, "Corrigido") : null),
         row.detail ? h("p", { class: "muted" }, row.detail) : null,
         row.text ? h("p", { class: "row-error" }, row.text) : null,
+        held
+          ? h("p", { class: "muted" }, "Não foi enviado. Se o ticket mudar na balança, o aplicativo confere de novo.")
+          : null,
         row.next_try ? h("p", { class: "muted" }, row.next_try) : null,
         h(
           "p",
@@ -470,7 +482,7 @@ export class StatusScreen {
     );
   }
 
-  private async resendRow(row: RowView, button: HTMLButtonElement): Promise<void> {
+  private async resendRow(row: RowView, button: HTMLButtonElement, pending: string): Promise<void> {
     if (this.resending.has(row.external_id)) return;
     this.resending.add(row.external_id);
     for (const other of this.listPanel.querySelectorAll<HTMLButtonElement>(
@@ -478,7 +490,7 @@ export class StatusScreen {
     )) {
       other.disabled = true;
     }
-    const done = busy(button, "Reenviando…");
+    const done = busy(button, pending);
     const status = button.closest(".row")?.querySelector<HTMLElement>(".row-result");
     try {
       const text = await api.resend(row.external_id);

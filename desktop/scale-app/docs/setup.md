@@ -47,7 +47,7 @@ Implements ADR 0006 Decisions 2, 6, 9, 10, and 11 (runtime side) and the screen 
 | `start_date` | first run only: required ("Escolha a data inicial."), `dd/mm/aaaa` or `aaaa-mm-dd` ("Digite uma data válida, como 01/10/2026."), not after today ("A data não pode ser no futuro."), not before 01/01/2000 ("Digite uma data válida."); **read-only after the first run** (the saved date is kept whatever the form sends) |
 | `time_zone` | IANA, default `America/Sao_Paulo` |
 | `window_days` | 1 to 90, default 30 ("Digite de 1 a 90 dias.") |
-| `final_weight_tolerance_kg` | 0 to 100 kg, at most 3 decimal places, comma or point, default 1 (AC-18a; PROVISIONAL bounds) ("Digite de 0 a 100 kg, com até 3 casas decimais."); an older settings file without it reads as 1 |
+| `final_weight_tolerance_kg` | 0 to 100 kg, at most 3 decimal places, comma or point, default 1 (AC-18a; PROVISIONAL bounds) ("Digite de 0 a 100 kg, com até 3 casas decimais."); an older settings file without it, or with a value outside these rules, reads as 1 |
 
 - Nothing is saved when any field is wrong (`SaveResult::Invalid` lists every field in screen order).
 - The first save asks the start confirmation (`NeedsConfirmation { confirm: start }`, "Começar a enviar os tickets desde {dd/mm/aaaa}?"); the screen sends the form again with `confirmed_start`.

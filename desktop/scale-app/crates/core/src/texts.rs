@@ -208,7 +208,7 @@ pub const CLOCK_FAST_REFUSED: &str = "O sistema recusou um aviso porque o relóg
 /// Neutral (ADR 0008 amended 2026-10-30): the same 404 `not_found` means an older system
 /// without the route or a scale that no longer exists, which the import cannot reveal when
 /// nothing is left to send.
-pub const PRESENCE_ROUTE_MISSING: &str = "O sistema não aceitou os avisos de exclusão na balança: ele ainda não recebe esses avisos ou não encontrou esta balança. Se a balança foi removida no sistema, confira o identificador em Configuração. O aplicativo tenta de novo a cada hora.";
+pub const PRESENCE_ROUTE_MISSING: &str = "O sistema não aceitou os avisos de exclusão na balança: ele ainda não recebe esses avisos ou não encontrou esta balança. Confira o identificador em Configurações. O aplicativo tenta de novo a cada hora.";
 
 /// Below the error list: tickets weighed but still waiting for the scale to close them.
 pub fn closing_overdue(count: u64, hours: i64) -> String {

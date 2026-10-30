@@ -60,6 +60,8 @@ pub struct MapOptions {
 pub const UNREADABLE_ROW: &str = "linha do banco da balança em formato inesperado";
 pub const NUMBER_OVERFLOW: &str = "valor numérico fora do limite";
 pub const SEVERAL_PRODUCTS: &str = "tem mais de um produto";
+/// Below a milligram, a difference in the final weight is float noise, whatever the tolerance.
+pub const FINAL_TOTAL_NOISE_KG: Decimal = Decimal::from_parts(1, 0, 0, false, 6);
 
 fn trim_code(value: &Option<String>) -> Option<String> {
     value
@@ -219,7 +221,8 @@ fn check_final_total(
         .checked_sub(discounts_kg)
         .ok_or_else(overflow)?;
     let difference = actual.checked_sub(expected).ok_or_else(overflow)?.abs();
-    if difference > tolerance {
+    // `PesoFinalTotal` is a float (825.599999999999): a tolerance of 0 must not hold the noise.
+    if difference > tolerance.max(FINAL_TOTAL_NOISE_KG) {
         return Err(TicketProblem::FinalWeightMismatch {
             system_kg: expected.round_dp(3).normalize(),
             scale_kg: actual.normalize(),

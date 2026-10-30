@@ -546,12 +546,23 @@ impl Engine {
                 notes,
                 problem,
             } => {
-                if manual
-                    || self
-                        .store
-                        .knows_fingerprint(&ticket.external_id, &body::fingerprint(&ticket))?
-                {
-                    return self.handle(SourceRead::Finished { ticket, notes }, now, manual);
+                let fp = body::fingerprint(&ticket);
+                if manual {
+                    let handled = self.handle(
+                        SourceRead::Finished {
+                            ticket: ticket.clone(),
+                            notes,
+                        },
+                        now,
+                        true,
+                    )?;
+                    if matches!(handled, Handled::Queued(_)) {
+                        self.store.override_hold(&ticket.external_id, &fp)?;
+                    }
+                    return Ok(handled);
+                }
+                if self.store.held_passes(&ticket.external_id, &fp)? {
+                    return self.handle(SourceRead::Finished { ticket, notes }, now, false);
                 }
                 self.store.clear_open(&ticket.external_id)?;
                 let second = ticket.second_weighing_at.with_timezone(&Utc);

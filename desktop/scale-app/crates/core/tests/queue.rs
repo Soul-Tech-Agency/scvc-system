@@ -1106,3 +1106,32 @@ async fn tickets_waiting_for_the_scale_to_close_them_are_warned_after_a_day() {
     e.read_cycle(now()).await.unwrap();
     assert_eq!(e.status(now()).unwrap().closing_overdue, 0);
 }
+
+#[tokio::test]
+async fn a_pending_ticket_whose_final_weight_turns_wrong_is_held_not_sent() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    assert_eq!(e.status(now()).unwrap().counts.pending, 1);
+    source.put(1, held(ticket(1, brt(2026, 10, 20, 8, 0)), 90));
+    e.edit_scan(now()).await.unwrap();
+    let status = e.status(now()).unwrap();
+    assert_eq!((status.counts.pending, status.counts.held), (0, 1));
+    drain(&mut e, now()).await;
+    assert!(
+        api.received().is_empty(),
+        "the same content pending before is not sent"
+    );
+
+    e.resend("1", now()).await.unwrap();
+    e.edit_scan(now()).await.unwrap();
+    assert_eq!(
+        e.status(now()).unwrap().counts.pending,
+        1,
+        "the forced send is recorded"
+    );
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 1);
+}

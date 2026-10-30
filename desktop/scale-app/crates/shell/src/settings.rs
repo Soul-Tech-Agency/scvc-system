@@ -40,6 +40,23 @@ pub fn parse_final_weight_tolerance(value: &str) -> Option<Decimal> {
         .map(|d| d.normalize())
 }
 
+/// The settings file is outside the app's control: a value out of the setup's rules (text that
+/// is not a number, negative, above 100 kg, more than 3 places) reads as the default, never fails the file.
+fn saved_final_weight_tolerance<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Decimal, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let text = match &value {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    };
+    Ok(parse_final_weight_tolerance(&text).unwrap_or_else(|| {
+        tracing::warn!("final weight tolerance out of range in settings; using the default");
+        default_final_weight_tolerance()
+    }))
+}
+
 pub fn format_final_weight_tolerance(value: Decimal) -> String {
     value.normalize().to_string().replace('.', ",")
 }
@@ -104,7 +121,10 @@ pub struct Settings {
     pub start_date: NaiveDate,
     pub time_zone: Tz,
     pub window_days: i64,
-    #[serde(default = "default_final_weight_tolerance")]
+    #[serde(
+        default = "default_final_weight_tolerance",
+        deserialize_with = "saved_final_weight_tolerance"
+    )]
     pub final_weight_tolerance_kg: Decimal,
 }
 

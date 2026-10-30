@@ -517,6 +517,35 @@ fn tray_states_from_the_most_urgent() {
         tray::tooltip(&Health::Running(&status(Overall::Working, c(3, 1))), zone),
         "Balança: 1 tickets com erro\nAguardando: 3 · Com erro: 1"
     );
+    let mut held = status(
+        Overall::Working,
+        Counts {
+            pending: 3,
+            held: 2,
+            ..Counts::default()
+        },
+    );
+    assert_eq!(
+        run(&held),
+        TrayState::Attention,
+        "a held ticket beats sending"
+    );
+    assert_eq!(
+        tray::tooltip(&Health::Running(&held), zone),
+        "Balança: 2 tickets retidos\nAguardando: 3 · Com erro: 0"
+    );
+    held.counts.failed = 1;
+    assert_eq!(
+        tray::tooltip(&Health::Running(&held), zone),
+        "Balança: 1 tickets com erro\nAguardando: 3 · Com erro: 1",
+        "an error wins over held"
+    );
+    held.counts.failed = 0;
+    held.overall = Overall::Offline;
+    assert_eq!(
+        tray::tooltip(&Health::Running(&held), zone),
+        "Balança: sem conexão com o sistema\nAguardando: 3 · Com erro: 0"
+    );
     let mut clear = status(Overall::AllClear, c(0, 0));
     clear.last_sent = Some(scale_core::store::LastSent {
         external_id: "9".into(),
@@ -989,6 +1018,24 @@ fn the_final_weight_tolerance_is_a_setting_with_a_default() {
         "1",
         "an older file reads with the default"
     );
+    for bad in [
+        serde_json::json!("-5"),
+        serde_json::json!("500"),
+        serde_json::json!("0.0001"),
+        serde_json::json!("abc"),
+        serde_json::json!(-1),
+        serde_json::json!(null),
+        serde_json::json!(true),
+    ] {
+        value["final_weight_tolerance_kg"] = bad.clone();
+        std::fs::write(cfg(), value.to_string()).unwrap();
+        let s = settings::load(&cfg()).unwrap().unwrap();
+        assert_eq!(s.final_weight_tolerance_kg.to_string(), "1", "{bad}");
+    }
+    value["final_weight_tolerance_kg"] = serde_json::json!(2.5);
+    std::fs::write(cfg(), value.to_string()).unwrap();
+    let s = settings::load(&cfg()).unwrap().unwrap();
+    assert_eq!(s.final_weight_tolerance_kg.to_string(), "2.5");
 
     for (typed, kept) in [
         ("0,5", "0.5"),

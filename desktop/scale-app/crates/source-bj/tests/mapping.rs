@@ -1016,6 +1016,28 @@ fn the_final_weight_tolerance_is_a_setting() {
 }
 
 #[test]
+fn a_zero_tolerance_never_holds_float_noise() {
+    let mut strict = options();
+    strict.final_total_tolerance_kg = Decimal::ZERO;
+    let mut raw = inbound();
+    raw.net = 3540;
+    raw.gross = 3540 + raw.tare;
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "13")];
+    for noise in [
+        "3079.8",
+        "3079.799999999999",
+        "3079.800000000001",
+        "3079.799999",
+    ] {
+        raw.final_total = Some(dec(noise));
+        finished(map_ticket(&raw, &rel, &strict));
+    }
+    raw.final_total = Some(dec("3079.79"));
+    assert!(held(map_ticket(&raw, &rel, &strict)).starts_with("o peso final não bate"));
+}
+
+#[test]
 fn a_negative_zero_final_total_is_zero_not_negative() {
     let mut rel = related();
     rel.discounts = vec![discount(1, "100")];

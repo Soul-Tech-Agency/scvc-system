@@ -79,6 +79,7 @@ pub fn state(health: &Health<'_>) -> TrayState {
     } else if matches!(status.overall, Overall::Offline | Overall::SourceDown(_))
         || status.low_disk
         || errors(status) > 0
+        || status.counts.held > 0
     {
         TrayState::Attention
     } else if status.counts.pending > 0 {
@@ -107,7 +108,8 @@ pub fn tooltip(health: &Health<'_>, zone: Tz) -> String {
         TrayState::Attention => match &status.overall {
             Overall::SourceDown(_) => "Balança: sem conexão com o banco da balança".into(),
             Overall::Offline => "Balança: sem conexão com o sistema".into(),
-            _ => format!("Balança: {} tickets com erro", errors(status)),
+            _ if errors(status) > 0 => format!("Balança: {} tickets com erro", errors(status)),
+            _ => format!("Balança: {} tickets retidos", status.counts.held),
         },
         TrayState::Sending => format!("Balança: enviando {} tickets", status.counts.pending),
         TrayState::AllClear => match &status.last_sent {
