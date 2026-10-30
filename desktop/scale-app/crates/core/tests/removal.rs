@@ -498,12 +498,17 @@ async fn limits_keep_the_report_with_the_same_body() {
 
 #[tokio::test]
 async fn a_server_without_the_route_is_retried_every_hour() {
-    for status in [404, 405] {
+    for (status, code) in [
+        (404, None),
+        (404, Some("not_found")),
+        (405, None),
+        (405, Some("method_not_allowed")),
+    ] {
         let source = FakeSource::default();
         let api = FakeApi::default();
-        let mut e = removed_and_reported(&source, &api, Some(Ok(ApiAnswer::status(status)))).await;
+        let mut e = removed_and_reported(&source, &api, Some(Ok(answer(status, code, None)))).await;
         let removal = removal_status_of(e.store()).unwrap();
-        assert!(removal.counts.waiting_route, "{status}");
+        assert!(removal.counts.waiting_route, "{status} {code:?}");
         assert!(removal.notices.contains(&texts::PRESENCE_ROUTE_MISSING));
         assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
         assert_eq!(e.send_next(later(119)).await.unwrap(), SendStep::Idle);
@@ -517,7 +522,6 @@ async fn setup_errors_pause_the_whole_queue() {
     for (status, code, cause) in [
         (401, None, PauseCause::KeyRejected),
         (403, None, PauseCause::KeyForbidden),
-        (404, Some("not_found"), PauseCause::ScaleNotFound),
     ] {
         let source = FakeSource::default();
         let api = FakeApi::default();
@@ -526,6 +530,38 @@ async fn setup_errors_pause_the_whole_queue() {
         assert_eq!(state.pause_cause, Some(cause));
         assert_eq!(removal_status_of(e.store()).unwrap().counts.pending, 1);
     }
+}
+
+#[tokio::test]
+async fn a_presence_not_found_holds_the_reports_but_the_import_pauses_on_it() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = removed_and_reported(
+        &source,
+        &api,
+        Some(Ok(answer(404, Some("not_found"), None))),
+    )
+    .await;
+    assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
+    assert_eq!(removal_status_of(e.store()).unwrap().counts.pending, 1);
+
+    // The import keeps running while the reports wait for the route.
+    source.put(2, finished(ticket(2, brt(2026, 10, 29, 9, 50))));
+    e.read_cycle(later(61)).await.unwrap();
+    assert_eq!(e.send_next(later(61)).await.unwrap(), SendStep::Sent);
+    assert_eq!(api.received().len(), 2);
+    assert_eq!(api.presence().len(), 1, "the report is held");
+    assert_eq!(e.store().sender_state().unwrap().pause_cause, None);
+
+    // A missing scale is still caught by the import, whose route always exists.
+    source.put(3, finished(ticket(3, brt(2026, 10, 29, 9, 55))));
+    api.status(404, Some("not_found"));
+    e.read_cycle(later(62)).await.unwrap();
+    assert_eq!(e.send_next(later(62)).await.unwrap(), SendStep::Paused);
+    assert_eq!(
+        e.store().sender_state().unwrap().pause_cause,
+        Some(PauseCause::ScaleNotFound)
+    );
 }
 
 #[tokio::test]

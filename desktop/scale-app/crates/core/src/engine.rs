@@ -1167,7 +1167,11 @@ impl Engine {
                 }
                 Ok(SendStep::Answered)
             }
-            PresenceOutcome::RouteLimited(wait) => {
+            PresenceOutcome::RouteLimited(_) | PresenceOutcome::NoRoute => {
+                let wait = match outcome {
+                    PresenceOutcome::RouteLimited(wait) => wait,
+                    _ => answer::PRESENCE_RETRY,
+                };
                 let until = later(now, wait);
                 self.store.presence_answered(
                     &item,

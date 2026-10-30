@@ -147,6 +147,10 @@ pub enum PresenceOutcome {
     ClockSkew,
     /// 429 `too_many_requests`: every report waits this long (the limit is per key and route).
     RouteLimited(Duration),
+    /// 404 `not_found`, 404 without a body, 405: the server may not have the route (an
+    /// unknown route answers the same 404 `not_found`), so every report waits
+    /// `PRESENCE_RETRY` and the import keeps running (ADR 0008, amended 2026-10-30).
+    NoRoute,
     PauseQueue(PauseCause),
     Offline,
     ServerError,
@@ -161,8 +165,7 @@ pub fn classify_presence(answer: &ApiAnswer) -> PresenceOutcome {
         }
         (401, _) => PresenceOutcome::PauseQueue(PauseCause::KeyRejected),
         (403, _) => PresenceOutcome::PauseQueue(PauseCause::KeyForbidden),
-        (404, Some("not_found")) => PresenceOutcome::PauseQueue(PauseCause::ScaleNotFound),
-        (404 | 405, None) => PresenceOutcome::Retry(PRESENCE_RETRY),
+        (404, None | Some("not_found")) | (405, _) => PresenceOutcome::NoRoute,
         (404, Some(_)) => PresenceOutcome::ServerError,
         (422, Some("clock_skew")) => PresenceOutcome::ClockSkew,
         (429, Some("scale_removal_limit")) => PresenceOutcome::Retry(PRESENCE_RETRY),
