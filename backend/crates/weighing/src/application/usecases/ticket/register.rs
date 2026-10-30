@@ -7,6 +7,7 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::awaiting_alert::{Clock, alert_request, system_clock};
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, personal_fields, stock_requested, ticket_json,
 };
@@ -17,11 +18,14 @@ use crate::application::usecases::{conflict, unique};
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
+use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::ticket::{
     Discount, Participant, ParticipantChange, Ticket, TicketChanges, TicketDraft, TicketProduct,
 };
+use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::text::EVENT_ID;
 use crate::enterprise::value_objects::ticket_import::{
     CodeDraft, DiscountDraft, ImportDraft, ParticipantDraft, TicketImport,
@@ -66,6 +70,7 @@ pub struct RegisterTicketRequest {
     pub discounts: Vec<ImportedDiscountRequest>,
     pub third_party: bool,
     pub event_id: Option<String>,
+    pub catch_up_id: Option<String>,
 }
 
 pub struct RegisterTicketResponse {
@@ -77,6 +82,15 @@ pub struct RegisterTicketResponse {
 pub struct RegisterTicketUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
+    alert_mode: AwaitingAlertMode,
+    clock: Clock,
+}
+
+struct AlertSetup<'a> {
+    mode: AwaitingAlertMode,
+    now: DateTime<Utc>,
+    scale: &'a Scale,
+    catch_up_id: Option<&'a str>,
 }
 
 fn draft(request: RegisterTicketRequest) -> Result<ImportDraft, DomainError> {
@@ -207,6 +221,7 @@ fn admit(
     fingerprint: &str,
     event_id: Option<&str>,
     aliases: &TicketAliases,
+    setup: &AlertSetup<'_>,
 ) -> Result<Admission, DomainError> {
     let (product, participants, discounts) = body(import, aliases)?;
     let mut ticket = Ticket::new(TicketDraft {
@@ -238,11 +253,21 @@ fn admit(
         .personal_fields(personal_fields(&[&ticket]))
         .subject_ids(map.partner_ids(&ticket));
     let scale_event = event_id.map(|event_id| scale_event(&ticket, event_id, fingerprint));
+    let alert = alert_request(
+        actor,
+        setup.mode,
+        setup.now,
+        setup.scale,
+        &ticket,
+        &map,
+        setup.catch_up_id,
+    );
     Ok(Admission {
         ticket,
         action,
         events,
         scale_event,
+        alert,
     })
 }
 
@@ -359,6 +384,7 @@ fn scale_event(ticket: &Ticket, event_id: &str, fingerprint: &str) -> ScaleEvent
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn amend(
     actor: &Actor,
     ticket: &Ticket,
@@ -367,6 +393,7 @@ fn amend(
     event_id: Option<&str>,
     aliases: &TicketAliases,
     previous: &TicketAliasMap,
+    setup: &AlertSetup<'_>,
 ) -> Result<Admission, DomainError> {
     let mut next = ticket.clone();
     let moves = next
@@ -390,11 +417,23 @@ fn amend(
                 .into_iter()
                 .chain(map.partner_ids(&next)),
         ));
+    let entered = ticket.stock().status() != StockStatus::AwaitingLinks;
+    let alert = alert_request(
+        actor,
+        setup.mode,
+        setup.now,
+        setup.scale,
+        &next,
+        &map,
+        setup.catch_up_id,
+    )
+    .filter(|_| moves && entered);
     Ok(Admission {
         scale_event: event_id.map(|event_id| scale_event(&next, event_id, fingerprint)),
         ticket: next,
         action,
         events,
+        alert,
     })
 }
 
@@ -469,7 +508,20 @@ impl RegisterTicketUseCase {
         Self {
             ticket_repository,
             sources,
+            alert_mode: AwaitingAlertMode::Hourly,
+            clock: system_clock(),
         }
+    }
+
+    pub fn with_alert_mode(mut self, alert_mode: AwaitingAlertMode) -> Self {
+        self.alert_mode = alert_mode;
+        self
+    }
+
+    #[cfg(test)]
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
     }
 
     pub async fn handle(
@@ -479,6 +531,7 @@ impl RegisterTicketUseCase {
     ) -> Result<RegisterTicketResponse, UseCaseError> {
         actor.require("ticket:create")?;
 
+        let catch_up_id = request.catch_up_id.clone();
         let event_id = request
             .event_id
             .as_deref()
@@ -487,11 +540,18 @@ impl RegisterTicketUseCase {
         let event_id = event_id.as_deref();
         let import = TicketImport::new(draft(request)?)?;
         let company_id = actor.company_id();
-        self.sources
+        let scale = self
+            .sources
             .scales
             .find_by_id(company_id, import.scale_id())
             .await?
             .ok_or(UseCaseError::NotFound("scale"))?;
+        let setup = AlertSetup {
+            mode: self.alert_mode,
+            now: (self.clock)(),
+            scale: &scale,
+            catch_up_id: catch_up_id.as_deref(),
+        };
 
         if let Some(repeated) = self.repeated(company_id, &import, event_id).await? {
             return self.respond(repeated, false).await;
@@ -499,7 +559,8 @@ impl RegisterTicketUseCase {
         if let Some(existing) = self.existing(company_id, &import).await? {
             return self
                 .respond(
-                    self.resend(actor, existing, &import, event_id).await?,
+                    self.resend(actor, existing, &import, event_id, &setup)
+                        .await?,
                     false,
                 )
                 .await;
@@ -509,7 +570,7 @@ impl RegisterTicketUseCase {
         let fingerprint = import.fingerprint();
         let failure = Mutex::new(None);
         let admission = |aliases: &TicketAliases| {
-            admit(actor, &import, &fingerprint, event_id, aliases)
+            admit(actor, &import, &fingerprint, event_id, aliases, &setup)
                 .inspect_err(|error| keep(&failure, error))
         };
         let result = self
@@ -526,7 +587,8 @@ impl RegisterTicketUseCase {
                 match self.existing(company_id, &import).await? {
                     Some(existing) => {
                         self.respond(
-                            self.resend(actor, existing, &import, event_id).await?,
+                            self.resend(actor, existing, &import, event_id, &setup)
+                                .await?,
                             false,
                         )
                         .await
@@ -608,6 +670,7 @@ impl RegisterTicketUseCase {
         ticket: Ticket,
         import: &TicketImport,
         event_id: Option<&str>,
+        setup: &AlertSetup<'_>,
     ) -> Result<Ticket, UseCaseError> {
         if ticket.is_removed() {
             return Err(conflict("ticket_conflict", RESENT_AFTER_REMOVAL));
@@ -648,6 +711,7 @@ impl RegisterTicketUseCase {
                 event_id,
                 aliases,
                 &previous,
+                setup,
             )
             .inspect_err(|error| keep(&failure, error))
         };

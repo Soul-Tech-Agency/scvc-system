@@ -100,6 +100,7 @@ pub fn reposted(
         action,
         events,
         scale_event: None,
+        alert: None,
     })
 }
 

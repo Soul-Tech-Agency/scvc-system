@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -8,21 +9,171 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::paginate;
-use super::store::FakeStore;
+use super::store::{FakeAlert, FakeStore};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases, TicketFilter,
-    TicketKey, TicketRepository,
+    Admission, Admit, AlertBatch, AlertRequest, AlertSettlement, AwaitingScale, DueAlert, DueScale,
+    ScaleEvent, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::awaiting_alert::{
+    AlertContext, AlertReason, AlertStatus, Placement, catch_up_due, ceiling_window_start, place,
+};
 use crate::enterprise::value_objects::stock_status::StockStatus;
+use shared_kernel::events::{MissingProducer, MissingProduct};
+
+struct FakeBatch {
+    scale: DueScale,
+    alerts: Arc<Mutex<Vec<FakeAlert>>>,
+    actions: Arc<Mutex<Vec<ActionPerformed>>>,
+    events: Arc<Mutex<Vec<EventEnvelope>>>,
+}
+
+#[async_trait]
+impl AlertBatch for FakeBatch {
+    fn scale(&self) -> &DueScale {
+        &self.scale
+    }
+
+    async fn settle(self: Box<Self>, settlement: AlertSettlement) -> Result<(), RepositoryError> {
+        let at = settlement.at;
+        let mut alerts = self.alerts.lock().unwrap();
+        for alert in alerts.iter_mut() {
+            if alert.status != AlertStatus::Held {
+                continue;
+            }
+            if settlement.dropped.contains(&alert.ticket_id) {
+                alert.status = AlertStatus::Dropped;
+                alert.settled_at = at;
+            } else if settlement.sent.contains(&alert.ticket_id) {
+                alert.status = AlertStatus::Sent;
+                alert.settled_at = at;
+            } else if settlement.postponed.contains(&alert.ticket_id) {
+                alert.due_at = settlement.postponed_to;
+            }
+        }
+        self.actions
+            .lock()
+            .unwrap()
+            .extend(settlement.actions.iter().cloned());
+        self.events
+            .lock()
+            .unwrap()
+            .extend(settlement.events.iter().cloned());
+        Ok(())
+    }
+}
 
 fn conflict() -> RepositoryError {
     RepositoryError::Conflict("weighing.tickets".to_string())
 }
 
 impl FakeStore {
+    fn record_alert(&self, alert: &AlertRequest) {
+        let mut alerts = self.alerts.lock().unwrap();
+        if alerts
+            .iter()
+            .any(|stored| stored.ticket_id == alert.ticket_id)
+        {
+            return;
+        }
+        let immediate_in_window = alerts
+            .iter()
+            .filter(|stored| {
+                stored.scale_id == alert.scale_id
+                    && stored.reason == AlertReason::Immediate
+                    && stored.settled_at > Some(ceiling_window_start(alert.now))
+            })
+            .count() as i64;
+        let open_batch = |stored: &FakeAlert| {
+            stored.scale_id == alert.scale_id
+                && stored.catch_up_id.is_some()
+                && stored.catch_up_id == alert.catch_up_id
+                && stored.status == AlertStatus::Held
+                && stored.due_at > Some(alert.now)
+        };
+        let open_batch_since = alerts
+            .iter()
+            .filter(|stored| open_batch(stored))
+            .map(|s| s.created_at)
+            .min();
+        let placement = place(
+            alert.now,
+            alert.catch_up_id.as_deref(),
+            AlertContext {
+                immediate_in_window,
+                open_batch_since,
+            },
+        );
+        let mut row = FakeAlert {
+            ticket_id: alert.ticket_id,
+            scale_id: alert.scale_id,
+            status: AlertStatus::Sent,
+            reason: AlertReason::Immediate,
+            catch_up_id: None,
+            due_at: None,
+            created_at: alert.now,
+            settled_at: Some(alert.now),
+        };
+        match placement {
+            Placement::Send => self.events.lock().unwrap().push(alert.event.clone()),
+            Placement::Hold {
+                reason,
+                catch_up_id,
+                due_at,
+            } => {
+                row.status = AlertStatus::Held;
+                row.reason = reason;
+                row.catch_up_id = catch_up_id.clone();
+                row.due_at = Some(due_at);
+                row.settled_at = None;
+                if catch_up_id.is_some() {
+                    let due = catch_up_due(alert.now, open_batch_since);
+                    for stored in alerts.iter_mut().filter(|stored| open_batch(stored)) {
+                        stored.due_at = Some(due);
+                    }
+                }
+            }
+        }
+        alerts.push(row);
+    }
+
+    fn due_alert(&self, ticket: &Ticket, row: &FakeAlert) -> DueAlert {
+        let missing_product = ticket.product().and_then(|product| {
+            self.product_alias(product.alias_id())
+                .filter(|alias| alias.product_id().is_none())
+                .map(|alias| MissingProduct {
+                    code: alias.external_id().to_string(),
+                    name: product.name().map(str::to_string),
+                })
+        });
+        let missing_producer = match self.participant_alias_of(ticket, PartnerType::Producer) {
+            None if ticket.participant(PartnerType::Producer).is_none() => {
+                Some(MissingProducer { code: None })
+            }
+            Some(alias) if !alias.link().is_linked() => Some(MissingProducer {
+                code: Some(alias.external_id().to_string()),
+            }),
+            _ => None,
+        };
+        DueAlert {
+            ticket_id: ticket.id(),
+            scale_code: ticket.scale_code().to_string(),
+            second_weighing_at: ticket.second_weighing_at(),
+            producer_name: ticket
+                .participant(PartnerType::Producer)
+                .and_then(|participant| participant.name())
+                .map(str::to_string),
+            reason: row.reason,
+            catch_up_id: row.catch_up_id.clone(),
+            due_at: row.due_at.unwrap_or(row.created_at),
+            awaiting: ticket.stock().status() == StockStatus::AwaitingLinks && !ticket.is_removed(),
+            missing_product,
+            missing_producer,
+        }
+    }
+
     fn product_alias_of(&self, ticket: &Ticket) -> Option<ProductAlias> {
         ticket
             .product()
@@ -311,6 +462,9 @@ impl TicketRepository for FakeStore {
         tickets.push(admission.ticket.clone());
         drop(tickets);
         self.record(&admission.action, &admission.events);
+        if let Some(alert) = &admission.alert {
+            self.record_alert(alert);
+        }
         Ok(admission.ticket)
     }
 
@@ -355,6 +509,9 @@ impl TicketRepository for FakeStore {
             return Err(error);
         }
         self.record(&admission.action, &admission.events);
+        if let Some(alert) = &admission.alert {
+            self.record_alert(alert);
+        }
         Ok(admission.ticket)
     }
 
@@ -533,6 +690,53 @@ impl TicketRepository for FakeStore {
                 })
             })
             .collect())
+    }
+
+    async fn begin_alert_dispatch(
+        &self,
+        now: DateTime<Utc>,
+        skip_scales: &[Uuid],
+    ) -> Result<Option<Box<dyn AlertBatch>>, RepositoryError> {
+        let rows: Vec<FakeAlert> = self
+            .alerts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                row.status == AlertStatus::Held
+                    && row.due_at <= Some(now)
+                    && !skip_scales.contains(&row.scale_id)
+            })
+            .cloned()
+            .collect();
+        let Some(scale_id) = rows
+            .iter()
+            .min_by_key(|row| row.due_at)
+            .map(|row| row.scale_id)
+        else {
+            return Ok(None);
+        };
+        let Some(scale) = self.scale(scale_id) else {
+            return Ok(None);
+        };
+        let mut alerts: Vec<DueAlert> = rows
+            .iter()
+            .filter(|row| row.scale_id == scale_id)
+            .filter_map(|row| Some(self.due_alert(&self.ticket(row.ticket_id)?, row)))
+            .collect();
+        alerts.sort_by_key(|alert| (alert.second_weighing_at, alert.ticket_id));
+        Ok(Some(Box::new(FakeBatch {
+            scale: DueScale {
+                company_id: scale.company_id(),
+                scale_id,
+                scale_name: scale.name().to_string(),
+                responsible_user_id: scale.responsible_user_id(),
+                alerts,
+            },
+            alerts: self.alerts.clone(),
+            actions: self.actions.clone(),
+            events: self.events.clone(),
+        })))
     }
 
     async fn mark_alerted(

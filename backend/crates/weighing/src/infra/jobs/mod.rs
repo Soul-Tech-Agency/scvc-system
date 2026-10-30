@@ -7,6 +7,9 @@ use uuid::Uuid;
 use crate::application::usecases::ticket::alert_awaiting::{
     AlertAwaitingTicketsRequest, AlertAwaitingTicketsUseCase,
 };
+use crate::application::usecases::ticket::dispatch_awaiting_alerts::{
+    DispatchAwaitingAlertsRequest, DispatchAwaitingAlertsUseCase,
+};
 use crate::application::usecases::ticket::request_stock::{
     RequestTicketStockRequest, RequestTicketStockUseCase,
 };
@@ -38,11 +41,29 @@ pub async fn alert_awaiting_tickets(
     Ok(response.data.len())
 }
 
+pub async fn dispatch_awaiting_alerts(
+    pool: PgPool,
+    request_id: Option<Uuid>,
+) -> Result<usize, UseCaseError> {
+    let usecase = DispatchAwaitingAlertsUseCase::new(Arc::new(PgTicketRepository::new(pool)));
+    let response = usecase
+        .handle(&Caller::system(request_id), DispatchAwaitingAlertsRequest)
+        .await?;
+    Ok(response.messages)
+}
+
 #[cfg(test)]
 mod tests {
-    use shared_kernel::events::{TicketStockRequested, TicketsAwaitingStockDetected};
+    use shared_kernel::events::{
+        TicketAwaitingLinkDetected, TicketStockRequested, TicketsAwaitingLinkSummarized,
+        TicketsAwaitingStockDetected,
+    };
 
     use super::*;
+    use crate::application::usecases::fixtures::integration;
+    use crate::application::usecases::ticket::register::RegisterTicketUseCase;
+    use crate::enterprise::entities::ticket::Ticket;
+    use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
     use crate::enterprise::value_objects::stock_status::StockStatus;
     use crate::infra::database::testing::{PgWorld, actions, published};
 
@@ -215,5 +236,149 @@ mod tests {
         assert_eq!(alerts.len(), 2);
         assert!(alerts.iter().all(|alert| alert.ticket_count == 1));
         assert!(pg.stored(linked.id()).await.stock().alerted_at().is_none());
+    }
+    async fn immediate(pg: &PgWorld, number: usize, catch_up: Option<&str>) -> Ticket {
+        let mut request = pg.request();
+        request.external_id = format!("{number}");
+        request.catch_up_id = catch_up.map(str::to_string);
+        RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+            .with_alert_mode(AwaitingAlertMode::Immediate)
+            .with_clock(std::sync::Arc::new(|| {
+                "2026-10-30T10:00:00-03:00".parse().unwrap()
+            }))
+            .handle(&integration(pg.company_id(), &["ticket:create"]), request)
+            .await
+            .unwrap()
+            .data
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_day_arrival_is_announced_in_the_import_transaction_and_a_catch_up_one_is_held(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+
+        let single = immediate(&pg, 1, None).await;
+        let held = immediate(&pg, 2, Some("ep-1")).await;
+
+        let events = published::<TicketAwaitingLinkDetected>(&pool).await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].ticket_id, single.id());
+        assert_eq!(events[0].producer_name.as_deref(), Some("Marco"));
+        let rows: Vec<(Uuid, String, String, Option<String>, bool)> = sqlx::query_as(
+            "SELECT ticket_id, status, reason, catch_up_id, due_at IS NULL
+             FROM weighing.ticket_alerts ORDER BY created_at, ticket_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        let held_row = rows.iter().find(|row| row.0 == held.id()).unwrap();
+        assert_eq!(
+            (
+                held_row.1.as_str(),
+                held_row.2.as_str(),
+                held_row.3.as_deref(),
+                held_row.4
+            ),
+            ("held", "catch_up", Some("ep-1"), false)
+        );
+        let sensitive: bool = sqlx::query_scalar(
+            "SELECT sensitive FROM outbox.events WHERE event_type = 'TicketAwaitingLinkDetected'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(sensitive);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_dispatch_job_drops_tickets_linked_before_the_release_and_sends_nothing(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let first = immediate(&pg, 1, Some("ep-1")).await;
+        let second = immediate(&pg, 2, Some("ep-1")).await;
+        let linked = immediate(&pg, 3, Some("ep-1")).await;
+        pg.link().await;
+        sqlx::query("UPDATE weighing.ticket_stock SET stock_status = 'rejected', stock_rejection = 'insufficient_stock' WHERE ticket_id = $1")
+            .bind(linked.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE weighing.ticket_alerts SET due_at = now() - interval '1 minute'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let (left, right) = tokio::join!(
+            dispatch_awaiting_alerts(pool.clone(), None),
+            dispatch_awaiting_alerts(pool.clone(), None)
+        );
+        let again = dispatch_awaiting_alerts(pool.clone(), None).await.unwrap();
+
+        let _ = (first, second);
+        assert_eq!(left.unwrap() + right.unwrap(), 0);
+        assert_eq!(again, 0);
+        let summaries = published::<TicketsAwaitingLinkSummarized>(&pool).await;
+        assert!(summaries.is_empty());
+        let statuses: Vec<String> =
+            sqlx::query_scalar("SELECT status FROM weighing.ticket_alerts ORDER BY status")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(statuses, ["dropped", "dropped", "dropped"]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_dispatch_job_summarizes_a_due_batch_exactly_once_under_concurrency(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        for number in 1..=4 {
+            let mut request = pg.request();
+            request.external_id = format!("{number}");
+            request.catch_up_id = Some("ep-1".to_string());
+            RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+                .with_alert_mode(AwaitingAlertMode::Immediate)
+                .handle(&integration(pg.company_id(), &["ticket:create"]), request)
+                .await
+                .unwrap();
+        }
+        sqlx::query("UPDATE weighing.ticket_alerts SET due_at = now() - interval '1 minute'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let hour: i32 = sqlx::query_scalar(
+            "SELECT extract(hour FROM now() AT TIME ZONE 'America/Sao_Paulo')::int",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let (left, right) = tokio::join!(
+            dispatch_awaiting_alerts(pool.clone(), None),
+            dispatch_awaiting_alerts(pool.clone(), None)
+        );
+
+        let sent = left.unwrap() + right.unwrap();
+        let summaries = published::<TicketsAwaitingLinkSummarized>(&pool).await;
+        if (6..22).contains(&hour) {
+            assert_eq!(sent, 1);
+            assert_eq!(summaries.len(), 1);
+            assert_eq!(summaries[0].ticket_count, 4);
+            assert_eq!(summaries[0].producer_code_count, 1);
+            assert_eq!(
+                actions(&pool, "weighing.ticket_alert.dispatch").await.len(),
+                1
+            );
+        } else {
+            assert_eq!(sent, 0);
+            let held: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM weighing.ticket_alerts WHERE status = 'held'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(held, 4);
+        }
     }
 }
