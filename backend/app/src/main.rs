@@ -106,7 +106,11 @@ async fn serve() -> Result<(), BoxError> {
         )
         .run(shutdown.clone()),
     );
-    let jobs = jobs::start(pool.clone(), jobs::all(&gateways), shutdown.clone());
+    let jobs = jobs::start(
+        pool.clone(),
+        jobs::all(&gateways, config.awaiting_alert_mode),
+        shutdown.clone(),
+    );
 
     let listener = TcpListener::bind(config.bind_address).await?;
     tracing::info!(address = %config.bind_address, "listening");

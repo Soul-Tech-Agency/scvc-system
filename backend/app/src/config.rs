@@ -111,6 +111,7 @@ pub struct Config {
     pub cloudflare_ranges: Vec<IpRange>,
     pub auth: auth::Settings,
     pub notification: notification::Settings,
+    pub awaiting_alert_mode: weighing::AwaitingAlertMode,
     pub messaging: Messaging,
     pub certificate_key: [u8; 32],
     pub file_storage: FileStorageSettings,
@@ -135,6 +136,7 @@ impl Config {
     fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let environment = environment(&lookup)?;
         let client_ip_header = client_ip_header(&lookup)?;
+        let awaiting_alert_mode = awaiting_alert_mode(&lookup)?;
         Ok(Self {
             assistant: assistant(&lookup, environment)?,
             database_url: required(&lookup, "DATABASE_URL")?,
@@ -151,7 +153,9 @@ impl Config {
             },
             notification: notification::Settings {
                 app_name: required(&lookup, "APP_NAME")?,
+                app_url: app_url(&lookup, environment, awaiting_alert_mode)?,
             },
+            awaiting_alert_mode,
             messaging: messaging(&lookup, environment)?,
             certificate_key: certificate_key(&lookup)?,
             file_storage: file_storage(&lookup, environment)?,
@@ -349,6 +353,7 @@ fn assistant(
 ) -> Result<Option<auth::AssistantSettings>, ConfigError> {
     if ASSISTANT_VARIABLES
         .iter()
+        .filter(|variable| **variable != "APP_URL")
         .all(|variable| optional(lookup, variable).is_none())
     {
         return Ok(None);
@@ -480,6 +485,39 @@ fn client_ip_header(
             "expected x-forwarded-for or cf-connecting-ip",
         )),
     }
+}
+
+fn awaiting_alert_mode(
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<weighing::AwaitingAlertMode, ConfigError> {
+    match optional(lookup, "AWAITING_ALERT_MODE")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("hourly") => Ok(weighing::AwaitingAlertMode::Hourly),
+        Some("immediate") => Ok(weighing::AwaitingAlertMode::Immediate),
+        Some(_) => Err(invalid(
+            "AWAITING_ALERT_MODE",
+            "expected hourly or immediate",
+        )),
+    }
+}
+
+fn app_url(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+    awaiting_alert_mode: weighing::AwaitingAlertMode,
+) -> Result<Option<String>, ConfigError> {
+    let Some(value) = optional(lookup, "APP_URL") else {
+        return match awaiting_alert_mode {
+            weighing::AwaitingAlertMode::Hourly => Ok(None),
+            weighing::AwaitingAlertMode::Immediate => Err(ConfigError::Missing("APP_URL")),
+        };
+    };
+    if environment == Environment::Production && !is_https(&value) {
+        return Err(invalid("APP_URL", "expected an https:// URL in production"));
+    }
+    Ok(Some(value.trim().trim_end_matches('/').to_string()))
 }
 
 fn allowed_origins(
@@ -1686,6 +1724,98 @@ mod tests {
         assert_eq!(
             resource("https://mcp.example.com"),
             "https://mcp.example.com/"
+        );
+    }
+
+    #[test]
+    fn the_awaiting_alerts_are_hourly_by_default_and_need_no_app_url() {
+        let config = load(variables(&[])).unwrap();
+
+        assert_eq!(
+            config.awaiting_alert_mode,
+            weighing::AwaitingAlertMode::Hourly
+        );
+        assert_eq!(config.notification.app_url, None);
+        assert_eq!(
+            load(variables(&[("AWAITING_ALERT_MODE", "hourly")]))
+                .unwrap()
+                .awaiting_alert_mode,
+            weighing::AwaitingAlertMode::Hourly
+        );
+    }
+
+    #[test]
+    fn the_immediate_awaiting_alerts_need_the_app_url() {
+        let config = load(variables(&[
+            ("AWAITING_ALERT_MODE", "Immediate"),
+            ("APP_URL", " https://app.example.com/ "),
+        ]))
+        .unwrap();
+
+        assert_eq!(
+            config.awaiting_alert_mode,
+            weighing::AwaitingAlertMode::Immediate
+        );
+        assert_eq!(
+            config.notification.app_url.as_deref(),
+            Some("https://app.example.com")
+        );
+        assert_eq!(
+            load(variables(&[("AWAITING_ALERT_MODE", "immediate")])).err(),
+            Some(ConfigError::Missing("APP_URL"))
+        );
+    }
+
+    #[test]
+    fn an_unknown_awaiting_alert_mode_stops_the_startup() {
+        assert!(matches!(
+            load(variables(&[("AWAITING_ALERT_MODE", "daily")])).err(),
+            Some(ConfigError::Invalid {
+                variable: "AWAITING_ALERT_MODE",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_app_url_must_be_https_in_production() {
+        assert!(matches!(
+            load(variables(&[
+                ("AWAITING_ALERT_MODE", "immediate"),
+                ("APP_URL", "http://app.example.com"),
+            ]))
+            .err(),
+            Some(ConfigError::Invalid {
+                variable: "APP_URL",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_app_url_alone_does_not_turn_the_assistant_on() {
+        let config = load(variables(&[
+            ("AWAITING_ALERT_MODE", "immediate"),
+            ("APP_URL", "https://app.example.com"),
+        ]))
+        .unwrap();
+
+        assert!(config.assistant.is_none());
+        assert_eq!(
+            config.notification.app_url.as_deref(),
+            Some("https://app.example.com")
+        );
+    }
+
+    #[test]
+    fn the_assistant_hands_its_app_url_to_the_notifications() {
+        assert_eq!(
+            load(assistant_variables(&[]))
+                .unwrap()
+                .notification
+                .app_url
+                .as_deref(),
+            Some("https://app.example.com")
         );
     }
 
