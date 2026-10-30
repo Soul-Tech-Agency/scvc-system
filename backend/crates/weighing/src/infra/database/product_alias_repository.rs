@@ -155,7 +155,27 @@ impl ProductAliasRepository for PgProductAliasRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let updated = sqlx::query(
+        let stored: Option<(Option<Uuid>, bool)> = sqlx::query_as(
+            "SELECT product_id, no_stock FROM weighing.product_aliases
+             WHERE id = $1 AND company_id = $2 FOR UPDATE",
+        )
+        .bind(alias.id())
+        .bind(alias.company_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((stored_product_id, stored_no_stock)) = stored else {
+            return Err(RepositoryError::Conflict(
+                "weighing.product_aliases".to_string(),
+            ));
+        };
+        if (alias.no_stock() && stored_product_id.is_some())
+            || (alias.product_id().is_some() && stored_no_stock)
+        {
+            return Err(RepositoryError::Conflict(
+                "weighing.product_aliases".to_string(),
+            ));
+        }
+        sqlx::query(
             "UPDATE weighing.product_aliases SET product_id = $3, no_stock = $4
              WHERE id = $1 AND company_id = $2",
         )
@@ -165,13 +185,9 @@ impl ProductAliasRepository for PgProductAliasRepository {
         .bind(alias.no_stock())
         .execute(&mut *tx)
         .await?;
-        if updated.rows_affected() != 1 {
-            return Err(RepositoryError::Conflict(
-                "weighing.product_aliases".to_string(),
-            ));
-        }
+        let mut action = action.clone();
         if alias.no_stock() {
-            sqlx::query(
+            let skipped = sqlx::query(
                 "WITH skipped AS (
                    UPDATE weighing.ticket_stock k SET stock_status = 'skipped'
                    FROM weighing.ticket_products p, weighing.tickets t
@@ -185,8 +201,13 @@ impl ProductAliasRepository for PgProductAliasRepository {
             .bind(alias.id())
             .bind(alias.company_id())
             .execute(&mut *tx)
-            .await?;
+            .await?
+            .rows_affected();
+            if let Some(serde_json::Value::Object(after)) = action.after.as_mut() {
+                after.insert("tickets_skipped".to_string(), skipped.into());
+            }
         }
+        let action = &action;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -244,7 +265,8 @@ mod tests {
 
     use super::*;
     use crate::enterprise::value_objects::stock_status::StockStatus;
-    use crate::infra::database::testing::{PgWorld, action};
+    use crate::infra::database::testing::{PgWorld, action, published};
+    use shared_kernel::events::ActionPerformed;
 
     async fn the_alias(pg: &PgWorld) -> ProductAlias {
         PgProductAliasRepository::new(pg.pool.clone())
@@ -353,5 +375,62 @@ mod tests {
                 .await;
 
         assert!(refused.is_err());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_audit_counts_the_swept_tickets_and_a_concurrent_link_is_a_conflict(pool: PgPool) {
+        let pg = PgWorld::new(pool).await;
+        pg.import(pg.request()).await;
+        let repository = PgProductAliasRepository::new(pg.pool.clone());
+        let mut alias = the_alias(&pg).await;
+        let mut marked = alias.clone();
+        marked.mark_no_stock(true).unwrap();
+        let action = action(alias.id()).after(serde_json::json!({ "no_stock": true }));
+        sqlx::query("UPDATE weighing.product_aliases SET product_id = $1")
+            .bind(pg.world.soybean)
+            .execute(&pg.pool)
+            .await
+            .unwrap();
+
+        let refused = repository.save(&marked, &action).await;
+
+        assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        sqlx::query("UPDATE weighing.product_aliases SET product_id = NULL")
+            .execute(&pg.pool)
+            .await
+            .unwrap();
+        repository.save(&marked, &action).await.unwrap();
+        let actions = published::<ActionPerformed>(&pg.pool).await;
+        let payload = actions.last().unwrap();
+        assert_eq!(payload.after.as_ref().unwrap()["tickets_skipped"], 1);
+        alias.relink(Some(pg.world.soybean)).unwrap();
+        assert!(matches!(
+            repository.save(&alias, &action).await,
+            Err(RepositoryError::Conflict(_))
+        ));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn marking_waits_for_an_import_holding_the_code_so_the_new_ticket_is_swept(pool: PgPool) {
+        let pg = PgWorld::new(pool).await;
+        pg.import(pg.request()).await;
+        let repository = PgProductAliasRepository::new(pg.pool.clone());
+        let mut alias = the_alias(&pg).await;
+        alias.mark_no_stock(true).unwrap();
+        let mut importing = pg.pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM weighing.product_aliases WHERE external_id = '3' FOR SHARE")
+            .fetch_all(&mut *importing)
+            .await
+            .unwrap();
+
+        let marking = tokio::spawn({
+            let alias = alias.clone();
+            async move { repository.save(&alias, &action(alias.id())).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!marking.is_finished());
+        importing.commit().await.unwrap();
+
+        marking.await.unwrap().unwrap();
     }
 }

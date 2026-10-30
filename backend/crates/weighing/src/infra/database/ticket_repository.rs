@@ -549,7 +549,8 @@ async fn resolve(
         .await?;
         resolved.product = sqlx::query_as::<_, ProductAliasRow>(
             "SELECT id, company_id, scale_id, external_id, name, product_id, no_stock, created_at
-             FROM weighing.product_aliases WHERE scale_id = $1 AND external_id = $2",
+             FROM weighing.product_aliases WHERE scale_id = $1 AND external_id = $2
+             FOR SHARE",
         )
         .bind(candidate.scale_id())
         .bind(candidate.external_id())
