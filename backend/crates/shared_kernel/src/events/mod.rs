@@ -54,7 +54,9 @@ pub use party::{
 };
 pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
 pub use weighing::{
-    TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingStockDetected,
+    AwaitingSummaryReason, MissingProducer, MissingProduct, TicketAwaitingLinkDetected,
+    TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingLinkSummarized,
+    TicketsAwaitingStockDetected,
 };
 
 pub trait Event: Serialize + DeserializeOwned {
@@ -614,6 +616,72 @@ mod tests {
                 "scale_name",
                 "responsible_user_id",
                 "ticket_count",
+            ],
+        );
+        assert_event(
+            &TicketAwaitingLinkDetected {
+                company_id: id(),
+                scale_id: id(),
+                scale_name: text(),
+                responsible_user_id: id(),
+                ticket_id: id(),
+                scale_code: text(),
+                second_weighing_at: now(),
+                producer_name: Some(text()),
+                missing_product: Some(MissingProduct {
+                    code: text(),
+                    name: Some(text()),
+                }),
+                missing_producer: Some(MissingProducer { code: Some(text()) }),
+                held: false,
+            },
+            "TicketAwaitingLinkDetected",
+            true,
+            &[
+                "company_id",
+                "scale_id",
+                "scale_name",
+                "responsible_user_id",
+                "ticket_id",
+                "scale_code",
+                "second_weighing_at",
+                "producer_name",
+                "missing_product",
+                "missing_producer",
+                "held",
+            ],
+        );
+        assert_event(
+            &TicketsAwaitingLinkSummarized {
+                company_id: id(),
+                scale_id: id(),
+                scale_name: text(),
+                responsible_user_id: id(),
+                reason: AwaitingSummaryReason::Night,
+                ticket_count: 4,
+                from: now(),
+                to: now(),
+                product_codes: vec![MissingProduct {
+                    code: text(),
+                    name: None,
+                }],
+                product_code_count: 1,
+                producer_code_count: 2,
+            },
+            "TicketsAwaitingLinkSummarized",
+            false,
+            &[
+                "company_id",
+                "scale_id",
+                "scale_name",
+                "responsible_user_id",
+                "reason",
+                "ticket_count",
+                "from",
+                "to",
+                "product_codes",
+                "product_code_count",
+                "producer_code_count",
             ],
         );
         assert_event(
