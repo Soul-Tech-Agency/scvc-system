@@ -133,7 +133,7 @@ pub const SOURCE_UNAVAILABLE: &str =
 
 /// The change log failed after the tickets were read (a query error, a series above the cap):
 /// tickets still flow, deletes are found later by absence (ADR 0006 Decision 16).
-pub const CHANGE_LOG_FAILED: &str = "Erro ao ler o histórico de alterações da balança. Os tickets continuam sendo enviados, mas uma exclusão na balança só é percebida mais tarde. Use Copiar diagnóstico e chame o suporte.";
+pub const CHANGE_LOG_FAILED: &str = "Erro ao ler o histórico de alterações da balança. Os tickets continuam sendo enviados, mas uma exclusão na balança só será notada mais tarde. Use Copiar diagnóstico e chame o suporte.";
 
 pub fn change_log_error(error: &SourceError) -> &'static str {
     match error {
