@@ -8,6 +8,7 @@ GRANT SELECT ON OBJECT::dbo.Tickets (Id, Codigo, TicketType, PesoBruto, PesoTara
 GRANT SELECT ON OBJECT::dbo.ProdutoTicket (TicketsId, ProdutosId) TO [$(READER_LOGIN)];
 GRANT SELECT ON OBJECT::dbo.Pessoas (Id, Nome) TO [$(READER_LOGIN)];
 GRANT SELECT ON OBJECT::dbo.DescontoGraoTickets (TicketId, DescontoGraoId, Porcentagem) TO [$(READER_LOGIN)];
+GRANT SELECT ON OBJECT::dbo.TicketsLog (Id, Operacao, DataAlteracao) TO [$(READER_LOGIN)];
 GRANT SELECT ON OBJECT::dbo.Produtos (Id, Nome) TO [$(READER_LOGIN)];
 GO
 SELECT dp.name AS principal, p.permission_name, OBJECT_NAME(p.major_id) AS object_name, COL_NAME(p.major_id, p.minor_id) AS column_name

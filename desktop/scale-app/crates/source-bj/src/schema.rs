@@ -53,6 +53,19 @@ pub const DISCOUNT_BURNT: i32 = 3;
 pub const DISCOUNT_BROKEN: i32 = 4;
 pub const DISCOUNT_DAMAGED: i32 = 5;
 
+/// The change log (ADR 0006, Decision 16): only these three columns are read and granted.
+pub const LOG: &str = "dbo.TicketsLog";
+pub const LOG_ID: &str = "Id";
+pub const LOG_OPERATION: &str = "Operacao";
+pub const LOG_AT: &str = "DataAlteracao";
+/// `Operacao` values, written as code points (`Ç` U+00C7, `Ã` U+00C3); compared by exact equality.
+pub const LOG_OP_UPDATED: &str = "ATUALIZA\u{C7}\u{C3}O";
+pub const LOG_OP_DELETED: &str = "EXCLUS\u{C3}O";
+/// Each cycle's first page starts this far before the cursor to catch late commits and small clock steps.
+/// A series of rows with one key longer than this is cut (it never happens in the real log).
+pub const LOG_SERIES_CAP: i64 = 1000;
+pub const LOG_OVERLAP_MINUTES: i64 = 10;
+
 pub const DEFAULT_SKIPPED_PRODUCTS: [&str; 1] = ["2"];
 
 pub const OPEN_LOOKBACK_DAYS: i32 = 2;
@@ -88,6 +101,7 @@ pub fn read_columns() -> Vec<(&'static str, Vec<&'static str>)> {
             vec![DISCOUNT_TICKET, DISCOUNT_KIND, DISCOUNT_PERCENTAGE],
         ),
     ];
+    tables.push((LOG, vec![LOG_ID, LOG_OPERATION, LOG_AT]));
     if let Some(names) = PRODUCT_NAMES {
         tables.push((names.table, vec![names.id, names.name]));
     }

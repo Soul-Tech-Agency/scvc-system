@@ -36,6 +36,36 @@ fn grants_match_exactly_the_columns_the_adapter_reads() {
 }
 
 #[test]
+fn the_change_log_grant_is_exactly_its_three_columns() {
+    let log: BTreeSet<String> = granted()
+        .into_iter()
+        .filter(|(table, _)| table == "dbo.TicketsLog")
+        .map(|(_, column)| column)
+        .collect();
+    assert_eq!(
+        log,
+        ["Id", "Operacao", "DataAlteracao"]
+            .map(str::to_owned)
+            .into()
+    );
+    // no whole-table or whole-schema grant that would reach Observacoes and the other snapshot columns
+    assert!(!GRANTS.contains("ON dbo.TicketsLog") && !GRANTS.contains("ON SCHEMA"));
+    for forbidden in [
+        "Observacoes",
+        "Codigo",
+        "SINCRONIZADO",
+        "PesoManual",
+        "Hashtag",
+    ] {
+        let log_line = GRANTS
+            .lines()
+            .find(|l| l.contains("dbo.TicketsLog"))
+            .unwrap();
+        assert!(!log_line.contains(forbidden), "{forbidden}");
+    }
+}
+
+#[test]
 fn grants_are_select_only() {
     for line in GRANTS
         .lines()

@@ -36,3 +36,19 @@ INSERT dbo.DescontoGraoTickets (TicketId, DescontoGraoId, Porcentagem, Indice) V
  (19, 1, 10.0, 10.0), (19, 2, 2.0, 2.0), (19, 3, 1.0, 1.0), (19, 4, 0.5, 0.5), (19, 5, 0.25, 0.25), -- 4000 + 800 + 400 + 200 + 100 kg
  (NULL, 1, 5.0, 5.0);                                                                   -- orphan row, as in the real database
 GO
+
+-- TicketsLog: Operacao loaded from the exact UTF-16LE bytes of the guide (item 8), not from typed text.
+-- ATUALIZAÇÃO = 0x41005400550041004C0049005A004100C700C3004F00, EXCLUSÃO = 0x4500580043004C0055005300C3004F00
+INSERT dbo.TicketsLog (Id, Operacao, DataAlteracao, Codigo, Observacoes, PesoBruto, SINCRONIZADO) VALUES
+ (1,  CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F00),     '2026-10-14 08:35:00.003', N'1001', N'dado pessoal', 48000, 1), -- update, ticket present
+ (77, CONVERT(nvarchar(50), 0x4500580043004C0055005300C3004F00),                 '2026-10-15 09:00:00',     N'1077', N'dado pessoal', 40000, 1), -- delete, ticket 77 absent
+ (2,  CONVERT(nvarchar(50), 0x4500580043004C0055005300C3004F00),                 '2026-10-15 10:00:00',     N'1002', N'dado pessoal', 50000, 1), -- delete row, ticket 2 still present
+ (9,  CONVERT(nvarchar(50), 0x41004C005400450052004100C700C3004F00),             '2026-10-16 07:20:00',     N'1009', NULL, 47000, 0),            -- unknown Operacao (ALTERAÇÃO)
+ (10, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F002000), '2026-10-16 08:25:00',     N'1010', NULL, 30000, 0),            -- trailing space: not an update
+ (11, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F00),     '2026-10-17 12:00:00.007', N'1011', NULL, 44000, 0),            -- three ids at one time: page boundary inside it
+ (12, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F00),     '2026-10-17 12:00:00.007', N'1012', NULL, 44000, 0),
+ (12, CONVERT(nvarchar(50), 0x4500580043004C0055005300C3004F00),                 '2026-10-17 12:00:00.007', N'1012', NULL, 44000, 0),            -- same id and time, two operations (three rows)
+ (12, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F00),     '2026-10-17 12:00:00.007', N'1012', NULL, 44000, 0),            -- a third row with the same key: a series as long as a page of 2
+ (13, CONVERT(nvarchar(50), 0x41005400550041004C0049005A004100C700C3004F00),     '2026-10-17 12:00:00.007', N'1013', NULL, 44000, 0),
+ (14, NULL,                                                                       '2026-10-17 13:00:00',     N'1014', NULL, 44000, 0);            -- NULL Operacao
+GO

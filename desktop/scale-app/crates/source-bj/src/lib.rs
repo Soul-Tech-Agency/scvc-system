@@ -1,3 +1,4 @@
+mod changes;
 mod db;
 mod mapping;
 mod queries;
@@ -11,7 +12,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use scale_core::{
-    DEFAULT_TIME_ZONE, ScaleSource, SourceBatch, SourceCursor, SourceError, SourceRead, WindowPage,
+    ChangePage, DEFAULT_TIME_ZONE, ScaleSource, SourceBatch, SourceCursor, SourceError, SourceRead,
+    WindowPage,
 };
 use tiberius::{Row, ToSql};
 
@@ -21,6 +23,7 @@ pub use mapping::{
     unreadable,
 };
 
+const UNREADABLE_LOG_ROW: &str = "linha do histórico da balança em formato inesperado";
 const IN_LIST_CHUNK: usize = 500;
 const MAX_PAGE: u32 = 500;
 const AFTER_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.9f";
@@ -51,6 +54,8 @@ impl BjConfig {
 pub struct BjSource {
     config: BjConfig,
     lowest: Arc<Mutex<Option<LowestCache>>>,
+    /// When the last "rows dated in the future" warning was logged (at most one an hour).
+    future_warned: Arc<Mutex<Option<Instant>>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -60,6 +65,7 @@ struct LowestCache {
     at: Instant,
 }
 
+const FUTURE_WARN_EVERY: Duration = Duration::from_secs(3600);
 const LOWEST_TTL: Duration = Duration::from_secs(300);
 
 fn decoded_rows(rows: &[Row]) -> Vec<Decoded> {
@@ -74,6 +80,13 @@ fn decoded_rows(rows: &[Row]) -> Vec<Decoded> {
         .collect()
 }
 
+fn decode_log_rows(rows: &[Row]) -> Result<Vec<changes::LogRow>, SourceError> {
+    rows.iter()
+        .map(db::log_row)
+        .collect::<Result<_, _>>()
+        .map_err(|()| SourceError::Query(UNREADABLE_LOG_ROW.to_owned()))
+}
+
 fn decoded_id(decoded: &Decoded) -> i64 {
     match decoded {
         Decoded::Ticket(ticket) => ticket.id,
@@ -86,7 +99,18 @@ impl BjSource {
         BjSource {
             config,
             lowest: Arc::new(Mutex::new(None)),
+            future_warned: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// True at most once an hour: the future-dated rows are read again every cycle, the warning is not.
+    fn should_warn_future(&self) -> bool {
+        let mut last = self.future_warned.lock().unwrap_or_else(|e| e.into_inner());
+        let due = last.is_none_or(|at| at.elapsed() >= FUTURE_WARN_EVERY);
+        if due {
+            *last = Some(Instant::now());
+        }
+        due
     }
 
     fn options(&self) -> MapOptions {
@@ -434,6 +458,54 @@ impl ScaleSource for BjSource {
         }
         let mut items = self.map_all(&mut session, &decoded).await?;
         Ok(items.pop())
+    }
+
+    async fn read_changes(
+        &self,
+        cursor: Option<&SourceCursor>,
+        since: DateTime<Utc>,
+        limit: u32,
+    ) -> Result<Option<ChangePage>, SourceError> {
+        // A page of one row cannot tell "more rows" from "the rest of this key" (changes.rs).
+        if limit < 2 {
+            return Err(SourceError::Config(
+                "limite de leitura do histórico inválido".to_owned(),
+            ));
+        }
+        let now_local = self.local(Utc::now());
+        let start = changes::start(cursor, self.local(since), now_local);
+        let limit = clamp_limit(limit) as usize;
+        let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
+        let mut session = self.config.connection.open().await?;
+        let rows = decode_log_rows(
+            &session
+                .rows(
+                    &queries::log_page(),
+                    &[&fetch, &start.from.0, &start.from.1],
+                )
+                .await?,
+        )?;
+        let page = match changes::whole_page_series(&rows, limit) {
+            Some(at) => {
+                let series = decode_log_rows(
+                    &session
+                        .rows(
+                            &queries::log_series(),
+                            &[&schema::LOG_SERIES_CAP, &at.0, &at.1],
+                        )
+                        .await?,
+                )?;
+                changes::series_page(&series, at, &start, self.config.zone, now_local)
+            }
+            None => changes::page(&rows, limit, &start, self.config.zone, now_local),
+        };
+        if page.future_rows > 0 && self.should_warn_future() {
+            tracing::warn!(
+                future = page.future_rows,
+                "linhas do histórico da balança com data no futuro"
+            );
+        }
+        Ok(Some(page))
     }
 }
 

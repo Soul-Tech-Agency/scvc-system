@@ -130,6 +130,21 @@ pub fn discounts(count: usize) -> String {
     )
 }
 
+/// The change feed: named columns only (never `*`), keyset on `(DataAlteracao, Id)`.
+/// `@P1` rows to fetch (the limit plus one), `@P2` the time, `@P3` the id.
+pub fn log_page() -> String {
+    format!(
+        "SELECT TOP (@P1) {LOG_ID} AS LogId, {LOG_OPERATION} AS Operation, {LOG_AT} AS ChangedAt FROM {LOG} WHERE {LOG_AT} > CAST(@P2 AS datetime) OR ({LOG_AT} = CAST(@P2 AS datetime) AND {LOG_ID} > @P3) ORDER BY {LOG_AT}, {LOG_ID} {OPTIONS}"
+    )
+}
+
+/// Every row of one `(DataAlteracao, Id)` key, for a series as long as a whole page. `@P1` the cap, `@P2`, `@P3` the key.
+pub fn log_series() -> String {
+    format!(
+        "SELECT TOP (@P1) {LOG_ID} AS LogId, {LOG_OPERATION} AS Operation, {LOG_AT} AS ChangedAt FROM {LOG} WHERE {LOG_AT} = CAST(@P2 AS datetime) AND {LOG_ID} = @P3 ORDER BY {LOG_OPERATION} {OPTIONS}"
+    )
+}
+
 pub fn probe() -> String {
     format!("SELECT TOP (1) {TICKET_ID} FROM {TICKETS} {OPTIONS}")
 }
@@ -171,6 +186,8 @@ mod tests {
             people(2),
             discounts(2),
             probe(),
+            log_page(),
+            log_series(),
         ] {
             assert!(sql.starts_with("SELECT"), "{sql}");
             assert!(sql.ends_with("OPTION (MAXDOP 1)"), "{sql}");
@@ -190,6 +207,31 @@ mod tests {
                 sql.contains("(TicketType <> 0 OR PesoFinalTotal IS NOT NULL)"),
                 "{sql}"
             );
+        }
+    }
+
+    #[test]
+    fn the_log_query_names_three_columns_and_never_selects_star() {
+        let sql = log_page();
+        assert!(sql.contains("SELECT TOP (@P1) Id AS LogId, Operacao AS Operation, DataAlteracao AS ChangedAt FROM dbo.TicketsLog"), "{sql}");
+        assert!(!sql.contains('*'), "{sql}");
+        assert!(!sql.contains("Operacao ="), "{sql}");
+        for sql in [
+            tickets_after(),
+            tickets_by_ids(2),
+            lowest_id_since(),
+            window_first_page(),
+            window_next_page(),
+            count_window(),
+            highest_id(),
+            products(2),
+            people(2),
+            discounts(2),
+            probe(),
+            log_page(),
+            log_series(),
+        ] {
+            assert!(!sql.contains("SELECT *") && !sql.contains(", *"), "{sql}");
         }
     }
 
