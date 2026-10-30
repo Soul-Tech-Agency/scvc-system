@@ -2075,6 +2075,7 @@ mod purge_and_defaults {
         let usecase = PurgeCompanyFinanceUseCase::new(
             Arc::new(PgCompanyDataRepository::new(pool.clone())),
             pg.repositories.unit_of_work.clone(),
+            pg.kit.storage.clone(),
         );
         let event = inbox("finance.CompanyPurged");
 
@@ -2151,6 +2152,7 @@ mod purge_and_defaults {
         let usecase = PurgeCompanyFinanceUseCase::new(
             Arc::new(PgCompanyDataRepository::new(pool.clone())),
             pg.repositories.unit_of_work.clone(),
+            pg.kit.storage.clone(),
         );
 
         usecase
@@ -6879,15 +6881,19 @@ mod barter {
         let counts = data.count(pg.company_id()).await.unwrap();
         assert_eq!((counts.offsets, counts.barter_purchases), (1, 1));
 
-        PurgeCompanyFinanceUseCase::new(Arc::new(data), pg.repositories.unit_of_work.clone())
-            .handle(
-                &pg.kit.system(),
-                PurgeCompanyFinanceRequest {
-                    inbox: inbox("finance.CompanyPurged"),
-                },
-            )
-            .await
-            .unwrap();
+        PurgeCompanyFinanceUseCase::new(
+            Arc::new(data),
+            pg.repositories.unit_of_work.clone(),
+            pg.kit.storage.clone(),
+        )
+        .handle(
+            &pg.kit.system(),
+            PurgeCompanyFinanceRequest {
+                inbox: inbox("finance.CompanyPurged"),
+            },
+        )
+        .await
+        .unwrap();
 
         let left: (i64, i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM finance.offsets),

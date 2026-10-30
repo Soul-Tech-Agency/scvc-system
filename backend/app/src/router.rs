@@ -224,6 +224,7 @@ fn api_routes(
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
             ),
             finance::COMPANY_KINDS,
         ))

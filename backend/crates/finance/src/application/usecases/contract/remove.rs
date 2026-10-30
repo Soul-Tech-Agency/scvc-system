@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -9,7 +12,9 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
     books_json, brokers, remove_brokerages, write_books,
 };
+use crate::application::usecases::contract_attachment::{delete_objects, removal_action, remover};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
+use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
 
 pub struct RemoveContractRequest {
@@ -24,13 +29,19 @@ pub struct RemoveContractResponse {
 pub struct RemoveContractUseCase {
     repositories: Repositories,
     ports: Ports,
+    file_storage: Arc<dyn FileStorage>,
 }
 
 impl RemoveContractUseCase {
-    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+    pub fn new(
+        repositories: Repositories,
+        ports: Ports,
+        file_storage: Arc<dyn FileStorage>,
+    ) -> Self {
         Self {
             repositories,
             ports,
+            file_storage,
         }
     }
 
@@ -65,6 +76,11 @@ impl RemoveContractUseCase {
             .of_contracts(actor.company_id(), &[stored.id()])
             .await?;
         let books = remove_brokerages(&self.repositories, &stored).await?;
+        let attachments = self
+            .repositories
+            .contract_attachments
+            .of_contracts(actor.company_id(), &[stored.id()])
+            .await?;
         let mut contract = stored.clone();
         contract.remove();
         contract.set_barter(Vec::new())?;
@@ -83,9 +99,44 @@ impl RemoveContractUseCase {
         changes.contracts.push(Stored::Changed(contract.clone()));
         write_books(&books, &mut changes);
         changes.deleted_links = links;
+        let mut removed = Vec::new();
+        let kept: Vec<&ContractAttachment> = attachments
+            .iter()
+            .filter(|attachment| !attachment.is_removed())
+            .collect();
+        if !kept.is_empty() {
+            let removed_by = remover(actor)?;
+            for kept in kept {
+                let mut attachment = kept.clone();
+                attachment.remove(removed_by);
+                changes
+                    .actions
+                    .push(removal_action(actor, &contract, kept, &attachment));
+                removed.push(attachment);
+            }
+        }
+        changes.removed_attachments = removed.clone();
         self.repositories.unit_of_work.commit(changes).await?;
+        for attachment in &removed {
+            delete_objects(&*self.file_storage, attachment).await;
+        }
 
-        let data = ContractView::plain(contract, current.figures, current.quality_items);
+        let attachments = attachments
+            .into_iter()
+            .map(|attachment| {
+                removed
+                    .iter()
+                    .find(|removed| removed.id() == attachment.id())
+                    .cloned()
+                    .unwrap_or(attachment)
+            })
+            .collect();
+        let data = ContractView::plain(
+            contract,
+            current.figures,
+            current.quality_items,
+            attachments,
+        );
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -132,15 +183,19 @@ mod tests {
         let link = ContractLink::new(kit.company_id, sale.id(), purchase.id(), sacks(500)).unwrap();
         kit.store.seed(|state| state.links.push(link));
 
-        let removed = RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.member(&["contract:delete"]),
-                RemoveContractRequest { id: sale.id() },
-            )
-            .await
-            .unwrap()
-            .data
-            .contract;
+        let removed = RemoveContractUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.storage.clone(),
+        )
+        .handle(
+            &kit.member(&["contract:delete"]),
+            RemoveContractRequest { id: sale.id() },
+        )
+        .await
+        .unwrap()
+        .data
+        .contract;
 
         assert!(removed.is_removed());
         assert!(kit.store.state().links.is_empty());
@@ -168,9 +223,13 @@ mod tests {
         kit.store.seed(|state| state.fixations.push(fixation));
 
         assert!(matches!(
-            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
-                .await,
+            RemoveContractUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.storage.clone(),
+            )
+            .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
+            .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "contract_in_use",
                 ..
@@ -183,12 +242,16 @@ mod tests {
         let kit = Kit::new();
 
         assert!(matches!(
-            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.member(&["contract:update"]),
-                    RemoveContractRequest { id: Uuid::now_v7() }
-                )
-                .await,
+            RemoveContractUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.storage.clone(),
+            )
+            .handle(
+                &kit.member(&["contract:update"]),
+                RemoveContractRequest { id: Uuid::now_v7() }
+            )
+            .await,
             Err(UseCaseError::Forbidden("contract:delete"))
         ));
     }
@@ -205,10 +268,14 @@ mod tests {
             None,
         );
 
-        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
-            .await
-            .unwrap();
+        RemoveContractUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.storage.clone(),
+        )
+        .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
+        .await
+        .unwrap();
 
         let action = &kit.store.actions()[0];
         assert_eq!(action.personal_fields, ["/notes", "/contract/notes"]);
@@ -231,10 +298,14 @@ mod tests {
             "Entrega na balsa",
         );
 
-        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
-            .await
-            .unwrap();
+        RemoveContractUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.storage.clone(),
+        )
+        .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
+        .await
+        .unwrap();
 
         let action = &kit.store.actions()[0];
         assert_eq!(action.before.as_ref().unwrap()["notes"], "Entrega na balsa");
@@ -296,9 +367,13 @@ mod tests {
             kit: &Kit,
             contract: &Contract,
         ) -> Result<RemoveContractResponse, UseCaseError> {
-            RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&kit.owner(), RemoveContractRequest { id: contract.id() })
-                .await
+            RemoveContractUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.storage.clone(),
+            )
+            .handle(&kit.owner(), RemoveContractRequest { id: contract.id() })
+            .await
         }
 
         #[tokio::test]

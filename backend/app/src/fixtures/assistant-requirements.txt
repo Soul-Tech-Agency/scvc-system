@@ -37,6 +37,7 @@ finance_board_price_remove board_price:delete
 finance_category_register category:create
 finance_category_remove category:delete
 finance_category_update category:update
+finance_contract_attachment_remove usecase
 finance_contract_close contract:update
 finance_contract_link_register contract_link:create
 finance_contract_link_remove contract_link:delete

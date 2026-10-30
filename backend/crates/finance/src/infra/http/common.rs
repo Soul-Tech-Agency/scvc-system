@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use chrono::NaiveDate;
 use serde::{Deserialize, Deserializer, Serialize};
+use shared_kernel::storage::FileStorage;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -15,6 +16,7 @@ use crate::enterprise::value_objects::commission_rate::CommissionRate;
 pub struct Finance {
     pub repositories: Repositories,
     pub ports: Ports,
+    pub file_storage: Arc<dyn FileStorage>,
 }
 
 pub type FinanceState = State<Arc<Finance>>;

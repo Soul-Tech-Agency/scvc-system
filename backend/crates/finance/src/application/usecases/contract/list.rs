@@ -17,6 +17,7 @@ pub struct ListContractsRequest {
     pub status: Option<String>,
     pub number: Option<String>,
     pub broker_id: Option<Uuid>,
+    pub signed: Option<String>,
 }
 
 pub struct ListContractsResponse {
@@ -38,6 +39,18 @@ fn open_filter(status: Option<&str>) -> Result<Option<bool>, DomainError> {
         Some(_) => Err(DomainError::Invalid {
             field: "status",
             message: "Situação inválida: use open ou closed.".to_string(),
+        }),
+    }
+}
+
+fn signed_filter(signed: Option<&str>) -> Result<Option<bool>, DomainError> {
+    match signed.filter(|signed| !signed.is_empty()) {
+        None => Ok(None),
+        Some("true") => Ok(Some(true)),
+        Some("false") => Ok(Some(false)),
+        Some(_) => Err(DomainError::Invalid {
+            field: "signed",
+            message: "Filtro de via assinada inválido: use true ou false.".to_string(),
         }),
     }
 }
@@ -71,6 +84,7 @@ impl ListContractsUseCase {
                 .filter(|number| !number.is_empty())
                 .map(str::to_string),
             broker_id: request.broker_id,
+            signed: signed_filter(request.signed.as_deref())?,
         };
 
         let contracts = self
@@ -119,6 +133,7 @@ mod tests {
             status: None,
             number: None,
             broker_id: None,
+            signed: None,
         }
     }
 
