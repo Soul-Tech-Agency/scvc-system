@@ -149,3 +149,27 @@ export function NameOnScale({ name, code, extra }: { name: string | null; code: 
     </span>
   );
 }
+
+export const NO_STOCK_FILTER_VALUES = ["true", "false"] as const;
+
+export function NoStockFilter({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange: (value: string | null) => void;
+}) {
+  return (
+    <FilterSelect
+      label="Estoque"
+      allLabel="Todos"
+      allOptionLabel="Todos os códigos"
+      options={[
+        { value: "true", label: "Não vão ao estoque" },
+        { value: "false", label: "Vão ao estoque" },
+      ]}
+      value={value}
+      onChange={onChange}
+    />
+  );
+}

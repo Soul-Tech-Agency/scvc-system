@@ -128,6 +128,7 @@ export function aProductAlias(overrides: Partial<ProductAliasData> = {}): Produc
     name: "MILHO EM GRAO",
     product_id: null,
     product_name: null,
+    no_stock: false,
     product_category: null,
     product_subcategory: null,
     product_unit: null,

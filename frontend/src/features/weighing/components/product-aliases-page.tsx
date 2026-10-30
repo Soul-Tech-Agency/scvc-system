@@ -1,6 +1,6 @@
 "use client";
 
-import { Link2 } from "lucide-react";
+import { Link2, PackageX } from "lucide-react";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
 import { useState } from "react";
 
@@ -11,6 +11,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { SearchInput } from "@/components/shared/search-input";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
@@ -26,6 +27,8 @@ import {
   LINK_FILTER_VALUES,
   LinkFilterSelect,
   NameOnScale,
+  NoStockFilter,
+  NO_STOCK_FILTER_VALUES,
   ScaleFilter,
   codeMenuLabel,
   linkedParam,
@@ -33,10 +36,11 @@ import {
 } from "./codes-parts";
 import {
   LinkAliasDialog,
+  NO_STOCK_LABEL,
+  NoStockDialog,
   UnlinkAliasDialog,
-  isLinked,
   productCodeOf,
-  type LinkCode,
+  type ProductCode,
 } from "./link-alias-dialog";
 import { FilteredEmpty, FoundAnnouncement } from "./list-parts";
 import { NotLinkedBadge } from "./ticket-badges";
@@ -50,12 +54,14 @@ const productFilters = {
   vinculado: parseAsStringLiteral(LINK_FILTER_VALUES).withDefault("false"),
   balanca: parseAsString,
   produto: parseAsString,
+  semestoque: parseAsStringLiteral(NO_STOCK_FILTER_VALUES),
 };
 
-type FilterValues = { balanca: string | null; produto: string | null };
+type FilterValues = { balanca: string | null; produto: string | null; semestoque: "true" | "false" | null };
 
 function LinkState({ alias }: { alias: ProductAlias }) {
   const canOpen = useCan("product:read");
+  if (alias.no_stock) return <StatusBadge variant="outline" icon={PackageX} label={NO_STOCK_LABEL} />;
   if (alias.product_id === null) return <NotLinkedBadge blocking />;
   if (alias.product_name === null) return <span className="text-muted-foreground">{REMOVED_PRODUCT}</span>;
   return canOpen ? (
@@ -65,7 +71,7 @@ function LinkState({ alias }: { alias: ProductAlias }) {
   );
 }
 
-type Action = { code: LinkCode; mode: "link" | "unlink" };
+type Action = { code: ProductCode; mode: "link" | "unlink" | "mark" | "unmark" };
 
 function ProductsList() {
   const canUpdate = useCan("product_alias:update");
@@ -84,6 +90,7 @@ function ProductsList() {
     ...(filters.busca ? { search: filters.busca } : {}),
     ...(filters.balanca ? { scale_id: filters.balanca } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
+    ...(filters.semestoque ? { no_stock: filters.semestoque === "true" } : {}),
   };
   const aliases = useProductAliases(params);
 
@@ -100,9 +107,12 @@ function ProductsList() {
   };
 
   const entriesFor = (alias: ProductAlias): MenuEntry[] => {
-    const linked = isLinked(productCodeOf(alias));
+    const linked = alias.product_id !== null;
     return [
-      ...(canUpdate
+      ...(canUpdate && alias.no_stock
+        ? [{ kind: "action" as const, label: "Desmarcar «não vai ao estoque»", onSelect: () => start(alias, "unmark") }]
+        : []),
+      ...(canUpdate && !alias.no_stock
         ? [
             {
               kind: "action" as const,
@@ -113,6 +123,16 @@ function ProductsList() {
         : []),
       ...(canUpdate && linked
         ? [{ kind: "action" as const, label: "Desfazer vínculo", onSelect: () => start(alias, "unlink") }]
+        : []),
+      ...(canUpdate && !alias.no_stock
+        ? [
+            {
+              kind: "action" as const,
+              label: "Marcar «não vai ao estoque»",
+              onSelect: () => start(alias, "mark"),
+              disabledReason: linked ? "Desfaça o vínculo antes." : null,
+            },
+          ]
         : []),
       ...(canSeeTickets
         ? [
@@ -132,7 +152,7 @@ function ProductsList() {
   const linkCell = (alias: ProductAlias, full?: boolean) => (
     <span className="flex flex-col items-start gap-1.5">
       <LinkState alias={alias} />
-      {canUpdate ? (
+      {canUpdate && !alias.no_stock ? (
         <InlineLinkButton code={productCodeOf(alias)} onLink={() => start(alias, "link")} full={full} />
       ) : null}
     </span>
@@ -227,7 +247,7 @@ function ProductsList() {
               <LinkFilterSelect value={filters.vinculado} onChange={(vinculado) => setFilters({ vinculado })} />
             </>
           }
-          values={{ balanca: filters.balanca, produto: filters.produto }}
+          values={{ balanca: filters.balanca, produto: filters.produto, semestoque: filters.semestoque }}
           onChange={(next) =>
             setFilters({
               ...next,
@@ -241,6 +261,7 @@ function ProductsList() {
               {scales.show ? (
                 <ScaleFilter value={draft.balanca} options={scales.options} onChange={(balanca) => change({ balanca })} />
               ) : null}
+              <NoStockFilter value={draft.semestoque} onChange={(semestoque) => change({ semestoque: semestoque === "true" || semestoque === "false" ? semestoque : null })} />
               <ProductCombobox
                 variant="filter"
                 label="Produto"
@@ -251,7 +272,7 @@ function ProductsList() {
               />
             </>
           )}
-          filterCount={scales.show ? 2 : 1}
+          filterCount={scales.show ? 3 : 2}
           sheetFrom={2}
           activeCount={others.filter((key) => key !== "busca").length}
           isFiltered={isFiltered}
@@ -298,6 +319,20 @@ function ProductsList() {
           open={open}
           onOpenChange={setOpen}
           onLinked={() => setLeftList(filters.vinculado === "false")}
+          onCloseAutoFocus={(event) => {
+            if (!leftList) return;
+            event.preventDefault();
+            focusPageHeading();
+          }}
+        />
+      ) : null}
+      {action?.mode === "mark" || action?.mode === "unmark" ? (
+        <NoStockDialog
+          code={action.code}
+          mark={action.mode === "mark"}
+          open={open}
+          onOpenChange={setOpen}
+          onDone={() => setLeftList(action.mode === "mark" ? filters.vinculado === "false" : filters.vinculado === "true")}
           onCloseAutoFocus={(event) => {
             if (!leftList) return;
             event.preventDefault();

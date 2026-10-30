@@ -659,6 +659,7 @@ describe("ProductAliasesPage states", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Trocar vínculo",
       "Desfazer vínculo",
+      "Marcar «não vai ao estoque»Desfaça o vínculo antes.",
       "Ver tickets",
       "Ver histórico",
     ]);
