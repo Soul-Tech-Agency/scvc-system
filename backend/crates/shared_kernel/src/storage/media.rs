@@ -1,16 +1,44 @@
 use crate::error::DomainError;
 
-const PHOTO_LIMIT: u64 = 10 * 1024 * 1024;
-const VIDEO_LIMIT: u64 = 60 * 1024 * 1024;
+const MEGABYTE: u64 = 1024 * 1024;
+const PHOTO_LIMIT: u64 = 10 * MEGABYTE;
+const VIDEO_LIMIT: u64 = 60 * MEGABYTE;
+pub const DOCUMENT_LIMIT: u64 = 20 * MEGABYTE;
 const MP4_BRANDS: &[&[u8; 4]] = &[
     b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ",
     b"MSNV", b"dash", b"mmp4",
 ];
 
+const PHOTO_OR_VIDEO: MediaPolicy = MediaPolicy {
+    kinds: &[MediaKind::Photo, MediaKind::Video],
+    refused_message: "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).",
+    max_bytes: None,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaKind {
     Photo,
     Video,
+    Document,
+}
+
+impl MediaKind {
+    pub fn limit_bytes(self) -> u64 {
+        match self {
+            Self::Photo => PHOTO_LIMIT,
+            Self::Video => VIDEO_LIMIT,
+            Self::Document => DOCUMENT_LIMIT,
+        }
+    }
+
+    fn too_large(self, limit_bytes: u64) -> DomainError {
+        let size = megabytes(limit_bytes);
+        invalid(&match self {
+            Self::Photo => format!("A foto passa de {size} MB."),
+            Self::Video => format!("O vídeo passa de {size} MB. Grave um vídeo mais curto."),
+            Self::Document => format!("O arquivo passa de {size} MB."),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,16 +49,21 @@ pub enum MediaType {
     Mp4,
     QuickTime,
     Webm,
+    Pdf,
 }
 
 impl MediaType {
     pub fn sniff(first_bytes: &[u8]) -> Result<Self, DomainError> {
+        Self::sniff_for(first_bytes, &PHOTO_OR_VIDEO)
+    }
+
+    pub fn sniff_for(first_bytes: &[u8], policy: &MediaPolicy) -> Result<Self, DomainError> {
         if first_bytes.is_empty() {
             return Err(invalid("O arquivo está vazio."));
         }
-        detect(first_bytes).ok_or_else(|| {
-            invalid("Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).")
-        })
+        detect(first_bytes)
+            .filter(|media| policy.kinds.contains(&media.kind()))
+            .ok_or_else(|| invalid(policy.refused_message))
     }
 
     pub fn mime(self) -> &'static str {
@@ -41,6 +74,7 @@ impl MediaType {
             Self::Mp4 => "video/mp4",
             Self::QuickTime => "video/quicktime",
             Self::Webm => "video/webm",
+            Self::Pdf => "application/pdf",
         }
     }
 
@@ -48,25 +82,52 @@ impl MediaType {
         match self {
             Self::Jpeg | Self::Png | Self::Webp => MediaKind::Photo,
             Self::Mp4 | Self::QuickTime | Self::Webm => MediaKind::Video,
+            Self::Pdf => MediaKind::Document,
         }
     }
 
     pub fn limit_bytes(self) -> u64 {
-        match self.kind() {
-            MediaKind::Photo => PHOTO_LIMIT,
-            MediaKind::Video => VIDEO_LIMIT,
-        }
+        self.kind().limit_bytes()
     }
 
     pub fn check_size(self, size_bytes: u64) -> Result<(), DomainError> {
-        if size_bytes <= self.limit_bytes() {
-            return Ok(());
-        }
-        Err(invalid(match self.kind() {
-            MediaKind::Photo => "A foto passa de 10 MB.",
-            MediaKind::Video => "O vídeo passa de 60 MB. Grave um vídeo mais curto.",
-        }))
+        check_size(self.kind(), self.limit_bytes(), size_bytes)
     }
+}
+
+/// What one consumer accepts: the kinds it takes, its message for any other type, and
+/// optionally a limit lower than the kind's (a higher one is ignored).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MediaPolicy {
+    pub kinds: &'static [MediaKind],
+    pub refused_message: &'static str,
+    pub max_bytes: Option<u64>,
+}
+
+impl MediaPolicy {
+    pub fn limit_bytes(&self, media: MediaType) -> u64 {
+        let kind_limit = media.limit_bytes();
+        self.max_bytes.map_or(kind_limit, |max| max.min(kind_limit))
+    }
+
+    pub fn check_size(&self, media: MediaType, size_bytes: u64) -> Result<(), DomainError> {
+        check_size(media.kind(), self.limit_bytes(media), size_bytes)
+    }
+}
+
+fn check_size(kind: MediaKind, limit_bytes: u64, size_bytes: u64) -> Result<(), DomainError> {
+    if size_bytes <= limit_bytes {
+        return Ok(());
+    }
+    Err(kind.too_large(limit_bytes))
+}
+
+fn megabytes(bytes: u64) -> String {
+    let tenths = bytes.saturating_mul(10) / MEGABYTE;
+    if tenths.is_multiple_of(10) {
+        return (tenths / 10).to_string();
+    }
+    format!("{},{}", tenths / 10, tenths % 10)
 }
 
 fn detect(bytes: &[u8]) -> Option<MediaType> {
@@ -96,6 +157,9 @@ fn detect(bytes: &[u8]) -> Option<MediaType> {
             .any(|window| window == b"webm")
             .then_some(MediaType::Webm);
     }
+    if bytes.starts_with(b"%PDF-") {
+        return Some(MediaType::Pdf);
+    }
     None
 }
 
@@ -119,6 +183,13 @@ mod tests {
             other => panic!("expected an invalid file, got {other:?}"),
         }
     }
+
+    const CONTRACT: MediaPolicy = MediaPolicy {
+        kinds: &[MediaKind::Photo, MediaKind::Document],
+        refused_message: "Envie o contrato assinado em PDF ou foto (JPG, PNG ou WEBP).",
+        max_bytes: None,
+    };
+    const PDF: &[u8] = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3";
 
     fn ftyp(brand: &[u8; 4]) -> Vec<u8> {
         let mut bytes = vec![0, 0, 0, 0x18];
@@ -232,6 +303,99 @@ mod tests {
         assert_eq!(
             message_of(MediaType::Mp4.check_size(75 * 1024 * 1024).unwrap_err()),
             "O vídeo passa de 60 MB. Grave um vídeo mais curto."
+        );
+    }
+
+    #[test]
+    fn a_pdf_is_read_from_its_first_bytes_by_a_policy_that_takes_documents() {
+        let pdf = MediaType::sniff_for(PDF, &CONTRACT).unwrap();
+
+        assert_eq!(pdf, MediaType::Pdf);
+        assert_eq!(pdf.mime(), "application/pdf");
+        assert_eq!(pdf.kind(), MediaKind::Document);
+        assert_eq!(
+            MediaType::sniff_for(b"\xff\xd8\xff\xe0\0\x10", &CONTRACT).unwrap(),
+            MediaType::Jpeg
+        );
+    }
+
+    #[test]
+    fn a_pdf_needs_its_marker_at_the_very_start() {
+        for bytes in [
+            b" %PDF-1.7".to_vec(),
+            b"\xef\xbb\xbf%PDF-1.7".to_vec(),
+            b"%PDF".to_vec(),
+            b"%pdf-1.7".to_vec(),
+            b"<html>%PDF-1.7".to_vec(),
+        ] {
+            assert_eq!(
+                message_of(MediaType::sniff_for(&bytes, &CONTRACT).unwrap_err()),
+                CONTRACT.refused_message,
+                "{bytes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_policy_refuses_the_kinds_it_does_not_take_with_its_own_message() {
+        for bytes in [ftyp(b"isom"), b"GIF89a".to_vec()] {
+            assert_eq!(
+                message_of(MediaType::sniff_for(&bytes, &CONTRACT).unwrap_err()),
+                "Envie o contrato assinado em PDF ou foto (JPG, PNG ou WEBP)."
+            );
+        }
+        assert_eq!(
+            message_of(MediaType::sniff_for(&[], &CONTRACT).unwrap_err()),
+            "O arquivo está vazio."
+        );
+    }
+
+    #[test]
+    fn a_document_takes_twenty_megabytes() {
+        assert_eq!(DOCUMENT_LIMIT, 20 * 1024 * 1024);
+        assert_eq!(MediaType::Pdf.limit_bytes(), DOCUMENT_LIMIT);
+        assert!(MediaType::Pdf.check_size(DOCUMENT_LIMIT).is_ok());
+        assert_eq!(
+            message_of(MediaType::Pdf.check_size(DOCUMENT_LIMIT + 1).unwrap_err()),
+            "O arquivo passa de 20 MB."
+        );
+        assert_eq!(CONTRACT.limit_bytes(MediaType::Pdf), DOCUMENT_LIMIT);
+        assert_eq!(CONTRACT.limit_bytes(MediaType::Png), 10 * 1024 * 1024);
+    }
+
+    #[test]
+    fn a_policy_may_lower_a_kinds_limit_but_never_raise_it() {
+        let lower = MediaPolicy {
+            max_bytes: Some(5 * 1024 * 1024 + 512 * 1024),
+            ..CONTRACT
+        };
+        let higher = MediaPolicy {
+            max_bytes: Some(u64::MAX),
+            ..CONTRACT
+        };
+
+        assert_eq!(lower.limit_bytes(MediaType::Pdf), 5_767_168);
+        assert!(lower.check_size(MediaType::Pdf, 5_767_168).is_ok());
+        assert_eq!(
+            message_of(lower.check_size(MediaType::Pdf, 5_767_169).unwrap_err()),
+            "O arquivo passa de 5,5 MB."
+        );
+        assert_eq!(
+            message_of(
+                lower
+                    .check_size(MediaType::Jpeg, 6 * 1024 * 1024)
+                    .unwrap_err()
+            ),
+            "A foto passa de 5,5 MB."
+        );
+        assert_eq!(higher.limit_bytes(MediaType::Pdf), DOCUMENT_LIMIT);
+        assert_eq!(
+            message_of(
+                higher
+                    .check_size(MediaType::Pdf, DOCUMENT_LIMIT + 1)
+                    .unwrap_err()
+            ),
+            "O arquivo passa de 20 MB."
         );
     }
 }
