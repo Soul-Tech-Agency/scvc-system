@@ -21,9 +21,9 @@ Decisions that shape the screen:
 |---|---|---|
 | See the section, open, download | owner or `contract:read` | the contract's own 403 state |
 | Attach | owner or `contract:update` (Q-D) | the "Adicionar" controls are not drawn |
-| Remove | owner, `contract:update`, or the person who sent that file | "Remover" is not in the row's menu |
+| Remove | owner or `contract:update` (Q-D, user decision); the person who sent the file does **not** remove it without `contract:update` | "Remover" is not in the row's menu |
 
-A member who may read and not change sees the list and "Abrir"/"Baixar" only, with the line "Você pode ver as vias, mas não anexar nem remover." (muted) in place of the add controls. Another company's contract is a 404 and no session a 401 (the app's usual states).
+A member who may read and not change sees the list and "Abrir" (photo and PDF)/"Baixar" only, with the line "Você pode ver as vias, mas não anexar nem remover." (muted) in place of the add controls. Another company's contract is a 404 and no session a 401 (the app's usual states).
 
 ## The mark "Assinado" / "Sem via assinada"
 
@@ -115,7 +115,7 @@ Same table as `screens/tasks/attachments.md` (Preparando, Pronta, Aguardando, En
 
 ## The counter on the home
 
-**Today the home has no screen: `/` redirects to the first visible entry (`navigation.md`, Q144, Q9).** A counter on "the home" needs a real home, which is a product decision beyond this slice. Provisional design, so work can start:
+**Before this slice the home had no screen: `/` redirected to the first visible entry (`navigation.md`, Q144, Q9).** Now `/` is "Resumo" for a member with `contract:read` (menu entry below) and still redirects for anyone else. A counter on "the home" needs a real home, which is a product decision beyond this slice. Provisional design, so work can start:
 
 - **A minimal page at `/`** (not "Início", which is the employee's punch at `/inicio`). The page title is **"Resumo"**, `h1`, with one section "Precisa de atenção" and a grid of `Card`s (one so far: more cards may come, each only for who may read what it counts).
 - **The card** "Contratos sem via assinada": the number large (`text-3xl`, `tabular-nums`), the line "contratos abertos sem o arquivo do contrato assinado", and the link "Ver contratos" to `/comercial/contratos?assinado=nao` (`Button` `link`, the whole card is not a link). With zero: `CheckCircle2` "Todos os contratos abertos têm via assinada." and no link.
@@ -124,6 +124,10 @@ Same table as `screens/tasks/attachments.md` (Preparando, Pronta, Aguardando, En
 - **What it counts:** open contracts only (the same default as the list, so the number and the list the link opens always agree). Closed contracts without a copy are on the list under "Situação: Todos". The user's request says "contador"; the exact scope is open point 2.
 - **Accessibility:** the card is a `section` with the heading "Contratos sem via assinada"; the number and its label are one sentence for a screen reader ("12 contratos abertos sem via assinada"); the zero state is words and an icon.
 - **Phone:** one column, the card full width, the link 44 px.
+
+### Menu entry "Resumo"
+
+Group **"Geral"** (new, first in the sidebar, kinds: every), one entry **"Resumo"**, route `/`, icon `LayoutDashboard`, visible with `contract:read` (the same permission as the card). Decided by the designer (the Maestro's task of bccbb13): "Geral" says "not tied to one module" and leaves "Meu trabalho" for the employee's own screens; `LayoutDashboard` is not `House` (Início) nor a module icon. The entry is not counted by the home redirect (`navigation.md`), so a member who lands on the first menu entry keeps landing where they did. While the count loads, the page shows a neutral skeleton (`role="status"`, "Carregando"), never the card or the fallback; on a 403 it shows the fallback.
 
 ## Closed and removed contracts
 
@@ -167,8 +171,8 @@ AC-37 (attach, several files, limit 10, 20 MB), AC-38 (type and size messages), 
 
 ## Open points
 
-1. **The home.** `/` has no screen today. This spec proposes a minimal "Resumo" with one card; the PO/user must confirm it is acceptable that members who see a card now land there instead of on their first menu entry. Alternative that keeps the landing as it is: show the same card as a banner on the first screen each member lands on (Contratos list). Provisional: the card page.
+1. **The home.** `/` has no screen today. This spec proposes a minimal "Resumo" with one card; the PO/user must confirm it is acceptable that members who see a card now land there instead of on their first menu entry. Alternative that keeps the landing as it is: show the same card as a banner on the first screen each member lands on (Contratos list). The "Resumo" is now a menu entry (see below); the card page stays provisional until the PO confirms it.
 2. **Scope of the counter: decided** (user, `docs/delivery/decisions.md`): open contracts only. Closed contracts without a copy are on the list under "Situação: Todos".
-3. **Removal on a closed contract** and by the uploader who lost `contract:update`: provisionally allowed (the API proposal allows the uploader, the owner, or `contract:update`; Q-D names only whoever may change the contract).
+3. **Removal on a closed contract:** provisionally allowed (whoever has `contract:update`). **Removal by the uploader: decided** (user, Q-D): only the owner or `contract:update`; the API proposal's "or the uploader" is not used and the screen does not read `/me` for it.
 4. **"Abrir" for PDFs: decided** (Security QA): kept, for a PDF only, with the blob type forced to `application/pdf` and a tab with no opener; other types only "Baixar".
 5. **Contract without a number:** the system name uses what the API sends in `file_name`; the Architect states the form for a contract with no number.
