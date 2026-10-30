@@ -229,10 +229,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn nothing_goes_to_a_responsible_with_an_unproven_phone_and_the_event_is_done() {
+    async fn a_responsible_without_a_proven_phone_falls_back_to_the_owners() {
         let company_id = Uuid::now_v7();
         let (mut ana, bruno) = (ana(), bruno());
         ana.phone_proven = false;
+        let setup = setup(
+            FakeRecipientDirectory::default()
+                .with_members(company_id, vec![owner(&bruno), member(&ana)]),
+        );
+
+        setup
+            .usecase
+            .handle(&Actor::system(None, company_id), request(ana.user_id))
+            .await
+            .unwrap();
+
+        let sent = setup.gateway.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].destination, "+5514988888888");
+    }
+
+    #[tokio::test]
+    async fn nothing_is_sent_and_the_event_is_done_when_no_one_has_a_proven_phone() {
+        let company_id = Uuid::now_v7();
+        let (mut ana, mut bruno) = (ana(), bruno());
+        ana.phone_proven = false;
+        bruno.phone_proven = false;
         let setup = setup(
             FakeRecipientDirectory::default()
                 .with_members(company_id, vec![owner(&bruno), member(&ana)]),
