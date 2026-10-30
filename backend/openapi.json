@@ -26349,6 +26349,14 @@
             }
           },
           {
+            "name": "no_stock",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "search",
             "in": "query",
             "required": false,
@@ -26549,7 +26557,7 @@
           }
         ],
         "requestBody": {
-          "description": "`{ product_id }` links the code to a product of the company measured in kilograms; `{ product_id: null }` unlinks it. Nothing else changes, and tickets never change",
+          "description": "`{ product_id }` links the code to a product of the company measured in kilograms; `{ product_id: null }` unlinks it; `{ no_stock: true }` marks a code whose tickets never go to the stock (e.g. firewood) and moves its tickets waiting for links to Skipped, `{ no_stock: false }` unmarks it and leaves Skipped tickets as they are. `product_id` and `no_stock` never come together; a marked code can't be linked, nor a linked code marked. Nothing else changes",
           "content": {
             "application/json": {
               "schema": {
@@ -26621,7 +26629,7 @@
             }
           },
           "422": {
-            "description": "The product is not measured in kilograms (`product_not_in_kilograms`)",
+            "description": "The product is not measured in kilograms (`product_not_in_kilograms`), a marked code linked to a product or a linked code marked (`no_stock_with_product`), or `product_id` and `no_stock` together (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -49889,6 +49897,7 @@
           "product_category",
           "product_subcategory",
           "product_unit",
+          "no_stock",
           "created_at"
         ],
         "properties": {
@@ -49910,6 +49919,9 @@
               "null"
             ],
             "example": "MILHO EM GRAO"
+          },
+          "no_stock": {
+            "type": "boolean"
           },
           "product_category": {
             "type": [
@@ -58254,6 +58266,12 @@
       "UpdateProductAliasBody": {
         "type": "object",
         "properties": {
+          "no_stock": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "product_id": {
             "type": [
               "string",

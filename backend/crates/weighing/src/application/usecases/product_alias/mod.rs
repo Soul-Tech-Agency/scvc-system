@@ -22,6 +22,7 @@ fn alias_json(alias: &ProductAlias) -> Value {
         "external_id": alias.external_id(),
         "name": alias.name(),
         "product_id": alias.product_id(),
+        "no_stock": alias.no_stock(),
         "created_at": alias.created_at(),
     })
 }

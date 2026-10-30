@@ -20,6 +20,7 @@ pub struct UpdateProductAliasBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Uuid>)]
     product_id: Option<Option<Uuid>>,
+    no_stock: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -42,6 +43,7 @@ pub struct ProductAliasData {
     product_subcategory: Option<String>,
     #[schema(required = true, example = "kilogram")]
     product_unit: Option<String>,
+    no_stock: bool,
     created_at: DateTime<Utc>,
 }
 
@@ -62,6 +64,7 @@ impl ProductAliasData {
             product_category: linked.map(|linked| linked.category.clone()),
             product_subcategory: linked.and_then(|linked| linked.subcategory.clone()),
             product_unit: linked.map(|linked| linked.unit.clone()),
+            no_stock: alias.no_stock(),
             created_at: alias.created_at(),
         }
     }
@@ -88,6 +91,7 @@ pub struct ProductAliasListQuery {
     scale_id: Option<Uuid>,
     linked: Option<bool>,
     product_id: Option<Uuid>,
+    no_stock: Option<bool>,
     #[param(example = "milho")]
     search: Option<String>,
 }
@@ -123,6 +127,7 @@ pub async fn list(
                 scale_id: query.scale_id,
                 linked: query.linked,
                 product_id: query.product_id,
+                no_stock: query.no_stock,
                 search: query.search,
             },
         )
@@ -176,7 +181,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The product alias's id")),
     request_body(
         content = UpdateProductAliasBody,
-        description = "`{ product_id }` links the code to a product of the company measured in kilograms; `{ product_id: null }` unlinks it. Nothing else changes, and tickets never change"
+        description = "`{ product_id }` links the code to a product of the company measured in kilograms; `{ product_id: null }` unlinks it; `{ no_stock: true }` marks a code whose tickets never go to the stock (e.g. firewood) and moves its tickets waiting for links to Skipped, `{ no_stock: false }` unmarks it and leaves Skipped tickets as they are. `product_id` and `no_stock` never come together; a marked code can't be linked, nor a linked code marked. Nothing else changes"
     ),
     responses(
         (status = 200, description = "The code with its new link", body = ProductAliasBody),
@@ -185,7 +190,7 @@ pub async fn get(
         (status = 403, description = "Missing `product_alias:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such code or product in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The code was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The product is not measured in kilograms (`product_not_in_kilograms`)", body = ErrorBody),
+        (status = 422, description = "The product is not measured in kilograms (`product_not_in_kilograms`), a marked code linked to a product or a linked code marked (`no_stock_with_product`), or `product_id` and `no_stock` together (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -202,6 +207,7 @@ pub async fn update(
             UpdateProductAliasRequest {
                 id,
                 product_id: body.product_id,
+                no_stock: body.no_stock,
             },
         )
         .await?;

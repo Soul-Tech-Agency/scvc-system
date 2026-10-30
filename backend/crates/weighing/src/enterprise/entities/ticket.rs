@@ -300,6 +300,7 @@ pub struct TicketLinks {
     pub product_id: Option<Uuid>,
     pub producer: ParticipantLink,
     pub customer_id: Option<Uuid>,
+    pub no_stock: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -660,7 +661,7 @@ impl Ticket {
     fn send_to_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
         self.stock.rejection = None;
         let quantity_grams = self.final_weight_grams();
-        if self.third_party || self.product.is_none() || quantity_grams <= 0 {
+        if self.third_party || links.no_stock || self.product.is_none() || quantity_grams <= 0 {
             self.stock.status = StockStatus::Skipped;
             return None;
         }
@@ -695,6 +696,14 @@ impl Ticket {
             return None;
         }
         self.send_to_stock(links)
+    }
+
+    #[cfg(test)]
+    pub fn skip_awaiting_links(&mut self) {
+        if self.stock.status == StockStatus::AwaitingLinks && !self.is_removed() {
+            self.stock.status = StockStatus::Skipped;
+            self.version += 1;
+        }
     }
 
     pub fn ensure_repostable(&self) -> Result<(), DomainError> {
@@ -1054,6 +1063,7 @@ mod tests {
             product_id: Some(Uuid::now_v7()),
             producer: ParticipantLink::Partner(Uuid::now_v7()),
             customer_id: Some(Uuid::now_v7()),
+            no_stock: false,
         }
     }
 

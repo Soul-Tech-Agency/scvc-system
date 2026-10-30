@@ -153,7 +153,7 @@ impl World {
     pub fn linked(self) -> Self {
         let mut product =
             ProductAlias::new(self.company_id, self.scale.id(), "3", Some("SOJA")).unwrap();
-        product.relink(Some(self.soybean));
+        product.relink(Some(self.soybean)).unwrap();
         let mut producer = ParticipantAlias::new(
             self.company_id,
             self.scale.id(),

@@ -329,7 +329,9 @@ mod tests {
         let ticket = world.ticket_in(StockStatus::Reverted).await;
         world
             .store
-            .update_product_alias(world.product_alias_of("3").id(), |alias| alias.relink(None));
+            .update_product_alias(world.product_alias_of("3").id(), |alias| {
+                alias.relink(None).unwrap()
+            });
 
         let reposted = usecase(&world)
             .handle(
