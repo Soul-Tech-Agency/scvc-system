@@ -78,7 +78,7 @@ The default view is the **open contracts**, newest first, 20 per page. Closed co
 | Pagamento | "Pagamento: Todos" | Todos; A prazo (`term`); Por fixação (`on_fixation`); Sobre rodas (`on_delivery`) | `pagamento` | `payment_modality` |
 | Corretor | "Corretor: Todos" | `PartnerCombobox` with the brokers first (6.12), first option "Todos os corretores": the contracts whose **current** brokerage has that broker | `corretor` (the id) | `broker_id` |
 
-A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Abertos.
+The filter "Via assinada" (`assinado`, API `signed`) and the mark in the "Situação" column are specified in `contract-signed-copies.md`. A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Abertos.
 
 **A filter whose id the screen does not find** (an old link, a record removed): the list is still filtered by that id, and the closed control says so instead of "Todos": "Parceiro: Parceiro não encontrado", "Corretor: Parceiro não encontrado", or "Produto: Produto não encontrado" (shown only after the registry answers that the record does not exist, and only to a member who may read partners or products). The list then shows "Nada encontrado" with its "Limpar filtros", and "Limpar filtros" removes the id. An unknown `safra` is dropped from the URL without a message (Q106).
 

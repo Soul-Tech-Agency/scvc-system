@@ -116,6 +116,8 @@ The numbers in the wireframe follow the feature's examples (AC-9, AC-12): the sa
 
 Phone (360 px): the pairs stack; the title area is two lines (the kind and the partner, then the badges); the primary button goes under it, full width, with "Editar" and the menu side by side below it; each table becomes blocks, one per row.
 
+**Vias assinadas (#68 slice 6):** the mark "Assinado" / "Sem via assinada" in the header and the section "Vias assinadas" (after "O contrato") are specified in `contract-signed-copies.md`.
+
 **Troca por insumos (barter, #60 slice 1):** the section "Troca por insumos" (after "O contrato") and the payment line's prefix is specified in `contract-barter.md`.
 
 ## Components
