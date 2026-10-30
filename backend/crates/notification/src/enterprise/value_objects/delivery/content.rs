@@ -6,6 +6,7 @@ use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Channel, LoginCodePurpose};
 
 use super::account_change::AccountChange;
+use super::awaiting_link::{MissingProducer, MissingProduct, Personal, SummaryReason};
 use super::code::Code;
 use super::payment_method::PaymentMethod;
 use super::template::Template;
@@ -36,6 +37,27 @@ pub enum Content {
     TicketsAwaitingStock {
         scale_name: String,
         ticket_count: i64,
+    },
+    TicketAwaitingLink {
+        scale_name: String,
+        scale_code: String,
+        second_weighing_at: DateTime<Utc>,
+        producer_name: Option<Personal>,
+        missing_product: Option<MissingProduct>,
+        missing_producer: Option<MissingProducer>,
+        held: bool,
+        link: String,
+    },
+    TicketsAwaitingLinkSummary {
+        scale_name: String,
+        reason: SummaryReason,
+        ticket_count: i64,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+        product_codes: Vec<MissingProduct>,
+        product_code_count: i64,
+        producer_code_count: i64,
+        link: String,
     },
     CertificateExpiring {
         company_name: String,
@@ -112,6 +134,8 @@ impl Content {
             Content::ContactChangeCode(_) => Template::ContactChangeCode,
             Content::CompanyPurgeCode(_) => Template::CompanyPurgeCode,
             Content::TicketsAwaitingStock { .. } => Template::TicketsAwaitingStock,
+            Content::TicketAwaitingLink { .. } => Template::TicketAwaitingLink,
+            Content::TicketsAwaitingLinkSummary { .. } => Template::TicketsAwaitingLinkSummary,
             Content::CertificateExpiring { .. } => Template::CertificateExpiring,
             Content::MemberAdded { .. } => Template::MemberAdded,
             Content::CompanyPurgeScheduled { .. } => Template::CompanyPurgeScheduled,
@@ -191,6 +215,50 @@ impl Content {
                 },
                 _,
             ) => whatsapp(tickets_awaiting_stock(scale_name, *ticket_count, app_name)?),
+            (
+                Content::TicketAwaitingLink {
+                    scale_name,
+                    scale_code,
+                    second_weighing_at,
+                    producer_name,
+                    missing_product,
+                    missing_producer,
+                    held,
+                    link,
+                },
+                _,
+            ) => whatsapp(ticket_awaiting_link(
+                scale_name,
+                scale_code,
+                second_weighing_at,
+                producer_name.as_ref(),
+                missing_product.as_ref(),
+                missing_producer.as_ref(),
+                *held,
+                link,
+            )?),
+            (
+                Content::TicketsAwaitingLinkSummary {
+                    scale_name,
+                    reason,
+                    ticket_count,
+                    from,
+                    to,
+                    product_codes,
+                    product_code_count,
+                    producer_code_count,
+                    link,
+                },
+                _,
+            ) => whatsapp(tickets_awaiting_link_summary(
+                scale_name,
+                *reason,
+                *ticket_count,
+                (from, to),
+                product_codes,
+                (*product_code_count, *producer_code_count),
+                link,
+            )?),
             (
                 Content::CertificateExpiring {
                     company_name,
@@ -352,6 +420,160 @@ fn tickets_awaiting_stock(
     }
 }
 
+const SUMMARY_PRODUCTS_SHOWN: usize = 5;
+
+#[allow(clippy::too_many_arguments)]
+fn ticket_awaiting_link(
+    scale_name: &str,
+    scale_code: &str,
+    second_weighing_at: &DateTime<Utc>,
+    producer_name: Option<&Personal>,
+    missing_product: Option<&MissingProduct>,
+    missing_producer: Option<&MissingProducer>,
+    held: bool,
+    link: &str,
+) -> Result<String, DomainError> {
+    let missing = match (missing_product, missing_producer) {
+        (Some(product), Some(producer)) => {
+            format!("{} e {}", product_text(product), producer_text(producer))
+        }
+        (Some(product), None) => product_text(product),
+        (None, Some(producer)) => producer_text(producer),
+        (None, None) => {
+            return Err(invalid("missing", "Nenhum vínculo faltando."));
+        }
+    };
+    let producer = match producer_name {
+        Some(name) => format!(", produtor {}", name.as_str()),
+        None => String::new(),
+    };
+    let night = if held {
+        " Ele chegou durante a noite."
+    } else {
+        ""
+    };
+    Ok(format!(
+        "Balança {scale_name}: o ticket nº {scale_code} de {} às {}{producer}, está aguardando vínculo.{night} Falta vincular: {missing}. Vincule em: {link}",
+        date(second_weighing_at),
+        time(second_weighing_at)
+    ))
+}
+
+fn product_text(product: &MissingProduct) -> String {
+    match &product.name {
+        Some(name) => format!("produto «{name}» (código {})", product.code),
+        None => format!("produto (código {})", product.code),
+    }
+}
+
+fn producer_text(producer: &MissingProducer) -> String {
+    match &producer.code {
+        Some(code) => format!("produtor (código {})", code.as_str()),
+        None => "produtor (o ticket veio sem produtor)".to_string(),
+    }
+}
+
+fn tickets_awaiting_link_summary(
+    scale_name: &str,
+    reason: SummaryReason,
+    ticket_count: i64,
+    (from, to): (&DateTime<Utc>, &DateTime<Utc>),
+    product_codes: &[MissingProduct],
+    (product_code_count, producer_code_count): (i64, i64),
+    link: &str,
+) -> Result<String, DomainError> {
+    if ticket_count < 1 {
+        return Err(invalid("ticket_count", "Quantidade de tickets inválida."));
+    }
+    if product_code_count < 0 || producer_code_count < 0 {
+        return Err(invalid("code_count", "Quantidade de códigos inválida."));
+    }
+    let single = ticket_count == 1;
+    let tickets = if single {
+        "1 ticket".to_string()
+    } else {
+        format!("{ticket_count} tickets")
+    };
+    let intro = match reason {
+        SummaryReason::CatchUp => {
+            let range = if date(from) == date(to) {
+                format!("em {}", date(from))
+            } else {
+                format!("entre {} e {}", date(from), date(to))
+            };
+            if single {
+                format!("{tickets} enviado {range} aguarda vínculo.")
+            } else {
+                format!("{tickets} enviados {range} aguardam vínculo.")
+            }
+        }
+        SummaryReason::Night => {
+            if single {
+                format!("{tickets} chegou entre 22h e 6h e aguarda vínculo.")
+            } else {
+                format!("{tickets} chegaram entre 22h e 6h e aguardam vínculo.")
+            }
+        }
+        SummaryReason::Ceiling => {
+            let rest = "passamos de 20 avisos nesta hora e juntamos o restante aqui.";
+            if single {
+                format!(
+                    "mais {tickets} aguarda vínculo desde {}; {rest}",
+                    time(from)
+                )
+            } else {
+                format!(
+                    "mais {tickets} aguardam vínculo desde {}; {rest}",
+                    time(from)
+                )
+            }
+        }
+    };
+    let products = if product_code_count > 0 {
+        let shown: Vec<String> = product_codes
+            .iter()
+            .take(SUMMARY_PRODUCTS_SHOWN)
+            .map(|product| match &product.name {
+                Some(name) => format!("{name} ({})", product.code),
+                None => product.code.clone(),
+            })
+            .collect();
+        let more = product_code_count - shown.len() as i64;
+        let more = if more > 0 {
+            format!(" e mais {more}")
+        } else {
+            String::new()
+        };
+        let noun = if product_code_count == 1 {
+            "código de produto"
+        } else {
+            "códigos de produto"
+        };
+        Some(format!(
+            "{product_code_count} {noun}: {}{more}",
+            shown.join(", ")
+        ))
+    } else {
+        None
+    };
+    let producers = (producer_code_count > 0).then(|| {
+        let noun = if producer_code_count == 1 {
+            "código de produtor"
+        } else {
+            "códigos de produtor"
+        };
+        format!("{producer_code_count} {noun}")
+    });
+    let missing = match (products, producers) {
+        (Some(products), Some(producers)) => format!(" Faltam {products} e {producers}."),
+        (Some(only), None) | (None, Some(only)) => format!(" Faltam {only}."),
+        (None, None) => String::new(),
+    };
+    Ok(format!(
+        "Balança {scale_name}: {intro}{missing} Vincule em: {link}"
+    ))
+}
+
 fn when(days_left: i64) -> Result<String, DomainError> {
     match days_left {
         0 => Ok("hoje".to_string()),
@@ -414,6 +636,220 @@ mod tests {
         let text = content.render(Channel::WhatsApp, APP).unwrap();
         assert_eq!(text.subject, None);
         text.body
+    }
+
+    const LINK: &str =
+        "https://app.example.com/balanca/tickets?situacao=awaiting_links&balanca=S&periodo=todos";
+
+    fn product(code: &str, name: Option<&str>) -> MissingProduct {
+        MissingProduct {
+            code: code.to_string(),
+            name: name.map(str::to_string),
+        }
+    }
+
+    fn single(
+        missing_product: Option<MissingProduct>,
+        missing_producer: Option<MissingProducer>,
+        held: bool,
+    ) -> Content {
+        Content::TicketAwaitingLink {
+            scale_name: "Entrada".to_string(),
+            scale_code: "1234".to_string(),
+            second_weighing_at: at(2026, 10, 30, 15, 5),
+            producer_name: Some(Personal::new("João da Silva")),
+            missing_product,
+            missing_producer,
+            held,
+            link: LINK.to_string(),
+        }
+    }
+
+    fn summary(
+        reason: SummaryReason,
+        ticket_count: i64,
+        products: usize,
+        producers: i64,
+    ) -> Content {
+        Content::TicketsAwaitingLinkSummary {
+            scale_name: "Entrada".to_string(),
+            reason,
+            ticket_count,
+            from: at(2026, 10, 28, 13, 0),
+            to: at(2026, 10, 30, 15, 0),
+            product_codes: (1..=products.min(10))
+                .map(|n| product(&format!("P{n}"), Some(&format!("Soja {n}"))))
+                .collect(),
+            product_code_count: products as i64,
+            producer_code_count: producers,
+            link: LINK.to_string(),
+        }
+    }
+
+    #[test]
+    fn the_single_alert_names_ticket_producer_product_and_link() {
+        let content = single(Some(product("P1", Some("Soja"))), None, false);
+
+        assert_eq!(content.template(), Template::TicketAwaitingLink);
+        assert_eq!(
+            whatsapp_text(&content),
+            format!(
+                "Balança Entrada: o ticket nº 1234 de 30/10/2026 às 12:05, produtor João da Silva, está aguardando vínculo. Falta vincular: produto «Soja» (código P1). Vincule em: {LINK}"
+            )
+        );
+    }
+
+    #[test]
+    fn the_single_alert_names_a_missing_producer_and_both_when_both_miss() {
+        let producer = MissingProducer {
+            code: Some(Personal::new("777")),
+        };
+
+        let only = whatsapp_text(&single(None, Some(producer.clone()), false));
+        let both = whatsapp_text(&single(Some(product("P1", None)), Some(producer), false));
+
+        assert!(
+            only.contains("Falta vincular: produtor (código 777)."),
+            "{only}"
+        );
+        assert!(
+            both.contains("Falta vincular: produto (código P1) e produtor (código 777)."),
+            "{both}"
+        );
+    }
+
+    #[test]
+    fn the_single_alert_says_when_the_ticket_has_no_producer_and_leaves_out_a_missing_name() {
+        let mut content = single(None, Some(MissingProducer { code: None }), false);
+        if let Content::TicketAwaitingLink { producer_name, .. } = &mut content {
+            *producer_name = None;
+        }
+
+        let body = whatsapp_text(&content);
+
+        assert!(body.contains("às 12:05, está aguardando"), "{body}");
+        assert!(
+            body.contains("produtor (o ticket veio sem produtor)"),
+            "{body}"
+        );
+        assert!(!body.contains("produtor ,"), "{body}");
+    }
+
+    #[test]
+    fn a_held_single_alert_mentions_the_night() {
+        let body = whatsapp_text(&single(Some(product("P1", None)), None, true));
+
+        assert!(body.contains("Ele chegou durante a noite."), "{body}");
+    }
+
+    #[test]
+    fn the_single_alert_needs_something_missing() {
+        assert!(matches!(
+            single(None, None, false).render(Channel::WhatsApp, APP),
+            Err(DomainError::Invalid {
+                field: "missing",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_awaiting_link_alerts_do_not_go_by_email() {
+        for content in [
+            single(Some(product("P1", None)), None, false),
+            summary(SummaryReason::Night, 4, 1, 1),
+        ] {
+            assert!(matches!(
+                content.render(Channel::Email, APP),
+                Err(DomainError::Invalid {
+                    field: "channel",
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn the_catch_up_summary_counts_tickets_dates_and_codes() {
+        assert_eq!(
+            whatsapp_text(&summary(SummaryReason::CatchUp, 42, 2, 3)),
+            format!(
+                "Balança Entrada: 42 tickets enviados entre 28/10/2026 e 30/10/2026 aguardam vínculo. Faltam 2 códigos de produto: Soja 1 (P1), Soja 2 (P2) e 3 códigos de produtor. Vincule em: {LINK}"
+            )
+        );
+    }
+
+    #[test]
+    fn the_summaries_use_the_singular() {
+        let catch_up = whatsapp_text(&summary(SummaryReason::CatchUp, 1, 1, 1));
+        let night = whatsapp_text(&summary(SummaryReason::Night, 1, 0, 1));
+
+        assert!(
+            catch_up.contains(
+                "1 ticket enviado entre 28/10/2026 e 30/10/2026 aguarda vínculo. Faltam 1 código de produto: Soja 1 (P1) e 1 código de produtor."
+            ),
+            "{catch_up}"
+        );
+        assert!(
+            night.contains(
+                "1 ticket chegou entre 22h e 6h e aguarda vínculo. Faltam 1 código de produtor."
+            ),
+            "{night}"
+        );
+    }
+
+    #[test]
+    fn the_night_and_ceiling_summaries_have_their_own_reason() {
+        let night = whatsapp_text(&summary(SummaryReason::Night, 4, 1, 0));
+        let ceiling = whatsapp_text(&summary(SummaryReason::Ceiling, 7, 1, 0));
+
+        assert!(
+            night.contains("4 tickets chegaram entre 22h e 6h e aguardam vínculo. Faltam 1 código de produto: Soja 1 (P1)."),
+            "{night}"
+        );
+        assert!(
+            ceiling.contains(
+                "mais 7 tickets aguardam vínculo desde 10:00; passamos de 20 avisos nesta hora e juntamos o restante aqui."
+            ),
+            "{ceiling}"
+        );
+    }
+
+    #[test]
+    fn the_summary_cuts_the_product_list_at_five() {
+        let body = whatsapp_text(&summary(SummaryReason::Night, 9, 8, 0));
+
+        assert!(body.contains("Soja 5 (P5) e mais 3."), "{body}");
+        assert!(!body.contains("Soja 6"), "{body}");
+    }
+
+    #[test]
+    fn the_summary_rejects_invalid_counts() {
+        for content in [
+            summary(SummaryReason::Night, 0, 1, 0),
+            summary(SummaryReason::Night, 2, 1, -1),
+        ] {
+            assert!(matches!(
+                content.render(Channel::WhatsApp, APP),
+                Err(DomainError::Invalid { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn the_debug_of_the_alert_does_not_show_the_producer() {
+        let content = single(
+            None,
+            Some(MissingProducer {
+                code: Some(Personal::new("12345678901")),
+            }),
+            false,
+        );
+
+        let debug = format!("{content:?}");
+
+        assert!(!debug.contains("João"), "{debug}");
+        assert!(!debug.contains("12345678901"), "{debug}");
     }
 
     #[test]
