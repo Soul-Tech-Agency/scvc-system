@@ -62,7 +62,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 | 44 | Export (CSV) of the list of withheld amounts | idea | `finance`, frontend | #26 | — |
 | 47 | Expenses (the spending sheet): each company's payment means, the cards and their bills, the month's summary. Assumption to revisit with the user: the owners' own cards and accounts are a label only (the company owes nobody) | idea | `finance` | #40 | [purchase-requests-and-quotes, Expenses](features/purchase-requests-and-quotes.md#expenses-a-new-backlog-row) |
 | 48 | Daily evaluation of the employees | idea | `tasks` or `staff` | #35 | — |
-| 49 | Firewood in stock by the metro estéreo | idea | `inventory`, `drying` | #38 | — |
+| 49 | ~~Firewood in stock by the metro estéreo~~ closed 2026-10-30: no stock control (user); Lenha is bought by m³ or tonne, tracked in the spec | closed | — | — | [firewood-by-the-metro](features/firewood-by-the-metro.md) |
 | 50 | The harvest per field read from the cerealista's tickets (another company of the same owner) | idea | `farming`, `weighing` | #39; the link between companies of #61 | — |
 | 51 | One expense split among several talhões | idea | `farming`, `finance` | #39 | — |
 | 52 | A share of the farm's general expenses in each saca's cost | idea | `farming`, `finance` | #39 | — |
@@ -75,6 +75,12 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 | 59 | Enforce the company kinds in the API: the permission matrix and the routes of the grain merchant's `finance` features answer a farm 404, as modules outside their `COMPANY_KINDS` do; needs the production data check of #58 | idea | `finance`, `app`, `auth` (permissions per kind) | #58 | [finance, company kinds](../../backend/crates/finance/docs/company-kinds.md) |
 | 60 | Barter: a sale contract paid, in whole or in part, in inputs (the buyer delivers fertilizer or seed, the farm pays in sacas); today a contract is paid only in money (a prazo, por fixação, sobre rodas) | ready (slice 1; slice 2 after it) | `finance` | #10 | [barter](features/barter.md) |
 | 61 | The farm's grain balance at the cerealista, in its harvest position, through a link between companies set by the owner (the farm ↔ its partner record in the cerealista), read by a member of both | ready (slice 1; slice 2 after it and #58 slice 2) | `party` (the link), `inventory`, `finance`, frontend | #58 slice 2; the link also serves #50 | [farm-balance-at-grain-merchant](features/farm-balance-at-grain-merchant.md) |
+| 63 | Contracts list: coverage as a progress bar (slice 1) | ready (waits for the designer's layout) | `finance` (frontend) | the designer's format (D1) | [contract-and-partner-improvements](features/contract-and-partner-improvements.md) |
+| 64 | Partner lookup by CNPJ through the backend, free service (slice 2) | specified; blocked by D2 | `party`, `app` | D2 and the check of limits and terms (shared server IP) | [contract-and-partner-improvements](features/contract-and-partner-improvements.md) |
+| 65 | Several phones per partner, one principal (slice 3) | ready (waits for the migration plan) | `party` | the migration of the single phone | [contract-and-partner-improvements](features/contract-and-partner-improvements.md) |
+| 66 | CADPRO on the partner and on the purchase contract (slice 4) | specified; blocked by D4 | `party`, `finance` | D4 (exact name, state, format); #67 for the print | [contract-and-partner-improvements](features/contract-and-partner-improvements.md) |
+| 67 | Print a contract (purchase and sale) as a PDF (slice 5) | specified; decided (D5), blocked by the contract text | `finance` | the user's contract text; #65 and #66 for the phone and CADPRO lines | [contract-and-partner-improvements](features/contract-and-partner-improvements.md) |
+| 68 | Signed contract attached (scan/PDF of the paper copy, up to 10 files of 20 MB) to a purchase or sale contract through file storage, with the "Assinado" mark, a list filter and a home-screen count; electronic signature is out (slice 6) | ready | `finance`, `shared_kernel` (PDF type, with #30), frontend | file storage (#33); the PDF type | [contract-and-partner-improvements](features/contract-and-partner-improvements.md) |
 
 ## Why this order
 
