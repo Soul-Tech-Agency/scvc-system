@@ -266,11 +266,11 @@ pub fn small_int(row: &Row, column: &str) -> Result<Option<i32>, ()> {
     small(row, column)
 }
 
-/// A `TicketsLog` row: the time must be readable (else the whole call fails, never "no changes");
-/// an unreadable or NULL id only costs that row.
+/// A `TicketsLog` row: the time and the id must be readable (else the whole call fails, never "no changes":
+/// an unreadable `Id` could belong to a delete). A NULL id is a readable value and only costs that row.
 pub fn log_row(row: &Row) -> Result<crate::changes::LogRow, ()> {
     Ok(crate::changes::LogRow {
-        id: any_int(row, "LogId").ok().flatten(),
+        id: any_int(row, "LogId")?,
         operation: text(row, "Operation")?,
         at: moment(row, "ChangedAt")?.ok_or(())?,
     })

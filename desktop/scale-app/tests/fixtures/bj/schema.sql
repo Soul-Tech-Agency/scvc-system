@@ -44,7 +44,7 @@ CREATE TABLE dbo.DescontoGraoTickets (
     TicketId       bigint NULL                     -- many rows are NULL in the real database
 );
 CREATE TABLE dbo.TicketsLog (                      -- snapshot of the ticket + Id, Operacao, DataAlteracao (guide items 3, 6, 8)
-    Id             bigint        NOT NULL,         -- the ticket's Id; many rows per ticket, no key known (fact 11 pending)
+    Id             bigint        NULL,             -- the ticket's Id; many rows per ticket, no key known (fact 11 pending); NULL must be survivable
     Operacao       nvarchar(50)  COLLATE Latin1_General_CI_AS NULL,
     DataAlteracao  datetime      NOT NULL,         -- local time of the PC, ~3 ms
     Codigo         nvarchar(30)  NULL,             -- the columns below are ASSUMED snapshot columns the reader must not read

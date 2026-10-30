@@ -657,6 +657,49 @@ async fn bj_adapter_against_sql_server() {
         .unwrap();
     assert_eq!(granted[0].len(), 11);
 
+    let baseline = bj
+        .read_changes(None, local(1), 200)
+        .await
+        .unwrap()
+        .unwrap()
+        .marks
+        .len();
+    let exclusion = "0x4500580043004C0055005300C3004F00";
+    let update = "0x41005400550041004C0049005A004100C700C3004F00";
+    run_script(
+        &mut sa,
+        &format!(
+            "USE [{DB}]; INSERT dbo.TicketsLog (Id, Operacao, DataAlteracao) VALUES \
+             (NULL, CONVERT(nvarchar(50), {exclusion}), '2026-10-17 12:55:00'), \
+             (15, CONVERT(nvarchar(50), {update}), '2099-01-01 00:00:00')"
+        ),
+    )
+    .await;
+    let beyond_now = chrono::Utc::now().naive_utc() + chrono::Duration::days(1);
+    let rested = |cursor: &SourceCursor| {
+        let time = cursor.as_str().split('|').nth(1).unwrap();
+        chrono::NaiveDateTime::parse_from_str(time, "%Y-%m-%dT%H:%M:%S%.f").unwrap()
+    };
+    // a NULL Id makes no mark and no error; a row dated in the future is delivered, counted, and never parks the cursor
+    let with_gaps = bj.read_changes(None, local(1), 200).await.unwrap().unwrap();
+    assert!(!with_gaps.more);
+    assert_eq!(with_gaps.marks.len(), baseline + 1);
+    assert!(with_gaps.marks.iter().all(|m| m.external_id != "0"));
+    assert!(marks(&with_gaps).contains(&updated("15")));
+    assert_eq!(with_gaps.future_rows, 1);
+    assert!(with_gaps.next.as_str().starts_with("r|"));
+    assert!(rested(&with_gaps.next) < beyond_now);
+    // a cursor that is already in the future (an old clock fault) is brought back to the clock
+    let parked = SourceCursor::new("r|2099-01-01T00:00:00.000000000|15");
+    let from_future = bj
+        .read_changes(Some(&parked), local(1), 200)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(marks(&from_future), [updated("15")]);
+    assert_eq!(from_future.future_rows, 1);
+    assert!(rested(&from_future.next) < beyond_now);
+
     run_script(
         &mut sa,
         &format!("USE [{DB}]; UPDATE dbo.DescontoGraoTickets SET Porcentagem = 19 WHERE TicketId = 1 AND Porcentagem = 18; UPDATE dbo.Tickets SET PesoFinalTotal = 25600 WHERE Id = 1"),

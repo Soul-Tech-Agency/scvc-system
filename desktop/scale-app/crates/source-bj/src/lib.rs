@@ -24,6 +24,7 @@ pub use mapping::{
 };
 
 const UNREADABLE_LOG_ROW: &str = "linha do histórico da balança em formato inesperado";
+const LOG_SERIES_TOO_LONG: &str = "série do histórico da balança longa demais";
 const IN_LIST_CHUNK: usize = 500;
 const MAX_PAGE: u32 = 500;
 const AFTER_FORMAT: &str = "%Y-%m-%dT%H:%M:%S%.9f";
@@ -491,10 +492,13 @@ impl ScaleSource for BjSource {
                     &session
                         .rows(
                             &queries::log_series(),
-                            &[&schema::LOG_SERIES_CAP, &at.0, &at.1],
+                            &[&(schema::LOG_SERIES_CAP + 1), &at.0, &at.1],
                         )
                         .await?,
                 )?;
+                if !changes::series_fits(&series) {
+                    return Err(SourceError::Query(LOG_SERIES_TOO_LONG.to_owned()));
+                }
                 changes::series_page(&series, at, &start, self.config.zone, now_local)
             }
             None => changes::page(&rows, limit, &start, self.config.zone, now_local),

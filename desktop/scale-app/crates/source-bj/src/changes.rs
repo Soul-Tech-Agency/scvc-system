@@ -5,7 +5,7 @@ use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, TimeZone, Timelike}
 use chrono_tz::Tz;
 use scale_core::{ChangeKind, ChangeMark, ChangePage, SourceCursor};
 
-use crate::schema::{LOG_OP_DELETED, LOG_OP_UPDATED, LOG_OVERLAP_MINUTES};
+use crate::schema::{LOG_OP_DELETED, LOG_OP_UPDATED, LOG_OVERLAP_MINUTES, LOG_SERIES_CAP};
 
 const TOKEN_TIME: &str = "%Y-%m-%dT%H:%M:%S%.9f";
 const TOKEN_TIME_PARSE: &str = "%Y-%m-%dT%H:%M:%S%.f";
@@ -19,7 +19,7 @@ pub type Position = (NaiveDateTime, i64);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogRow {
-    /// `None`: the id is NULL or unreadable; the row is skipped, it never becomes a mark.
+    /// `None`: the id is NULL; the row is skipped, it never becomes a mark.
     pub id: Option<i64>,
     pub operation: Option<String>,
     pub at: NaiveDateTime,
@@ -182,6 +182,12 @@ fn count(rows: &[LogRow], now_local: NaiveDateTime) -> u32 {
     u32::try_from(distinct.len()).unwrap_or(u32::MAX)
 }
 
+/// A series read with `LOG_SERIES_CAP + 1` rows that holds more than the cap was cut by the query: the rows
+/// beyond it (a delete sorts after an update) would be lost, so the caller fails the call instead.
+pub fn series_fits(series: &[LogRow]) -> bool {
+    i64::try_from(series.len()).is_ok_and(|len| len <= LOG_SERIES_CAP)
+}
+
 /// The whole series of `at` (one key); more rows may follow it.
 pub fn series_page(
     series: &[LogRow],
@@ -253,6 +259,18 @@ mod tests {
 
     fn now() -> NaiveDateTime {
         at("2026-10-30 00:00:00")
+    }
+
+    #[test]
+    fn a_series_longer_than_the_cap_does_not_fit() {
+        let rows = |n: i64| -> Vec<LogRow> {
+            (0..n)
+                .map(|_| row(7, "EXCLUS\u{C3}O", "2026-10-17 12:00:00"))
+                .collect()
+        };
+        assert!(series_fits(&rows(LOG_SERIES_CAP)));
+        assert!(!series_fits(&rows(LOG_SERIES_CAP + 1)));
+        assert!(series_fits(&[]));
     }
 
     fn utf16le(s: &str) -> Vec<u8> {

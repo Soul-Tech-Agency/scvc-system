@@ -62,7 +62,7 @@ pub const LOG_AT: &str = "DataAlteracao";
 pub const LOG_OP_UPDATED: &str = "ATUALIZA\u{C7}\u{C3}O";
 pub const LOG_OP_DELETED: &str = "EXCLUS\u{C3}O";
 /// Each cycle's first page starts this far before the cursor to catch late commits and small clock steps.
-/// A series of rows with one key longer than this is cut (it never happens in the real log).
+/// A series of rows with one key longer than this fails the call (`SourceError::Query`); it is never cut.
 pub const LOG_SERIES_CAP: i64 = 1000;
 pub const LOG_OVERLAP_MINUTES: i64 = 10;
 
