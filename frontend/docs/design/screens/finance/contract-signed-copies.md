@@ -63,8 +63,8 @@ Contratos assinados no papel: envie o PDF ou a foto. Até 10 arquivos de até 20
 +---------------------------------------------------------------+
 ```
 
-- **Row (a file not removed):** a 56 px leading tile (the photo's 320 px preview, fetched when it scrolls into view as a blob; a PDF has a neutral tile with `FileText`), the system name (`file_name`, `font-medium`, truncated, full in `title`), then a muted line "{PDF|Foto} · {FileSize} · enviado por {nome} em {data e hora}" (`uploaded_by.name`, `uploaded_at`; "(não é mais membro)" after a name that left, `uploaded_by.member` false). The name and the line are text, not a button.
-- **Buttons per row:** on desktop two visible buttons, **"Abrir"** (`outline`, `sm`, `ExternalLink`) and **"Baixar"** (`ghost`, `sm`, `Download`), then the menu `MoreHorizontal` (named "Ações da via contrato-004-2026-1.pdf") with "Abrir", "Baixar" and, for who may, after a `Separator`, "Remover" in `text-destructive`. On the phone only the menu button (44 px) and a full-row tap target for "Abrir".
+- **Row (a file not removed):** a 56 px leading tile (the photo's 320 px preview, fetched when it scrolls into view as a blob; a PDF has a neutral tile with `FileText`), the system name (`file_name`, `font-medium`, truncated, full in `title`), then a muted line "{PDF|Foto} · {FileSize} · enviado por {nome} em {data e hora}" (`uploaded_by.name`, `uploaded_at`; the API sends `name: null` for a person who is no longer a member: the row reads "Usuário (não é mais membro)"). The name and the line are text, not a button.
+- **Buttons per row:** on desktop two visible buttons, **"Abrir"** (`outline`, `sm`, `ExternalLink`) and **"Baixar"** (`ghost`, `sm`, `Download`), then the menu `MoreHorizontal` (named "Ações da via contrato-004-2026-1.pdf") with "Abrir", "Baixar" and, for who may, after a `Separator`, "Remover" in `text-destructive`. On the phone only the menu button (44 px), with "Abrir", "Baixar" and "Remover"; the name and the line stay text, and the row is not a tap target (6.1).
 - **Removed file:** a line, not a row: `FileX2` and "Via removida por {nome} em {data}." (`removed_by`, `removed_at`), keeping its place in the order (AC-41).
 - **Counter and limit:** under the heading, a polite status "Vias: {n} de 10". At 10 the add button is `disabled` and the visible line says "Este contrato já tem 10 arquivos. Remova um para enviar outro." (the API's `attachment_limit` is "Este contrato já tem 10 arquivos.").
 - **Last file removed:** the mark goes back to "Sem via assinada" (the page is read again).
@@ -75,7 +75,7 @@ The route needs the session and `X-Company-Id`, so both go through the API clien
 
 - **Baixar:** `Spinner` and "Baixando…", saves the blob with the name from `Content-Disposition` (the system name), polite status "Arquivo baixado.". Failure: toast with the API's message.
 - **Abrir a photo:** opens `MediaViewer` of `screens/tasks/attachments.md` with this contract's photos only (PDFs are not in its walk); `alt` "Via assinada {n} do contrato {número}". Previous and next as there.
-- **Abrir a PDF:** opens the blob in a new tab for the browser's own viewer; the blob URL is revoked after 60 s. If the browser blocks the new tab, a toast "O navegador bloqueou a abertura. Use Baixar." The API serves a PDF as `attachment` and the page never renders it inside the app. **Open point:** whether "Abrir" stays for PDFs is the Security QA's call (risk in the proposal); if it is dropped, a PDF row has only "Baixar" and the rest of this spec holds.
+- **Abrir a PDF (only for a PDF):** the blob is given the type `application/pdf` whatever the response says (Security QA decision), opened in a new tab with no `opener` for the browser's own viewer; the blob URL is revoked after 60 s. If the browser blocks the new tab, a toast "O navegador bloqueou a abertura. Use Baixar." The API serves a PDF as `attachment` and the page never renders it inside the app. Any other type has only "Baixar" (and a photo opens in `MediaViewer`).
 
 ### Adding files (`SignedCopiesField`, a variant of `FileInput`)
 
@@ -118,7 +118,7 @@ Same table as `screens/tasks/attachments.md` (Preparando, Pronta, Aguardando, En
 **Today the home has no screen: `/` redirects to the first visible entry (`navigation.md`, Q144, Q9).** A counter on "the home" needs a real home, which is a product decision beyond this slice. Provisional design, so work can start:
 
 - **A minimal page at `/`** (not "Início", which is the employee's punch at `/inicio`). The page title is **"Resumo"**, `h1`, with one section "Precisa de atenção" and a grid of `Card`s (one so far: more cards may come, each only for who may read what it counts).
-- **The card** "Contratos sem via assinada": the number large (`text-3xl`, `tabular-nums`), the line "contratos abertos sem o arquivo do contrato assinado", and the link "Ver contratos" to `/comercial/contratos?assinado=nao&situacao=open` (`Button` `link`, the whole card is not a link). With zero: `CheckCircle2` "Todos os contratos abertos têm via assinada." and no link.
+- **The card** "Contratos sem via assinada": the number large (`text-3xl`, `tabular-nums`), the line "contratos abertos sem o arquivo do contrato assinado", and the link "Ver contratos" to `/comercial/contratos?assinado=nao` (`Button` `link`, the whole card is not a link). With zero: `CheckCircle2` "Todos os contratos abertos têm via assinada." and no link.
 - **Who sees it:** owner or `contract:read`, company kinds that have contracts. A member with no card on the page keeps today's redirect, so nobody lands on an empty page.
 - **Data:** `GET /contracts?signed=false&status=open&per_page=1`, reading `total` (no new endpoint). Loading: `Skeleton` number; error: `Alert` in the card "Não foi possível contar os contratos." with "Tentar de novo"; the page never blocks on it. The count is read again when the page gets focus.
 - **What it counts:** open contracts only (the same default as the list, so the number and the list the link opens always agree). Closed contracts without a copy are on the list under "Situação: Todos". The user's request says "contador"; the exact scope is open point 2.
@@ -168,7 +168,7 @@ AC-37 (attach, several files, limit 10, 20 MB), AC-38 (type and size messages), 
 ## Open points
 
 1. **The home.** `/` has no screen today. This spec proposes a minimal "Resumo" with one card; the PO/user must confirm it is acceptable that members who see a card now land there instead of on their first menu entry. Alternative that keeps the landing as it is: show the same card as a banner on the first screen each member lands on (Contratos list). Provisional: the card page.
-2. **Scope of the counter:** open contracts only (provisional) or all contracts without a copy; old contracts registered before this feature would inflate the second.
+2. **Scope of the counter: decided** (user, `docs/delivery/decisions.md`): open contracts only. Closed contracts without a copy are on the list under "Situação: Todos".
 3. **Removal on a closed contract** and by the uploader who lost `contract:update`: provisionally allowed (the API proposal allows the uploader, the owner, or `contract:update`; Q-D names only whoever may change the contract).
-4. **"Abrir" for PDFs** (Security QA).
+4. **"Abrir" for PDFs: decided** (Security QA): kept, for a PDF only, with the blob type forced to `application/pdf` and a tab with no opener; other types only "Baixar".
 5. **Contract without a number:** the system name uses what the API sends in `file_name`; the Architect states the form for a contract with no number.

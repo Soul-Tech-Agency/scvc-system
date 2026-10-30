@@ -27,7 +27,7 @@ const removedRow = anAttachment({
   file_name: "contrato-004-2026-2.jpg",
   kind: "photo",
   content_type: "image/jpeg",
-  removed_by: { user_id: USER_BETO, name: "Beto", member: true },
+  removed_by: { user_id: USER_BETO, name: "Beto" },
   removed_at: "2026-10-30T20:00:00Z",
 });
 
@@ -50,6 +50,13 @@ describe("Signed copies on the contract page", () => {
     expect(screen.getByRole("link", { name: "Assinado: ir para as vias assinadas" })).toBeInTheDocument();
   });
 
+  it("names a sender the API no longer finds as an ex-member", async () => {
+    serveContract(() => withCopies([anAttachment({ uploaded_by: { user_id: USER_BETO, name: null } })]));
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+
+    expect(await screen.findByText(/enviado por Usuário \(não é mais membro\) em /)).toBeInTheDocument();
+  });
+
   it("marks a contract with no files as Sem via assinada and offers the first upload", async () => {
     serveContract(() => withCopies([]));
     renderPage(<ContractPage id={CONTRACT_ID} />);
@@ -66,6 +73,25 @@ describe("Signed copies on the contract page", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Vias assinadas (1)" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Adicionar vias" })).not.toBeInTheDocument();
     expect(screen.getByText("Você pode ver as vias, mas não anexar nem remover.")).toBeInTheDocument();
+  });
+
+  it("offers no Remover to who can only read, even for a file that member sent", async () => {
+    serveContract(() => withCopies([pdfRow]));
+    renderPage(<ContractPage id={CONTRACT_ID} />, { membership: restrictedTo("contract:read") });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da via contrato-004-2026-1.pdf" }));
+
+    expect(await screen.findByRole("menuitem", { name: "Baixar" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Remover" })).not.toBeInTheDocument();
+  });
+
+  it("offers Remover to who has contract:update", async () => {
+    serveContract(() => withCopies([pdfRow]));
+    renderPage(<ContractPage id={CONTRACT_ID} />, { membership: restrictedTo("contract:read", "contract:update") });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da via contrato-004-2026-1.pdf" }));
+
+    expect(await screen.findByRole("menuitem", { name: "Remover" })).toBeInTheDocument();
   });
 
   it("disables the add button at 10 files and says why", async () => {
@@ -99,18 +125,69 @@ describe("Signed copies on the contract page", () => {
     expect(screen.getByRole("link", { name: "Sem via assinada: ir para as vias assinadas" })).toBeInTheDocument();
   });
 
-  it("opens a PDF in a new tab through a blob", async () => {
+  it("opens a PDF in a tab without an opener, through a blob forced to application/pdf", async () => {
     serveContract(() => withCopies([pdfRow]));
     serveAttachmentRoutes();
     const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pdf");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
-    const open = vi.spyOn(window, "open").mockReturnValue({} as Window);
+    const tab = { opener: "x" as unknown, location: { href: "" }, close: vi.fn() };
+    const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     renderPage(<ContractPage id={CONTRACT_ID} />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Abrir contrato-004-2026-1.pdf" }));
 
-    await waitFor(() => expect(open).toHaveBeenCalledWith("blob:pdf", "_blank"));
-    expect(create).toHaveBeenCalled();
+    await waitFor(() => expect(tab.location.href).toBe("blob:pdf"));
+    expect(open).toHaveBeenCalledWith("about:blank", "_blank");
+    expect(tab.opener).toBeNull();
+    const blob = create.mock.calls[0][0] as Blob;
+    expect(blob.type).toBe("application/pdf");
+  });
+
+  it("tells the user when the browser blocks the tab, and fetches nothing", async () => {
+    const error = vi.spyOn(notify, "error");
+    serveContract(() => withCopies([pdfRow]));
+    const calls = serveAttachmentRoutes();
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const create = vi.spyOn(URL, "createObjectURL");
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Abrir contrato-004-2026-1.pdf" }));
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith("O navegador bloqueou a abertura. Use Baixar."));
+    expect(create).not.toHaveBeenCalled();
+    expect(calls.uploads).toBe(0);
+  });
+
+  it("offers only Baixar for a document that is not a PDF", async () => {
+    serveContract(() =>
+      withCopies([anAttachment({ content_type: "text/html", file_name: "contrato-004-2026-1.html" })]),
+    );
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+
+    expect(await screen.findByRole("button", { name: "Baixar contrato-004-2026-1.html" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abrir contrato-004-2026-1.html" })).not.toBeInTheDocument();
+  });
+
+  it("does not keep a photo preview in the cache after the row goes away", async () => {
+    const photo = anAttachment({
+      id: "01960000-0000-7000-8000-0000000003b1",
+      kind: "photo",
+      content_type: "image/jpeg",
+      file_name: "contrato-004-2026-1.jpg",
+    });
+    serveContract(() => withCopies([photo]));
+    serveAttachmentRoutes();
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const { queryClient, unmount } = renderPage(<ContractPage id={CONTRACT_ID} />);
+
+    await waitFor(() =>
+      expect(queryClient.getQueryCache().findAll({ queryKey: ["contract-attachment-preview"] })).toHaveLength(1),
+    );
+    unmount();
+    await waitFor(() =>
+      expect(queryClient.getQueryCache().findAll({ queryKey: ["contract-attachment-preview"] })).toHaveLength(0),
+    );
   });
 
   it("sends a PDF and closes the sheet when every file ends", async () => {

@@ -472,6 +472,8 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
     margin_after_commission_total: null,
     quality_items: [],
     barter: null,
+    signed: false,
+    attachments: [],
     ...overrides,
   };
 }

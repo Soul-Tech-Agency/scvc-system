@@ -2,14 +2,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { apiErrorFromResponse, networkError } from "@/lib/api/api-error";
 import { COMPANY_HEADER, apiUrl } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
 import { uploadWithProgress, type UploadProgress } from "@/lib/api/upload";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { fileNameFromDisposition } from "@/lib/files";
 
-import {
-  type ContractAttachment,
-  type ContractAttachmentBody,
-} from "./contract-attachments-contract";
+import type { ContractAttachment } from "./contract-attachments-contract";
 import { contractKeys } from "./keys";
 
 function attachmentPath(contractId: string, attachmentId: string): string {
@@ -51,7 +49,7 @@ export async function sendContractAttachment(
   file: Blob,
   options: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal } = {},
 ): Promise<ContractAttachment> {
-  const body = await uploadWithProgress<ContractAttachmentBody>(`/contracts/${contractId}/attachments`, file, options);
+  const body = await uploadWithProgress<components["schemas"]["ContractAttachmentBody"]>(`/contracts/${contractId}/attachments`, file, options);
   return body.data;
 }
 

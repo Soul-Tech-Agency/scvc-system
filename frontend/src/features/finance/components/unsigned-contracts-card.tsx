@@ -35,7 +35,7 @@ export const UNSIGNED_COUNT_PARAMS: ContractListParams = {
   ...signedQuery(false),
 };
 
-export const UNSIGNED_CONTRACTS_HREF = `${COMMERCIAL_PATHS.contracts}?assinado=nao&situacao=open`;
+export const UNSIGNED_CONTRACTS_HREF = `${COMMERCIAL_PATHS.contracts}?assinado=nao`;
 
 export function countText(total: number): string {
   return total === 1 ? "1 contrato aberto sem via assinada" : `${total} contratos abertos sem via assinada`;
@@ -87,6 +87,14 @@ export function ContractsSummaryHome({ fallback }: { fallback: ReactNode }) {
   const forbidden = isForbidden(count.error);
 
   if (!canRead || forbidden) return <>{fallback}</>;
+  if (count.isPending) {
+    return (
+      <div role="status" aria-label="Carregando" className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+        <Skeleton className="h-8 w-40" />
+        <Skeleton className="h-32 w-full md:w-1/2" />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col">

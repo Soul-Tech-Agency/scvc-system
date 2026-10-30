@@ -10,15 +10,15 @@ import { MediaViewer, useBlobUrl, type MediaViewerItem } from "@/components/shar
 import { RowActions, type RowAction } from "./row-actions";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { getActiveCompanyId } from "@/lib/active-company";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
-import { meQueryOptions } from "@/lib/account/queries";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatDate, formatDateTime } from "@/lib/formatters";
 import { formatFileSize, saveBlob } from "@/lib/files";
 import { notify } from "@/lib/notify";
 
 import { fetchAttachmentFile, refreshAfterAttachmentChange, useRemoveContractAttachment } from "../api/contract-attachments";
-import { attachmentsOf, type ContractAttachment } from "../api/contract-attachments-contract";
+import { attachmentsOf, type AttachmentPerson, type ContractAttachment } from "../api/contract-attachments-contract";
 import type { Contract } from "../api/contracts";
 import { SIGNED_COPIES_LIMIT } from "../lib/signed-copies-queue";
 import { SIGNED_COPIES_ANCHOR } from "./signed-badge";
@@ -48,14 +48,18 @@ export const SIGNED_COPIES_TEXTS = {
 } as const;
 
 export const BLOB_URL_LIFETIME_MS = 60_000;
+export const PDF_TYPE = "application/pdf";
+
+export function canOpenInTab(attachment: Pick<ContractAttachment, "kind" | "content_type">): boolean {
+  return attachment.kind === "document" && attachment.content_type === PDF_TYPE;
+}
 
 function kindText(attachment: ContractAttachment): string {
   return attachment.kind === "photo" ? "Foto" : "PDF";
 }
 
-function personName(person: ContractAttachment["uploaded_by"]): string {
-  const name = person.name ?? "Alguém";
-  return person.member ? name : `${name} ${SIGNED_COPIES_TEXTS.noMember}`;
+function personName(person: AttachmentPerson): string {
+  return person.name ?? `Usuário ${SIGNED_COPIES_TEXTS.noMember}`;
 }
 
 function Tile({ contractId, attachment }: { contractId: string; attachment: ContractAttachment }) {
@@ -71,10 +75,11 @@ function Tile({ contractId, attachment }: { contractId: string; attachment: Cont
     return () => observer.disconnect();
   }, [visible]);
   const preview = useQuery({
-    queryKey: ["contract-attachment-preview", contractId, attachment.id],
+    queryKey: ["contract-attachment-preview", getActiveCompanyId(), contractId, attachment.id],
     queryFn: ({ signal }) => fetchAttachmentFile(contractId, attachment.id, { preview: true, signal }),
     enabled: attachment.kind === "photo" && visible,
     staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
     retry: false,
   });
   const url = useBlobUrl(preview.data?.blob);
@@ -129,7 +134,6 @@ export function SignedCopiesSection({
   const attachments = attachmentsOf(contract);
   const active = attachments.filter((each) => each.removed_at === null);
   const photos = active.filter((each) => each.kind === "photo");
-  const me = useQuery({ ...meQueryOptions(), enabled: !canUpdate && active.length > 0 });
   const [adding, setAdding] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
   const [removing, setRemoving] = useState<ContractAttachment | null>(null);
@@ -140,9 +144,6 @@ export function SignedCopiesSection({
   const remove = useRemoveContractAttachment(contract.id);
   const full = active.length >= SIGNED_COPIES_LIMIT;
   const numberText = contract.number ?? contract.id.slice(0, 8);
-
-  const canRemove = (attachment: ContractAttachment) =>
-    canUpdate || (me.data !== undefined && attachment.uploaded_by.user_id === me.data.id);
 
   const viewerItems: MediaViewerItem[] = photos.map((photo, position) => ({
     id: photo.id,
@@ -158,14 +159,20 @@ export function SignedCopiesSection({
       setViewing(photos.findIndex((each) => each.id === attachment.id));
       return;
     }
+    if (!canOpenInTab(attachment)) return;
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      notify.error(SIGNED_COPIES_TEXTS.blocked);
+      return;
+    }
+    tab.opener = null;
     try {
       const { blob } = await fetchAttachmentFile(contract.id, attachment.id);
-      const url = URL.createObjectURL(blob);
-      const tab = window.open(url, "_blank");
-      if (tab) tab.opener = null;
-      else notify.error(SIGNED_COPIES_TEXTS.blocked);
+      const url = URL.createObjectURL(new Blob([blob], { type: PDF_TYPE }));
+      tab.location.href = url;
       window.setTimeout(() => URL.revokeObjectURL(url), BLOB_URL_LIFETIME_MS);
     } catch (error) {
+      tab.close();
       notify.error(errorMessage(error));
     }
   };
@@ -184,9 +191,11 @@ export function SignedCopiesSection({
   };
 
   const actionsOf = (attachment: ContractAttachment): RowAction[] => [
-    { kind: "select", label: SIGNED_COPIES_TEXTS.open, onSelect: () => void open(attachment, null) },
+    ...(attachment.kind === "photo" || canOpenInTab(attachment)
+      ? [{ kind: "select" as const, label: SIGNED_COPIES_TEXTS.open, onSelect: () => void open(attachment, null) }]
+      : []),
     { kind: "select", label: SIGNED_COPIES_TEXTS.download, onSelect: () => void download(attachment) },
-    ...(canRemove(attachment)
+    ...(canUpdate
       ? [{ kind: "destructive" as const, label: SIGNED_COPIES_TEXTS.remove, onSelect: () => setRemoving(attachment) }]
       : []),
   ];
@@ -257,16 +266,18 @@ export function SignedCopiesSection({
                   </p>
                 </div>
                 <div className="hidden shrink-0 items-center gap-1 md:flex">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={`${SIGNED_COPIES_TEXTS.open} ${attachment.file_name}`}
-                    onClick={(event) => void open(attachment, event.currentTarget)}
-                  >
-                    <ExternalLink aria-hidden="true" />
-                    {SIGNED_COPIES_TEXTS.open}
-                  </Button>
+                  {attachment.kind === "photo" || canOpenInTab(attachment) ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`${SIGNED_COPIES_TEXTS.open} ${attachment.file_name}`}
+                      onClick={(event) => void open(attachment, event.currentTarget)}
+                    >
+                      <ExternalLink aria-hidden="true" />
+                      {SIGNED_COPIES_TEXTS.open}
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     variant="ghost"

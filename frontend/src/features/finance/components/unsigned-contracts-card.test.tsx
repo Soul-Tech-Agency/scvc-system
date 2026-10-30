@@ -29,7 +29,7 @@ describe("Resumo, the contracts without a signed copy", () => {
     expect(query.get("per_page")).toBe("1");
     expect(screen.getByRole("link", { name: "Ver contratos" })).toHaveAttribute(
       "href",
-      "/comercial/contratos?assinado=nao&situacao=open",
+      "/comercial/contratos?assinado=nao",
     );
     expect(screen.queryByText("redirecionando")).not.toBeInTheDocument();
   });
@@ -82,6 +82,8 @@ describe("Resumo, the contracts without a signed copy", () => {
     );
     renderPage(<ContractsSummaryHome fallback={FALLBACK} />, { membership: restrictedTo("contract:read") });
 
+    expect(screen.queryByRole("heading", { name: "Resumo" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("redirecionando")).toBeInTheDocument());
+    expect(screen.queryByRole("heading", { name: "Resumo" })).not.toBeInTheDocument();
   });
 });
