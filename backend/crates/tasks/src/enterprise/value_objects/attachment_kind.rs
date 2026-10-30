@@ -1,5 +1,5 @@
 use shared_kernel::DomainError;
-use shared_kernel::storage::MediaKind;
+use shared_kernel::storage::{MediaKind, PHOTO_OR_VIDEO_REFUSED};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AttachmentKind {
@@ -41,8 +41,7 @@ impl TryFrom<MediaKind> for AttachmentKind {
             MediaKind::Video => Ok(AttachmentKind::Video),
             MediaKind::Document => Err(DomainError::Invalid {
                 field: "file",
-                message: "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
-                    .to_string(),
+                message: PHOTO_OR_VIDEO_REFUSED.to_string(),
             }),
         }
     }

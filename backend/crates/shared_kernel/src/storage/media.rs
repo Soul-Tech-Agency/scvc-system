@@ -9,9 +9,12 @@ const MP4_BRANDS: &[&[u8; 4]] = &[
     b"MSNV", b"dash", b"mmp4",
 ];
 
+pub const PHOTO_OR_VIDEO_REFUSED: &str =
+    "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).";
+
 const PHOTO_OR_VIDEO: MediaPolicy = MediaPolicy {
     kinds: &[MediaKind::Photo, MediaKind::Video],
-    refused_message: "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).",
+    refused_message: PHOTO_OR_VIDEO_REFUSED,
     max_bytes: None,
 };
 
@@ -96,7 +99,9 @@ impl MediaType {
 }
 
 /// What one consumer accepts: the kinds it takes, its message for any other type, and
-/// optionally a limit lower than the kind's (a higher one is ignored).
+/// optionally a limit lower than the kind's (a higher one is ignored). `max_bytes` holds only
+/// through `MediaPolicy::limit_bytes` and `MediaPolicy::check_size`; `MediaType::limit_bytes`
+/// and `MediaType::check_size` know only the kind's limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MediaPolicy {
     pub kinds: &'static [MediaKind],
@@ -251,6 +256,10 @@ mod tests {
             message_of(error),
             "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
         );
+        assert_eq!(
+            PHOTO_OR_VIDEO_REFUSED,
+            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+        );
     }
 
     #[test]
@@ -348,6 +357,31 @@ mod tests {
             message_of(MediaType::sniff_for(&[], &CONTRACT).unwrap_err()),
             "O arquivo está vazio."
         );
+    }
+
+    #[test]
+    fn a_policy_of_documents_only_refuses_a_photo() {
+        let documents = MediaPolicy {
+            kinds: &[MediaKind::Document],
+            refused_message: "Envie o laudo em PDF.",
+            max_bytes: None,
+        };
+
+        assert_eq!(
+            MediaType::sniff_for(PDF, &documents).unwrap(),
+            MediaType::Pdf
+        );
+        for bytes in [
+            b"\xff\xd8\xff\xe0\0\x10".to_vec(),
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec(),
+            ftyp(b"isom"),
+        ] {
+            assert_eq!(
+                message_of(MediaType::sniff_for(&bytes, &documents).unwrap_err()),
+                "Envie o laudo em PDF.",
+                "{bytes:?}"
+            );
+        }
     }
 
     #[test]
