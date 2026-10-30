@@ -110,6 +110,10 @@ finance_category_report                    read       -        Relatório por ca
 finance_category_update                    write      -        Atualizar categoria
 finance_commission_get                     read       -        Consultar comissão
 finance_commission_list                    read       -        Listar comissões
+finance_contract_attachment_file           closed     -        -
+finance_contract_attachment_preview        closed     -        -
+finance_contract_attachment_remove         closed     soft     Remover via assinada do contrato
+finance_contract_attachment_send           closed     -        -
 finance_contract_close                     write      -        Encerrar contrato
 finance_contract_get                       read       -        Consultar contrato
 finance_contract_link_get                  read       -        Consultar vínculo de contrato

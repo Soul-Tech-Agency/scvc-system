@@ -228,7 +228,7 @@ async fn the_same_bytes_twice_answer_the_existing_attachment_and_store_nothing_n
 
     assert!(!again.created);
     assert_eq!(again.data.attachment, first);
-    assert_eq!(stored(&kit), [first.clone()]);
+    assert_eq!(stored(&kit), std::slice::from_ref(&first));
     assert_eq!(kit.storage.keys(), [first.key()]);
     assert_eq!(kit.store.actions().len(), actions);
 }
@@ -739,4 +739,27 @@ async fn a_storage_failure_stops_the_purge_before_the_rows() {
 
     assert!(failed.is_err());
     assert_eq!(stored(&kit).len(), 1);
+}
+
+#[tokio::test]
+async fn a_file_shorter_than_the_sniffed_head_is_stored_whole() {
+    let kit = Kit::new();
+    let contract = contract(&kit);
+    let tiny = b"%PDF-1.4\n%%EOF\n".to_vec();
+    let usecase = sender(&kit);
+    let owner = kit.owner();
+    let permit = usecase.authorize(&owner, contract.id()).await.unwrap();
+    let (sender, mut receiver) = tokio::sync::mpsc::channel::<Result<Bytes, UseCaseError>>(1);
+    sender.send(Ok(Bytes::from(tiny.clone()))).await.unwrap();
+    drop(sender);
+    let body = futures_util::stream::poll_fn(move |context| receiver.poll_recv(context)).boxed();
+
+    let attachment = usecase
+        .handle(&owner, SendContractAttachmentRequest { permit, body })
+        .await
+        .unwrap()
+        .data
+        .attachment;
+
+    assert_eq!(kit.storage.object(&attachment.key()).unwrap(), tiny);
 }

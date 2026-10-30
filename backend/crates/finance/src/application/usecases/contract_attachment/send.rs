@@ -203,7 +203,7 @@ impl SendContractAttachmentUseCase {
             contract,
             uploaded_by,
         } = request.permit;
-        let mut body = request.body;
+        let mut body = request.body.fuse();
         let mut head = BytesMut::new();
         while head.len() < SNIFF_BYTES {
             match body.next().await {
