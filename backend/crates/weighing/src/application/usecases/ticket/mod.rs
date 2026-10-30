@@ -1,5 +1,7 @@
 pub mod alert_awaiting;
 pub mod apply_stock_result;
+pub mod awaiting_alert;
+pub mod dispatch_awaiting_alerts;
 pub mod get;
 pub mod list;
 pub mod purge;

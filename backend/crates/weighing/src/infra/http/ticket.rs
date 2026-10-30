@@ -1,12 +1,13 @@
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, error_response};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::{Actor, CallerKind, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -28,6 +29,7 @@ use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::awaiting_alert::valid_catch_up_id;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -517,12 +519,50 @@ pub struct TicketListQuery {
     search: Option<String>,
 }
 
+const CATCH_UP_HEADER: &str = "x-scale-catch-up";
+
+pub enum RegisterError {
+    CatchUpHeader,
+    UseCase(UseCaseError),
+}
+
+impl IntoResponse for RegisterError {
+    fn into_response(self) -> Response {
+        match self {
+            RegisterError::CatchUpHeader => error_response(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "Requisição inválida.",
+            ),
+            RegisterError::UseCase(error) => error.into_response(),
+        }
+    }
+}
+
+fn catch_up_id(actor: &Actor, headers: &HeaderMap) -> Result<Option<String>, RegisterError> {
+    if !matches!(actor.caller().kind(), CallerKind::Integration(_)) {
+        return Ok(None);
+    }
+    let Some(value) = headers.get(CATCH_UP_HEADER) else {
+        return Ok(None);
+    };
+    value
+        .to_str()
+        .ok()
+        .filter(|value| valid_catch_up_id(value))
+        .map(|value| Some(value.to_string()))
+        .ok_or(RegisterError::CatchUpHeader)
+}
+
 #[utoipa::path(
     post,
     path = "/tickets",
     operation_id = "weighing_ticket_register",
     tag = "weighing",
     security(("session" = []), ("integration_key" = [])),
+    params(
+        ("X-Scale-Catch-Up" = Option<String>, Header, description = "Integration keys only (ignored for a user's session): marks the send as part of the scale app's catch-up on old tickets, so a ticket this request puts in `awaiting_links` is announced in a summary instead of one message. 1 to 64 characters of letters, digits, and hyphens (the app sends a lowercase hyphenated UUID); any other value answers 400 `bad_request` and saves nothing. Never stored, never in the audit, never in the answer")
+    ),
     request_body(
         content = RegisterTicketBody,
         description = "A finished ticket, as the scale automation sends it. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it"
@@ -542,8 +582,10 @@ pub struct TicketListQuery {
 pub async fn register(
     State(usecases): WeighingState,
     actor: Actor,
+    headers: HeaderMap,
     ApiJson(body): ApiJson<RegisterTicketBody>,
-) -> Result<(StatusCode, Json<TicketBody>), UseCaseError> {
+) -> Result<(StatusCode, Json<TicketBody>), RegisterError> {
+    let catch_up_id = catch_up_id(&actor, &headers)?;
     let response = usecases
         .register_ticket
         .handle(
@@ -587,9 +629,11 @@ pub async fn register(
                     .collect(),
                 third_party: body.third_party.unwrap_or(false),
                 event_id: body.event_id,
+                catch_up_id,
             },
         )
-        .await?;
+        .await
+        .map_err(RegisterError::UseCase)?;
     let status = if response.created {
         StatusCode::CREATED
     } else {
