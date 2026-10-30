@@ -24,14 +24,12 @@ import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import {
   CodesNav,
   InlineLinkButton,
-  LINK_FILTER_VALUES,
-  LinkFilterSelect,
   NameOnScale,
-  NoStockFilter,
-  NO_STOCK_FILTER_VALUES,
+  PRODUCT_LINK_FILTER_VALUES,
+  ProductLinkFilterSelect,
   ScaleFilter,
   codeMenuLabel,
-  linkedParam,
+  productLinkParams,
   useScaleOptions,
 } from "./codes-parts";
 import {
@@ -51,13 +49,12 @@ export const PRODUCTS_DESCRIPTION =
 
 const productFilters = {
   busca: searchParser,
-  vinculado: parseAsStringLiteral(LINK_FILTER_VALUES).withDefault("false"),
+  vinculado: parseAsStringLiteral(PRODUCT_LINK_FILTER_VALUES).withDefault("false"),
   balanca: parseAsString,
   produto: parseAsString,
-  semestoque: parseAsStringLiteral(NO_STOCK_FILTER_VALUES),
 };
 
-type FilterValues = { balanca: string | null; produto: string | null; semestoque: "true" | "false" | null };
+type FilterValues = { balanca: string | null; produto: string | null };
 
 function LinkState({ alias }: { alias: ProductAlias }) {
   const canOpen = useCan("product:read");
@@ -86,11 +83,10 @@ function ProductsList() {
 
   const params: ProductAliasListParams = {
     ...pagination.apiParams,
-    ...linkedParam(filters.vinculado),
+    ...productLinkParams(filters.vinculado),
     ...(filters.busca ? { search: filters.busca } : {}),
     ...(filters.balanca ? { scale_id: filters.balanca } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
-    ...(filters.semestoque ? { no_stock: filters.semestoque === "true" } : {}),
   };
   const aliases = useProductAliases(params);
 
@@ -244,14 +240,14 @@ function ProductsList() {
                 label="Buscar produtos"
                 placeholder="Buscar pelo nome ou código na balança"
               />
-              <LinkFilterSelect value={filters.vinculado} onChange={(vinculado) => setFilters({ vinculado })} />
+              <ProductLinkFilterSelect value={filters.vinculado} onChange={(vinculado) => setFilters({ vinculado })} />
             </>
           }
-          values={{ balanca: filters.balanca, produto: filters.produto, semestoque: filters.semestoque }}
+          values={{ balanca: filters.balanca, produto: filters.produto }}
           onChange={(next) =>
             setFilters({
               ...next,
-              ...(next.produto && next.produto !== filters.produto && filters.vinculado === "false"
+              ...(next.produto && next.produto !== filters.produto && (filters.vinculado === "false" || filters.vinculado === "sem-estoque")
                 ? { vinculado: "true" as const }
                 : {}),
             })
@@ -261,7 +257,6 @@ function ProductsList() {
               {scales.show ? (
                 <ScaleFilter value={draft.balanca} options={scales.options} onChange={(balanca) => change({ balanca })} />
               ) : null}
-              <NoStockFilter value={draft.semestoque} onChange={(semestoque) => change({ semestoque: semestoque === "true" || semestoque === "false" ? semestoque : null })} />
               <ProductCombobox
                 variant="filter"
                 label="Produto"
@@ -272,7 +267,7 @@ function ProductsList() {
               />
             </>
           )}
-          filterCount={scales.show ? 3 : 2}
+          filterCount={scales.show ? 2 : 1}
           sheetFrom={2}
           activeCount={others.filter((key) => key !== "busca").length}
           isFiltered={isFiltered}
@@ -332,7 +327,7 @@ function ProductsList() {
           mark={action.mode === "mark"}
           open={open}
           onOpenChange={setOpen}
-          onDone={() => setLeftList(action.mode === "mark" ? filters.vinculado === "false" : filters.vinculado === "true")}
+          onDone={() => setLeftList(action.mode === "mark" ? filters.vinculado === "false" : filters.vinculado === "sem-estoque")}
           onCloseAutoFocus={(event) => {
             if (!leftList) return;
             event.preventDefault();

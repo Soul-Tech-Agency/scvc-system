@@ -102,7 +102,7 @@ describe("ProductAliasesPage: não vai ao estoque (firewood AC-5, AC-6)", () => 
     await userEvent.click(within(dialog).getByRole("button", { name: "Desmarcar" }));
 
     await waitFor(() => expect(bodies).toEqual([{ no_stock: false }]));
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Marca removida."));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Marca «não vai ao estoque» removida."));
   });
 
   it("shows the API's message when the mark is refused with no_stock_with_product", async () => {
@@ -126,19 +126,79 @@ describe("ProductAliasesPage: não vai ao estoque (firewood AC-5, AC-6)", () => 
     ).toBeInTheDocument();
   });
 
-  it("filters by no_stock and sends the flag to the API", async () => {
+  it.each([
+    ["false", "Sem vínculo", { linked: "false", no_stock: null }],
+    ["true", "Vinculados a produto", { linked: "true", no_stock: "false" }],
+    ["sem-estoque", "Não vão ao estoque", { linked: null, no_stock: "true" }],
+    ["todos", "Todos", { linked: null, no_stock: null }],
+  ])("sends the API query of the 'Vínculo' view %s", async (view, label, expected) => {
     const served = serveProductAliases([marked]);
-    renderPage(<ProductAliasesPage />, { searchParams: "?vinculado=todos&semestoque=true" });
+    renderPage(<ProductAliasesPage />, { searchParams: `?vinculado=${view}` });
 
-    expect(await screen.findByRole("combobox", { name: "Estoque: Não vão ao estoque" })).toBeInTheDocument();
-    await waitFor(() => expect(lastQuery(served).get("no_stock")).toBe("true"));
+    expect(await screen.findByRole("combobox", { name: `Vínculo: ${label}` })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(lastQuery(served).get("linked")).toBe(expected.linked);
+      expect(lastQuery(served).get("no_stock")).toBe(expected.no_stock);
+    });
   });
 
-  it("does not send no_stock when the filter is off", async () => {
-    const served = serveProductAliases([lenha]);
+  it("offers the four views and no separate 'Estoque' select", async () => {
+    serveProductAliases([lenha]);
     renderPage(<ProductAliasesPage />);
 
-    await screen.findByRole("combobox", { name: "Estoque: Todos" });
-    expect(lastQuery(served).has("no_stock")).toBe(false);
+    await userEvent.click(await screen.findByRole("combobox", { name: "Vínculo: Sem vínculo" }));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+      "Sem vínculo",
+      "Vinculados a produto",
+      "Não vão ao estoque",
+      "Todos",
+    ]);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("combobox", { name: /^Estoque:/ })).not.toBeInTheDocument();
+  });
+
+  it("sends the focus to the heading when marking makes the row leave 'Sem vínculo'", async () => {
+    serveProductAliases([lenha]);
+    server.use(
+      http.patch("/product-aliases/{id}", ({ response }) => response(200).json({ data: { ...lenha, no_stock: true } })),
+    );
+    renderPage(<ProductAliasesPage />);
+
+    const menu = await openMenu("Ações de LENHA (código 7)");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Marcar «não vai ao estoque»" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Marcar" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Produtos da balança" })).toHaveFocus());
+  });
+
+  it("sends the focus to the heading when unmarking makes the row leave 'Não vão ao estoque'", async () => {
+    serveProductAliases([marked]);
+    server.use(
+      http.patch("/product-aliases/{id}", ({ response }) => response(200).json({ data: { ...marked, no_stock: false } })),
+    );
+    renderPage(<ProductAliasesPage />, { searchParams: "?vinculado=sem-estoque" });
+
+    const menu = await openMenu("Ações de LENHA EUCALIPTO (código 8)");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Desmarcar «não vai ao estoque»" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desmarcar" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Produtos da balança" })).toHaveFocus());
+  });
+
+  it("reloads the list after a no_stock_with_product refusal", async () => {
+    const served = serveProductAliases([lenha]);
+    server.use(
+      http.patch("/product-aliases/{id}", ({ response }) =>
+        response(422).json(errorBody("no_stock_with_product", "Desvincule o produto antes de marcar como não vai ao estoque.")),
+      ),
+    );
+    renderPage(<ProductAliasesPage />);
+
+    const menu = await openMenu("Ações de LENHA (código 7)");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Marcar «não vai ao estoque»" }));
+    const before = served.queries.length;
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Marcar" }));
+
+    await waitFor(() => expect(served.queries.length).toBeGreaterThan(before));
   });
 });

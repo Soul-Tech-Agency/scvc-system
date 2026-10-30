@@ -634,7 +634,7 @@ describe("ProductAliasesPage states", () => {
     expect(screen.getByText("Você não tem permissão para ver os produtos.")).toBeInTheDocument();
   });
 
-  it("sets 'Só vinculados' when a product is chosen and sends the product", async () => {
+  it("sets 'Vinculados a produto' when a product is chosen and sends the product", async () => {
     server.use(
       http.get("/products", ({ response }) =>
         response(200).json({ data: [aProduct({ id: "p1", name: "Milho" })], meta: { page: 1, per_page: 20, total: 1 } }),
@@ -648,6 +648,7 @@ describe("ProductAliasesPage states", () => {
 
     await waitFor(() => expect(lastQuery(served).get("product_id")).toBe("p1"));
     expect(lastQuery(served).get("linked")).toBe("true");
+    expect(lastQuery(served).get("no_stock")).toBe("false");
   });
 
   it("offers the row actions of the spec and the audit link", async () => {

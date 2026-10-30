@@ -502,6 +502,7 @@ export function NoStockDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const update = useUpdateProductAlias();
+  const queryClient = useQueryClient();
   return (
     <ConfirmDialog
       open={open}
@@ -512,9 +513,14 @@ export function NoStockDialog({
       pendingLabel={mark ? "Marcando…" : "Desmarcando…"}
       variant="default"
       codes={["conflict", "no_stock_with_product"]}
+      onError={(error) => {
+        if (isApiError(error) && error.code === "no_stock_with_product") {
+          void queryClient.invalidateQueries({ queryKey: productAliasKeys.all });
+        }
+      }}
       onConfirm={async () => {
         await update.mutateAsync({ id: code.id, body: { no_stock: mark } });
-        notify.success(mark ? "Código marcado como não vai ao estoque." : "Marca removida.");
+        notify.success(mark ? "Código marcado como não vai ao estoque." : "Marca «não vai ao estoque» removida.");
         onDone?.();
       }}
       onCloseAutoFocus={onCloseAutoFocus}

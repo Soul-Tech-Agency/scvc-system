@@ -150,26 +150,45 @@ export function NameOnScale({ name, code, extra }: { name: string | null; code: 
   );
 }
 
-export const NO_STOCK_FILTER_VALUES = ["true", "false"] as const;
+export const PRODUCT_LINK_FILTER_VALUES = ["false", "true", "sem-estoque", "todos"] as const;
+export type ProductLinkFilter = (typeof PRODUCT_LINK_FILTER_VALUES)[number];
 
-export function NoStockFilter({
+const PRODUCT_LINK_OPTIONS = [
+  { value: "false", label: "Sem vínculo" },
+  { value: "true", label: "Vinculados a produto" },
+  { value: "sem-estoque", label: "Não vão ao estoque" },
+  { value: "todos", label: "Todos" },
+];
+
+export function productLinkParams(value: ProductLinkFilter): { linked?: boolean; no_stock?: boolean } {
+  if (value === "todos") return {};
+  if (value === "sem-estoque") return { no_stock: true };
+  return value === "true" ? { linked: true, no_stock: false } : { linked: false };
+}
+
+export function ProductLinkFilterSelect({
   value,
   onChange,
 }: {
-  value: string | null;
-  onChange: (value: string | null) => void;
+  value: ProductLinkFilter;
+  onChange: (value: ProductLinkFilter) => void;
 }) {
+  const text = `Vínculo: ${PRODUCT_LINK_OPTIONS.find((option) => option.value === value)?.label ?? ""}`;
   return (
-    <FilterSelect
-      label="Estoque"
-      allLabel="Todos"
-      allOptionLabel="Todos os códigos"
-      options={[
-        { value: "true", label: "Não vão ao estoque" },
-        { value: "false", label: "Vão ao estoque" },
-      ]}
+    <Select
       value={value}
-      onChange={onChange}
-    />
+      onValueChange={(next) => onChange(PRODUCT_LINK_FILTER_VALUES.find((option) => option === next) ?? "false")}
+    >
+      <SelectTrigger aria-label={text} className="w-full md:w-auto">
+        <SelectValue>{text}</SelectValue>
+      </SelectTrigger>
+      <SelectContent position="popper" align="start">
+        {PRODUCT_LINK_OPTIONS.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
