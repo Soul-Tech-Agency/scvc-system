@@ -11,24 +11,6 @@ use crate::enterprise::entities::contract_attachment::{ContractAttachment, LIMIT
 
 #[async_trait]
 impl ContractAttachmentRepository for FakeFinance {
-    async fn find(
-        &self,
-        company_id: Uuid,
-        contract_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<ContractAttachment>, RepositoryError> {
-        Ok(self
-            .state()
-            .contract_attachments
-            .iter()
-            .find(|attachment| {
-                attachment.company_id() == company_id
-                    && attachment.contract_id() == contract_id
-                    && attachment.id() == id
-            })
-            .cloned())
-    }
-
     async fn of_contracts(
         &self,
         company_id: Uuid,
@@ -54,7 +36,11 @@ impl ContractAttachmentRepository for FakeFinance {
         contract_id: Uuid,
         id: Uuid,
     ) -> Result<bool, RepositoryError> {
-        Ok(self.find(company_id, contract_id, id).await?.is_some())
+        Ok(self.state().contract_attachments.iter().any(|attachment| {
+            attachment.company_id() == company_id
+                && attachment.contract_id() == contract_id
+                && attachment.id() == id
+        }))
     }
 
     async fn add(

@@ -7560,10 +7560,13 @@
         ],
         "responses": {
           "200": {
-            "description": "The file as stored, with the `Content-Type` read from its bytes when it was sent, `Content-Disposition` `attachment` for a PDF (with `Content-Security-Policy: sandbox`) or `inline` for a photo, each with `filename=\"contrato-<número>-<n>.<ext>\"`, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, max-age=86400`",
+            "description": "The file as stored, with the `Content-Type` read from its bytes when it was sent, `Content-Disposition` `attachment` for a PDF (with `Content-Security-Policy: sandbox`) or `inline` for a photo, each with `filename=\"contrato-<número>-<n>.<ext>\"`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag` (the file's SHA-256)",
             "content": {
               "application/octet-stream": {}
             }
+          },
+          "304": {
+            "description": "`If-None-Match` holds the file's `ETag`: no body"
           },
           "400": {
             "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
@@ -7693,7 +7696,7 @@
             }
           },
           "403": {
-            "description": "Not its sender nor holding `contract:update` (`forbidden`), or an integration key",
+            "description": "Missing `contract:update` (`forbidden`), or an integration key",
             "content": {
               "application/json": {
                 "schema": {
@@ -7766,10 +7769,13 @@
         ],
         "responses": {
           "200": {
-            "description": "A photo's preview: a JPEG of 320 px on the long side, with `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=86400`",
+            "description": "A photo's preview: a JPEG of 320 px on the long side, with `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag`",
             "content": {
               "image/jpeg": {}
             }
+          },
+          "304": {
+            "description": "`If-None-Match` holds the preview's `ETag`: no body"
           },
           "400": {
             "description": "Malformed id (`bad_request`) or no active company (`company_required`)",

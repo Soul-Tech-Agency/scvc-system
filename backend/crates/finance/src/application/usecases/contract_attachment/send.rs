@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::get_file::{AttachmentView, attachment_view};
 use super::preview::preview;
-use super::{Meter, attachment_state};
+use super::{Meter, attachment_state, system_name};
 use crate::application::repositories::traits::contract_attachment_repository::{
     AttachmentAdded, ContractAttachmentRepository,
 };
@@ -235,13 +235,27 @@ impl SendContractAttachmentUseCase {
                 return Err(error.into());
             }
         };
+        let mut all = match self
+            .repositories
+            .contract_attachments
+            .of_contracts(actor.company_id(), &[contract.id()])
+            .await
+        {
+            Ok(all) => all,
+            Err(error) => {
+                unsaved.discard().await;
+                return Err(error.into());
+            }
+        };
+        all.push(attachment.clone());
+        let file_name = system_name(&contract, &all, &attachment);
         let action = ActionPerformed::new(
             actor,
             "finance.contract_attachment.create",
             "contract_attachment",
             attachment.id(),
         )
-        .after(attachment_state(&attachment))
+        .after(attachment_state(&attachment, &file_name))
         .subject_ids([contract.partner_id()]);
         let (saved, created) = match self
             .repositories

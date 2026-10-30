@@ -15,13 +15,6 @@ pub enum AttachmentAdded {
 
 #[async_trait]
 pub trait ContractAttachmentRepository: Send + Sync {
-    async fn find(
-        &self,
-        company_id: Uuid,
-        contract_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<ContractAttachment>, RepositoryError>;
-
     async fn of_contracts(
         &self,
         company_id: Uuid,

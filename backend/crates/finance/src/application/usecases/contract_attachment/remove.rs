@@ -31,34 +31,28 @@ impl RemoveContractAttachmentUseCase {
         request: RemoveContractAttachmentRequest,
     ) -> Result<(), UseCaseError> {
         let removed_by = actor.caller().require_user()?;
-        let may_update = actor.has("contract:update");
+        actor.require("contract:update")?;
         let contract = self
             .repositories
             .contracts
             .find(actor.company_id(), request.contract_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("attachment"))?;
+        let all = self
+            .repositories
+            .contract_attachments
+            .of_contracts(actor.company_id(), &[contract.id()])
             .await?;
-        let found = match &contract {
-            Some(contract) => self
-                .repositories
-                .contract_attachments
-                .find(actor.company_id(), contract.id(), request.attachment_id)
-                .await?
-                .filter(|attachment| !attachment.is_removed()),
-            None => None,
-        };
-        let (contract, stored) = match (contract, found) {
-            (Some(contract), Some(attachment))
-                if may_update || attachment.uploaded_by() == removed_by =>
-            {
-                (contract, attachment)
-            }
-            (_, None) if may_update => return Err(UseCaseError::NotFound("attachment")),
-            _ => return Err(UseCaseError::Forbidden("contract:update")),
-        };
+        let stored = all
+            .iter()
+            .find(|attachment| attachment.id() == request.attachment_id)
+            .filter(|attachment| !attachment.is_removed())
+            .cloned()
+            .ok_or(UseCaseError::NotFound("attachment"))?;
 
         let mut attachment = stored.clone();
         attachment.remove(removed_by);
-        let action = removal_action(actor, &contract, &stored, &attachment);
+        let action = removal_action(actor, &contract, &all, &stored, &attachment);
         if !self
             .repositories
             .contract_attachments

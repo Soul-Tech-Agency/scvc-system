@@ -157,20 +157,21 @@ async fn stores_and_reads_back_an_attachment_with_its_audit(pool: PgPool) {
     let found = pg
         .repositories
         .contract_attachments
-        .find(pg.kit.company_id, contract.id(), attachment.id())
+        .of_contracts(pg.kit.company_id, &[contract.id()])
         .await
-        .unwrap()
         .unwrap();
+    assert_eq!(found.len(), 1);
+    let found = &found[0];
     assert_eq!(found.id(), attachment.id());
     assert_eq!(found.sha256(), attachment.sha256());
     assert_eq!(found.content_type(), "application/pdf");
     assert!(
         pg.repositories
             .contract_attachments
-            .find(Uuid::now_v7(), contract.id(), attachment.id())
+            .of_contracts(Uuid::now_v7(), &[contract.id()])
             .await
             .unwrap()
-            .is_none()
+            .is_empty()
     );
     assert_eq!(pg.audits("finance.contract_attachment.create").await, 1);
 }

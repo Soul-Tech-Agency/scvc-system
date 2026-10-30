@@ -16,13 +16,22 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::contract::Contract;
-use crate::enterprise::entities::contract_attachment::{ContractAttachment, POLICY};
+use crate::enterprise::entities::contract_attachment::{ContractAttachment, POLICY, position_of};
 
-pub fn attachment_state(attachment: &ContractAttachment) -> Value {
+pub fn system_name(
+    contract: &Contract,
+    all: &[ContractAttachment],
+    attachment: &ContractAttachment,
+) -> String {
+    attachment.file_name(contract.number(), position_of(all, attachment.id()))
+}
+
+pub fn attachment_state(attachment: &ContractAttachment, file_name: &str) -> Value {
     let removal = attachment.removal();
     json!({
         "id": attachment.id(),
         "contract_id": attachment.contract_id(),
+        "file_name": file_name,
         "kind": attachment.kind().as_str(),
         "content_type": attachment.content_type(),
         "size_bytes": attachment.size_bytes(),
@@ -37,17 +46,19 @@ pub fn attachment_state(attachment: &ContractAttachment) -> Value {
 pub fn removal_action(
     actor: &Actor,
     contract: &Contract,
+    all: &[ContractAttachment],
     before: &ContractAttachment,
     after: &ContractAttachment,
 ) -> ActionPerformed {
+    let file_name = system_name(contract, all, before);
     ActionPerformed::new(
         actor,
         "finance.contract_attachment.remove",
         "contract_attachment",
         after.id(),
     )
-    .before(attachment_state(before))
-    .after(attachment_state(after))
+    .before(attachment_state(before, &file_name))
+    .after(attachment_state(after, &file_name))
     .subject_ids([contract.partner_id()])
 }
 

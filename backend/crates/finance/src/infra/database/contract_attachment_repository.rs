@@ -107,24 +107,6 @@ impl PgContractAttachmentRepository {
 
 #[async_trait]
 impl ContractAttachmentRepository for PgContractAttachmentRepository {
-    async fn find(
-        &self,
-        company_id: Uuid,
-        contract_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<ContractAttachment>, RepositoryError> {
-        let row: Option<AttachmentRow> = sqlx::query_as(concat!(
-            attachment_select!(),
-            "WHERE company_id = $1 AND contract_id = $2 AND id = $3"
-        ))
-        .bind(company_id)
-        .bind(contract_id)
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-        row.map(AttachmentRow::into_attachment).transpose()
-    }
-
     async fn of_contracts(
         &self,
         company_id: Uuid,

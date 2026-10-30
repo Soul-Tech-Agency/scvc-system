@@ -5,7 +5,7 @@ use axum::Json;
 use axum::body::Body;
 use axum::extract::State;
 use axum::extract::multipart::{Field, Multipart, MultipartError, MultipartRejection};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
@@ -42,7 +42,7 @@ const CHUNKS_IN_FLIGHT: usize = 4;
 const RATE_WINDOW: Duration = Duration::from_secs(30);
 const PART_TIMEOUT: Duration = Duration::from_secs(30);
 const MIN_BYTES_PER_WINDOW: u64 = 36 * 1024 * 30;
-const CACHE_CONTROL: &str = "private, max-age=86400";
+const CACHE_CONTROL: &str = "private, no-cache";
 const NOSNIFF: &str = "nosniff";
 const SANDBOX: &str = "sandbox";
 
@@ -344,7 +344,37 @@ pub async fn send(
     }
 }
 
-fn file_response(response: GetContractAttachmentFileResponse, preview: bool) -> Response {
+fn etag(attachment: &ContractAttachment, preview: bool) -> String {
+    if preview {
+        format!("\"{}-preview\"", attachment.sha256())
+    } else {
+        format!("\"{}\"", attachment.sha256())
+    }
+}
+
+fn already_held(if_none_match: Option<&HeaderValue>, etag: &str) -> bool {
+    let Some(Ok(tags)) = if_none_match.map(HeaderValue::to_str) else {
+        return false;
+    };
+    tags.split(',')
+        .map(str::trim)
+        .any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == etag)
+}
+
+fn file_response(
+    response: GetContractAttachmentFileResponse,
+    preview: bool,
+    if_none_match: Option<&HeaderValue>,
+) -> Response {
+    let etag = etag(&response.data, preview);
+    if already_held(if_none_match, &etag) {
+        return Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::ETAG, etag)
+            .header(header::CACHE_CONTROL, CACHE_CONTROL)
+            .body(Body::empty())
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
     let file_type = response.data.file_type();
     let (content_type, disposition) = if preview {
         let stem = response
@@ -366,6 +396,7 @@ fn file_response(response: GetContractAttachmentFileResponse, preview: bool) -> 
         .header(header::CONTENT_TYPE, content_type)
         .header(header::CONTENT_DISPOSITION, disposition)
         .header(header::CACHE_CONTROL, CACHE_CONTROL)
+        .header(header::ETAG, etag)
         .header(header::X_CONTENT_TYPE_OPTIONS, NOSNIFF);
     if !preview && file_type == ContractFileType::Pdf {
         built = built.header(
@@ -384,6 +415,7 @@ fn file_response(response: GetContractAttachmentFileResponse, preview: bool) -> 
 async fn serve(
     finance: FinanceState,
     actor: Actor,
+    headers: &HeaderMap,
     contract_id: Uuid,
     attachment_id: Uuid,
     preview: bool,
@@ -402,7 +434,11 @@ async fn serve(
         },
     )
     .await?;
-    Ok(file_response(response, preview))
+    Ok(file_response(
+        response,
+        preview,
+        headers.get(header::IF_NONE_MATCH),
+    ))
 }
 
 #[utoipa::path(
@@ -416,7 +452,8 @@ async fn serve(
         ("attachment_id" = Uuid, Path, description = "The attachment's id"),
     ),
     responses(
-        (status = 200, description = "The file as stored, with the `Content-Type` read from its bytes when it was sent, `Content-Disposition` `attachment` for a PDF (with `Content-Security-Policy: sandbox`) or `inline` for a photo, each with `filename=\"contrato-<número>-<n>.<ext>\"`, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, max-age=86400`", content_type = "application/octet-stream"),
+        (status = 200, description = "The file as stored, with the `Content-Type` read from its bytes when it was sent, `Content-Disposition` `attachment` for a PDF (with `Content-Security-Policy: sandbox`) or `inline` for a photo, each with `filename=\"contrato-<número>-<n>.<ext>\"`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag` (the file's SHA-256)", content_type = "application/octet-stream"),
+        (status = 304, description = "`If-None-Match` holds the file's `ETag`: no body"),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
@@ -428,9 +465,10 @@ async fn serve(
 pub async fn file(
     finance: FinanceState,
     actor: Actor,
+    headers: HeaderMap,
     ApiPath((id, attachment_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<Response, UseCaseError> {
-    serve(finance, actor, id, attachment_id, false).await
+    serve(finance, actor, &headers, id, attachment_id, false).await
 }
 
 #[utoipa::path(
@@ -444,7 +482,8 @@ pub async fn file(
         ("attachment_id" = Uuid, Path, description = "The attachment's id"),
     ),
     responses(
-        (status = 200, description = "A photo's preview: a JPEG of 320 px on the long side, with `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=86400`", content_type = "image/jpeg"),
+        (status = 200, description = "A photo's preview: a JPEG of 320 px on the long side, with `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag`", content_type = "image/jpeg"),
+        (status = 304, description = "`If-None-Match` holds the preview's `ETag`: no body"),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
@@ -456,9 +495,10 @@ pub async fn file(
 pub async fn preview(
     finance: FinanceState,
     actor: Actor,
+    headers: HeaderMap,
     ApiPath((id, attachment_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<Response, UseCaseError> {
-    serve(finance, actor, id, attachment_id, true).await
+    serve(finance, actor, &headers, id, attachment_id, true).await
 }
 
 #[utoipa::path(
@@ -475,7 +515,7 @@ pub async fn preview(
         (status = 204, description = "Removed for good: its file and preview are deleted; it stays in the contract's `attachments` with who removed it and when"),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Not its sender nor holding `contract:update` (`forbidden`), or an integration key", body = ErrorBody),
+        (status = 403, description = "Missing `contract:update` (`forbidden`), or an integration key", body = ErrorBody),
         (status = 404, description = "With `contract:update`, no such contract or attachment in the company, or already removed (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

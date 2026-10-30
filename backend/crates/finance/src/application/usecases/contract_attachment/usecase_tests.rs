@@ -193,6 +193,7 @@ async fn a_member_with_contract_update_attaches_a_pdf_streamed_without_a_preview
     assert_eq!(after["sha256"], attachment.sha256());
     assert_eq!(after["kind"], "document");
     assert_eq!(after["contract_id"], contract.id().to_string());
+    assert_eq!(after["file_name"], response.data.file_name.as_str());
     assert!(!after.to_string().contains(&attachment.key()));
     assert!(action.personal_fields.is_empty());
     assert_eq!(action.subject_ids, [contract.partner_id()]);
@@ -493,26 +494,20 @@ async fn a_removed_attachment_another_contracts_or_another_companys_answers_404(
 }
 
 #[tokio::test]
-async fn the_sender_removes_their_own_file_and_its_objects_are_deleted() {
+async fn a_member_with_contract_update_removes_a_file_and_its_objects_are_deleted() {
     let kit = Kit::new();
     let contract = contract(&kit);
     let jpeg = photo(64, 48, ImageFormat::Png);
-    let author = kit.member(&["contract:update"]);
-    let attachment = sent(&kit, &author, contract.id(), &jpeg).await;
-    let without_update = Actor::user(
-        None,
-        attachment.uploaded_by(),
-        kit.company_id,
-        false,
-        ["contract:read".to_string()].into(),
-    );
+    let attachment = sent(&kit, &kit.owner(), contract.id(), &jpeg).await;
+    let updater = kit.member(&["contract:update"]);
 
-    remove(&kit, &without_update, contract.id(), attachment.id())
+    remove(&kit, &updater, contract.id(), attachment.id())
         .await
         .unwrap();
 
     let removed = &stored(&kit)[0];
-    assert_eq!(
+    assert!(removed.is_removed());
+    assert_ne!(
         removed.removal().map(|removal| removal.removed_by),
         Some(attachment.uploaded_by())
     );
@@ -520,8 +515,17 @@ async fn the_sender_removes_their_own_file_and_its_objects_are_deleted() {
     let actions = kit.store.actions();
     let action = actions.last().unwrap();
     assert_eq!(action.action, "finance.contract_attachment.remove");
-    assert!(action.before.as_ref().unwrap()["removed_at"].is_null());
-    assert!(!action.after.as_ref().unwrap()["removed_at"].is_null());
+    let (before, after) = (
+        action.before.as_ref().unwrap(),
+        action.after.as_ref().unwrap(),
+    );
+    assert!(before["removed_at"].is_null());
+    assert!(!after["removed_at"].is_null());
+    assert_eq!(
+        after["file_name"],
+        removed.file_name(contract.number(), 1).as_str()
+    );
+    assert_eq!(before["file_name"], after["file_name"]);
     assert!(matches!(
         remove(&kit, &kit.owner(), contract.id(), attachment.id()).await,
         Err(UseCaseError::NotFound("attachment"))
@@ -529,11 +533,20 @@ async fn the_sender_removes_their_own_file_and_its_objects_are_deleted() {
 }
 
 #[tokio::test]
-async fn someone_elses_file_needs_contract_update_to_be_removed() {
+async fn whoever_sent_a_file_needs_contract_update_to_remove_it() {
     let kit = Kit::new();
     let contract = contract(&kit);
-    let attachment = sent(&kit, &kit.owner(), contract.id(), &pdf("x")).await;
+    let author = kit.member(&["contract:update"]);
+    let attachment = sent(&kit, &author, contract.id(), &pdf("x")).await;
+    let sender_without_update = Actor::user(
+        None,
+        attachment.uploaded_by(),
+        kit.company_id,
+        false,
+        ["contract:read".to_string()].into(),
+    );
 
+    let by_the_sender = remove(&kit, &sender_without_update, contract.id(), attachment.id()).await;
     let reader = remove(
         &kit,
         &kit.member(&["contract:read"]),
@@ -548,23 +561,21 @@ async fn someone_elses_file_needs_contract_update_to_be_removed() {
         Uuid::now_v7(),
     )
     .await;
-    let updater = remove(
-        &kit,
-        &kit.member(&["contract:update"]),
-        contract.id(),
-        attachment.id(),
-    )
-    .await;
 
+    assert!(matches!(
+        by_the_sender,
+        Err(UseCaseError::Forbidden("contract:update"))
+    ));
     assert!(matches!(
         reader,
         Err(UseCaseError::Forbidden("contract:update"))
     ));
     assert!(matches!(
         missing_for_reader,
-        Err(UseCaseError::Forbidden(_))
+        Err(UseCaseError::Forbidden("contract:update"))
     ));
-    assert!(updater.is_ok());
+    assert!(!stored(&kit)[0].is_removed());
+    assert_eq!(kit.storage.keys(), [attachment.key()]);
 }
 
 #[tokio::test]
@@ -695,6 +706,22 @@ async fn removing_the_contract_removes_its_attachments_and_deletes_their_objects
     assert_eq!(
         removal_ids,
         [first.id().to_string(), second.id().to_string()]
+    );
+    let removal_names: Vec<&str> = actions
+        .iter()
+        .filter(|action| action.action == "finance.contract_attachment.remove")
+        .map(|action| {
+            action.after.as_ref().unwrap()["file_name"]
+                .as_str()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(
+        removal_names,
+        [
+            first.file_name(contract.number(), 1),
+            second.file_name(contract.number(), 2)
+        ]
     );
 }
 

@@ -109,9 +109,13 @@ impl RemoveContractUseCase {
             for kept in kept {
                 let mut attachment = kept.clone();
                 attachment.remove(removed_by);
-                changes
-                    .actions
-                    .push(removal_action(actor, &contract, kept, &attachment));
+                changes.actions.push(removal_action(
+                    actor,
+                    &contract,
+                    &attachments,
+                    kept,
+                    &attachment,
+                ));
                 removed.push(attachment);
             }
         }

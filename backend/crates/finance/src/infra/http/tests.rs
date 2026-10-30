@@ -1722,7 +1722,8 @@ fn every_operation_documents_the_responses_it_can_give() {
             }
             for (status, response) in operation["responses"].as_object().unwrap() {
                 let same_bytes = path == "/contracts/{id}/attachments" && status == "200";
-                if status != success && !same_bytes {
+                let revalidated = path.contains("/attachments/{attachment_id}") && status == "304";
+                if status != success && !same_bytes && !revalidated {
                     assert_eq!(
                         response["content"]["application/json"]["schema"]["$ref"],
                         "#/components/schemas/ErrorBody",
@@ -5633,8 +5634,42 @@ mod contract_attachments {
         );
         assert_eq!(headers["content-security-policy"], "sandbox");
         assert_eq!(headers["x-content-type-options"], "nosniff");
-        assert_eq!(headers["cache-control"], "private, max-age=86400");
+        assert_eq!(headers["cache-control"], "private, no-cache");
+        let etag = format!("\"{}\"", sha256_hex(PDF));
+        assert_eq!(headers["etag"], etag.as_str());
         assert_eq!(preview, StatusCode::NOT_FOUND);
+        let (revalidated, revalidated_headers, body) = raw(
+            &api,
+            Some(&["contract:read"]),
+            Request::get(format!(
+                "/contracts/{contract_id}/attachments/{attachment_id}"
+            ))
+            .header("if-none-match", format!("W/\"other\", {etag}"))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(revalidated, StatusCode::NOT_MODIFIED);
+        assert_eq!(revalidated_headers["etag"], etag.as_str());
+        assert!(body.is_empty());
+        let (stale, _, body) = raw(
+            &api,
+            Some(&["contract:read"]),
+            Request::get(format!(
+                "/contracts/{contract_id}/attachments/{attachment_id}"
+            ))
+            .header("if-none-match", "\"other\"")
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(stale, StatusCode::OK);
+        assert_eq!(body, PDF);
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        use sha2::Digest;
+        hex::encode(sha2::Sha256::digest(bytes))
     }
 
     #[sqlx::test(migrations = false)]
@@ -5681,6 +5716,11 @@ mod contract_attachments {
         assert!(headers.get("content-security-policy").is_none());
         assert_eq!(status, StatusCode::OK);
         assert_eq!(preview["content-type"], "image/jpeg");
+        assert_eq!(preview["cache-control"], "private, no-cache");
+        assert_eq!(
+            preview["etag"],
+            format!("\"{}-preview\"", sha256_hex(&png)).as_str()
+        );
     }
 
     #[sqlx::test(migrations = false)]
