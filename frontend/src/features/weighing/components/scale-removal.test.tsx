@@ -54,6 +54,7 @@ describe("Ticket removed at the scale", () => {
     renderPage(<TicketPage id={TICKET_ID} />);
 
     const banner = await findBanner();
+    expect(banner).toHaveAttribute("role", "status");
     expect(banner).toHaveTextContent(BANNER_TEXT);
     expect(banner).not.toHaveTextContent(IN_STOCK_TEXT);
     expect(within(banner).getByRole("button", { name: "Remover ticket" })).toBeInTheDocument();
@@ -123,6 +124,7 @@ describe("Ticket removed at the scale", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Ticket mantido no sistema."));
     expect(calls).toEqual([TICKET_ID]);
     await waitFor(() => expect(screen.queryByText(BANNER_TEXT)).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { level: 1, name: "Ticket 48213" })).toHaveFocus();
     const history = screen.getByRole("list", { name: "Exclusões do ticket na balança" });
     expect(within(history).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "Excluído na balança em 29/10/2026 11:20.",
@@ -159,7 +161,7 @@ describe("Ticket removed at the scale", () => {
     const history = await screen.findByRole("list", { name: "Exclusões do ticket na balança" });
     expect(within(history).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "Excluído na balança em 29/10/2026 11:20.",
-      "Mantido no sistema por ex-membro em 29/10/2026 12:00.",
+      "Mantido no sistema por um ex-membro em 29/10/2026 12:00.",
       "Voltou na balança em 30/10/2026 09:00.",
     ]);
     expect(screen.queryByText("Excluído na balança", { selector: "[data-slot='alert-title']" })).not.toBeInTheDocument();
@@ -172,16 +174,19 @@ describe("Ticket removed at the scale", () => {
 
     await screen.findByRole("table");
     expect(lastQuery(served).get("removed_at_scale")).toBe("true");
+    expect(screen.getByRole("combobox", { name: "Excluído na balança: Só excluídos na balança" })).toBeInTheDocument();
     const row = screen.getByRole("row", { name: /48999/ });
     expect(within(row).getByText("Excluído na balança")).toBeInTheDocument();
     expect(within(screen.getByRole("row", { name: /48213/ })).queryByText("Excluído na balança")).not.toBeInTheDocument();
   });
 
-  it("does not send the filter when it is off", async () => {
+  it("does not send the filter when it is off, and offers it as 'Só excluídos na balança'", async () => {
     const served = serveTickets(() => [aTicket()]);
     renderPage(<TicketsPage />, { searchParams: "?periodo=todos" });
 
     await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("combobox", { name: "Excluído na balança: Todos" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Todos", "Só excluídos na balança"]);
     expect(lastQuery(served).has("removed_at_scale")).toBe(false);
   });
 });

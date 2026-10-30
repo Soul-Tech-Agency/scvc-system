@@ -25,10 +25,12 @@ export function ScaleRemovalBanner({
   ticket,
   onRemove,
   onRefresh,
+  onKept,
 }: {
   ticket: Ticket;
   onRemove: () => void;
   onRefresh: () => void;
+  onKept: () => void;
 }) {
   const canUpdate = useCan("ticket:update");
   const canDelete = useCan("ticket:delete");
@@ -41,6 +43,7 @@ export function ScaleRemovalBanner({
     try {
       await keep.mutateAsync(ticket.id);
       notify.success(KEPT_TOAST);
+      onKept();
     } catch (error) {
       notify.error(errorMessage(error));
       onRefresh();
@@ -48,7 +51,7 @@ export function ScaleRemovalBanner({
   };
 
   return (
-    <Alert variant="warning" aria-labelledby="alerta-balanca" className="max-sm:px-3">
+    <Alert variant="warning" role="status" aria-labelledby="alerta-balanca" className="max-sm:px-3">
       <Trash2 aria-hidden />
       <AlertTitle id="alerta-balanca">{REMOVED_AT_SCALE_LABEL}</AlertTitle>
       <AlertDescription>
@@ -96,7 +99,7 @@ export function ScaleRemovalHistory({ ticket }: { ticket: Ticket }) {
       ? [
           {
             at: episode.kept_at,
-            text: `Mantido no sistema por ${episode.kept_by_name ?? "ex-membro"} em ${formatDateTime(episode.kept_at)}.`,
+            text: `Mantido no sistema por ${episode.kept_by_name ?? "um ex-membro"} em ${formatDateTime(episode.kept_at)}.`,
           },
         ]
       : []),

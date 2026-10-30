@@ -64,6 +64,7 @@ test.describe("Ticket removed at the scale", () => {
 
     await page.goto("/balanca/tickets/t9");
     const banner = page.locator("[data-slot='alert']").filter({ hasText: "foi excluído na balança" });
+    await expect(banner).toHaveAttribute("role", "status");
     await expect(banner).toContainText("em 29/10/2026 11:20 e continua no sistema. Confira se ele deve ser removido ou corrigido.");
     await expect(banner.getByRole("button", { name: "Remover ticket" })).toBeVisible();
     await expect(banner.getByRole("link", { name: "Corrigir" })).toBeVisible();
@@ -73,6 +74,7 @@ test.describe("Ticket removed at the scale", () => {
 
     await expect(page.getByText("Ticket mantido no sistema.")).toBeVisible();
     await expect(banner).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: "Ticket 48999" })).toBeFocused();
     await expect(page.getByText("Mantido no sistema por Ana Souza em 29/10/2026 12:00.")).toBeVisible();
     expect(state.keeps).toBe(1);
     await expectAccessible(page);

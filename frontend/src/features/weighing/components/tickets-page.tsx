@@ -107,7 +107,7 @@ const CORRECTED_OPTIONS = [
   { value: "false", label: "Sem correção" },
 ];
 
-const REMOVED_OPTIONS = [{ value: "true", label: REMOVED_AT_SCALE_LABEL }];
+const REMOVED_OPTIONS = [{ value: "true", label: "Só excluídos na balança" }];
 
 type Bool = (typeof BOOLEAN_VALUES)[number];
 
@@ -548,7 +548,7 @@ function TicketsList() {
                 onChange={(next) => change({ corrigido: pick(BOOLEAN_VALUES, next) })}
               />
               <FilterSelect
-                label="Alerta"
+                label={REMOVED_AT_SCALE_LABEL}
                 allLabel="Todos"
                 options={REMOVED_OPTIONS}
                 value={draft.excluido}

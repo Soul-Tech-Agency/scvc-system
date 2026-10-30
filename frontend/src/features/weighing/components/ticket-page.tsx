@@ -124,6 +124,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone }: {
 }) {
   const router = useRouter();
   const canCorrect = useCan("ticket:update");
+  const root = useRef<HTMLDivElement>(null);
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<Element | null>(null);
   const [dialog, setDialog] = useState<TicketDialog | null>(null);
@@ -150,9 +151,15 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone }: {
     statusHeading.current?.focus();
   };
   const entries = useMoreActions(ticket, open);
+  const focusTitle = () => {
+    const heading = root.current?.querySelector("h1");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus();
+  };
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+    <div ref={root} className="mx-auto flex w-full max-w-3xl flex-col gap-8">
       <DocumentTitle title={title} />
       <PageHeader
         title={title}
@@ -177,7 +184,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone }: {
           </div>
         }
       />
-      <ScaleRemovalBanner ticket={ticket} onRemove={() => open("remove")} onRefresh={onRefresh} />
+      <ScaleRemovalBanner ticket={ticket} onRemove={() => open("remove")} onRefresh={onRefresh} onKept={focusTitle} />
       <TicketStatusBlock
         ticket={ticket}
         timedOut={timedOut}
