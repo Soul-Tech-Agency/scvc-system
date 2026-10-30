@@ -70,6 +70,9 @@ import { BarterProgressBadge, ContractKindBadge, ContractStatusBadge, ToBeFixedB
 import { FixationDialog } from "./fixation-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
+import { isSigned } from "../api/contract-attachments-contract";
+import { SignedBadgeLink } from "./signed-badge";
+import { SignedCopiesSection } from "./signed-copies-section";
 
 export const CONTRACT_PAGE_TEXTS = {
   list: "Contratos",
@@ -478,6 +481,7 @@ function ContractView({ contract }: { contract: Contract }) {
   const [visible, setVisible] = useState(false);
   const fixationsHeading = useRef<HTMLHeadingElement>(null);
   const linksHeading = useRef<HTMLHeadingElement>(null);
+  const copiesHeading = useRef<HTMLHeadingElement>(null);
   const focusAfter = useRef<"page" | "fixations" | "links" | null>(null);
   const title = contractTitle(contract);
   const partner = contract.partner_name ?? REMOVED_PARTNER_LABEL;
@@ -565,6 +569,10 @@ function ContractView({ contract }: { contract: Contract }) {
     void links.refetch();
   };
   const leave = () => router.push(COMMERCIAL_PATHS.contracts);
+  const goToCopies = () => {
+    copiesHeading.current?.scrollIntoView({ block: "start" });
+    copiesHeading.current?.focus();
+  };
   const refreshContract = () => void queryClient.invalidateQueries({ queryKey: contractKeys.detail(contract.id) });
 
   const fixationsSection = saleToBeFixed ? (
@@ -617,6 +625,7 @@ function ContractView({ contract }: { contract: Contract }) {
           <>
             <ContractKindBadge kind={contract.kind} />
             <ContractStatusBadge status={contract.status} />
+            <SignedBadgeLink signed={isSigned(contract)} onGo={goToCopies} />
           </>
         }
         description={
@@ -639,6 +648,7 @@ function ContractView({ contract }: { contract: Contract }) {
       <Notices contract={contract} today={today} />
       <AboutSection contract={contract} today={today} onNumber={() => show({ kind: "number" })} />
       {contract.barter ? <BarterSection contract={contract} barter={contract.barter} /> : null}
+      <SignedCopiesSection contract={contract} headingRef={copiesHeading} />
       {kind === "sale" ? <QualitySection contract={contract} /> : null}
       <ProgressSection contract={contract} />
       {contract.brokerage ? (

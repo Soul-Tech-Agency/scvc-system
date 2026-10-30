@@ -1,14 +1,15 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { FileSignature, Search, X } from "lucide-react";
+import { CircleCheck, FileSignature, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { FilterBar } from "@/components/shared/filter-bar";
+import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { Button } from "@/components/ui/button";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { HarvestSelect } from "@/components/shared/harvest-select";
@@ -65,6 +66,8 @@ import {
   sacks,
 } from "./contract-parts";
 import { ContractKindBadge, ContractStatusBadge } from "./finance-badges";
+import { isSigned, signedQuery } from "../api/contract-attachments-contract";
+import { SignedBadge } from "./signed-badge";
 import { FixationDialog } from "./fixation-dialog";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { RowActions, type RowAction } from "./row-actions";
@@ -96,10 +99,12 @@ export function numberNotFoundText(number: string): string {
 
 const SITUATIONS = ["closed", "todos"] as const;
 const KINDS = ["purchase", "sale"] as const;
+const SIGNED_FILTERS = ["sim", "nao"] as const;
 
 const contractFilters = {
   numero: parseAsString,
   situacao: parseAsStringLiteral(SITUATIONS),
+  assinado: parseAsStringLiteral(SIGNED_FILTERS),
   tipo: parseAsStringLiteral(KINDS),
   safra: parseAsString,
   produto: parseAsString,
@@ -111,6 +116,7 @@ const contractFilters = {
 type FilterValues = {
   numero: string | null;
   situacao: (typeof SITUATIONS)[number] | null;
+  assinado: (typeof SIGNED_FILTERS)[number] | null;
   tipo: (typeof KINDS)[number] | null;
   safra: string | null;
   produto: string | null;
@@ -205,6 +211,11 @@ function BrokerLine({ contract }: { contract: Contract }) {
 const SITUATION_OPTIONS = [
   { value: "closed", label: "Encerrados" },
   { value: "todos", label: "Todos" },
+] as const;
+
+const SIGNED_OPTIONS = [
+  { value: "sim", label: "Assinado" },
+  { value: "nao", label: "Sem via assinada" },
 ] as const;
 
 const KIND_OPTIONS = [
@@ -317,6 +328,7 @@ function ContractsList() {
   const params: ContractListParams = {
     ...pagination.apiParams,
     ...statusParam(filters.situacao),
+    ...signedQuery(filters.assinado === null ? null : filters.assinado === "sim"),
     ...(filters.numero ? { number: filters.numero } : {}),
     ...(isFarm ? { kind: "sale" as const } : filters.tipo ? { kind: filters.tipo } : {}),
     ...(filters.safra ? { harvest_id: filters.safra } : {}),
@@ -381,8 +393,9 @@ function ContractsList() {
           <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
             {isFarm ? null : <ContractKindBadge kind={info.row.original.kind} />}
             {info.row.original.number ? null : <span>{NO_NUMBER_TEXT}</span>}
-            <span className="xl:hidden">
+            <span className="flex flex-wrap items-center gap-1.5 xl:hidden">
               <ContractStatusBadge status={info.row.original.status} />
+              <SignedBadge signed={isSigned(info.row.original)} />
             </span>
             <span className="wrap-anywhere">{productLine(info.row.original)}</span>
           </span>
@@ -434,7 +447,12 @@ function ContractsList() {
       id: "status",
       header: "Situação",
       meta: { className: "max-xl:hidden" },
-      cell: (info) => <ContractStatusBadge status={info.row.original.status} />,
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <ContractStatusBadge status={info.row.original.status} />
+          <SignedBadge signed={isSigned(info.row.original)} />
+        </span>
+      ),
     }),
     helper.display({
       id: "actions",
@@ -447,6 +465,19 @@ function ContractsList() {
   let empty: ReactNode;
   if (filters.numero) {
     empty = <FilteredEmpty description={numberNotFoundText(filters.numero)} onClear={clearFilters} />;
+  } else if (filters.assinado === "nao" && otherFilters.length === 1 && !contracts.isPending) {
+    empty = (
+      <EmptyState
+        icon={CircleCheck}
+        title="Nada encontrado"
+        description="Todos os contratos desta lista têm via assinada."
+        action={
+          <Button type="button" variant="outline" onClick={clearFilters}>
+            {CLEAR_FILTERS_LABEL}
+          </Button>
+        }
+      />
+    );
   } else if (otherFilters.length > 0 || filters.situacao === "closed") {
     empty = <FilteredEmpty description={CONTRACTS_TEXTS.filteredText} onClear={clearFilters} />;
   } else if (emptyDefault && anyContract.isPending) {
@@ -474,6 +505,7 @@ function ContractsList() {
   const values: FilterValues = {
     numero: filters.numero,
     situacao: filters.situacao,
+    assinado: filters.assinado,
     tipo: filters.tipo,
     safra: filters.safra,
     produto: filters.produto,
@@ -489,6 +521,14 @@ function ContractsList() {
       options={SITUATION_OPTIONS}
       value={value}
       onChange={(next) => change(SITUATIONS.find((each) => each === next) ?? null)}
+    />
+  );
+  const signedControl = (value: FilterValues["assinado"], change: (next: FilterValues["assinado"]) => void) => (
+    <FilterSelect
+      label="Via assinada"
+      options={SIGNED_OPTIONS}
+      value={value}
+      onChange={(next) => change(SIGNED_FILTERS.find((each) => each === next) ?? null)}
     />
   );
   const otherControls = (draft: FilterValues, change: (patch: Partial<FilterValues>) => void) => (
@@ -563,10 +603,11 @@ function ContractsList() {
         renderFilters={(draft, change) => (
           <>
             {situationControl(draft.situacao, (situacao) => change({ situacao }))}
+            {signedControl(draft.assinado, (assinado) => change({ assinado }))}
             {otherControls(draft, change)}
           </>
         )}
-        filterCount={isFarm ? 6 : 7}
+        filterCount={isFarm ? 7 : 8}
         activeCount={activeKeys.filter((key) => key !== "numero").length}
         isFiltered={isFiltered}
         onClear={clearFilters}
@@ -575,13 +616,16 @@ function ContractsList() {
   ) : (
     <div className="flex flex-col gap-3">
       {search}
-      {situationControl(filters.situacao, (situacao) => setFilters({ situacao }))}
+      <div className="flex gap-2 [&>*]:min-w-0 [&>*]:flex-1">
+        {situationControl(filters.situacao, (situacao) => setFilters({ situacao }))}
+        {signedControl(filters.assinado, (assinado) => setFilters({ assinado }))}
+      </div>
       <FilterBar<FilterValues>
         values={values}
         onChange={setFilters}
         renderFilters={otherControls}
         filterCount={isFarm ? 6 : 7}
-        activeCount={otherFilters.filter((key) => key !== "numero").length}
+        activeCount={otherFilters.filter((key) => key !== "numero" && key !== "assinado").length}
         isFiltered={isFiltered}
         onClear={clearFilters}
       />
@@ -634,6 +678,7 @@ function ContractsList() {
                 <span className="flex flex-wrap justify-end gap-1 pt-2">
                   {isFarm ? null : <ContractKindBadge kind={contract.kind} />}
                   <ContractStatusBadge status={contract.status} />
+                  <SignedBadge signed={isSigned(contract)} />
                 </span>
                 <RowActions label={menuLabel(contract)} actions={actions(contract)} />
               </div>
