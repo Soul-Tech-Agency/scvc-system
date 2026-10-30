@@ -50,7 +50,7 @@ Left click and double click on the icon: **Abrir** (shows and focuses the window
 "Sair" (tray or the window's footer link) shows the window if hidden and opens an `AlertDialog` over it:
 
 - Title: "Sair do aplicativo?"
-- Text: "Os tickets não serão enviados enquanto o aplicativo estiver fechado." (AC-37). With items waiting, one more sentence: "Há {n} tickets na fila. Eles ficam guardados e saem quando o aplicativo abrir de novo."
+- Text: "Os tickets não serão enviados enquanto o aplicativo estiver fechado." (AC-37). With items waiting, one more sentence: "Há {n} tickets na fila. Eles ficam guardados e saem quando o aplicativo abrir de novo." (one ticket: "Há 1 ticket na fila. Ele fica guardado e sai quando o aplicativo abrir de novo.")
 - Buttons: `Cancelar` (`outline`, **initial focus**) and `Sair` (`destructive`). `Esc` = `Cancelar`.
 - After `Sair` the app stops reading and sending, finishes the request in progress (up to 5 s), closes the queue cleanly and exits; the tray icon disappears.
 
@@ -93,6 +93,7 @@ Show, in one glance, whether the tickets are reaching the system, what is waitin
 | Funcionando | "Tudo em dia." (nothing waiting, no errors, AC-36) or "Enviando {n} tickets…" while sending | `Pausar envio` |
 | Sem conexão com o sistema | "Os tickets ficam guardados e serão enviados quando a conexão voltar. Confira a internet." (AC-25, AC-34) | `Tentar agora` (checks the link now; disabled while trying) |
 | Sem conexão com o banco da balança | "Confira se o programa da balança está aberto." (AC-34) | `Tentar agora` |
+| Erro ao ler o banco da balança (the database answers, but a read fails: a query error or a change-log series above the cap; `texts::CHANGE_LOG_FAILED`) | "Erro ao ler o histórico de alterações da balança. Os tickets continuam sendo enviados, mas uma exclusão na balança só será notada mais tarde. Use Copiar diagnóstico e chame o suporte." Never "Sem conexão": the connection works and "abra o programa da balança" would send the clerk to the wrong fix | `Tentar agora` |
 | Envio parado: a chave de integração não foi aceita | "Confira em Configurações. O envio volta sozinho depois que você salvar." (AC-27) | `Abrir configurações` |
 | Envio parado: a balança não existe ou foi removida no sistema | "Confira o identificador em Configurações." (AC-27) | `Abrir configurações` |
 | Envio parado: configuração inválida | the cause in plain words (ADR Decision 5) | `Abrir configurações` |
@@ -191,3 +192,13 @@ Engineer: Desktop Application Engineer A (D3). QA: desktop QA on a Windows 10 VM
 - **Presence route not accepted (ADR 0008 amended):** "O sistema não aceitou os avisos de exclusão na balança: ele ainda não recebe esses avisos ou não encontrou esta balança. Confira o identificador em Configurações. O aplicativo tenta de novo a cada hora." Neutral on purpose: the same 404 means an older system or a removed scale. The name of the view is "Configurações" (plural), as everywhere else.
 
 Open points (D2b): (1) the AC-18a text says "Reenviar" for a held ticket; this design labels the row button "Enviar mesmo assim" because "Reenviar" suggests a ticket that was sent. The Product Owner confirms the word. (2) Whether a raised tolerance releases tickets already held without a change in the scale program (the engine decides; the helper does not promise it). (3) Tolerance 0 accepted: the comparison must not hold a ticket for float noise.
+
+## Counts and plurals (follow-up of #62)
+
+Every text with a ticket count uses the singular for exactly one and the plural otherwise, with a dot for thousands: "1 ticket", "1 ticket retido", "Enviando 1 ticket…", "2 tickets", "1.200 tickets retidos"; zero is plural ("0 tickets"). It applies to the card, the tray tooltip ("Balança: 1 ticket com erro", "Balança: enviando 1 ticket", "Balança: 1 ticket retido"), the Sair dialog (verb and pronoun agree: "Ele fica guardado e sai" / "Eles ficam guardados e saem"), and the notices under the counters.
+
+## Read error of the scale's database (follow-up of #62)
+
+- **Where it shows:** the top card (`warning`, title "Erro ao ler o banco da balança", the sentence above, `Tentar agora`); the tray tooltip "Balança: erro ao ler o banco da balança" (the connection failure stays "Balança: sem conexão com o banco da balança"); and `Copiar diagnóstico`, which adds the line "Erro de leitura: {texto}" ("-" when none). The text is fixed pt-BR from the app, with no data of the scale or secrets.
+- **Why two states:** "Sem conexão" asks the clerk to open the scale program; a read error needs support, so it says so and tells that tickets keep flowing.
+- **Recovery** is the support's (manual, with the app closed: `bj-source.md`); the user only sees the card and copies the diagnostic.
