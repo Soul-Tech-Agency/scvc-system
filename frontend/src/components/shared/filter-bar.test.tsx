@@ -196,6 +196,11 @@ function MoreBar({
   return (
     <>
       <FilterBar
+        search={
+          <div role="search">
+            <input aria-label="Buscar" />
+          </div>
+        }
         values={values}
         moreMode={moreMode}
         onChange={(next) => {
@@ -343,6 +348,15 @@ describe("FilterBar with Mais filtros", () => {
     expect(screen.getByRole("status")).toHaveTextContent('{"situacao":null,"produto":null,"safra":null}');
   });
 
+  it("brings the focus back to the search box after Limpar filtros", async () => {
+    render(<MoreBar />);
+    await pick(/^Situação:/, "Abertos");
+
+    await userEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+
+    expect(screen.getByRole("textbox", { name: "Buscar" })).toHaveFocus();
+  });
+
   it("puts everything in the sheet as Filtros (n) on a phone and applies on Aplicar", async () => {
     setViewportWidth(360);
     const onChange = vi.fn();
@@ -373,6 +387,18 @@ describe("FilterBar with Mais filtros", () => {
     const sheet = screen.getByRole("dialog", { name: "Filtros" });
     expect(within(sheet).queryByRole("combobox", { name: /^Situação:/ })).not.toBeInTheDocument();
     expect(within(sheet).getByRole("combobox", { name: /^Produto:/ })).toBeInTheDocument();
+  });
+
+  it("shows a chip on desktop and on a phone unless it is marked phoneOnly", () => {
+    const chip = { key: "k", label: "Produto", value: "Soja", onRemove: vi.fn() };
+    const props = { values: {}, onChange: vi.fn(), filterCount: 1, activeCount: 1, isFiltered: true, onClear: vi.fn(), chips: [chip] };
+    const { unmount } = render(<FilterBar {...props} />);
+    expect(screen.getByRole("list", { name: "Filtros aplicados" })).toBeInTheDocument();
+    unmount();
+
+    setViewportWidth(360);
+    render(<FilterBar {...props} />);
+    expect(screen.getByRole("list", { name: "Filtros aplicados" })).toBeInTheDocument();
   });
 
   it("shows chips of phone-only filters on a phone and hides them on desktop", () => {

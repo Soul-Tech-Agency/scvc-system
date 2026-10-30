@@ -12,7 +12,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { JOAO, JOAO_ID, aPerson, aSummary, aTask, anArea, someFigures } from "../test/factories";
+import { AREA_ID, JOAO, JOAO_ID, SECTOR_ID, aPerson, aSector, aSummary, aTask, anArea, someFigures } from "../test/factories";
 import { errorJson, lastQuery, pageMeta, serveAreas, serveMe, serveMemberNames, serveSectors, type Served } from "../test/helpers";
 import { TasksPage } from "./tasks-page";
 
@@ -146,6 +146,29 @@ describe("TasksPage", () => {
     expect(query.get("to")).toBe("2026-10-31");
     await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
     expect(screen.getByRole("checkbox", { name: "Só de quem saiu da companhia" })).toBeChecked();
+  });
+
+  it("shows a readable chip for each hidden filter and removes it from the URL", async () => {
+    serveSectors([aSector()]);
+    serveTasks(() => [late]);
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    renderPage(<TasksPage />, {
+      onUrlUpdate,
+      searchParams: `area=${AREA_ID}&setor=${SECTOR_ID}&prioridade=high&pediu=${JOAO_ID}&responsavel=ex`,
+    });
+    await screen.findByRole("table", { name: "Lista de tarefas" });
+
+    const list = await screen.findByRole("list", { name: "Filtros aplicados" });
+    expect(await within(list).findByRole("button", { name: "Área: Silos e Armazenagem (remover filtro)" })).toBeInTheDocument();
+    expect(await within(list).findByRole("button", { name: "Setor: Moega (remover filtro)" })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Prioridade: Alta (remover filtro)" })).toBeInTheDocument();
+    expect(await within(list).findByRole("button", { name: "Quem pediu: João Silva (remover filtro)" })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Responsável: Quem saiu da companhia (remover filtro)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mais filtros 5 filtros ativos" })).toBeInTheDocument();
+
+    await userEvent.click(within(list).getByRole("button", { name: "Prioridade: Alta (remover filtro)" }));
+
+    await waitFor(() => expect(onUrlUpdate.mock.calls.at(-1)?.[0].queryString).not.toContain("prioridade"));
   });
 
   it("says when the company has no task at all", async () => {

@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { FilterChips, type FilterChip } from "@/components/shared/filter-chips";
@@ -86,6 +87,7 @@ export type FilterBarProps<TValues extends object> = {
   moreActiveCount?: number;
   moreMode?: MoreFiltersMode;
   chips?: readonly FilterChip[];
+  searchRef?: RefObject<HTMLElement | null>;
   filterCount: number;
   activeCount: number;
   sheetActiveCount?: number;
@@ -103,6 +105,7 @@ export function FilterBar<TValues extends object>({
   moreActiveCount = 0,
   moreMode = "immediate",
   chips = [],
+  searchRef,
   filterCount,
   activeCount,
   sheetActiveCount,
@@ -115,6 +118,7 @@ export function FilterBar<TValues extends object>({
   const [draft, setDraft] = useState(values);
   const [inlineCount, setInlineCount] = useState(0);
   const moreButton = useRef<HTMLButtonElement>(null);
+  const group = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const hasMore = renderMore !== undefined;
   const inSheet = !isDesktop && renderFilters && (hasMore || filterCount >= sheetFrom);
@@ -124,13 +128,23 @@ export function FilterBar<TValues extends object>({
     return () => setInlineCount((count) => count - 1);
   }, []);
 
+  const handleClear = () => {
+    const target =
+      searchRef?.current ??
+      group.current?.querySelector<HTMLElement>('[role="search"] input') ??
+      moreButton.current ??
+      group.current?.querySelector<HTMLElement>('button[role="combobox"], [role="combobox"], input');
+    onClear();
+    target?.focus();
+  };
+
   const clearButton = isFiltered ? (
-    <Button type="button" variant="ghost" onClick={onClear} className="self-start md:self-auto">
+    <Button type="button" variant="ghost" onClick={handleClear} className="self-start md:self-auto">
       {CLEAR_FILTERS_LABEL}
     </Button>
   ) : null;
 
-  const shownChips = chips.filter((chip) => isDesktop !== (chip.phoneOnly === true));
+  const shownChips = chips.filter((chip) => !(chip.phoneOnly && isDesktop));
   const chipRow = <FilterChips chips={shownChips} fallbackFocus={moreButton} />;
 
   const wrap = (surface: FilterSurface, content: ReactNode) => (
@@ -146,7 +160,7 @@ export function FilterBar<TValues extends object>({
     const sheetCount = sheetActiveCount ?? activeCount;
     const buttonLabel = inlineCount > 0 ? MORE_FILTERS_LABEL : FILTERS_LABEL;
     return (
-      <div role="group" aria-label={BAR_LABEL} className="flex flex-col gap-3">
+      <div ref={group} role="group" aria-label={BAR_LABEL} className="flex flex-col gap-3">
         {search}
 
         {hasMore ? (
@@ -306,7 +320,7 @@ export function FilterBar<TValues extends object>({
   ) : null;
 
   return (
-    <div role="group" aria-label={BAR_LABEL} className="flex flex-col gap-2">
+    <div ref={group} role="group" aria-label={BAR_LABEL} className="flex flex-col gap-2">
       <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-2">
         {search}
 
