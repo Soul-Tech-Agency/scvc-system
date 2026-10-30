@@ -47,9 +47,9 @@ Constraints: `notification`'s index already gives `weighing` the decision of whe
 **The app's episode** (slice D, ADR 0006's app): one id per catch-up episode, stored in `balanca.db` (new table `catch_up`: `id`, `reason` = `first_run` | `cursor_behind` | `resumed`, `started_at`, `ended_at`; additive migration by `user_version`), surviving link drops and restarts. It starts when the app (re)starts sending and:
 1. it is the first run, or the start date was moved earlier (`first_run`);
 2. `read_since` returned a full page of 200 (`cursor_behind`);
-3. the queue resumes after a pause (link down, 5xx, 429, "Configuração inválida") with **4 or more** pending items (`resumed`).
+3. the sender starts (the app opened, or the setup saved) or resumes after any pause (link down, 5xx, 429, "Configuração inválida", and the operator's "Pausar envio") with **4 or more** pending items not queued by "Reenviar" (`resumed`): the check runs once, at the first send after the start or the pause.
 
-Every item enqueued before the episode started and every item read while the cursor is behind carries the header. The episode ends when `read_since` returns less than a full page and no episode item is pending. The window rescan, the `TicketsLog` feed and "Reenviar" never carry it. The status screen shows "Pondo em dia" while an episode is open. The header holds no ticket data and may be logged.
+Every item enqueued before the episode started (whatever read queued it: a rare edit among them is then summarized instead of alerted alone) and every item read while the cursor is behind carries the header, but only while its episode is open: an item of an episode already ended (a retry after a 409 `ticket_in_stock`, for example) goes without it. The thresholds are app constants: `CATCH_UP_RESUMED_MIN = 4`, and the page size 200. The episode ends when `read_since` returns less than a full page and no episode item is pending. The window rescan, the `TicketsLog` feed and "Reenviar" never carry it. The status screen shows "Pondo em dia" while an episode is open. The header holds no ticket data and may be logged.
 
 ### C2. Events (slice K)
 
