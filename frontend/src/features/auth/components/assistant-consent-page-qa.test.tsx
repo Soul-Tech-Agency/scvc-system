@@ -88,4 +88,30 @@ describe("AssistantConsentPage (QA)", { timeout: 20_000 }, () => {
     expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
     expect(leaveTo).not.toHaveBeenCalled();
   });
+
+  it("never preselects full on a reconnect when the client asks only full", async () => {
+    const FARM = "01960000-0000-7000-8000-0000000000c2";
+    server.use(
+      http.get("/me", ({ response }) => response(200).json({ data: aUser({ name: "Ana Souza" }) })),
+      http.get("/auth/assistant/authorizations/{id}", ({ response }) =>
+        response(200).json({
+          data: {
+            id: REQUEST_ID,
+            client: { id: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude", redirect_host: "claude.ai" },
+            companies: [
+              { id: MERCHANT, name: "Cerealista Boa Safra", owner: true, assistant_enabled: true },
+              { id: FARM, name: "Fazenda Três Marias", owner: true, assistant_enabled: true },
+            ],
+            scopes: ["full"],
+            multi_company: true,
+            replaces_connection: { companies: [{ company_id: MERCHANT, company_name: "Cerealista Boa Safra", scope: "read" }] },
+            expires_at: "2026-10-26T12:10:00Z",
+          },
+        }),
+      ),
+    );
+    renderPage();
+    expect(await screen.findByText("Substitui a conexão atual deste assistente.")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Cerealista Boa Safra/ })).not.toBeChecked();
+  });
 });

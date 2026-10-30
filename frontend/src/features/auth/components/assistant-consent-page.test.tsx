@@ -285,6 +285,40 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
     expect(consents).toEqual([{ companies: [{ company_id: MERCHANT, scope: "read" }] }]);
   });
 
+  it("ticks nothing from a replaced connection when the client asks only full", async () => {
+    serve(
+      anAuthorization({
+        scopes: ["full"],
+        replaces_connection: {
+          companies: [{ company_id: MERCHANT, company_name: "Cerealista Boa Safra", scope: "full" }],
+        },
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("Substitui a conexão atual deste assistente.")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Cerealista Boa Safra/ })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Fazenda Três Marias/ })).not.toBeChecked();
+    expect(screen.queryByText(FULL_ACCESS_TITLE)).not.toBeInTheDocument();
+  });
+
+  it("drops a full choice that is no longer offered after a refused Permitir", async () => {
+    let scopes = ["read", "full"];
+    serve(() => anAuthorization({ scopes }));
+    server.use(
+      http.post("/auth/assistant/authorizations/{id}/consent", ({ response }) => {
+        scopes = ["read"];
+        return response(403).json(errorBody("forbidden", "Você não pertence a esta companhia."));
+      }),
+    );
+    renderPage();
+    await tick("Cerealista Boa Safra");
+    await userEvent.click(within(scopeGroup("Cerealista Boa Safra")).getByRole("radio", { name: "Acesso completo" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dar acesso completo" }));
+    expect(await screen.findByText("Você não pertence a esta companhia.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Cerealista Boa Safra/ })).not.toBeChecked());
+    expect(screen.queryByText(FULL_ACCESS_TITLE)).not.toBeInTheDocument();
+  });
+
   it("falls back to a single company after a 422 when multi_company turns off, and sends one", async () => {
     let multi = true;
     serve(() => anAuthorization({ multi_company: multi }));

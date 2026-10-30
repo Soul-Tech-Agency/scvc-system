@@ -240,6 +240,7 @@ function Consent({
   const [choices, setChoices] = useState<Record<string, string>>(() => {
     if (eligible.length === 1 && eligible[0]) return { [eligible[0].id]: defaultScope };
     if (multi) {
+      if (defaultScope === FULL_SCOPE) return {};
       const initial: Record<string, string> = {};
       for (const old of replaces?.companies ?? []) {
         if (!eligible.some((company) => company.id === old.company_id)) continue;
@@ -255,7 +256,9 @@ function Consent({
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
   const busy = consent.isPending || deny.isPending || leavingTo !== null;
-  const ticked = eligible.filter((company) => company.id in choices);
+  const isTicked = (company: AssistantAuthorizationCompany): boolean =>
+    company.id in choices && offered.some((option) => option.value === choices[company.id]);
+  const ticked = eligible.filter(isTicked);
   const selected = many && !multi ? ticked.slice(0, 1) : ticked;
   const scopeOf = (company: AssistantAuthorizationCompany): string => choices[company.id] ?? defaultScope;
   const fullCompanies = selected.filter((company) => scopeOf(company) === FULL_SCOPE);
@@ -424,7 +427,7 @@ function Consent({
       <legend className="font-medium">{question}</legend>
       <p className="text-sm text-muted-foreground">{COMPANIES_HINT}</p>
       {eligible.map((company) => {
-        const ticked = company.id in choices;
+        const ticked = isTicked(company);
         const boxId = `${groupLabelId}-${company.id}`;
         return (
           <div key={company.id} className="flex flex-col gap-2 rounded-md border p-3">
