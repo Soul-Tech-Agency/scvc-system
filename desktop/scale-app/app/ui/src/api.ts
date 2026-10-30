@@ -38,6 +38,7 @@ export interface AppStatus {
   counters: Counters;
   backlog: string | null;
   clock_wrong: string | null;
+  removal_notices: string[];
   recreated: string | null;
   expiring: string | null;
   version: string;

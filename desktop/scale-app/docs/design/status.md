@@ -72,9 +72,9 @@ Show, in one glance, whether the tickets are reaching the system, what is waitin
 |  Aguardando envio      0   Com erro          0   |
 |  Aguardando a balança  2   Ignorados         14  |
 |  (incompletos)             (produto 2)           |
-|  Cancelados na balança 1                         |
+|  Excluídos na balança  1                         |
 |                                                  |
-| [ Com erro (0) ][ Enviados ][ Ignorados ]        |
+| [ Com erro (0) ][ Enviados ][ Ignorados e excluídos ] |
 | ------------------------------------------------ |
 |  Tudo em dia.                                    |
 |                                                  |
@@ -99,17 +99,17 @@ Show, in one glance, whether the tickets are reaching the system, what is waitin
 | Não configurado | "Preencha as configurações para começar." | `Abrir configurações` |
 | Muitos pedidos ao sistema (429) | "O sistema pediu para esperar. O envio volta sozinho em {tempo}." | none (shown as part of Funcionando with `warning`) |
 
-**Counters** (a two-column definition list; the numbers are the AC-32 set, plus the cancelled): "Aguardando envio" · "Com erro" · "Aguardando a balança (incompletos)" (tickets not finished at the scale, not an error, AC-12) · "Ignorados (produto 2)" (AC-13; **the product's name from the scale program is added once known: "Ignorados (produto 2 — {nome})", ADR Q-7; assumption: until SA-3, only "produto 2"**) · "Cancelados na balança" (tickets deleted or cancelled at the scale: not sent, nothing removed in the system, ADR Q-8; **assumption: how the scale program marks a cancelled ticket is not yet known, SA**). The first line also shows "Último ticket enviado: {código} · {dd/mm HH:mm}" (AC-32; "Nenhum ticket enviado ainda." before the first) and "Última leitura: {HH:mm:ss}" (with "Ainda não leu o banco." before the first cycle). A counter that is not zero and links to a list is a button (`Com erro` opens the "Com erro" tab).
+**Counters** (a two-column definition list; the numbers are the AC-32 set, plus the ones deleted at the scale): "Aguardando envio" · "Com erro" · "Aguardando a balança (incompletos)" (tickets not finished at the scale, not an error, AC-12) · "Ignorados (produto 2)" (AC-13; **the product's name from the scale program is added once known: "Ignorados (produto 2 — {nome})", ADR Q-7; assumption: until SA-3, only "produto 2"**) · "Excluídos na balança" (sent tickets deleted at the scale whose alert is in the system; nothing is removed by the app; a ticket never sent and deleted is not counted, AC-36b and AC-57, ADR Q-8, AC-56; it opens the "Ignorados e excluídos" tab). AC-55: a ticket deleted at both sides is closed and not counted on this screen (user decision 2026-10-29). The first line also shows "Último ticket enviado: {código} · {dd/mm HH:mm}" (AC-32; "Nenhum ticket enviado ainda." before the first) and "Última leitura: {HH:mm:ss}" (with "Ainda não leu o banco." before the first cycle). A counter that is not zero and links to a list is a button (`Com erro` opens the "Com erro" tab).
 
-**Lists (segmented tabs `role="tablist"`: "Com erro (n)", "Enviados", "Ignorados e cancelados").** Newest first, 20 per page with `Mostrar mais`; the window scrolls, the header and footer stay.
+**Lists (segmented tabs `role="tablist"`: "Com erro (n)", "Enviados", "Ignorados e excluídos").** Newest first, 20 per page with `Mostrar mais`; the window scrolls, the header and footer stay.
 
 | Tab | Row | Row actions |
 |---|---|---|
 | Com erro | "Ticket {código}" · "pesado em {dd/mm/aaaa HH:mm}" · the error text in full (AC-33; examples below) · when blocked, the time of the next automatic try | `Reenviar` · `Copiar` (copies "Ticket {código}: {erro}") |
 | Enviados | "Ticket {código}" · "enviado às {dd/mm HH:mm}" · "Corrigido" when a later version was sent | `Reenviar` (AC-35) |
-| Ignorados e cancelados | "Ticket {código}" · "Produto 2 — ignorado" or "Cancelado na balança — não enviado" · the weighing date | none (there is nothing to resend) |
+| Ignorados e excluídos | "Ticket {código}" · "Produto 2 — ignorado" or "Este ticket foi excluído na balança e continua no sistema. O alerta está na tela de tickets do sistema." (AC-56; only a sent ticket with the alert open: a ticket never sent and deleted is not listed, AC-36b and AC-57, and one removed in the system is closed and not listed, AC-55) · the weighing date | none (there is nothing to resend) |
 
-Empty: "Com erro": "Nenhum ticket com erro." (plus "Tudo em dia." in the card when it is true); "Enviados": "Nenhum ticket enviado ainda."; "Ignorados e cancelados": "Nenhum ticket ignorado ou cancelado.".
+Empty: "Com erro": "Nenhum ticket com erro." (plus "Tudo em dia." in the card when it is true); "Enviados": "Nenhum ticket enviado ainda."; "Ignorados e excluídos": "Nenhum ticket ignorado ou excluído.".
 
 **Error texts** (kept as the spec fixed them; the list shows them exactly): "Ticket {código}: o peso líquido não bate com bruto menos tara." · "Ticket {código}: tipo de ticket desconhecido ({valor})." · "Ticket {código}: o sistema recusou ({mensagem})." · "Ticket {código}: já está lançado no estoque. Peça para desfazer o lançamento no sistema e use Reenviar." · "Ticket {código}: foi removido do sistema e não pode ser recebido de novo." · "Ticket {código}: desconto {id} não é enviado." · "Ticket {código}: os descontos passam do peso líquido." A long text wraps; it is never truncated.
 
@@ -153,7 +153,7 @@ Empty: "Com erro": "Nenhum ticket com erro." (plus "Tudo em dia." in the card wh
 
 ## Responsive (small window)
 
-At 440 px: the counters go to one column (label left, number right), the tabs become three equal segments (the label wraps to two lines, `Ignorados e cancelados` shortened to "Ignorados" with the full name as `aria-label`), the row actions go under the text, and the footer stacks. The window never needs horizontal scroll, also at 200% zoom and with the Windows text-size scale up to 150%.
+At 440 px: the counters go to one column (label left, number right), the tabs become three equal segments (the label wraps to two lines, `Ignorados e excluídos` shortened to "Ignorados" with the full name as `aria-label`), the row actions go under the text, and the footer stacks. The window never needs horizontal scroll, also at 200% zoom and with the Windows text-size scale up to 150%.
 
 ## Accessibility and keyboard (WCAG 2.2 AA)
 
@@ -166,13 +166,13 @@ At 440 px: the counters go to one column (label left, number right), the tabs be
 
 ## Acceptance criteria covered
 
-AC-13 (product 2 counted, never an error), AC-25 and AC-34 (offline text and what to do), AC-27 (stopped states and their texts), AC-28 (a refused ticket does not block), AC-32 (state, last ticket, waiting, errors, ignored, incomplete, last read), AC-33 (error list newest first, copyable), AC-35 (Reenviar, new event id, not duplicated), AC-36 ("Tudo em dia."), AC-37 (tray at logon, close hides, Sair with the asked text), AC-38 (tray states, menu Abrir/Configurações/Sair, one instance), AC-43 and AC-44 (the texts of an edit refused), ADR Decision 10 (Pausar envio, Reenviar by number, Copiar diagnóstico) and Q-7, Q-8 (product 2 named, cancelled shown).
+AC-13 (product 2 counted, never an error), AC-25 and AC-34 (offline text and what to do), AC-27 (stopped states and their texts), AC-28 (a refused ticket does not block), AC-32 (state, last ticket, waiting, errors, ignored, incomplete, last read), AC-33 (error list newest first, copyable), AC-35 (Reenviar, new event id, not duplicated), AC-36 ("Tudo em dia."), AC-37 (tray at logon, close hides, Sair with the asked text), AC-38 (tray states, menu Abrir/Configurações/Sair, one instance), AC-43 and AC-44 (the texts of an edit refused), ADR Decision 10 (Pausar envio, Reenviar by number, Copiar diagnóstico) and Q-7, Q-8 (product 2 named), AC-55 to AC-57 (deleted at the scale shown and counted).
 
 ## Open points
 
 1. **Menu.** The spec lists "Abrir, Configurações, Sair"; the ADR lists "Abrir, Pausar envio, Sair". Designed with all four ("Pausar envio" included). The engineer/architect confirm that "Pausar envio" stops sending only and persists across restarts (assumed).
 2. **"Sair" in the window footer** is an addition: a tray icon can be hidden in the Windows overflow, and "Sair" would be hard to find. Remove it if the PO prefers the tray only.
-3. **Cancelled or deleted tickets** (ADR Q-8): how the scale program marks them is unknown (pending facts), so the counter and the tab "Ignorados e cancelados" may show nothing for cancelled until the adapter reports them. The adapter must expose them (`Skipped`/`Cancelled` in `ScaleTicket` results); D2 confirms.
+3. **Cancelled or deleted tickets** (ADR Q-8): how the scale program marks them is unknown (pending facts), so the counter "Excluídos na balança" and the tab "Ignorados e excluídos" may show nothing for cancelled until the adapter reports them. The adapter must expose them (`Skipped`/`Cancelled` in `ScaleTicket` results); D2 confirms.
 4. **Product 2's name** (Q-7) needs SA-3; until then "produto 2".
 5. **Automatic restart after an update** and `Reiniciar agora` are assumptions (see Update).
 6. **Windows notifications**: one on "Envio parado" per cause and start. Not asked by the spec; remove if the owners find it intrusive.

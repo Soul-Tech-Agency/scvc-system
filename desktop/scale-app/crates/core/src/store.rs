@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
 
@@ -15,6 +15,15 @@ pub const FAILED_KEPT_DAYS: i64 = 30;
 pub const QUEUE_MAX_DAYS: i64 = 90;
 pub const QUEUE_WARN_DAYS: i64 = 60;
 pub const EXPIRED_CODE: &str = "queue_expired";
+/// The API's message text is kept up to this many characters (QA Security INFO-1).
+pub const MESSAGE_KEPT_CHARS: usize = 500;
+
+/// Cuts at a character, never inside one.
+pub fn clip_message(message: &str) -> String {
+    message.chars().take(MESSAGE_KEPT_CHARS).collect()
+}
+/// Handled change-log marks are kept this long: far beyond the feed's 10-minute overlap.
+pub const MARKS_KEPT_DAYS: i64 = 2;
 
 const MIGRATIONS: &[&str] = &[
     r#"
@@ -89,6 +98,48 @@ CREATE TABLE activity (
 "#,
     r#"
 ALTER TABLE tickets ADD COLUMN last_failed_fp TEXT;
+"#,
+    r#"
+ALTER TABLE tickets ADD COLUMN first_sent_at TEXT;
+UPDATE tickets SET first_sent_at = sent_at;
+ALTER TABLE tickets ADD COLUMN removal_state TEXT CHECK (removal_state IN ('suspect', 'absent_once', 'removed'));
+ALTER TABLE tickets ADD COLUMN removal_since TEXT;
+ALTER TABLE tickets ADD COLUMN removed_at_scale_at TEXT;
+ALTER TABLE tickets ADD COLUMN presence_changed_at TEXT;
+ALTER TABLE tickets ADD COLUMN reported_presence TEXT CHECK (reported_presence IN ('present', 'absent', 'unknown'));
+ALTER TABLE tickets ADD COLUMN presence_closed_at TEXT;
+ALTER TABLE tickets ADD COLUMN presence_closed_code TEXT;
+CREATE TABLE presence_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    external_id TEXT NOT NULL,
+    present INTEGER NOT NULL,
+    observed_at TEXT NOT NULL,
+    removed_at_scale_at TEXT,
+    refresh_observed INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'sending', 'done', 'failed', 'closed', 'superseded')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT NOT NULL,
+    last_status INTEGER,
+    last_code TEXT,
+    last_field TEXT,
+    last_message TEXT,
+    shown_text TEXT,
+    enqueued_at TEXT NOT NULL,
+    finished_at TEXT
+);
+CREATE UNIQUE INDEX presence_one_open ON presence_reports (external_id) WHERE state IN ('pending', 'sending');
+CREATE INDEX presence_next ON presence_reports (state, next_attempt_at, id);
+CREATE TABLE change_marks (
+    external_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    at TEXT NOT NULL,
+    seen_at TEXT NOT NULL,
+    PRIMARY KEY (external_id, kind, at)
+);
+CREATE INDEX change_marks_seen ON change_marks (seen_at);
+"#,
+    r#"
+ALTER TABLE tickets ADD COLUMN presence_refused TEXT CHECK (presence_refused IN ('present', 'absent'));
 "#,
 ];
 
@@ -251,7 +302,6 @@ pub struct CancelledTicket {
     pub external_id: String,
     pub scale_code: Option<String>,
     pub second_weighing_at: Option<DateTime<Utc>>,
-    pub was_sent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -419,6 +469,10 @@ impl Store {
     fn recover(&mut self) -> StoreResult<()> {
         self.conn.execute(
             "UPDATE outbox SET state = 'pending' WHERE state = 'sending'",
+            [],
+        )?;
+        self.conn.execute(
+            "UPDATE presence_reports SET state = 'pending' WHERE state = 'sending'",
             [],
         )?;
         Ok(())
@@ -721,7 +775,7 @@ impl Store {
                 status,
                 code,
                 field,
-                message,
+                message.map(clip_message),
                 ts(next_attempt_at),
                 finished,
                 keep_body
@@ -752,7 +806,8 @@ impl Store {
         )?;
         tx.execute(
             "UPDATE tickets SET state = CASE WHEN state = 'queued' THEN 'sent' ELSE state END,
-               last_sent_fp = ?2, system_ticket_id = COALESCE(?3, system_ticket_id), last_event_id = ?4, sent_at = ?5, updated_at = ?5
+               last_sent_fp = ?2, system_ticket_id = COALESCE(?3, system_ticket_id), last_event_id = ?4, sent_at = ?5, updated_at = ?5,
+               first_sent_at = COALESCE(first_sent_at, ?5)
              WHERE external_id = ?1",
             params![
                 item.external_id,
@@ -988,28 +1043,29 @@ impl Store {
         .transpose()
     }
 
+    /// Sent tickets removed at the scale whose alert is still in the system (AC-56). A
+    /// ticket never sent is not listed (AC-36b, AC-57); one the system no longer has is
+    /// only counted (`PresenceCounts::closed`).
     pub fn cancelled_tickets(&self) -> StoreResult<Vec<CancelledTicket>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT external_id, scale_code, second_weighing_at, last_sent_fp IS NOT NULL FROM tickets
-             WHERE state = 'cancelled' ORDER BY updated_at DESC, external_id",
-        )?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT external_id, scale_code, second_weighing_at FROM tickets
+             WHERE {REMOVED_WITH_ALERT} ORDER BY updated_at DESC, external_id"
+        ))?;
         let rows = stmt
             .query_map([], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<String>>(1)?,
                     r.get::<_, Option<String>>(2)?,
-                    r.get::<_, bool>(3)?,
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         rows.into_iter()
-            .map(|(external_id, scale_code, at, was_sent)| {
+            .map(|(external_id, scale_code, at)| {
                 Ok(CancelledTicket {
                     external_id,
                     scale_code,
                     second_weighing_at: at.as_deref().map(parse_ts).transpose()?,
-                    was_sent,
                 })
             })
             .collect()
@@ -1027,6 +1083,7 @@ impl Store {
         let tx = self.conn.transaction()?;
         tx.execute_batch(
             "DELETE FROM read_position; DELETE FROM open_tickets; DELETE FROM outbox; DELETE FROM tickets;
+             DELETE FROM presence_reports; DELETE FROM change_marks; DELETE FROM settings WHERE key = 'change_cursor';
              UPDATE sender_state SET pause_cause = NULL, paused_until = NULL, backoff_step = 0, last_read_error = NULL WHERE id = 1;",
         )?;
         tx.commit()?;
@@ -1077,6 +1134,14 @@ impl Store {
             "DELETE FROM outbox WHERE state IN ('done', 'superseded') AND COALESCE(finished_at, enqueued_at) < ?1",
             [&done_cutoff],
         )?;
+        tx.execute(
+            "DELETE FROM presence_reports WHERE state IN ('done', 'closed', 'superseded', 'failed') AND COALESCE(finished_at, enqueued_at) < ?1",
+            [&done_cutoff],
+        )?;
+        tx.execute(
+            "DELETE FROM change_marks WHERE seen_at < ?1",
+            [ts(now - chrono::Duration::days(MARKS_KEPT_DAYS))],
+        )?;
         tx.commit()?;
         Ok(Housekeeping {
             purged: purged_failed + purged_done,
@@ -1092,6 +1157,14 @@ impl Store {
         )? as u64)
     }
 }
+
+/// A sent ticket removed at the scale whose alert the system still shows (AC-56).
+const REMOVED_WITH_ALERT: &str =
+    "removal_state = 'removed' AND presence_closed_at IS NULL AND last_sent_fp IS NOT NULL";
+
+/// The latest report of a ticket still watched, when it failed (a defect, shown).
+const SHOWN_PRESENCE_FAILED: &str = "p.state = 'failed' AND p.id = (SELECT MAX(id) FROM presence_reports WHERE external_id = p.external_id)
+     AND (t.presence_closed_at IS NULL)";
 
 const SHOWN_FAILED: &str = "o.state = 'failed' AND o.id = (SELECT MAX(id) FROM outbox WHERE external_id = o.external_id)
      AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.external_id = o.external_id AND t.state IN ('invalid', 'skipped', 'cancelled'))";
@@ -1118,6 +1191,7 @@ pub struct ListEntry {
     pub corrected: bool,
     pub cancelled: bool,
     pub was_sent: bool,
+    pub removed_at_scale: bool,
 }
 
 type RawEntry = (
@@ -1134,6 +1208,7 @@ type RawEntry = (
     bool,
     bool,
     bool,
+    bool,
 );
 
 impl Store {
@@ -1147,25 +1222,32 @@ impl Store {
             ListKind::Errors => format!(
                 "SELECT external_id, scale_code, second_weighing_at, NULL AS sent_at, problem,
                         NULL AS last_status, NULL AS last_code, NULL AS last_message, 0 AS blocked,
-                        NULL AS next_attempt_at, 0 AS corrected, 0 AS cancelled, 0 AS was_sent, updated_at AS ord
+                        NULL AS next_attempt_at, 0 AS corrected, 0 AS cancelled, 0 AS was_sent, 0 AS removed, updated_at AS ord
                  FROM tickets WHERE state = 'invalid'
                  UNION ALL
                  SELECT o.external_id, o.scale_code, o.second_weighing_at, NULL, NULL,
                         o.last_status, o.last_code, o.last_message, o.state = 'blocked',
-                        CASE WHEN o.state = 'blocked' THEN o.next_attempt_at END, 0, 0, 0,
+                        CASE WHEN o.state = 'blocked' THEN o.next_attempt_at END, 0, 0, 0, 0,
                         COALESCE(o.finished_at, o.enqueued_at)
-                 FROM outbox o WHERE o.state = 'blocked' OR ({SHOWN_FAILED})"
+                 FROM outbox o WHERE o.state = 'blocked' OR ({SHOWN_FAILED})
+                 UNION ALL
+                 SELECT p.external_id, t.scale_code, t.second_weighing_at, NULL, p.shown_text,
+                        p.last_status, p.last_code, p.last_message, 0, NULL, 0, 0, 0, 0,
+                        COALESCE(p.finished_at, p.enqueued_at)
+                 FROM presence_reports p LEFT JOIN tickets t ON t.external_id = p.external_id WHERE {SHOWN_PRESENCE_FAILED}"
             ),
             ListKind::Sent => "SELECT t.external_id, t.scale_code, t.second_weighing_at, t.sent_at, NULL,
                         NULL, NULL, NULL, 0, NULL,
                         (SELECT COUNT(*) FROM outbox d WHERE d.external_id = t.external_id AND d.state = 'done') > 1,
-                        0, 1, t.sent_at AS ord
+                        0, 1, 0, t.sent_at AS ord
                  FROM tickets t WHERE t.sent_at IS NOT NULL"
                 .to_string(),
-            ListKind::Ignored => "SELECT external_id, scale_code, second_weighing_at, sent_at, problem,
-                        NULL, NULL, NULL, 0, NULL, 0, state = 'cancelled', last_sent_fp IS NOT NULL, updated_at AS ord
-                 FROM tickets WHERE state IN ('skipped', 'cancelled')"
-                .to_string(),
+            ListKind::Ignored => format!(
+                "SELECT external_id, scale_code, second_weighing_at, sent_at, problem,
+                        NULL, NULL, NULL, 0, NULL, 0, state = 'cancelled', last_sent_fp IS NOT NULL,
+                        {REMOVED_WITH_ALERT}, updated_at AS ord
+                 FROM tickets WHERE state = 'skipped' OR ({REMOVED_WITH_ALERT})"
+            ),
         };
         let total = self
             .conn
@@ -1191,6 +1273,7 @@ impl Store {
                     r.get(10)?,
                     r.get(11)?,
                     r.get(12)?,
+                    r.get(13)?,
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -1212,6 +1295,7 @@ impl Store {
                     corrected,
                     cancelled,
                     was_sent,
+                    removed_at_scale,
                 )| {
                     Ok(ListEntry {
                         external_id,
@@ -1227,6 +1311,7 @@ impl Store {
                         corrected,
                         cancelled,
                         was_sent,
+                        removed_at_scale,
                     })
                 },
             )
@@ -1273,5 +1358,629 @@ impl Store {
 
     pub fn manual_pause(&self) -> StoreResult<bool> {
         Ok(self.sender_state()?.manual_pause)
+    }
+}
+
+/// Where a sent ticket stands at the scale (ADR 0006, Decision 16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    /// A `Deleted` mark while the ticket is still present: checked again each cycle.
+    Suspect,
+    /// Absent in one window rescan without a log row: a second one confirms it.
+    AbsentOnce,
+    /// Confirmed removed at the scale: reported `present: false`.
+    Removed,
+}
+
+impl Removal {
+    fn parse(value: &str) -> StoreResult<Self> {
+        Ok(match value {
+            "suspect" => Removal::Suspect,
+            "absent_once" => Removal::AbsentOnce,
+            "removed" => Removal::Removed,
+            other => return Err(StoreError::Corrupt(format!("removal state {other}"))),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Watched {
+    pub scale_code: Option<String>,
+    /// The first send was accepted (AC-39): only such a ticket can raise the alert.
+    pub sent: bool,
+    /// The system answered that the ticket is gone (404 `scale_ticket_not_found`,
+    /// 409 `ticket_conflict`): the app no longer watches it.
+    pub closed: bool,
+    pub removal: Option<Removal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresenceItem {
+    pub id: i64,
+    pub external_id: String,
+    pub scale_code: Option<String>,
+    pub present: bool,
+    pub observed_at: String,
+    pub removed_at_scale_at: Option<String>,
+    pub first_sent_at: Option<DateTime<Utc>>,
+    pub refresh_observed: bool,
+    pub attempts: u32,
+    pub last_code: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresenceDue {
+    pub external_id: String,
+    pub present: bool,
+    pub observed_at: String,
+    pub removed_at_scale_at: Option<String>,
+    pub first_sent_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PresenceCounts {
+    /// Confirmed removed at the scale and still watched (AC-56).
+    pub removed: u64,
+    pub pending: u64,
+    pub failed: u64,
+    /// Records closed by the system's answer (AC-55, AC-57): counted, not errors.
+    pub closed: u64,
+    /// A report waits because the server found the PC's clock fast (`clock_skew`).
+    pub clock_refused: bool,
+    /// A report failed because `observed_at` was below the floor: the clock is slow.
+    pub floor_refused: bool,
+    /// A report waits because the server has no presence route yet.
+    pub waiting_route: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresenceFailure {
+    pub external_id: String,
+    pub scale_code: Option<String>,
+    pub second_weighing_at: Option<DateTime<Utc>>,
+    pub text: String,
+}
+
+const CHANGE_CURSOR: &str = "change_cursor";
+
+fn supersede_presence(
+    tx: &Transaction<'_>,
+    external_id: &str,
+    now: DateTime<Utc>,
+) -> StoreResult<()> {
+    let pending: Option<(i64, u32)> = tx
+        .query_row(
+            "SELECT id, attempts FROM presence_reports WHERE external_id = ?1 AND state = 'pending'",
+            [external_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((id, attempts)) = pending {
+        tx.execute(
+            "UPDATE presence_reports SET state = 'superseded', finished_at = ?2 WHERE id = ?1",
+            params![id, ts(now)],
+        )?;
+        if attempts > 0 {
+            // It may have reached the server with its answer lost.
+            tx.execute(
+                "UPDATE tickets SET reported_presence = 'unknown' WHERE external_id = ?1",
+                [external_id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+impl Store {
+    pub fn change_cursor(&self) -> StoreResult<Option<crate::source::SourceCursor>> {
+        Ok(self
+            .setting(CHANGE_CURSOR)?
+            .map(crate::source::SourceCursor::new))
+    }
+
+    pub fn set_change_cursor(&self, cursor: &crate::source::SourceCursor) -> StoreResult<()> {
+        self.set_setting(CHANGE_CURSOR, cursor.as_str())
+    }
+
+    pub fn mark_handled(&self, external_id: &str, kind: &str, at: &str) -> StoreResult<bool> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM change_marks WHERE external_id = ?1 AND kind = ?2 AND at = ?3",
+            params![external_id, kind, at],
+            |r| r.get::<_, i64>(0),
+        )? > 0)
+    }
+
+    pub fn note_mark(
+        &self,
+        external_id: &str,
+        kind: &str,
+        at: &str,
+        now: DateTime<Utc>,
+    ) -> StoreResult<()> {
+        self.conn.execute(
+            "INSERT INTO change_marks (external_id, kind, at, seen_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+            params![external_id, kind, at, ts(now)],
+        )?;
+        Ok(())
+    }
+
+    /// Whether an edit of the ticket was announced by the change log since `since`.
+    pub fn edit_announced(&self, external_id: &str, since: DateTime<Utc>) -> StoreResult<bool> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM change_marks WHERE external_id = ?1 AND kind IN ('updated', 'other') AND seen_at >= ?2",
+            params![external_id, ts(since)],
+            |r| r.get::<_, i64>(0),
+        )? > 0)
+    }
+
+    pub fn bump_counter(&self, key: &str) -> StoreResult<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, '1')
+             ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)",
+            [key],
+        )?;
+        Ok(())
+    }
+
+    pub fn counter(&self, key: &str) -> StoreResult<u64> {
+        Ok(self.setting(key)?.and_then(|v| v.parse().ok()).unwrap_or(0))
+    }
+
+    pub fn watched(&self, external_id: &str) -> StoreResult<Option<Watched>> {
+        let row: Option<(Option<String>, bool, bool, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT scale_code, last_sent_fp IS NOT NULL, presence_closed_at IS NOT NULL, removal_state
+                 FROM tickets WHERE external_id = ?1",
+                [external_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        row.map(|(scale_code, sent, closed, removal)| {
+            Ok(Watched {
+                scale_code,
+                sent,
+                closed,
+                removal: removal.as_deref().map(Removal::parse).transpose()?,
+            })
+        })
+        .transpose()
+    }
+
+    /// Ids in a removal state, with the time it began.
+    pub fn in_removal(&self, removal: &str) -> StoreResult<Vec<(String, DateTime<Utc>)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT external_id, COALESCE(removal_since, updated_at) FROM tickets
+             WHERE removal_state = ?1 AND presence_closed_at IS NULL ORDER BY external_id",
+        )?;
+        let rows = stmt
+            .query_map([removal], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(id, at)| Ok((id, parse_ts(&at)?)))
+            .collect()
+    }
+
+    /// The "suspeito" tickets with the time of their delete row (the scale's
+    /// `DataAlteracao`); the 10 minutes count from it (ADR 0006, Decision 16).
+    pub fn suspects(&self) -> StoreResult<Vec<(String, DateTime<FixedOffset>)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT external_id, removed_at_scale_at, COALESCE(removal_since, updated_at) FROM tickets
+             WHERE removal_state = 'suspect' AND presence_closed_at IS NULL ORDER BY external_id",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(id, mark_at, since)| {
+                let at = match mark_at.as_deref().and_then(crate::presence::parse_time) {
+                    Some(at) => at,
+                    None => parse_ts(&since)?.fixed_offset(),
+                };
+                Ok((id, at))
+            })
+            .collect()
+    }
+
+    pub fn set_suspect(
+        &self,
+        external_id: &str,
+        removed_at_scale_at: &str,
+        now: DateTime<Utc>,
+    ) -> StoreResult<bool> {
+        Ok(self.conn.execute(
+            "UPDATE tickets SET removal_state = 'suspect', removal_since = ?2, removed_at_scale_at = ?3
+             WHERE external_id = ?1 AND last_sent_fp IS NOT NULL AND presence_closed_at IS NULL
+               AND (removal_state IS NULL OR removal_state = 'absent_once')",
+            params![external_id, ts(now), removed_at_scale_at],
+        )? > 0)
+    }
+
+    pub fn set_absent_once(&self, external_id: &str, now: DateTime<Utc>) -> StoreResult<bool> {
+        Ok(self.conn.execute(
+            "UPDATE tickets SET removal_state = 'absent_once', removal_since = ?2
+             WHERE external_id = ?1 AND removal_state IS NULL AND presence_closed_at IS NULL",
+            params![external_id, ts(now)],
+        )? > 0)
+    }
+
+    pub fn clear_suspect(&self, external_id: &str) -> StoreResult<()> {
+        self.conn.execute(
+            "UPDATE tickets SET removal_state = NULL, removal_since = NULL, removed_at_scale_at = NULL
+             WHERE external_id = ?1 AND removal_state = 'suspect'",
+            [external_id],
+        )?;
+        Ok(())
+    }
+
+    /// Confirms a sent ticket removed at the scale: its open send is withdrawn, and the
+    /// next report says `present: false` as of `observed_at`. False when it already was.
+    pub fn set_removed(
+        &mut self,
+        external_id: &str,
+        removed_at_scale_at: Option<&str>,
+        observed_at: &str,
+        now: DateTime<Utc>,
+    ) -> StoreResult<bool> {
+        let tx = self.conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE tickets SET removal_state = 'removed', removal_since = ?2,
+               removed_at_scale_at = COALESCE(?3, removed_at_scale_at), presence_changed_at = ?4,
+               state = 'cancelled', presence_refused = NULL, updated_at = ?2
+             WHERE external_id = ?1 AND last_sent_fp IS NOT NULL AND presence_closed_at IS NULL
+               AND (removal_state IS NULL OR removal_state <> 'removed')",
+            params![external_id, ts(now), removed_at_scale_at, observed_at],
+        )? > 0;
+        if changed {
+            if let Some(item) = open_item(&tx, external_id)?
+                && item.state != ItemState::Sending
+            {
+                supersede(&tx, item.id, now)?;
+            }
+            supersede_presence(&tx, external_id, now)?;
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    /// The ticket was read at the scale: presence wins (AC-54). A removed ticket is back,
+    /// and its next report says `present: true` as of `observed_at`. True when it was removed.
+    pub fn mark_present(
+        &mut self,
+        external_id: &str,
+        observed_at: &str,
+        now: DateTime<Utc>,
+    ) -> StoreResult<bool> {
+        let tx = self.conn.transaction()?;
+        let removal: Option<String> = tx
+            .query_row(
+                "SELECT removal_state FROM tickets WHERE external_id = ?1",
+                [external_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        let back = removal.as_deref() == Some("removed");
+        match removal.as_deref() {
+            Some("removed") => {
+                tx.execute(
+                    "UPDATE tickets SET removal_state = NULL, removal_since = NULL, removed_at_scale_at = NULL,
+                       presence_changed_at = ?2, presence_refused = NULL,
+                       state = CASE WHEN state = 'cancelled' THEN 'sent' ELSE state END, updated_at = ?3
+                     WHERE external_id = ?1",
+                    params![external_id, observed_at, ts(now)],
+                )?;
+                supersede_presence(&tx, external_id, now)?;
+            }
+            Some("absent_once") => {
+                tx.execute(
+                    "UPDATE tickets SET removal_state = NULL, removal_since = NULL WHERE external_id = ?1",
+                    [external_id],
+                )?;
+            }
+            _ => {}
+        }
+        tx.commit()?;
+        Ok(back)
+    }
+
+    /// Sent tickets still watched, with the second weighing on or after `since`, that the
+    /// window rescan should return: candidates for the absence path.
+    pub fn absence_candidates(&self, since: DateTime<Utc>) -> StoreResult<Vec<(String, bool)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT external_id, removal_state IS NOT NULL FROM tickets
+             WHERE last_sent_fp IS NOT NULL AND presence_closed_at IS NULL
+               AND (removal_state IS NULL OR removal_state = 'absent_once')
+               AND second_weighing_at >= ?1 ORDER BY external_id",
+        )?;
+        let rows = stmt
+            .query_map([ts(since)], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Tickets whose presence at the scale differs from what the system last accepted,
+    /// with no report on the way and no failed report of the same value.
+    pub fn presence_to_report(&self) -> StoreResult<Vec<PresenceDue>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t.external_id, COALESCE(t.removal_state = 'removed', 0), t.presence_changed_at, t.removed_at_scale_at, t.first_sent_at
+             FROM tickets t
+             WHERE t.last_sent_fp IS NOT NULL AND t.presence_closed_at IS NULL AND t.presence_changed_at IS NOT NULL
+               AND COALESCE(t.reported_presence, 'present') <> CASE WHEN t.removal_state = 'removed' THEN 'absent' ELSE 'present' END
+               AND NOT EXISTS (SELECT 1 FROM presence_reports p WHERE p.external_id = t.external_id AND p.state IN ('pending', 'sending'))
+               AND COALESCE(t.presence_refused, '') <> CASE WHEN t.removal_state = 'removed' THEN 'absent' ELSE 'present' END
+             ORDER BY t.presence_changed_at, t.external_id",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, bool>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(
+                |(external_id, removed, observed_at, removed_at, first_sent)| {
+                    Ok(PresenceDue {
+                        external_id,
+                        present: !removed,
+                        observed_at,
+                        removed_at_scale_at: removed_at,
+                        first_sent_at: first_sent.as_deref().map(parse_ts).transpose()?,
+                    })
+                },
+            )
+            .collect()
+    }
+
+    pub fn enqueue_presence(
+        &self,
+        external_id: &str,
+        present: bool,
+        observed_at: &str,
+        removed_at_scale_at: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> StoreResult<i64> {
+        self.conn.execute(
+            "INSERT INTO presence_reports (external_id, present, observed_at, removed_at_scale_at, state, next_attempt_at, enqueued_at)
+             VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?5)",
+            params![external_id, present, observed_at, removed_at_scale_at, ts(now)],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn next_presence_due(&self, now: DateTime<Utc>) -> StoreResult<Option<PresenceItem>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT p.id, p.external_id, t.scale_code, p.present, p.observed_at, p.removed_at_scale_at, t.first_sent_at,
+                        p.refresh_observed, p.attempts, p.last_code
+                 FROM presence_reports p LEFT JOIN tickets t ON t.external_id = p.external_id
+                 WHERE p.state = 'pending' AND p.next_attempt_at <= ?1 ORDER BY p.next_attempt_at, p.id LIMIT 1",
+                [ts(now)],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, bool>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, Option<String>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
+                        r.get::<_, bool>(7)?,
+                        r.get::<_, u32>(8)?,
+                        r.get::<_, Option<String>>(9)?,
+                    ))
+                },
+            )
+            .optional()?;
+        row.map(|r| {
+            Ok(PresenceItem {
+                id: r.0,
+                external_id: r.1,
+                scale_code: r.2,
+                present: r.3,
+                observed_at: r.4,
+                removed_at_scale_at: r.5,
+                first_sent_at: r.6.as_deref().map(parse_ts).transpose()?,
+                refresh_observed: r.7,
+                attempts: r.8,
+                last_code: r.9,
+            })
+        })
+        .transpose()
+    }
+
+    pub fn next_presence_at(&self) -> StoreResult<Option<DateTime<Utc>>> {
+        let raw: Option<String> = self.conn.query_row(
+            "SELECT MIN(next_attempt_at) FROM presence_reports WHERE state = 'pending'",
+            [],
+            |r| r.get(0),
+        )?;
+        raw.as_deref().map(parse_ts).transpose()
+    }
+
+    /// Marks the report in flight; a refreshed `observed_at` is stored first.
+    pub fn presence_sending(&self, id: i64, observed_at: &str) -> StoreResult<()> {
+        self.conn.execute(
+            "UPDATE presence_reports SET state = 'sending', attempts = attempts + 1, observed_at = ?2, refresh_observed = 0 WHERE id = ?1",
+            params![id, observed_at],
+        )?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn presence_answered(
+        &mut self,
+        item: &PresenceItem,
+        state: &str,
+        answer: Option<&crate::answer::ApiAnswer>,
+        shown_text: Option<&str>,
+        next_attempt_at: DateTime<Utc>,
+        refresh_observed: bool,
+        now: DateTime<Utc>,
+    ) -> StoreResult<()> {
+        let tx = self.conn.transaction()?;
+        let finished = matches!(state, "done" | "failed" | "closed").then(|| ts(now));
+        tx.execute(
+            "UPDATE presence_reports SET state = ?2, last_status = ?3, last_code = ?4, last_field = ?5, last_message = ?6,
+               shown_text = ?7, next_attempt_at = ?8, refresh_observed = ?9, finished_at = ?10 WHERE id = ?1",
+            params![
+                item.id,
+                state,
+                answer.map(|a| a.status),
+                answer.and_then(|a| a.code.as_deref()),
+                answer.and_then(|a| a.field.as_deref()),
+                answer.and_then(|a| a.message.as_deref()).map(clip_message),
+                shown_text,
+                ts(next_attempt_at),
+                refresh_observed,
+                finished
+            ],
+        )?;
+        match state {
+            "done" => {
+                tx.execute(
+                    "UPDATE tickets SET reported_presence = ?2 WHERE external_id = ?1",
+                    params![
+                        item.external_id,
+                        if item.present { "present" } else { "absent" }
+                    ],
+                )?;
+            }
+            "failed" => {
+                // Kept on the ticket, so the purge of failed rows never resends it.
+                tx.execute(
+                    "UPDATE tickets SET presence_refused = ?2 WHERE external_id = ?1",
+                    params![
+                        item.external_id,
+                        if item.present { "present" } else { "absent" }
+                    ],
+                )?;
+            }
+            "closed" => {
+                tx.execute(
+                    "UPDATE tickets SET presence_closed_at = ?2, presence_closed_code = ?3 WHERE external_id = ?1",
+                    params![item.external_id, ts(now), answer.and_then(|a| a.code.as_deref())],
+                )?;
+            }
+            _ => {}
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Every pending report waits at least until `until` (429 on the route).
+    pub fn hold_presence(&self, until: DateTime<Utc>) -> StoreResult<()> {
+        self.conn.execute(
+            "UPDATE presence_reports SET next_attempt_at = MAX(next_attempt_at, ?1) WHERE state = 'pending'",
+            [ts(until)],
+        )?;
+        Ok(())
+    }
+
+    pub fn presence_counts(&self) -> StoreResult<PresenceCounts> {
+        let count = |sql: &str| -> StoreResult<u64> {
+            Ok(self.conn.query_row(sql, [], |r| r.get::<_, i64>(0))? as u64)
+        };
+        Ok(PresenceCounts {
+            removed: count(&format!(
+                "SELECT COUNT(*) FROM tickets WHERE {REMOVED_WITH_ALERT}"
+            ))?,
+            pending: count("SELECT COUNT(*) FROM presence_reports WHERE state IN ('pending', 'sending')")?,
+            failed: count(&format!(
+                "SELECT COUNT(*) FROM presence_reports p LEFT JOIN tickets t ON t.external_id = p.external_id WHERE {SHOWN_PRESENCE_FAILED}"
+            ))?,
+            closed: count("SELECT COUNT(*) FROM tickets WHERE presence_closed_at IS NOT NULL")?,
+            clock_refused: count(
+                "SELECT COUNT(*) FROM presence_reports WHERE state IN ('pending', 'sending') AND last_code = 'clock_skew'",
+            )? > 0,
+            floor_refused: count(&format!(
+                "SELECT COUNT(*) FROM presence_reports p LEFT JOIN tickets t ON t.external_id = p.external_id
+                 WHERE {SHOWN_PRESENCE_FAILED} AND p.last_code = 'invalid' AND p.last_field = 'observed_at'"
+            ))? > 0,
+            waiting_route: count(
+                "SELECT COUNT(*) FROM presence_reports WHERE state IN ('pending', 'sending') AND last_status IN (404, 405) AND last_code IS NULL",
+            )? > 0,
+        })
+    }
+
+    pub fn presence_failures(&self) -> StoreResult<Vec<PresenceFailure>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT p.external_id, t.scale_code, t.second_weighing_at, COALESCE(p.shown_text, '')
+             FROM presence_reports p LEFT JOIN tickets t ON t.external_id = p.external_id
+             WHERE {SHOWN_PRESENCE_FAILED} ORDER BY p.id"
+        ))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(external_id, scale_code, at, text)| {
+                Ok(PresenceFailure {
+                    external_id,
+                    scale_code,
+                    second_weighing_at: at.as_deref().map(parse_ts).transpose()?,
+                    text,
+                })
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_3_takes_the_first_send_from_the_last_one() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.execute_batch(MIGRATIONS[1]).unwrap();
+        conn.pragma_update(None, "user_version", 2).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tickets (external_id, state, last_sent_fp, sent_at, updated_at)
+               VALUES ('1', 'sent', 'f', '2026-10-20T12:00:00.000Z', '2026-10-20T12:00:00.000Z');
+             INSERT INTO tickets (external_id, state, updated_at)
+               VALUES ('2', 'queued', '2026-10-20T12:00:00.000Z');",
+        )
+        .unwrap();
+        let store = Store::init(conn).unwrap();
+        assert_eq!(store.schema_version().unwrap(), MIGRATIONS.len() as i64);
+        let row = |id: &str| -> (Option<String>, Option<String>, Option<String>) {
+            store
+                .conn
+                .query_row(
+                    "SELECT first_sent_at, removal_state, reported_presence FROM tickets WHERE external_id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap()
+        };
+        assert_eq!(
+            row("1"),
+            (Some("2026-10-20T12:00:00.000Z".into()), None, None)
+        );
+        assert_eq!(row("2"), (None, None, None));
+        assert!(store.presence_to_report().unwrap().is_empty());
+        assert_eq!(store.presence_counts().unwrap(), PresenceCounts::default());
     }
 }

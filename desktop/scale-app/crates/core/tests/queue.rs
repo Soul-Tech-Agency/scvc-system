@@ -180,7 +180,7 @@ async fn the_queue_survives_a_killed_process_mid_send() {
         e.store().mark_sending(item.id).unwrap();
     }
     let store = Store::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 2);
+    assert_eq!(store.schema_version().unwrap(), 4);
     let pending = store.items(&[ItemState::Pending]).unwrap();
     assert_eq!(pending.len(), 1, "a send cut off is pending again");
     let event = pending[0].event_id.clone();
@@ -575,7 +575,7 @@ async fn an_invalid_ticket_never_blocks_the_others() {
 }
 
 #[tokio::test]
-async fn an_open_ticket_deleted_at_the_scale_leaves_the_open_set_and_is_listed() {
+async fn an_open_ticket_never_sent_deleted_at_the_scale_leaves_the_open_set_unlisted() {
     let source = FakeSource::default();
     let api = FakeApi::default();
     source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
@@ -594,11 +594,9 @@ async fn an_open_ticket_deleted_at_the_scale_leaves_the_open_set_and_is_listed()
     assert!(e.store().open_ids().unwrap().is_empty());
     let status = e.status(now()).unwrap();
     assert_eq!(status.counts.cancelled, 1);
-    assert_eq!(status.cancelled.len(), 1);
-    assert!(!status.cancelled[0].was_sent);
-    assert_eq!(
-        status.cancelled[0].text,
-        "Ticket 2: excluído ou cancelado na balança, não enviado."
+    assert!(
+        status.cancelled.is_empty(),
+        "never sent: not in \"Excluídos na balança\" (AC-36b, AC-57)"
     );
     assert_eq!(
         status.counts.failed + status.counts.invalid,
@@ -618,7 +616,7 @@ async fn an_open_ticket_deleted_at_the_scale_leaves_the_open_set_and_is_listed()
 }
 
 #[tokio::test]
-async fn a_sent_ticket_cancelled_at_the_scale_stays_in_the_system_and_is_listed() {
+async fn a_sent_ticket_the_adapter_reports_cancelled_stays_in_the_system() {
     let source = FakeSource::default();
     let api = FakeApi::default();
     source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
@@ -637,14 +635,9 @@ async fn a_sent_ticket_cancelled_at_the_scale_stays_in_the_system_and_is_listed(
     drain(&mut e, now()).await;
     assert_eq!(api.received().len(), 1, "nothing is sent to remove it");
     let status = e.status(now()).unwrap();
-    assert_eq!(status.cancelled.len(), 1);
-    assert!(status.cancelled[0].was_sent);
-    assert_eq!(status.cancelled[0].scale_code.as_deref(), Some("C1"));
-    assert!(status.cancelled[0].second_weighing_at.is_some());
     assert!(
-        status.cancelled[0]
-            .text
-            .starts_with("Este ticket foi excluído ou cancelado na balança e continua no sistema.")
+        status.cancelled.is_empty(),
+        "only a ticket with the alert in the system is listed (AC-56)"
     );
 }
 

@@ -1,6 +1,6 @@
 # Queue, event id, answers, and scheduler
 
-Implements ADR 0006 Decisions 4, 5, and 11 in `crates/core` (`body.rs`, `store.rs`, `answer.rs`, `api.rs`, `engine.rs`). Texts the operator reads are in `texts.rs`.
+Implements ADR 0006 Decisions 4, 5, 11, and 16 in `crates/core` (`body.rs`, `store.rs`, `answer.rs`, `api.rs`, `engine.rs`, `presence.rs`), and the app side of ADR 0008. Texts the operator reads are in `texts.rs`.
 
 ## Start date and read position
 
@@ -14,7 +14,7 @@ Implements ADR 0006 Decisions 4, 5, and 11 in `crates/core` (`body.rs`, `store.r
 
 ## Open set
 
-`Open` tickets go into `open_tickets` and are passed to every `read_since` until they come back finished, skipped, or invalid. An entry older than the edit window (30 days) is dropped. An open id that `read_since` does not return is taken as deleted at the scale: it leaves the open set and the ticket is `cancelled` (AC-36b).
+`Open` tickets go into `open_tickets` and are passed to every `read_since` until they come back finished, skipped, or invalid. An entry older than the edit window (30 days) is dropped. An open id that `read_since` does not return: if the system never accepted it (no 2xx), it leaves the open set and the ticket is `cancelled`, with no alert (AC-57); if the system accepted it, it stays open and follows the removal rules below (two absences in a row, or a delete row, then `present: false`).
 
 ## Body, fingerprint, `event_id`
 
@@ -25,7 +25,7 @@ Implements ADR 0006 Decisions 4, 5, and 11 in `crates/core` (`body.rs`, `store.r
 
 ## Outbox
 
-SQLite at the path the shell gives (`%LOCALAPPDATA%\SCVC\Balanca\balanca.db`), WAL, `synchronous=FULL`, migrations by `PRAGMA user_version` (a database newer than the app refuses to open: `StoreError::TooNew`; migration 2 adds `tickets.last_failed_fp`). One writer: the engine.
+SQLite at the path the shell gives (`%LOCALAPPDATA%\SCVC\Balanca\balanca.db`), WAL, `synchronous=FULL`, migrations by `PRAGMA user_version` (a database newer than the app refuses to open: `StoreError::TooNew`; migration 2 adds `tickets.last_failed_fp`; migration 3 adds the removal columns of `tickets`, `presence_reports` and `change_marks`; migration 4 adds `tickets.presence_refused`). **Backfill limit:** migration 3 fills `first_sent_at` from `sent_at`, which for a ticket sent more than once is its **last** accepted send, not its first. The app only uses it as the floor of `removed_at_scale_at`, so for those tickets a delete time between the real first send and the last one is left out of the report (the report still goes, without the field; the server's own floor is `created_at` − 5 minutes). Tickets sent after the update keep their real first send. One writer: the engine.
 
 | Read | Action |
 |---|---|
@@ -62,7 +62,7 @@ SQLite at the path the shell gives (`%LOCALAPPDATA%\SCVC\Balanca\balanca.db`), W
 - Any HTTP answer clears an `offline` or `server_error` pause (also `ticket_in_stock` and other non-final answers); `status()` ignores a pause whose time has passed.
 - Timeouts: 10 s to connect, 30 s per request; no redirects followed; the address must be `https://` (`http://` only for `localhost`); an answer body over 1 MiB is not read (the status code still counts).
 - "Reenviar" after a lost answer is a correction, not a second ticket: the system keeps `external_id` unique per scale and a new `event_id` for it updates that ticket (backend `scales-and-import.md`); `tests/queue.rs` checks that the body keeps the same `external_id` and only `n` changes.
-- The `Date` header of every answer gives the clock skew; more than 5 minutes shows "O relógio do computador está errado."
+- The `Date` header of every answer gives the clock skew; more than 5 minutes shows how far and which way (slice 3, above).
 
 ## Scheduler (`Engine::run`)
 
@@ -71,9 +71,44 @@ One task owns the store and does, in a loop: a read cycle every 10 s, the edit s
 - A local database error in a read, the edit scan, housekeeping, or a send step is logged with its code only (`EngineError::code`, e.g. `store_sqlite_diskfull`) and published through `Engine::fault()`; the status screen shows "Envio parado: erro no banco local do aplicativo" with the code, and the tray is Parado. A successful read or send clears it. Scale database errors are not faults: they show as "Sem conexão com o banco da balança".
 - A failing send step waits 5 s, doubling to 5 minutes, before the next try (no busy loop).
 
+## Tickets removed at the scale (slice 3)
+
+ADR 0006 Decision 16 and ADR 0008; AC-48 to AC-57. The app only reads the scale and tells the system; nothing is removed by itself.
+
+**Change log.** After every successful read cycle the engine calls `ScaleSource::read_changes(cursor, start date, 200)`, up to 25 pages per cycle. The cursor is opaque: the adapter's `next` is stored as it is (`settings.change_cursor`), only after its page is handled, and handed back unchanged; `None` starts at the start date. `Ok(None)` means the brand has no change log: deletes are found by absence only. A failed log read is a scale error for the cycle ("Sem conexão com o banco da balança"); it is never read as "no changes" and never confirms a delete. Marks already handled are dropped by `(external_id, kind, at)` (`change_marks`, kept 2 days), so the adapter's overlap costs nothing. A mark that can't be handled now (the PC's clock reads a sentinel year) keeps the cursor before its page: the page is read again next cycle and only the unhandled marks act. `future_rows` (distinct log rows dated after the PC's clock, counted by the adapter) is summed over the pages of one cycle and kept as the value of the **last** cycle (a gauge, not a total) for "Copiar diagnóstico" ("linhas no futuro"); a failed log read leaves the last value. The warning in the log is written only when the value changes, not every cycle.
+
+| Mark | Ticket in the app | Action |
+|---|---|---|
+| any | unknown, or closed by the system | nothing |
+| `Updated`, `Other` | known | `read_one`, then the fingerprint (a new version if it differs). `Other` is counted, with its last raw value, for "Copiar diagnóstico"; it never raises an alert |
+| `Deleted` | never accepted by the system | `read_one` absent: taken out of the queue, `cancelled` (AC-57) |
+| `Deleted` | accepted, `read_one` absent | **removed**, confirmed in this cycle; the mark's time goes as `removed_at_scale_at` |
+| `Deleted` | accepted, `read_one` present | **suspeito**: checked with `read_one` every cycle; absent confirms it; present 10 minutes after the row's own time (`DataAlteracao`, the mark's `at`) clears it, so an old row with the ticket present is cleared at once (PROVISIONAL, Maestro 2026-10-29) |
+
+**Absence without a log row** (AC-48): every 5-minute rescan, an accepted ticket of the window (second weighing at least 1 day after the window's start) that the full rescan did not return and `read_one` does not find is absent once; a second time in a row it is removed (no `removed_at_scale_at`). Presence in between starts over. Removed tickets of any age are read again on every rescan, so one that comes back is seen (AC-54, SA-19).
+
+**Presence wins** (AC-54): any real read of a removed ticket brings it back (`tickets.state` back to `sent`), and its next version, if the content changed, is queued as usual. `present: true` is reported only when the system may hold the alert (it accepted `present: false`, or a report that may have reached it was superseded).
+
+**Reports.** `tickets` keeps what the app saw (`removal_state`, `presence_changed_at`, `removed_at_scale_at`) and what the system last accepted (`reported_presence`: present by default, `absent`, or `unknown` when a report that may have reached it was superseded). After each read and rescan, a ticket whose two differ gets one `presence_reports` item (one open per ticket): `PUT /scales/{scale_id}/tickets/{external_id}/presence` with `present`, `observed_at` (the moment of the change, the setup zone's offset) and, for `present: false`, `removed_at_scale_at` only when it is not the year 0001 or 9999, not later than `observed_at` + 5 minutes, and not earlier than the first accepted send. Every path segment is percent-encoded except `A-Z a-z 0-9 - _ ~`; an id the URL can't carry (empty, `.`, `..`) is refused locally as a defect. Reports go before ticket sends (a priority, not a block: a report that waits does not hold the ticket's new version).
+
+| Answer | Report | Queue |
+|---|---|---|
+| 2xx (204) | `done`; `reported_presence` updated | goes on |
+| 404 `scale_ticket_not_found`, 409 `ticket_conflict` | `closed`: the ticket is no longer watched; not an error, not listed or counted on the status screen (AC-55, user decision 2026-10-29), only in "Copiar diagnóstico" | goes on |
+| 401, 403, 404 `not_found` | stays `pending` | paused, as for a ticket |
+| 422 `invalid`, 400, other 4xx | `failed`, in "Com erro", never retried by itself: the refused value is kept on the ticket (`presence_refused`), so the 30-day purge of failed rows does not resend it; a new change at the scale (back, or removed again) clears it; on `observed_at` the text points at a slow clock | goes on |
+| 422 `clock_skew` | stays `pending`; retried after 1 hour with a new `observed_at` read then; the status screen shows why | goes on |
+| 429 `too_many_requests` | every report waits `Retry-After` (1 s to 1 h, else 60 s), same body | goes on |
+| 429 `scale_removal_limit` | retried after 1 hour, same body | goes on |
+| 404 or 405 without the API's error body | the server has no route yet: retried every hour; the status screen says so | goes on |
+| 409 other (`conflict`) | retried after its own backoff | goes on |
+| 408, 5xx, timeout, no link | stays `pending`, same body | the offline backoff |
+
+**Status screen.** `engine::removal_status_of`: the counts (removed with the alert, reports waiting or failed, closed), the clock against the API's `Date` header ("O relógio deste computador está {n} minutos|horas|dias adiantado|atrasado em relação ao sistema. …", over 5 minutes), and the notices of reports that wait on the clock or the route. "Excluídos na balança" (the counter and the list) holds only sent tickets removed at the scale whose alert is in the system (`PresenceCounts::removed`), with the AC-56 text. A ticket never sent and deleted is not listed (AC-36b, AC-57); one the system answered is gone is closed and shown nowhere on the screen (AC-55, user decision 2026-10-29). `engine::change_log_diagnostics`: whether the brand has a log, the unknown kinds, and "edição sem registro no log" (a rescan edit that no mark announced in the previous 10 minutes, ADR 0006 Decision 16 item 4).
+
 ## Lists (status screen)
 
-`engine::list_of(store, kind, offset, limit)`: newest first, 20 per page. `Errors`: invalid tickets (their problem text) and each ticket's latest `failed` or `blocked` item (the answer text; blocked ones with the next try); a failed item of a ticket that later became invalid, skipped, or cancelled is not listed (nor counted). `Sent`: tickets with a send time, newest first, `corrected` when more than one version was accepted. `Ignored`: skipped (product 2) and cancelled or deleted tickets.
+`engine::list_of(store, kind, offset, limit)`: newest first, 20 per page. `Errors`: invalid tickets (their problem text) and each ticket's latest `failed` or `blocked` item (the answer text; blocked ones with the next try); a failed item of a ticket that later became invalid, skipped, or cancelled is not listed (nor counted). `Sent`: tickets with a send time, newest first, `corrected` when more than one version was accepted. `Ignored` ("Ignorados e excluídos"): skipped (product 2) tickets and sent tickets removed at the scale with the alert open (AC-56 text). Never-sent deleted tickets and tickets the system no longer has are not listed.
 
 "Reenviar" texts: queued → "Ticket {código}: na fila para envio." (the screen says "Na fila; vai sair quando a conexão voltar." while offline); "Este ticket já está na fila."; "O ticket {código} é do produto 2 e não é enviado."; "O ticket {código} ainda não foi finalizado na balança."; by number, unknown → "Não encontramos o ticket {código} na balança.".
 

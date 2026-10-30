@@ -565,6 +565,9 @@ fn the_diagnostic_carries_no_secret() {
         .unwrap();
     let text = diagnostics::report(&store, &cfg(), &secrets, "0.1.0", Utc::now()).unwrap();
     assert!(text.contains("Ticket C1 enviado."));
+    assert!(text.contains("Excluídos na balança: com alerta 0"));
+    assert!(text.contains("Log de alterações: -"));
+    assert!(text.contains("linhas no futuro 0"));
     assert!(text.contains("Chave salva: sim"));
     assert!(text.contains(SCALE));
     for secret in ["s3cretvalue", "pw-very-secret", "k1."] {
@@ -916,4 +919,43 @@ fn credentials_in_the_address_are_refused_and_never_copied() {
 fn dependencies_log_at_warn_only() {
     assert!(logging::LOG_FILTER.starts_with("warn,"));
     assert!(!logging::LOG_FILTER.contains("tiberius"));
+}
+
+#[test]
+fn removal_status_shows_the_clock_in_minutes_and_the_report_notices() {
+    use scale_core::engine::RemovalStatus;
+    use scale_core::store::PresenceCounts;
+    use scale_core::texts;
+    use scale_shell::view;
+    let zone = chrono_tz::America::Sao_Paulo;
+    let mut s = status(Overall::AllClear, c(0, 0));
+    s.clock_wrong = true;
+    let v = view::status(&s, true, None, None, zone, now());
+    assert_eq!(v.clock_wrong.as_deref(), Some(texts::CLOCK_WRONG));
+    let removal = RemovalStatus {
+        counts: PresenceCounts {
+            removed: 2,
+            closed: 1,
+            ..PresenceCounts::default()
+        },
+        clock_warning: texts::clock_skew(-7 * 60),
+        notices: vec![texts::PRESENCE_ROUTE_MISSING],
+    };
+    let v = view::with_removal(v, &removal);
+    assert_eq!(
+        v.clock_wrong.as_deref(),
+        Some(
+            "O relógio deste computador está 7 minutos atrasado em relação ao sistema. Acerte a data e a hora do Windows."
+        )
+    );
+    assert_eq!(
+        v.removal_notices,
+        vec![texts::PRESENCE_ROUTE_MISSING.to_string()]
+    );
+    let json = serde_json::to_value(&v).unwrap();
+    assert!(json["removal_notices"].is_array());
+    assert!(
+        json["counters"].get("removed_in_system").is_none(),
+        "AC-55: not on the screen"
+    );
 }

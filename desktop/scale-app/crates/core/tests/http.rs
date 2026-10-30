@@ -158,3 +158,148 @@ async fn an_oversized_answer_body_is_not_read() {
     let a = api.post_ticket(&json!({})).await.unwrap();
     assert_eq!((a.status, a.code, a.message), (422, None, None));
 }
+
+mod presence {
+    use scale_core::answer::{ApiAnswer, PresenceOutcome, classify_presence};
+    use scale_core::api::{
+        HttpTicketApi, TicketApi, encode_segment, parse_base_url, presence_path, presence_url,
+    };
+    use scale_secrets::Secret;
+    use serde_json::json;
+    use uuid::Uuid;
+    use wiremock::matchers::{body_json, header, method};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const SCALE: &str = "7b0d3c8e-2f4a-4d1e-9a6b-1c2d3e4f5a6b";
+
+    fn scale() -> Uuid {
+        Uuid::parse_str(SCALE).unwrap()
+    }
+
+    #[test]
+    fn every_segment_is_percent_encoded() {
+        assert_eq!(encode_segment("9001"), "9001");
+        assert_eq!(encode_segment("a/b"), "a%2Fb");
+        assert_eq!(encode_segment(".."), "%2E%2E");
+        assert_eq!(encode_segment("%2e%2e"), "%252e%252e");
+        assert_eq!(encode_segment("%2F"), "%252F");
+        assert_eq!(encode_segment("%252F"), "%25252F");
+        assert_eq!(encode_segment("a b"), "a%20b");
+        assert_eq!(encode_segment("\0\u{1f}"), "%00%1F");
+        assert_eq!(encode_segment("ticket.1"), "ticket%2E1");
+        assert_eq!(encode_segment("PESAGEM-ç"), "PESAGEM-%C3%A7");
+        assert_eq!(encode_segment(&"x".repeat(201)).len(), 201);
+        assert_eq!(
+            presence_path(scale(), "a/b"),
+            format!("scales/{SCALE}/tickets/a%2Fb/presence")
+        );
+    }
+
+    #[test]
+    fn the_url_keeps_the_encoded_segments_and_refuses_dot_segments() {
+        let base = parse_base_url("https://api.exemplo.com.br/api").unwrap();
+        for (id, segment) in [
+            ("a/b", "a%2Fb"),
+            ("%2e%2e", "%252e%252e"),
+            ("%252F", "%25252F"),
+            ("a b", "a%20b"),
+            ("ç", "%C3%A7"),
+            ("...", "%2E%2E%2E"),
+            ("\u{7f}", "%7F"),
+        ] {
+            let url = presence_url(&base, scale(), id).unwrap();
+            assert_eq!(
+                url.path(),
+                format!("/api/scales/{SCALE}/tickets/{segment}/presence"),
+                "{id:?}"
+            );
+        }
+        for id in ["", ".", ".."] {
+            assert_eq!(presence_url(&base, scale(), id), None, "{id:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn puts_the_report_with_the_key_on_the_encoded_path() {
+        let server = MockServer::start().await;
+        let body = json!({"present": false, "observed_at": "2026-10-29T14:20:05.000-03:00"});
+        Mock::given(method("PUT"))
+            .and(header("authorization", "Bearer k1.s3cret"))
+            .and(body_json(&body))
+            .respond_with(
+                ResponseTemplate::new(204).insert_header("date", "Thu, 29 Oct 2026 17:20:00 GMT"),
+            )
+            .mount(&server)
+            .await;
+        let base = format!("http://localhost:{}/api", server.address().port());
+        let api = HttpTicketApi::new(&base, Secret::new("k1.s3cret")).unwrap();
+        let answer = api.put_presence(scale(), "a/b c", &body).await.unwrap();
+        assert_eq!(answer.status, 204);
+        assert!(answer.server_date.is_some());
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(
+            requests[0].url.path(),
+            format!("/api/scales/{SCALE}/tickets/a%2Fb%20c/presence")
+        );
+
+        let refused = api.put_presence(scale(), "..", &body).await.unwrap();
+        assert_eq!(
+            (refused.status, refused.field.as_deref()),
+            (422, Some("external_id"))
+        );
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    }
+
+    #[test]
+    fn presence_answers_table() {
+        let a = |status: u16, code: Option<&str>| ApiAnswer {
+            code: code.map(String::from),
+            ..ApiAnswer::status(status)
+        };
+        use scale_core::answer::PauseCause::*;
+        use std::time::Duration;
+        let hour = Duration::from_secs(3600);
+        for (answer, outcome) in [
+            (a(204, None), PresenceOutcome::Done),
+            (
+                a(404, Some("scale_ticket_not_found")),
+                PresenceOutcome::Closed,
+            ),
+            (a(409, Some("ticket_conflict")), PresenceOutcome::Closed),
+            (a(401, None), PresenceOutcome::PauseQueue(KeyRejected)),
+            (
+                a(403, Some("forbidden")),
+                PresenceOutcome::PauseQueue(KeyForbidden),
+            ),
+            (
+                a(404, Some("not_found")),
+                PresenceOutcome::PauseQueue(ScaleNotFound),
+            ),
+            (a(422, Some("invalid")), PresenceOutcome::Failed),
+            (a(400, None), PresenceOutcome::Failed),
+            (a(422, Some("clock_skew")), PresenceOutcome::ClockSkew),
+            (
+                a(429, Some("scale_removal_limit")),
+                PresenceOutcome::Retry(hour),
+            ),
+            (
+                a(429, Some("too_many_requests")),
+                PresenceOutcome::RouteLimited(Duration::from_secs(60)),
+            ),
+            (a(404, None), PresenceOutcome::Retry(hour)),
+            (a(405, None), PresenceOutcome::Retry(hour)),
+            (a(404, Some("other")), PresenceOutcome::ServerError),
+            (a(409, Some("conflict")), PresenceOutcome::RetryBackoff),
+            (a(503, None), PresenceOutcome::Offline),
+            (a(408, None), PresenceOutcome::Offline),
+        ] {
+            assert_eq!(classify_presence(&answer), outcome, "{answer:?}");
+        }
+        let mut limited = a(429, Some("too_many_requests"));
+        limited.retry_after = Some(Duration::from_secs(7200));
+        assert_eq!(
+            classify_presence(&limited),
+            PresenceOutcome::RouteLimited(hour)
+        );
+    }
+}

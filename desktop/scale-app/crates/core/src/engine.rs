@@ -5,13 +5,17 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-use crate::answer::{self, Outcome, PauseCause};
+use crate::answer::{self, Outcome, PauseCause, PresenceOutcome};
 use crate::api::TicketApi;
 use crate::body;
-use crate::source::{ReadNote, ScaleSource, SkipReason, SourceError, SourceRead};
+use crate::presence;
+use crate::source::{
+    ChangeKind, ChangeMark, ReadNote, ScaleSource, SkipReason, SourceError, SourceRead,
+};
 use crate::start::{ReadPosition, StartPoint};
 use crate::store::{
-    Activity, Counts, ItemState, LastSent, ListKind, Offer, OfferResult, Store, StoreError,
+    Activity, Counts, ItemState, LastSent, ListKind, Offer, OfferResult, PresenceCounts,
+    PresenceItem, Removal, Store, StoreError,
 };
 use crate::texts;
 
@@ -24,6 +28,19 @@ pub const CLOCK_TOLERANCE_SECONDS: i64 = 5 * 60;
 pub const SEND_ERROR_PAUSE: Duration = Duration::from_secs(5);
 pub const SEND_ERROR_PAUSE_MAX: Duration = Duration::from_secs(5 * 60);
 const BACKLOG_TOTAL: &str = "backlog_total";
+/// Change-log pages read in one cycle at most; the rest waits for the next cycle.
+pub const CHANGE_PAGES_PER_CYCLE: usize = 25;
+/// An edit found by the rescan that no change-log mark announced in this time is counted
+/// as "edição sem registro no log" (ADR 0006, Decision 16, item 4).
+pub const EDIT_ANNOUNCED_MINUTES: i64 = 10;
+/// The absence path skips tickets this close to the window's start, where the rescan
+/// may stop returning a ticket only because the window moved.
+pub const ABSENCE_MARGIN_DAYS: i64 = 1;
+pub const COUNTER_OTHER_KIND: &str = "change_other_count";
+pub const LAST_OTHER_KIND: &str = "change_other_last";
+pub const COUNTER_EDIT_WITHOUT_LOG: &str = "edits_without_log";
+pub const COUNTER_FUTURE_ROWS: &str = "change_future_rows";
+const CHANGE_LOG: &str = "change_log";
 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
@@ -79,6 +96,8 @@ pub const CORRUPT_FAULT: &str = "store_sqlite_corrupt";
 enum Handled {
     Nothing,
     Queued(String),
+    /// A new version of a ticket that had one before (an edit).
+    Edited,
     NotQueued(String),
 }
 
@@ -121,7 +140,6 @@ pub struct CancelledLine {
     pub external_id: String,
     pub scale_code: Option<String>,
     pub second_weighing_at: Option<DateTime<Utc>>,
-    pub was_sent: bool,
     pub text: String,
 }
 
@@ -187,10 +205,9 @@ pub fn list_of(
                     )
                 })),
                 ListKind::Sent => None,
-                ListKind::Ignored if e.cancelled && e.was_sent => {
-                    Some(texts::CANCELLED_KEPT.to_string())
+                ListKind::Ignored if e.removed_at_scale => {
+                    Some(texts::REMOVED_AT_SCALE.to_string())
                 }
-                ListKind::Ignored if e.cancelled => Some(texts::CANCELLED_NOT_SENT.to_string()),
                 ListKind::Ignored => e.problem.clone(),
             };
             ListRow {
@@ -236,6 +253,7 @@ pub struct Engine {
     send_hold_until: Option<DateTime<Utc>>,
     space: Option<SpaceProbe>,
     stopped: bool,
+    change_log: Option<bool>,
 }
 
 pub type SpaceProbe = Box<dyn Fn() -> Option<u64> + Send + Sync>;
@@ -262,6 +280,7 @@ impl Engine {
             send_hold_until: None,
             space: None,
             stopped: false,
+            change_log: None,
         }
     }
 
@@ -336,7 +355,11 @@ impl Engine {
         if self.disk_low(now)? {
             return Ok(());
         }
-        let result = self.read_cycle_inner(now).await;
+        let result = match self.read_cycle_inner(now).await {
+            Ok(()) => self.removal_cycle(now).await,
+            failed => failed,
+        };
+        self.reconcile_presence(now)?;
         match &result {
             Ok(()) => self.store.record_read(now, None)?,
             Err(EngineError::Source(e)) => {
@@ -387,7 +410,7 @@ impl Engine {
                     .await?;
                 let count = page.items.len();
                 for item in page.items {
-                    self.handle(item, now, false)?;
+                    self.seen(item, now, false)?;
                 }
                 let next = match page.next_after {
                     Some(after) => ReadPosition::Backlog {
@@ -417,9 +440,12 @@ impl Engine {
                     .map(|i| i.external_id().to_string())
                     .collect();
                 for item in batch.items {
-                    self.handle(item, now, false)?;
+                    self.seen(item, now, false)?;
                 }
                 for gone in open.iter().filter(|id| !returned.contains(*id)) {
+                    if self.accepted_absent(gone, now).await? {
+                        continue;
+                    }
                     self.handle(
                         SourceRead::Skipped {
                             external_id: gone.clone(),
@@ -450,6 +476,8 @@ impl Engine {
             (now - chrono::Duration::days(self.config.window_days)).max(self.config.start.since());
         let mut after: Option<String> = None;
         let mut total = 0usize;
+        let mut returned = std::collections::HashSet::new();
+        let count_edits = self.change_log == Some(true);
         loop {
             let page = match self
                 .source
@@ -465,7 +493,19 @@ impl Engine {
             };
             total += page.items.len();
             for item in page.items {
-                self.handle(item, now, false)?;
+                let id = item.external_id().to_string();
+                let handled = self.seen(item, now, false)?;
+                if count_edits
+                    && matches!(handled, Handled::Edited)
+                    && !self.store.edit_announced(
+                        &id,
+                        now - chrono::Duration::minutes(EDIT_ANNOUNCED_MINUTES),
+                    )?
+                {
+                    self.store.bump_counter(COUNTER_EDIT_WITHOUT_LOG)?;
+                    tracing::info!(external_id = %id, "edit without a change-log mark");
+                }
+                returned.insert(id);
             }
             match page.next_after {
                 Some(next) => after = Some(next),
@@ -473,6 +513,8 @@ impl Engine {
             }
         }
         tracing::info!(read = total, "edit scan");
+        self.absence_scan(since, &returned, now).await?;
+        self.reconcile_presence(now)?;
         Ok(())
     }
 
@@ -553,6 +595,7 @@ impl Engine {
                     },
                     now,
                 )?;
+                let edited = matches!(result, OfferResult::Enqueued { version, .. } if version > 1);
                 if let OfferResult::Enqueued { event_id, version } = &result {
                     tracing::info!(external_id = %ticket.external_id, event_id = %event_id, version, "ticket queued");
                     for n in &notes {
@@ -570,6 +613,7 @@ impl Engine {
                     }
                 }
                 Ok(match result {
+                    OfferResult::Enqueued { .. } if edited && !manual => Handled::Edited,
                     OfferResult::Enqueued { .. } => Handled::Queued(format!(
                         "Ticket {}: na fila para envio.",
                         ticket.scale_code
@@ -578,6 +622,622 @@ impl Engine {
                 })
             }
         }
+    }
+
+    /// A ticket read at the scale: presence wins (AC-54), then the read is handled.
+    fn seen(
+        &mut self,
+        item: SourceRead,
+        now: DateTime<Utc>,
+        manual: bool,
+    ) -> Result<Handled, EngineError> {
+        if let Some(observed) = presence::observed_now(now, self.config.start.zone)
+            && self.store.mark_present(
+                item.external_id(),
+                &presence::format_time(&observed),
+                now,
+            )?
+        {
+            let code = self.store.ticket_scale_code(item.external_id())?;
+            tracing::info!(external_id = %item.external_id(), "ticket back at the scale");
+            self.activity(
+                now,
+                "back",
+                Some(item.external_id()),
+                code.as_deref(),
+                texts::back_at_scale(code.as_deref(), item.external_id()),
+            )?;
+        }
+        self.handle(item, now, manual)
+    }
+
+    /// The change log and the "suspeito" tickets (ADR 0006, Decision 16), after a
+    /// successful read. A failed log read is a source error: never "no changes".
+    async fn removal_cycle(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
+        if self.change_log != Some(false) {
+            let since = self.config.start.since();
+            let mut future_rows: Option<u64> = None;
+            for _ in 0..CHANGE_PAGES_PER_CYCLE {
+                let cursor = self.store.change_cursor()?;
+                let page = match self
+                    .source
+                    .read_changes(cursor.as_ref(), since, self.config.page_size)
+                    .await
+                {
+                    Ok(Some(page)) => page,
+                    Ok(None) => {
+                        self.set_change_log(false)?;
+                        break;
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = e.kind(), "change log read failed");
+                        return Err(e.into());
+                    }
+                };
+                self.set_change_log(true)?;
+                *future_rows.get_or_insert(0) += u64::from(page.future_rows);
+                let count = page.marks.len();
+                let mut all_handled = true;
+                for mark in page.marks {
+                    all_handled &= self.change_mark(mark, now).await?;
+                }
+                if !all_handled {
+                    // The cursor stays before the page: the handled marks are dropped
+                    // by their key next cycle, the others are handled again.
+                    tracing::warn!("change log mark not handled: cursor kept");
+                    break;
+                }
+                self.store.set_change_cursor(&page.next)?;
+                tracing::debug!(marks = count, "change log page");
+                if !page.more {
+                    break;
+                }
+            }
+            if let Some(rows) = future_rows {
+                // A gauge: the adapter's distinct future rows of this cycle, not a sum.
+                // Logged only when it changes, not every 10 s.
+                if self.store.counter(COUNTER_FUTURE_ROWS)? != rows
+                    || self.store.setting(COUNTER_FUTURE_ROWS)?.is_none()
+                {
+                    self.store
+                        .set_setting(COUNTER_FUTURE_ROWS, &rows.to_string())?;
+                    if rows > 0 {
+                        tracing::warn!(rows, "change log rows dated in the future");
+                    }
+                }
+            }
+        }
+        for (id, since) in self.store.suspects()? {
+            match self.source.read_one(&id).await? {
+                None => {
+                    self.confirm_removed(&id, None, now)?;
+                }
+                Some(read) => {
+                    self.seen(read, now, false)?;
+                    if now.fixed_offset() - since
+                        > chrono::Duration::minutes(presence::SUSPECT_MINUTES)
+                    {
+                        self.store.clear_suspect(&id)?;
+                        tracing::info!(external_id = %id, "delete mark not confirmed: ticket present");
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn set_change_log(&mut self, present: bool) -> Result<(), EngineError> {
+        if self.change_log != Some(present) {
+            self.change_log = Some(present);
+            self.store
+                .set_setting(CHANGE_LOG, if present { "yes" } else { "no" })?;
+        }
+        Ok(())
+    }
+
+    /// False when the mark could not be handled now (the clock can't be read).
+    async fn change_mark(
+        &mut self,
+        mark: ChangeMark,
+        now: DateTime<Utc>,
+    ) -> Result<bool, EngineError> {
+        let kind = match &mark.kind {
+            ChangeKind::Updated => "updated",
+            ChangeKind::Deleted => "deleted",
+            ChangeKind::Other(_) => "other",
+        };
+        let at = mark.at.to_rfc3339();
+        if self.store.mark_handled(&mark.external_id, kind, &at)? {
+            return Ok(true);
+        }
+        if let ChangeKind::Other(value) = &mark.kind {
+            self.store.bump_counter(COUNTER_OTHER_KIND)?;
+            self.store
+                .set_setting(LAST_OTHER_KIND, &diagnostic_value(value))?;
+            tracing::warn!(external_id = %mark.external_id, "unknown change kind in the scale's log");
+        }
+        let watched = self.store.watched(&mark.external_id)?;
+        let handled = match (&mark.kind, watched) {
+            (_, None) => true,
+            (_, Some(w)) if w.closed => true,
+            (ChangeKind::Updated | ChangeKind::Other(_), Some(_)) => {
+                if let Some(read) = self.source.read_one(&mark.external_id).await? {
+                    self.seen(read, now, false)?;
+                }
+                true
+            }
+            (ChangeKind::Deleted, Some(w)) => {
+                match self.source.read_one(&mark.external_id).await? {
+                    Some(read) => {
+                        if w.sent
+                            && self.store.set_suspect(
+                                &mark.external_id,
+                                &presence::format_time(&mark.at),
+                                now,
+                            )?
+                        {
+                            tracing::info!(external_id = %mark.external_id, "delete mark on a present ticket: suspect");
+                        }
+                        self.seen(read, now, false)?;
+                        true
+                    }
+                    None => self.confirm_removed(&mark.external_id, Some(mark.at), now)?,
+                }
+            }
+        };
+        if handled {
+            self.store.note_mark(&mark.external_id, kind, &at, now)?;
+        }
+        Ok(handled)
+    }
+
+    /// A ticket confirmed absent at the scale. Never sent: taken out of the queue (AC-57).
+    /// Sent: the alert is reported to the system (AC-48, AC-49). False when the clock
+    /// can't be read, so the mark is handled again next cycle.
+    fn confirm_removed(
+        &mut self,
+        external_id: &str,
+        removed_at: Option<chrono::DateTime<chrono::FixedOffset>>,
+        now: DateTime<Utc>,
+    ) -> Result<bool, EngineError> {
+        let Some(watched) = self.store.watched(external_id)? else {
+            return Ok(true);
+        };
+        if watched.closed {
+            return Ok(true);
+        }
+        let code = watched.scale_code.clone();
+        if !watched.sent {
+            self.store.clear_open(external_id)?;
+            if self
+                .store
+                .withdraw(external_id, None, "cancelled", None, now)?
+            {
+                tracing::info!(external_id = %external_id, "deleted at the scale before its first send");
+                self.activity(
+                    now,
+                    "skipped",
+                    Some(external_id),
+                    code.as_deref(),
+                    texts::cancelled(code.as_deref(), external_id),
+                )?;
+            }
+            return Ok(true);
+        }
+        let Some(observed) = presence::observed_now(now, self.config.start.zone) else {
+            return Ok(false);
+        };
+        let removed_at = removed_at.map(|at| presence::format_time(&at));
+        self.store.clear_open(external_id)?;
+        if self.store.set_removed(
+            external_id,
+            removed_at.as_deref(),
+            &presence::format_time(&observed),
+            now,
+        )? {
+            tracing::info!(external_id = %external_id, by_log = removed_at.is_some(), "ticket removed at the scale");
+            self.activity(
+                now,
+                "removed",
+                Some(external_id),
+                code.as_deref(),
+                texts::removed_at_scale(code.as_deref(), external_id),
+            )?;
+        }
+        Ok(true)
+    }
+
+    /// An open ticket that `read_since` no longer returns. One the system never accepted
+    /// is cancelled as before (AC-57). One it accepted follows Decision 16: two checks
+    /// in a row (or a delete row) confirm the removal; it stays open in between.
+    async fn accepted_absent(&mut self, id: &str, now: DateTime<Utc>) -> Result<bool, EngineError> {
+        let Some(watched) = self.store.watched(id)? else {
+            return Ok(false);
+        };
+        if !watched.sent {
+            return Ok(false);
+        }
+        if watched.closed {
+            self.store.clear_open(id)?;
+            return Ok(true);
+        }
+        match self.source.read_one(id).await? {
+            Some(read) => {
+                self.seen(read, now, false)?;
+            }
+            None if watched.removal == Some(Removal::AbsentOnce) => {
+                self.confirm_removed(id, None, now)?;
+            }
+            None if watched.removal == Some(Removal::Removed) => {
+                self.store.clear_open(id)?;
+            }
+            None => {
+                if self.store.set_absent_once(id, now)? {
+                    tracing::info!(external_id = %id, "sent open ticket absent once");
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Absence without a log row (AC-48): a sent ticket of the window that the full
+    /// rescan did not return and `read_one` does not find, twice in a row. Removed
+    /// tickets of any age are read again, so one that comes back is seen (AC-54).
+    async fn absence_scan(
+        &mut self,
+        since: DateTime<Utc>,
+        returned: &std::collections::HashSet<String>,
+        now: DateTime<Utc>,
+    ) -> Result<(), EngineError> {
+        let from = since + chrono::Duration::days(ABSENCE_MARGIN_DAYS);
+        for (id, absent_before) in self.store.absence_candidates(from)? {
+            if returned.contains(&id) {
+                continue;
+            }
+            match self.source.read_one(&id).await? {
+                Some(read) => {
+                    self.seen(read, now, false)?;
+                }
+                None if absent_before => {
+                    self.confirm_removed(&id, None, now)?;
+                }
+                None => {
+                    if self.store.set_absent_once(&id, now)? {
+                        tracing::info!(external_id = %id, "sent ticket absent once");
+                    }
+                }
+            }
+        }
+        for (id, _) in self.store.in_removal("removed")? {
+            if let Some(read) = self.source.read_one(&id).await? {
+                self.seen(read, now, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Queues a report for every ticket whose presence differs from what the system
+    /// last accepted (one at a time per ticket; the newest state wins).
+    fn reconcile_presence(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
+        for due in self.store.presence_to_report()? {
+            let Some(observed) = presence::parse_time(&due.observed_at).filter(presence::sane)
+            else {
+                tracing::warn!(external_id = %due.external_id, "presence time unreadable: not reported");
+                continue;
+            };
+            let removed_at = presence::removed_at_to_send(
+                due.removed_at_scale_at
+                    .as_deref()
+                    .and_then(presence::parse_time),
+                observed,
+                due.first_sent_at,
+            )
+            .filter(|_| !due.present)
+            .map(|at| presence::format_time(&at));
+            let id = self.store.enqueue_presence(
+                &due.external_id,
+                due.present,
+                &due.observed_at,
+                removed_at.as_deref(),
+                now,
+            )?;
+            if !presence::external_id_ok(&due.external_id) {
+                // The server's rule for the path (ADR 0008): refused here, as a defect.
+                tracing::error!(external_id = %due.external_id, "defect: presence id can't be sent");
+                let answer = crate::api::unsendable_id();
+                let code = self.store.ticket_scale_code(&due.external_id)?;
+                let text = texts::presence_failed(
+                    answer.field.as_deref(),
+                    answer.message.as_deref(),
+                    code.as_deref(),
+                    &due.external_id,
+                );
+                let item = PresenceItem {
+                    id,
+                    external_id: due.external_id.clone(),
+                    scale_code: code.clone(),
+                    present: due.present,
+                    observed_at: due.observed_at.clone(),
+                    removed_at_scale_at: removed_at,
+                    first_sent_at: due.first_sent_at,
+                    refresh_observed: false,
+                    attempts: 0,
+                    last_code: None,
+                };
+                self.store.presence_answered(
+                    &item,
+                    "failed",
+                    Some(&answer),
+                    Some(&text),
+                    now,
+                    false,
+                    now,
+                )?;
+                self.activity(now, "error", Some(&due.external_id), code.as_deref(), text)?;
+                continue;
+            }
+            tracing::info!(external_id = %due.external_id, present = due.present, "presence report queued");
+        }
+        Ok(())
+    }
+
+    async fn send_presence(
+        &mut self,
+        item: PresenceItem,
+        state: &crate::store::SenderState,
+        now: DateTime<Utc>,
+    ) -> Result<SendStep, EngineError> {
+        let observed = if item.refresh_observed {
+            presence::observed_now(now, self.config.start.zone)
+        } else {
+            presence::parse_time(&item.observed_at).filter(presence::sane)
+        };
+        let Some(observed) = observed else {
+            tracing::warn!(external_id = %item.external_id, "presence time unreadable: report held");
+            self.store.presence_answered(
+                &item,
+                "pending",
+                None,
+                None,
+                later(now, READ_EVERY),
+                true,
+                now,
+            )?;
+            return Ok(SendStep::Answered);
+        };
+        let removed_at = presence::removed_at_to_send(
+            item.removed_at_scale_at
+                .as_deref()
+                .and_then(presence::parse_time),
+            observed,
+            item.first_sent_at,
+        );
+        let body = presence::body(item.present, &observed, removed_at.as_ref());
+        let observed_text = presence::format_time(&observed);
+        self.store.presence_sending(item.id, &observed_text)?;
+        let item = PresenceItem {
+            observed_at: observed_text,
+            ..item
+        };
+        let started = std::time::Instant::now();
+        let result = self
+            .api
+            .put_presence(self.config.scale_id, &item.external_id, &body)
+            .await;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let answer = match result {
+            Ok(answer) => answer,
+            Err(error) => {
+                tracing::warn!(external_id = %item.external_id, error = %error, elapsed_ms, "presence report failed");
+                self.store
+                    .presence_answered(&item, "pending", None, None, now, false, now)?;
+                self.link_down(state, now, None, PauseCause::Offline)?;
+                return Ok(SendStep::Offline);
+            }
+        };
+        let skew = answer.server_date.map(|d| (now - d).num_seconds());
+        self.store.record_send(now, skew)?;
+        tracing::info!(
+            external_id = %item.external_id,
+            present = item.present,
+            status = answer.status,
+            code = answer.code.as_deref().unwrap_or(""),
+            field = answer.field.as_deref().unwrap_or(""),
+            elapsed_ms,
+            "presence answered"
+        );
+        let code = item.scale_code.clone();
+        let link_was_down = matches!(
+            state.pause_cause,
+            Some(PauseCause::Offline | PauseCause::ServerError)
+        );
+        let outcome = answer::classify_presence(&answer);
+        if link_was_down
+            && !matches!(
+                outcome,
+                PresenceOutcome::Offline | PresenceOutcome::ServerError
+            )
+        {
+            self.store.set_pause(None, None, 0)?;
+        }
+        match outcome {
+            PresenceOutcome::Done => {
+                self.store.presence_answered(
+                    &item,
+                    "done",
+                    Some(&answer),
+                    None,
+                    now,
+                    false,
+                    now,
+                )?;
+                self.activity(
+                    now,
+                    "presence",
+                    Some(&item.external_id),
+                    code.as_deref(),
+                    texts::presence_reported(item.present, code.as_deref(), &item.external_id),
+                )?;
+                Ok(SendStep::Sent)
+            }
+            PresenceOutcome::Closed => {
+                self.store.presence_answered(
+                    &item,
+                    "closed",
+                    Some(&answer),
+                    None,
+                    now,
+                    false,
+                    now,
+                )?;
+                self.activity(
+                    now,
+                    "closed",
+                    Some(&item.external_id),
+                    code.as_deref(),
+                    texts::presence_closed(code.as_deref(), &item.external_id),
+                )?;
+                Ok(SendStep::Answered)
+            }
+            PresenceOutcome::Failed => {
+                if answer.status == 400 || answer.field.as_deref() == Some("external_id") {
+                    tracing::error!(external_id = %item.external_id, status = answer.status, "defect: presence report refused");
+                }
+                let text = texts::presence_failed(
+                    answer.field.as_deref(),
+                    answer.message.as_deref(),
+                    code.as_deref(),
+                    &item.external_id,
+                );
+                self.store.presence_answered(
+                    &item,
+                    "failed",
+                    Some(&answer),
+                    Some(&text),
+                    now,
+                    false,
+                    now,
+                )?;
+                self.activity(now, "error", Some(&item.external_id), code.as_deref(), text)?;
+                Ok(SendStep::Answered)
+            }
+            PresenceOutcome::Retry(wait) => {
+                self.store.presence_answered(
+                    &item,
+                    "pending",
+                    Some(&answer),
+                    None,
+                    later(now, wait),
+                    false,
+                    now,
+                )?;
+                Ok(SendStep::Answered)
+            }
+            PresenceOutcome::RetryBackoff => {
+                let wait = answer::backoff(item.attempts, rand::random());
+                self.store.presence_answered(
+                    &item,
+                    "pending",
+                    Some(&answer),
+                    None,
+                    later(now, wait),
+                    false,
+                    now,
+                )?;
+                Ok(SendStep::Answered)
+            }
+            PresenceOutcome::ClockSkew => {
+                self.store.presence_answered(
+                    &item,
+                    "pending",
+                    Some(&answer),
+                    None,
+                    later(now, answer::PRESENCE_RETRY),
+                    true,
+                    now,
+                )?;
+                if item.last_code.as_deref() != Some("clock_skew") {
+                    self.activity(
+                        now,
+                        "clock",
+                        Some(&item.external_id),
+                        code.as_deref(),
+                        texts::CLOCK_FAST_REFUSED.to_string(),
+                    )?;
+                }
+                Ok(SendStep::Answered)
+            }
+            PresenceOutcome::RouteLimited(wait) => {
+                let until = later(now, wait);
+                self.store.presence_answered(
+                    &item,
+                    "pending",
+                    Some(&answer),
+                    None,
+                    until,
+                    false,
+                    now,
+                )?;
+                self.store.hold_presence(until)?;
+                Ok(SendStep::Answered)
+            }
+            PresenceOutcome::PauseQueue(cause) => {
+                self.store.presence_answered(
+                    &item,
+                    "pending",
+                    Some(&answer),
+                    None,
+                    now,
+                    false,
+                    now,
+                )?;
+                let until = later(now, answer::pause_duration(cause, answer.retry_after));
+                if state.pause_cause != Some(cause) {
+                    tracing::warn!(status = answer.status, "sending paused: setup invalid");
+                    self.activity(now, "paused", None, None, texts::pause(cause).to_string())?;
+                }
+                self.store.set_pause(Some(cause), Some(until), 0)?;
+                Ok(SendStep::Paused)
+            }
+            PresenceOutcome::Offline | PresenceOutcome::ServerError => {
+                let cause = if outcome == PresenceOutcome::Offline {
+                    PauseCause::Offline
+                } else {
+                    PauseCause::ServerError
+                };
+                self.store.presence_answered(
+                    &item,
+                    "pending",
+                    Some(&answer),
+                    None,
+                    now,
+                    false,
+                    now,
+                )?;
+                self.link_down(state, now, Some(answer.status), cause)?;
+                Ok(SendStep::Offline)
+            }
+        }
+    }
+
+    /// The queue waits with the offline backoff (Decision 5), as for a ticket.
+    fn link_down(
+        &mut self,
+        state: &crate::store::SenderState,
+        now: DateTime<Utc>,
+        status: Option<u16>,
+        cause: PauseCause,
+    ) -> Result<(), EngineError> {
+        let step = state.backoff_step.saturating_add(1);
+        let until = later(now, answer::backoff(step - 1, rand::random()));
+        if state.pause_cause != Some(cause) {
+            if cause == PauseCause::ServerError {
+                tracing::warn!(status, "unexpected answer from the system");
+            }
+            self.activity(now, "offline", None, None, texts::pause(cause).to_string())?;
+        }
+        self.store.set_pause(Some(cause), Some(until), step)?;
+        Ok(())
     }
 
     fn invalid(
@@ -607,6 +1267,9 @@ impl Engine {
         let state = self.store.sender_state()?;
         if state.manual_pause || state.paused_until.is_some_and(|until| until > now) {
             return Ok(SendStep::Paused);
+        }
+        if let Some(report) = self.store.next_presence_due(now)? {
+            return self.send_presence(report, &state, now).await;
         }
         let Some(item) = self.store.next_due(now)? else {
             return Ok(SendStep::Idle);
@@ -811,7 +1474,7 @@ impl Engine {
         } = &read
         {
             let text = format!("O ticket {code} é do produto {product_id} e não é enviado.");
-            self.handle(read, now, true)?;
+            self.seen(read, now, true)?;
             return Err(EngineError::Refused(text));
         }
         if let SourceRead::Finished { ticket, .. } = &read
@@ -826,18 +1489,18 @@ impl Engine {
             )));
         }
         if let SourceRead::Open { .. } = &read {
-            self.handle(read, now, true)?;
+            self.seen(read, now, true)?;
             return Err(EngineError::Refused(format!(
                 "O ticket {code} ainda não foi finalizado na balança."
             )));
         }
-        match self.handle(read, now, true)? {
+        match self.seen(read, now, true)? {
             Handled::Queued(text) => {
                 self.store.set_pause(None, None, 0)?;
                 Ok(text)
             }
             Handled::NotQueued(text) => Err(EngineError::Refused(text)),
-            Handled::Nothing => Err(EngineError::NotFound),
+            Handled::Nothing | Handled::Edited => Err(EngineError::NotFound),
         }
     }
 
@@ -1005,7 +1668,9 @@ impl Engine {
             && !state.manual_pause
         {
             let after_pause = state.paused_until.filter(|u| *u > now);
-            if let Ok(Some(due)) = self.store.next_attempt_at() {
+            let ticket = self.store.next_attempt_at().ok().flatten();
+            let report = self.store.next_presence_at().ok().flatten();
+            if let Some(due) = ticket.into_iter().chain(report).min() {
                 let due = after_pause.map_or(due, |p| p.max(due));
                 let due = self.send_hold_until.map_or(due, |h| h.max(due));
                 target = target.min(due);
@@ -1088,6 +1753,18 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
             second_weighing_at: i.second_weighing_at,
         })
         .collect();
+    let presence = store.presence_counts()?;
+    for failure in store.presence_failures()? {
+        errors.push(ErrorLine {
+            scale_code: failure
+                .scale_code
+                .unwrap_or_else(|| failure.external_id.clone()),
+            external_id: failure.external_id,
+            second_weighing_at: failure.second_weighing_at.unwrap_or(now),
+            blocked: false,
+            text: failure.text,
+        });
+    }
     errors.reverse();
     let paused = state.paused_until.is_some_and(|until| until > now);
     let pause_cause = state.pause_cause.filter(|_| paused);
@@ -1109,7 +1786,9 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
             _ if counts.pending == 0
                 && counts.failed == 0
                 && counts.blocked == 0
-                && counts.invalid == 0 =>
+                && counts.invalid == 0
+                && presence.pending == 0
+                && presence.failed == 0 =>
             {
                 Overall::AllClear
             }
@@ -1143,16 +1822,88 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
             .cancelled_tickets()?
             .into_iter()
             .map(|c| CancelledLine {
-                text: if c.was_sent {
-                    texts::CANCELLED_KEPT.to_string()
-                } else {
-                    texts::cancelled(c.scale_code.as_deref(), &c.external_id)
-                },
+                text: texts::REMOVED_AT_SCALE.to_string(),
                 external_id: c.external_id,
                 scale_code: c.scale_code,
                 second_weighing_at: c.second_weighing_at,
-                was_sent: c.was_sent,
             })
             .collect(),
     })
+}
+
+/// Slice 3 on the status screen (ADR 0006 Decision 16, ADR 0008): the removed tickets,
+/// the reports on their way, and the clock warnings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovalStatus {
+    pub counts: PresenceCounts,
+    /// The PC's clock against the API's `Date` header, more than 5 minutes either way.
+    pub clock_warning: Option<String>,
+    /// The texts the status screen shows for the reports, besides the error list.
+    pub notices: Vec<&'static str>,
+}
+
+pub fn removal_status_of(store: &Store) -> Result<RemovalStatus, EngineError> {
+    let counts = store.presence_counts()?;
+    let clock_warning = store
+        .sender_state()?
+        .clock_skew_seconds
+        .and_then(texts::clock_skew);
+    let mut notices = Vec::new();
+    if counts.clock_refused {
+        notices.push(texts::CLOCK_FAST_REFUSED);
+    }
+    if counts.floor_refused {
+        notices.push(texts::CLOCK_SLOW);
+    }
+    if counts.waiting_route {
+        notices.push(texts::PRESENCE_ROUTE_MISSING);
+    }
+    Ok(RemovalStatus {
+        counts,
+        clock_warning,
+        notices,
+    })
+}
+
+/// The change log for "Copiar diagnóstico": whether the brand has one, the unknown
+/// kinds (with the last raw value, not personal data), and the rescan edits that no
+/// mark announced (ADR 0006, Decision 16, items 2 and 4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeLogDiagnostics {
+    pub available: Option<bool>,
+    pub other_kinds: u64,
+    pub last_other_kind: Option<String>,
+    pub edits_without_log: u64,
+    /// Log rows dated after the PC's clock, as the adapter counted them.
+    pub future_rows: u64,
+}
+
+pub fn change_log_diagnostics(store: &Store) -> Result<ChangeLogDiagnostics, StoreError> {
+    Ok(ChangeLogDiagnostics {
+        available: store.setting(CHANGE_LOG)?.map(|v| v == "yes"),
+        other_kinds: store.counter(COUNTER_OTHER_KIND)?,
+        last_other_kind: store
+            .setting(LAST_OTHER_KIND)?
+            .map(|v| diagnostic_value(&v)),
+        edits_without_log: store.counter(COUNTER_EDIT_WITHOUT_LOG)?,
+        future_rows: store.counter(COUNTER_FUTURE_ROWS)?,
+    })
+}
+
+/// A raw value from the scale for "Copiar diagnóstico": control and bidirectional
+/// characters become U+FFFD before it is cut at 40 characters (QA Security LOW-1).
+fn diagnostic_value(raw: &str) -> String {
+    raw.chars()
+        .map(|c| {
+            let hidden = c.is_control()
+                || matches!(
+                    c,
+                    '\u{2028}' | '\u{2029}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
+                );
+            if hidden { '\u{FFFD}' } else { c }
+        })
+        .take(40)
+        .collect()
 }
