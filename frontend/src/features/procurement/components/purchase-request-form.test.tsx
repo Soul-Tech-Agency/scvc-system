@@ -92,7 +92,7 @@ describe("NewPurchaseRequestPage", () => {
     const options = (await screen.findAllByRole("option")).map((option) => option.textContent);
     expect(options).toEqual([
       "Unidade", "Peça", "Par", "Jogo", "Caixa", "Pacote", "Fardo", "Saco", "Rolo", "Barra", "Lata",
-      "Galão", "Balde", "Metro", "m²", "m³", "Litro", "Quilo", "Tonelada", "Hora", "Diária", "Serviço",
+      "Galão", "Balde", "Metro linear", "m²", "m³", "Litro", "Quilo", "Tonelada", "Hora", "Diária", "Serviço",
     ]);
   });
 

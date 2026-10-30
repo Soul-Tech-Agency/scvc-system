@@ -19,7 +19,7 @@ export const PURCHASE_UNITS = [
   { value: "can", label: "Lata" },
   { value: "gallon", label: "Galão" },
   { value: "bucket", label: "Balde" },
-  { value: "meter", label: "Metro" },
+  { value: "meter", label: "Metro linear" },
   { value: "square_meter", label: "m²" },
   { value: "cubic_meter", label: "m³" },
   { value: "liter", label: "Litro" },
