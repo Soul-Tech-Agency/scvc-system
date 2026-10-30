@@ -222,7 +222,7 @@ async fn bj_adapter_against_sql_server() {
         ids(&all.items),
         [
             "1", "2", "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18",
-            "19", "20"
+            "19", "20", "21"
         ]
     );
     assert_eq!(all.next_after, None);
@@ -332,17 +332,28 @@ async fn bj_adapter_against_sql_server() {
     }
     assert!(matches!(
         &all.items[12],
-        SourceRead::Invalid { problem: TicketProblem::Other { message }, .. } if message == "o peso final não bate com o da balança (sistema 20000 kg, balança 19990 kg)"
+        SourceRead::Held {
+            problem: TicketProblem::FinalWeightMismatch { system_kg, scale_kg },
+            ..
+        } if system_kg.to_string() == "20000" && scale_kg.to_string() == "19990"
     ));
     assert!(matches!(
         &all.items[13],
-        SourceRead::Invalid { problem: TicketProblem::Other { message }, .. } if message == "peso final negativo na balança (-20000 kg)"
+        SourceRead::Held {
+            problem: TicketProblem::FinalWeightNegative { scale_kg },
+            ..
+        } if scale_kg.to_string() == "-20000"
     ));
     // outbound: the final total is not compared
     assert!(matches!(&all.items[14], SourceRead::Finished { .. }));
     assert!(matches!(
         &all.items[16],
         SourceRead::Skipped { reason: SkipReason::UnsupportedTicketType { ticket_type }, .. } if ticket_type == "3"
+    ));
+    // type 4 without Codigo nor net: finished for the window (ISNULL predicate), skipped
+    assert!(matches!(
+        &all.items[17],
+        SourceRead::Skipped { scale_code: None, reason: SkipReason::UnsupportedTicketType { ticket_type }, .. } if ticket_type == "4"
     ));
     match &all.items[15] {
         SourceRead::Finished { ticket, .. } => {
@@ -382,7 +393,7 @@ async fn bj_adapter_against_sql_server() {
         paged,
         [
             "1", "2", "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18",
-            "19", "20"
+            "19", "20", "21"
         ]
     );
 
@@ -390,14 +401,15 @@ async fn bj_adapter_against_sql_server() {
     assert_eq!(
         ids(&recent.items),
         [
-            "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18", "19", "20"
+            "4", "6", "7", "8", "9", "10", "11", "12", "14", "15", "16", "17", "18", "19", "20",
+            "21"
         ]
     );
     let future = bj.read_window(local(30), 200, None).await.unwrap();
     assert!(future.items.is_empty() && future.next_after.is_none());
 
-    assert_eq!(bj.count_window(local(1)).await.unwrap(), Some(17));
-    assert_eq!(bj.count_window(local(15)).await.unwrap(), Some(15));
+    assert_eq!(bj.count_window(local(1)).await.unwrap(), Some(18));
+    assert_eq!(bj.count_window(local(15)).await.unwrap(), Some(16));
     assert_eq!(bj.count_window(local(30)).await.unwrap(), Some(0));
 
     assert_eq!(

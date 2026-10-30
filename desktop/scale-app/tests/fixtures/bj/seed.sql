@@ -26,7 +26,7 @@ INSERT dbo.Tickets (Id, Codigo, TicketType, PesoBruto, PesoTara, PesoLiquido, Pe
  (18, 1018, 1, 50000, 15000, 35000, 34000,          N'GHI9J01', NULL,      NULL,       10, 11, '2026-10-18 12:30:00', '2026-10-18 12:10:00'), -- outbound, final total differs from the net: not compared (AC-18a), finished
  (19, 1019, 0, 60000, 20000, 40000, 34500.5,        N'KLM2N34', NULL,      NULL,       10, 11, '2026-10-18 13:00:00', '2026-10-18 13:20:00'), -- five discounts, final total 0.5 kg off: accepted
  (20, 1020, 3, 44000.5, 14000, 30000.5, NULL,       N'NOP5Q67', NULL,      NULL,       10, 11, '2026-10-19 08:00:00', '2026-10-19 08:20:00'), -- type 3 with fractional weights: skipped, not unreadable
- (21, NULL, 4, 44000.5, 14000, 0,        NULL,       N'RST8U90', NULL,      NULL,       10, 11, '2026-10-19 09:00:00', '2026-10-19 09:20:00'); -- type 4 without Codigo: skipped (seen by read_since only)
+ (21, NULL, 4, 44000.5, 14000, 0,        NULL,       N'RST8U90', NULL,      NULL,       10, 11, '2026-10-19 09:00:00', '2026-10-19 09:20:00'); -- type 4 without Codigo: skipped (in the window too: ISNULL predicate, D2b)
 SET IDENTITY_INSERT dbo.Tickets OFF;
 INSERT dbo.ProdutoTicket (TicketsId, ProdutosId) VALUES (1,1),(2,1),(3,1),(4,2),(5,1),(7,3),(8,1),(9,1),(10,3),(11,2),(11,3),(12,1),(12,3),(13,1),(14,1),(15,1),(16,1),(17,1),(18,1),(19,1),(20,1),(21,1);
 INSERT dbo.DescontoGraoTickets (TicketId, DescontoGraoId, Porcentagem, Indice) VALUES
