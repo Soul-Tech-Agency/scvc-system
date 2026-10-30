@@ -70,7 +70,8 @@ Show, in one glance, whether the tickets are reaching the system, what is waitin
 |                          [ Pausar envio ]        |
 |                                                  |
 |  Aguardando envio      0   Com erro          0   |
-|  Aguardando a balança  2   Ignorados         14  |
+|  Retidos (peso final)  1   Aguardando a balança 2 |
+|  Ignorados            14   (incompletos)          |
 |  (incompletos)             (produto 2)           |
 |  Excluídos na balança  1                         |
 |                                                  |
@@ -99,17 +100,18 @@ Show, in one glance, whether the tickets are reaching the system, what is waitin
 | Não configurado | "Preencha as configurações para começar." | `Abrir configurações` |
 | Muitos pedidos ao sistema (429) | "O sistema pediu para esperar. O envio volta sozinho em {tempo}." | none (shown as part of Funcionando with `warning`) |
 
-**Counters** (a two-column definition list; the numbers are the AC-32 set, plus the ones deleted at the scale): "Aguardando envio" · "Com erro" · "Aguardando a balança (incompletos)" (tickets not finished at the scale, not an error, AC-12) · "Ignorados (produto 2)" (AC-13; **the product's name from the scale program is added once known: "Ignorados (produto 2 — {nome})", ADR Q-7; assumption: until SA-3, only "produto 2"**) · "Excluídos na balança" (sent tickets deleted at the scale whose alert is in the system; nothing is removed by the app; a ticket never sent and deleted is not counted, AC-36b and AC-57, ADR Q-8, AC-56; it opens the "Ignorados e excluídos" tab). AC-55: a ticket deleted at both sides is closed and not counted on this screen (user decision 2026-10-29). The first line also shows "Último ticket enviado: {código} · {dd/mm HH:mm}" (AC-32; "Nenhum ticket enviado ainda." before the first) and "Última leitura: {HH:mm:ss}" (with "Ainda não leu o banco." before the first cycle). A counter that is not zero and links to a list is a button (`Com erro` opens the "Com erro" tab).
+**Counters** (a two-column definition list; the numbers are the AC-32 set, plus the ones deleted at the scale): "Aguardando envio" · "Com erro" · "Retidos (peso final)" (inbound tickets held by the final-weight check, AC-18a and AC-32a; **not an error**; opens the "Retidos" tab) · "Aguardando a balança (incompletos)" (tickets not finished at the scale, not an error, AC-12) · "Ignorados (produto 2)" (AC-13; **the product's name from the scale program is added once known: "Ignorados (produto 2 — {nome})", ADR Q-7; assumption: until SA-3, only "produto 2"**) · "Excluídos na balança" (sent tickets deleted at the scale whose alert is in the system; nothing is removed by the app; a ticket never sent and deleted is not counted, AC-36b and AC-57, ADR Q-8, AC-56; it opens the "Ignorados e excluídos" tab). AC-55: a ticket deleted at both sides is closed and not counted on this screen (user decision 2026-10-29). The first line also shows "Último ticket enviado: {código} · {dd/mm HH:mm}" (AC-32; "Nenhum ticket enviado ainda." before the first) and "Última leitura: {HH:mm:ss}" (with "Ainda não leu o banco." before the first cycle). A counter that is not zero and links to a list is a button (`Com erro` opens the "Com erro" tab).
 
-**Lists (segmented tabs `role="tablist"`: "Com erro (n)", "Enviados", "Ignorados e excluídos").** Newest first, 20 per page with `Mostrar mais`; the window scrolls, the header and footer stay.
+**Lists (segmented tabs `role="tablist"`: "Com erro (n)", "Retidos (peso final)", "Enviados", "Ignorados e excluídos").** Newest first, 20 per page with `Mostrar mais`; the window scrolls, the header and footer stay.
 
 | Tab | Row | Row actions |
 |---|---|---|
 | Com erro | "Ticket {código}" · "pesado em {dd/mm/aaaa HH:mm}" · the error text in full (AC-33; examples below) · when blocked, the time of the next automatic try | `Reenviar` · `Copiar` (copies "Ticket {código}: {erro}") |
+| Retidos (peso final) | "Ticket {código}" · "pesado em {dd/mm/aaaa HH:mm}" · the warning in full: "o peso final não bate com o da balança (sistema {x} kg, balança {y} kg)." or "peso final negativo na balança ({y} kg)." · a fixed line "Não foi enviado. Se o ticket mudar na balança, o aplicativo confere de novo." | `Enviar mesmo assim` (AC-18a "Reenviar": sends it as it is; **row label PROVISIONAL**, see Open points) · `Copiar` |
 | Enviados | "Ticket {código}" · "enviado às {dd/mm HH:mm}" · "Corrigido" when a later version was sent | `Reenviar` (AC-35) |
 | Ignorados e excluídos | "Ticket {código}" · "Produto 2 — ignorado" or "Este ticket foi excluído na balança e continua no sistema. O alerta está na tela de tickets do sistema." (AC-56; only a sent ticket with the alert open: a ticket never sent and deleted is not listed, AC-36b and AC-57, and one removed in the system is closed and not listed, AC-55) · the weighing date | none (there is nothing to resend) |
 
-Empty: "Com erro": "Nenhum ticket com erro." (plus "Tudo em dia." in the card when it is true); "Enviados": "Nenhum ticket enviado ainda."; "Ignorados e excluídos": "Nenhum ticket ignorado ou excluído.".
+Empty: "Com erro": "Nenhum ticket com erro." (plus "Tudo em dia." in the card when it is true); "Retidos": "Nenhum ticket retido."; "Enviados": "Nenhum ticket enviado ainda."; "Ignorados e excluídos": "Nenhum ticket ignorado ou excluído.".
 
 **Error texts** (kept as the spec fixed them; the list shows them exactly): "Ticket {código}: o peso líquido não bate com bruto menos tara." · "Ticket {código}: tipo de ticket desconhecido ({valor})." · "Ticket {código}: o sistema recusou ({mensagem})." · "Ticket {código}: já está lançado no estoque. Peça para desfazer o lançamento no sistema e use Reenviar." · "Ticket {código}: foi removido do sistema e não pode ser recebido de novo." · "Ticket {código}: desconto {id} não é enviado." · "Ticket {código}: os descontos passam do peso líquido." A long text wraps; it is never truncated.
 
@@ -153,7 +155,7 @@ Empty: "Com erro": "Nenhum ticket com erro." (plus "Tudo em dia." in the card wh
 
 ## Responsive (small window)
 
-At 440 px: the counters go to one column (label left, number right), the tabs become three equal segments (the label wraps to two lines, `Ignorados e excluídos` shortened to "Ignorados" with the full name as `aria-label`), the row actions go under the text, and the footer stacks. The window never needs horizontal scroll, also at 200% zoom and with the Windows text-size scale up to 150%.
+At 440 px: the counters go to one column (label left, number right), the tabs become four equal segments (the label wraps to two lines; `Retidos (peso final)` is shortened to "Retidos" and `Ignorados e excluídos` to "Ignorados", each with the full name as `aria-label`; if four segments do not fit at 440 px at 150% text size, they wrap to two rows of two), the row actions go under the text, and the footer stacks. The window never needs horizontal scroll, also at 200% zoom and with the Windows text-size scale up to 150%.
 
 ## Accessibility and keyboard (WCAG 2.2 AA)
 
@@ -180,3 +182,12 @@ AC-13 (product 2 counted, never an error), AC-25 and AC-34 (offline text and wha
 8. **Wording of the 429 state** is mine; the spec only says the app waits.
 
 Engineer: Desktop Application Engineer A (D3). QA: desktop QA on a Windows 10 VM (ADR Decision 12): tray states, network off/on, API down, SQL down, sleep and resume, logoff/logon, update N → N+1, two Windows users, 125%/150% display scaling, Windows high contrast. Provisional command names are suggestions; D3 owns the real ones.
+
+## Final-weight check, waiting notice, and presence text (#62 D2b)
+
+- **Held is its own list, not an error.** A ticket held by AC-18a is counted in "Retidos (peso final)", never in "Com erro". The card does not say "Tudo em dia." while any ticket is held. The tray goes to **Atenção** with the first line "Balança: {n} tickets retidos" when nothing worse applies (an error, offline, or a source down wins), because a held ticket never leaves by itself: someone has to look at it. The second tooltip line stays "Aguardando: {n} · Com erro: {n}" (held is the first line only).
+- **Sending a held ticket:** the button "Enviar mesmo assim" has no confirmation dialog (like `Reenviar`; the row already shows both weights), shows `Spinner` and "Enviando…", and the row result is "Enviado." The same content is not held again after it was sent (`knows_fingerprint`); a ticket that changes in the scale program is checked again. Accessible name: "Enviar mesmo assim o ticket {código}".
+- **Entry waiting for the final weight (AC-12, D2b):** under the counters, in the same style as the 60-day notice (`alert` icon, `warning`), only when the count is above zero: "1 ticket de entrada espera o peso final da balança há mais de 24 horas. Confira se ele foi encerrado no programa da balança." / "{n} tickets de entrada esperam o peso final da balança há mais de 24 horas. Confira se eles foram encerrados no programa da balança." The limit (24 h, `CLOSING_WARN_HOURS`) and the text are PROVISIONAL (Maestro; the spec has none). It is a notice, not an error: the ticket stays "Aguardando a balança" and the tray does not change.
+- **Presence route not accepted (ADR 0008 amended):** "O sistema não aceitou os avisos de exclusão na balança: ele ainda não recebe esses avisos ou não encontrou esta balança. Confira o identificador em Configurações. O aplicativo tenta de novo a cada hora." Neutral on purpose: the same 404 means an older system or a removed scale. The name of the view is "Configurações" (plural), as everywhere else.
+
+Open points (D2b): (1) the AC-18a text says "Reenviar" for a held ticket; this design labels the row button "Enviar mesmo assim" because "Reenviar" suggests a ticket that was sent. The Product Owner confirms the word. (2) Whether a raised tolerance releases tickets already held without a change in the scale program (the engine decides; the helper does not promise it). (3) Tolerance 0 accepted: the comparison must not hold a ticket for float noise.
