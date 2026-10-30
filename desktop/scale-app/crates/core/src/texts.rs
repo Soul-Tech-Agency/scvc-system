@@ -128,11 +128,23 @@ pub fn pause(cause: PauseCause) -> &'static str {
     }
 }
 
+pub const SOURCE_UNAVAILABLE: &str =
+    "Sem conexão com o banco da balança. Confira se o programa da balança está aberto.";
+
+/// The change log failed after the tickets were read (a query error, a series above the cap):
+/// tickets still flow, deletes are found later by absence (ADR 0006 Decision 16).
+pub const CHANGE_LOG_FAILED: &str = "Erro ao ler o histórico de alterações da balança. Os tickets continuam sendo enviados, mas uma exclusão na balança só é percebida mais tarde. Use Copiar diagnóstico e chame o suporte.";
+
+pub fn change_log_error(error: &SourceError) -> &'static str {
+    match error {
+        SourceError::Query(_) | SourceError::Config(_) => CHANGE_LOG_FAILED,
+        other => source_error(other),
+    }
+}
+
 pub fn source_error(error: &SourceError) -> &'static str {
     match error {
-        SourceError::Unavailable(_) => {
-            "Sem conexão com o banco da balança. Confira se o programa da balança está aberto."
-        }
+        SourceError::Unavailable(_) => SOURCE_UNAVAILABLE,
         SourceError::LockTimeout => {
             "O banco da balança está ocupado. A leitura tenta de novo em instantes."
         }

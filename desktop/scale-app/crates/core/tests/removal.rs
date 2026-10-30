@@ -302,10 +302,18 @@ async fn a_failed_change_log_read_never_confirms_a_delete() {
     assert!(e.read_cycle(later(1)).await.is_err());
     drain(&mut e, later(1)).await;
     assert!(api.presence().is_empty());
-    assert!(matches!(
+    assert_eq!(
         e.status(later(1)).unwrap().overall,
-        Overall::SourceDown(_)
-    ));
+        Overall::SourceDown(texts::source_error(&SourceError::LockTimeout).into())
+    );
+
+    source.state().fail_changes = Some(SourceError::Query("série longa demais".into()));
+    assert!(e.read_cycle(later(1)).await.is_err());
+    assert_eq!(
+        e.status(later(1)).unwrap().overall,
+        Overall::SourceDown(texts::CHANGE_LOG_FAILED.into()),
+        "a change log that cannot be read is a read error, not a lost connection"
+    );
 
     source.state().fail_changes = None;
     e.read_cycle(later(2)).await.unwrap();

@@ -515,7 +515,7 @@ fn tray_states_from_the_most_urgent() {
     );
     assert_eq!(
         tray::tooltip(&Health::Running(&status(Overall::Working, c(3, 1))), zone),
-        "Balança: 1 tickets com erro\nAguardando: 3 · Com erro: 1"
+        "Balança: 1 ticket com erro\nAguardando: 3 · Com erro: 1"
     );
     let mut held = status(
         Overall::Working,
@@ -534,10 +534,21 @@ fn tray_states_from_the_most_urgent() {
         tray::tooltip(&Health::Running(&held), zone),
         "Balança: 2 tickets retidos\nAguardando: 3 · Com erro: 0"
     );
+    held.counts.held = 1;
+    assert_eq!(
+        tray::tooltip(&Health::Running(&held), zone),
+        "Balança: 1 ticket retido\nAguardando: 3 · Com erro: 0"
+    );
+    held.counts.held = 2;
+    let sending = status(Overall::Working, c(1, 0));
+    assert_eq!(
+        tray::tooltip(&Health::Running(&sending), zone),
+        "Balança: enviando 1 ticket\nAguardando: 1 · Com erro: 0"
+    );
     held.counts.failed = 1;
     assert_eq!(
         tray::tooltip(&Health::Running(&held), zone),
-        "Balança: 1 tickets com erro\nAguardando: 3 · Com erro: 1",
+        "Balança: 1 ticket com erro\nAguardando: 3 · Com erro: 1",
         "an error wins over held"
     );
     held.counts.failed = 0;
@@ -563,7 +574,8 @@ fn tray_states_from_the_most_urgent() {
     assert!(tray::stop_notice(&Health::Running(&clear)).is_none());
     assert_eq!(tray::header(TrayState::AllClear), "Balança — Em dia");
     assert!(tray::quit_text(0).ends_with("fechado."));
-    assert!(tray::quit_text(4).contains("Há 4 tickets na fila."));
+    assert!(tray::quit_text(4).contains("Há 4 tickets na fila. Eles ficam guardados e saem"));
+    assert!(tray::quit_text(1).contains("Há 1 ticket na fila. Ele fica guardado e sai"));
 }
 
 #[test]
@@ -778,10 +790,28 @@ fn status_view_card_and_texts() {
     assert_eq!(v.card.sentence, "A senha do banco não está salva.");
     assert!(v.card.alert);
 
-    let mut down = status(Overall::SourceDown("x".into()), c(2, 0));
+    let mut down = status(
+        Overall::SourceDown(scale_core::texts::SOURCE_UNAVAILABLE.into()),
+        c(2, 0),
+    );
     let v = view::status(&down, true, None, None, zone, now());
     assert_eq!(v.card.title, "Sem conexão com o banco da balança");
     assert_eq!(v.card.action, Some(CardAction::TryNow));
+    assert_eq!(
+        tray::tooltip(&Health::Running(&down), zone).lines().next(),
+        Some("Balança: sem conexão com o banco da balança")
+    );
+    let log = status(
+        Overall::SourceDown(scale_core::texts::CHANGE_LOG_FAILED.into()),
+        c(2, 0),
+    );
+    let v = view::status(&log, true, None, None, zone, now());
+    assert_eq!(v.card.title, "Erro ao ler o banco da balança");
+    assert_eq!(v.card.sentence, scale_core::texts::CHANGE_LOG_FAILED);
+    assert_eq!(
+        tray::tooltip(&Health::Running(&log), zone).lines().next(),
+        Some("Balança: erro ao ler o banco da balança")
+    );
     down.manual_pause = true;
     let v = view::status(&down, true, None, None, zone, now());
     assert_eq!(v.card.title, "Pausado por você");

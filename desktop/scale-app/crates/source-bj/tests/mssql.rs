@@ -712,6 +712,62 @@ async fn bj_adapter_against_sql_server() {
     assert_eq!(from_future.future_rows, 1);
     assert!(rested(&from_future.next) < beyond_now);
 
+    // a whole page of NULL-Id rows (3 rows, limit 2) is passed over: the feed ends, nothing fails
+    run_script(
+        &mut sa,
+        &format!(
+            "USE [{DB}]; INSERT dbo.TicketsLog (Id, Operacao, DataAlteracao) VALUES \
+             (NULL, CONVERT(nvarchar(50), {exclusion}), '2026-10-20 06:00:00'), \
+             (NULL, CONVERT(nvarchar(50), {update}), '2026-10-20 06:00:00'), \
+             (NULL, CONVERT(nvarchar(50), {exclusion}), '2026-10-20 06:00:00')"
+        ),
+    )
+    .await;
+    let lowest = i64::MIN;
+    let mut cursor = SourceCursor::new(format!(
+        "c|2026-10-20T00:00:00.000000000|{lowest}|2026-10-20T00:00:00.000000000|{lowest}"
+    ));
+    let mut calls = 0;
+    loop {
+        calls += 1;
+        assert!(calls <= 5, "the NULL-Id page must not stall the feed");
+        let page = bj
+            .read_changes(Some(&cursor), local(1), 2)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(page.marks.iter().all(|m| m.external_id != "0"));
+        cursor = page.next;
+        if !page.more {
+            break;
+        }
+    }
+
+    // a series above LOG_SERIES_CAP fails the call (a cut series would drop its deletes)
+    run_script(
+        &mut sa,
+        &format!(
+            "USE [{DB}]; INSERT dbo.TicketsLog (Id, Operacao, DataAlteracao) \
+             SELECT TOP (1001) 16, CONVERT(nvarchar(50), {update}), '2026-10-21 06:00:00' \
+             FROM sys.objects a CROSS JOIN sys.objects b"
+        ),
+    )
+    .await;
+    let series_cursor = SourceCursor::new(format!(
+        "c|2026-10-21T00:00:00.000000000|{lowest}|2026-10-21T00:00:00.000000000|{lowest}"
+    ));
+    assert!(matches!(
+        bj.read_changes(Some(&series_cursor), local(1), 2).await,
+        Err(SourceError::Query(_))
+    ));
+    run_script(
+        &mut sa,
+        &format!(
+            "USE [{DB}]; DELETE dbo.TicketsLog WHERE DataAlteracao >= '2026-10-20' AND DataAlteracao < '2026-10-22'"
+        ),
+    )
+    .await;
+
     run_script(
         &mut sa,
         &format!("USE [{DB}]; UPDATE dbo.DescontoGraoTickets SET Porcentagem = 19 WHERE TicketId = 1 AND Porcentagem = 18; UPDATE dbo.Tickets SET PesoFinalTotal = 25600 WHERE Id = 1"),

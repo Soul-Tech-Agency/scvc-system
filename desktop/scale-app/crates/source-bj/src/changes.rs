@@ -182,6 +182,14 @@ fn count(rows: &[LogRow], now_local: NaiveDateTime) -> u32 {
     u32::try_from(distinct.len()).unwrap_or(u32::MAX)
 }
 
+/// Delete rows whose `Id` is NULL: no ticket can be named, so they make no mark (the absence path finds the
+/// ticket later). Counted only for a warning in the log, without data.
+pub fn deletes_without_id(rows: &[LogRow]) -> usize {
+    rows.iter()
+        .filter(|row| row.id.is_none() && row.operation.as_deref() == Some(LOG_OP_DELETED))
+        .count()
+}
+
 /// A series read with `LOG_SERIES_CAP + 1` rows that holds more than the cap was cut by the query: the rows
 /// beyond it (a delete sorts after an update) would be lost, so the caller fails the call instead.
 pub fn series_fits(series: &[LogRow]) -> bool {
@@ -271,6 +279,24 @@ mod tests {
         assert!(series_fits(&rows(LOG_SERIES_CAP)));
         assert!(!series_fits(&rows(LOG_SERIES_CAP + 1)));
         assert!(series_fits(&[]));
+    }
+
+    #[test]
+    fn deletes_without_an_id_are_counted_and_make_no_mark() {
+        let mut rows = vec![
+            row(7, "EXCLUS\u{C3}O", "2026-10-17 12:00:00"),
+            row(8, "ATUALIZA\u{C7}\u{C3}O", "2026-10-17 12:00:00"),
+        ];
+        rows.push(LogRow {
+            id: None,
+            ..row(0, "EXCLUS\u{C3}O", "2026-10-17 12:01:00")
+        });
+        rows.push(LogRow {
+            id: None,
+            ..row(0, "ATUALIZA\u{C7}\u{C3}O", "2026-10-17 12:01:00")
+        });
+        assert_eq!(deletes_without_id(&rows), 1);
+        assert_eq!(marks_of(&rows, chrono_tz::America::Sao_Paulo).len(), 2);
     }
 
     fn utf16le(s: &str) -> Vec<u8> {

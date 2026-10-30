@@ -98,6 +98,15 @@ pub fn thousands(n: u64) -> String {
     out
 }
 
+/// "1 ticket retido", "1.200 tickets retidos": the singular for one, thousands with a dot.
+pub fn tickets(n: u64, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{} {many}", thousands(n))
+    }
+}
+
 fn card(health: &Health<'_>, now: DateTime<Utc>) -> Card {
     let make = |variant, title: &str, sentence: &str, action| Card {
         variant,
@@ -187,11 +196,19 @@ fn card(health: &Health<'_>, now: DateTime<Utc>) -> Card {
         );
     }
     match &status.overall {
-        Overall::SourceDown(_) => {
+        Overall::SourceDown(text) if text == texts::SOURCE_UNAVAILABLE => {
             return make(
                 Variant::Warning,
                 "Sem conexão com o banco da balança",
                 "Confira se o programa da balança está aberto.",
+                Some(CardAction::TryNow),
+            );
+        }
+        Overall::SourceDown(text) => {
+            return make(
+                Variant::Warning,
+                "Erro ao ler o banco da balança",
+                text,
                 Some(CardAction::TryNow),
             );
         }
@@ -223,7 +240,10 @@ fn card(health: &Health<'_>, now: DateTime<Utc>) -> Card {
         make(
             Variant::Info,
             "Funcionando",
-            &format!("Enviando {} tickets…", thousands(status.counts.pending)),
+            &format!(
+                "Enviando {}…",
+                tickets(status.counts.pending, "ticket", "tickets")
+            ),
             Some(CardAction::Pause),
         )
     } else if errors > 0 {
@@ -232,11 +252,7 @@ fn card(health: &Health<'_>, now: DateTime<Utc>) -> Card {
             "Funcionando",
             &format!(
                 "{} com erro. Veja a lista abaixo.",
-                if errors == 1 {
-                    "1 ticket".to_string()
-                } else {
-                    format!("{} tickets", thousands(errors))
-                }
+                tickets(errors, "ticket", "tickets")
             ),
             Some(CardAction::Pause),
         )

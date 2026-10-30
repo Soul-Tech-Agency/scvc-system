@@ -3,6 +3,8 @@ use scale_core::answer::PauseCause;
 use scale_core::engine::{Overall, Status};
 use serde::Serialize;
 
+use crate::view::tickets;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TrayState {
@@ -106,12 +108,24 @@ pub fn tooltip(health: &Health<'_>, zone: Tz) -> String {
         TrayState::Paused => "Balança: envio pausado".into(),
         TrayState::Attention if status.low_disk => "Balança: pouco espaço em disco".into(),
         TrayState::Attention => match &status.overall {
-            Overall::SourceDown(_) => "Balança: sem conexão com o banco da balança".into(),
+            Overall::SourceDown(text) if text == scale_core::texts::SOURCE_UNAVAILABLE => {
+                "Balança: sem conexão com o banco da balança".into()
+            }
+            Overall::SourceDown(_) => "Balança: erro ao ler o banco da balança".into(),
             Overall::Offline => "Balança: sem conexão com o sistema".into(),
-            _ if errors(status) > 0 => format!("Balança: {} tickets com erro", errors(status)),
-            _ => format!("Balança: {} tickets retidos", status.counts.held),
+            _ if errors(status) > 0 => format!(
+                "Balança: {} com erro",
+                tickets(errors(status), "ticket", "tickets")
+            ),
+            _ => format!(
+                "Balança: {}",
+                tickets(status.counts.held, "ticket retido", "tickets retidos")
+            ),
         },
-        TrayState::Sending => format!("Balança: enviando {} tickets", status.counts.pending),
+        TrayState::Sending => format!(
+            "Balança: enviando {}",
+            tickets(status.counts.pending, "ticket", "tickets")
+        ),
         TrayState::AllClear => match &status.last_sent {
             Some(last) => format!(
                 "Balança: tudo em dia · último ticket às {}",
@@ -155,7 +169,13 @@ pub fn quit_text(waiting: u64) -> String {
         "Os tickets não serão enviados enquanto o aplicativo estiver fechado.".to_string();
     if waiting > 0 {
         text.push_str(&format!(
-            " Há {waiting} tickets na fila. Eles ficam guardados e saem quando o aplicativo abrir de novo."
+            " Há {} na fila. {} quando o aplicativo abrir de novo.",
+            tickets(waiting, "ticket", "tickets"),
+            if waiting == 1 {
+                "Ele fica guardado e sai"
+            } else {
+                "Eles ficam guardados e saem"
+            }
         ));
     }
     text

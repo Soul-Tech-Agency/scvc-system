@@ -70,6 +70,10 @@ pub fn report(
             .map(|t| t.to_rfc3339())
             .unwrap_or_else(|| "-".into()),
     ));
+    out.push(format!(
+        "Erro de leitura: {}",
+        state.last_read_error.as_deref().unwrap_or("-")
+    ));
     let removal = store.presence_counts()?;
     out.push(format!(
         "Excluídos na balança: com alerta {} · avisos na fila {} · avisos com erro {} · fechados pelo sistema {} · relógio recusado {} · sem rota {}",

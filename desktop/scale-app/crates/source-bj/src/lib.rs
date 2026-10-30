@@ -59,6 +59,8 @@ pub struct BjSource {
     lowest: Arc<Mutex<Option<LowestCache>>>,
     /// When the last "rows dated in the future" warning was logged (at most one an hour).
     future_warned: Arc<Mutex<Option<Instant>>>,
+    /// When the last "delete without an id" warning was logged (at most one an hour).
+    null_delete_warned: Arc<Mutex<Option<Instant>>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -103,12 +105,17 @@ impl BjSource {
             config,
             lowest: Arc::new(Mutex::new(None)),
             future_warned: Arc::new(Mutex::new(None)),
+            null_delete_warned: Arc::new(Mutex::new(None)),
         }
     }
 
     /// True at most once an hour: the future-dated rows are read again every cycle, the warning is not.
     fn should_warn_future(&self) -> bool {
-        let mut last = self.future_warned.lock().unwrap_or_else(|e| e.into_inner());
+        Self::due_hourly(&self.future_warned)
+    }
+
+    fn due_hourly(slot: &Mutex<Option<Instant>>) -> bool {
+        let mut last = slot.lock().unwrap_or_else(|e| e.into_inner());
         let due = last.is_none_or(|at| at.elapsed() >= FUTURE_WARN_EVERY);
         if due {
             *last = Some(Instant::now());
@@ -489,6 +496,13 @@ impl ScaleSource for BjSource {
                 )
                 .await?,
         )?;
+        let without_id = changes::deletes_without_id(&rows);
+        if without_id > 0 && Self::due_hourly(&self.null_delete_warned) {
+            tracing::warn!(
+                rows = without_id,
+                "exclusão sem identificador no histórico da balança ignorada"
+            );
+        }
         let page = match changes::whole_page_series(&rows, limit) {
             Some(at) => {
                 let series = decode_log_rows(

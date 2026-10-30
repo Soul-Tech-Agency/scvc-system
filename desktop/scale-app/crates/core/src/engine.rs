@@ -360,16 +360,21 @@ impl Engine {
         if self.disk_low(now)? {
             return Ok(());
         }
-        let result = match self.read_cycle_inner(now).await {
-            Ok(()) => self.removal_cycle(now).await,
-            failed => failed,
+        let (result, change_log) = match self.read_cycle_inner(now).await {
+            Ok(()) => (self.removal_cycle(now).await, true),
+            failed => (failed, false),
         };
         self.reconcile_presence(now)?;
         match &result {
             Ok(()) => self.store.record_read(now, None)?,
             Err(EngineError::Source(e)) => {
-                tracing::warn!(error = e.kind(), "scale read failed");
-                self.store.record_read(now, Some(texts::source_error(e)))?;
+                tracing::warn!(error = e.kind(), change_log, "scale read failed");
+                let text = if change_log {
+                    texts::change_log_error(e)
+                } else {
+                    texts::source_error(e)
+                };
+                self.store.record_read(now, Some(text))?;
             }
             Err(_) => {}
         }
