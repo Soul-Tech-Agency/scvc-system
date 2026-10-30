@@ -243,19 +243,20 @@ function Consent({
       const initial: Record<string, string> = {};
       for (const old of replaces?.companies ?? []) {
         if (!eligible.some((company) => company.id === old.company_id)) continue;
-        initial[old.company_id] = offered.some((option) => option.value === old.scope) ? old.scope : defaultScope;
+        initial[old.company_id] = defaultScope;
       }
       return initial;
     }
     const first = eligible[0];
-    return first ? { [first.id]: defaultScope } : {};
+    return first && (defaultScope !== FULL_SCOPE || eligible.length === 1) ? { [first.id]: defaultScope } : {};
   });
   const [choiceError, setChoiceError] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
   const busy = consent.isPending || deny.isPending || leavingTo !== null;
-  const selected = eligible.filter((company) => company.id in choices);
+  const ticked = eligible.filter((company) => company.id in choices);
+  const selected = many && !multi ? ticked.slice(0, 1) : ticked;
   const scopeOf = (company: AssistantAuthorizationCompany): string => choices[company.id] ?? defaultScope;
   const fullCompanies = selected.filter((company) => scopeOf(company) === FULL_SCOPE);
   const readCompanies = selected.filter((company) => scopeOf(company) !== FULL_SCOPE);

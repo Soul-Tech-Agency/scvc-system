@@ -31,7 +31,6 @@ import { useMe } from "@/lib/account/queries";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import type { AssistantConnection, AssistantConnectionView } from "@/lib/assistant-connections";
 
-type ConnectionCompany = NonNullable<AssistantConnection["companies"]>[number];
 import { APP_NAME } from "@/lib/brand";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatDate, formatDateTime, formatTime, toCalendarDate } from "@/lib/formatters";
@@ -48,6 +47,8 @@ import {
 } from "../api/assistant";
 
 import { NO_ACCESS_COMPANY_NAME, NO_ACCESS_TEXT, removedCause, scopeLabel } from "./assistant-scopes";
+
+type ConnectionCompany = NonNullable<AssistantConnection["companies"]>[number];
 
 export const CONNECTIONS_TITLE = "Assistentes conectados";
 export const REVOKED_TEXT = "Assistente revogado.";
@@ -84,7 +85,7 @@ function LastUsed({ value }: { value: string | null }) {
 type Target =
   | { kind: "all"; connection: AssistantConnection }
   | { kind: "company"; connection: AssistantConnection; rowId: string; name: string; last: boolean }
-  | { kind: "owner"; connection: AssistantConnection; rowId: string | null; memberName: string };
+  | { kind: "owner"; connection: AssistantConnection; rowId: string; memberName: string };
 
 function sentence(count: number, names: readonly string[]): string {
   return count === 1 ? `à ${names[0]}` : `a ${count} empresas`;
@@ -449,12 +450,11 @@ function CompanyConnections() {
       data-focus-key={row.id}
       aria-label={removeName(row)}
       className="max-md:h-11"
-      onClick={() =>
-        actions.ask(
-          { kind: "owner", connection: row, rowId: row.row_id ?? null, memberName: row.memberName ?? "membro" },
-          row.id,
-        )
-      }
+      disabled={!row.row_id}
+      onClick={() => {
+        if (!row.row_id) return;
+        actions.ask({ kind: "owner", connection: row, rowId: row.row_id, memberName: row.memberName ?? "membro" }, row.id);
+      }}
     >
       Remover desta empresa
     </Button>

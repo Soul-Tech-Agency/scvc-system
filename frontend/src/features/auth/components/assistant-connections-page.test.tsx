@@ -359,6 +359,18 @@ describe("AssistantConnectionsPage", { timeout: 30_000 }, () => {
     expect(within(table).queryByText(/e outras/)).not.toBeInTheDocument();
   });
 
+  it("disables the owner's remove button when the row has no row_id, never revoking the whole connection", async () => {
+    const { removed, removedRows } = serve({ company: [{ ...beto, row_id: undefined }] });
+    renderPage({ search: "?ver=companhia" });
+    const table = await screen.findByRole("table", { name: "Assistentes conectados à companhia" });
+    const button = await within(table).findByRole("button", { name: "Remover o assistente de Beto Lima desta empresa" });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(removed).toEqual([]);
+    expect(removedRows).toEqual([]);
+  });
+
   it("removes only the owner's company from a connection, saying nothing of the others", async () => {
     const success = vi.spyOn(notify, "success").mockReturnValue("t");
     const { removedRows } = serve();

@@ -248,7 +248,6 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
   });
 
   it("asks for a single company with a radio group while multi_company is off", async () => {
-    setActiveCompanyId(FARM);
     const { consents } = serve(anAuthorization({ multi_company: false }));
     renderPage();
     const group = await screen.findByRole("radiogroup", { name: COMPANY_QUESTION });
@@ -263,7 +262,7 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
     expect(consents).toEqual([{ companies: [{ company_id: MERCHANT, scope: "read" }] }]);
   });
 
-  it("ticks the companies of a replaced connection with their scope and says it replaces", async () => {
+  it("ticks the companies of a replaced connection always with Somente consultar and says it replaces", async () => {
     const { consents } = serve(
       anAuthorization({
         replaces_connection: {
@@ -278,10 +277,56 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
     expect(await screen.findByText("Substitui a conexão atual deste assistente.")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Cerealista Boa Safra/ })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Fazenda Três Marias/ })).not.toBeChecked();
-    expect(within(scopeGroup("Cerealista Boa Safra")).getByRole("radio", { name: "Acesso completo" })).toBeChecked();
-    await userEvent.click(screen.getByRole("button", { name: "Dar acesso completo" }));
+    expect(within(scopeGroup("Cerealista Boa Safra")).getByRole("radio", { name: "Somente consultar" })).toBeChecked();
+    expect(within(scopeGroup("Cerealista Boa Safra")).getByRole("radio", { name: "Acesso completo" })).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "Dar acesso completo" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Permitir" }));
     await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
-    expect(consents).toEqual([{ companies: [{ company_id: MERCHANT, scope: "full" }] }]);
+    expect(consents).toEqual([{ companies: [{ company_id: MERCHANT, scope: "read" }] }]);
+  });
+
+  it("falls back to a single company after a 422 when multi_company turns off, and sends one", async () => {
+    let multi = true;
+    serve(() => anAuthorization({ multi_company: multi }));
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/auth/assistant/authorizations/{id}/consent", async ({ request, response }) => {
+        bodies.push(await request.json());
+        if (multi) {
+          multi = false;
+          return response(422).json(errorBody("invalid", "Mais de uma companhia não é aceita.", "companies"));
+        }
+        return response(200).json({ data: { redirect_to: REDIRECT } });
+      }),
+    );
+    renderPage();
+    await tick("Cerealista Boa Safra");
+    await tick("Fazenda Três Marias");
+    await userEvent.click(screen.getByRole("button", { name: "Permitir" }));
+    const group = await screen.findByRole("radiogroup", { name: COMPANY_QUESTION });
+    expect(within(group).getByRole("radio", { name: /Cerealista Boa Safra/ })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: /Fazenda Três Marias/ })).not.toBeChecked();
+    expect(screen.getByText("Escolha uma companhia só.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Permitir" }));
+    await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
+    expect(bodies).toEqual([
+      {
+        companies: [
+          { company_id: MERCHANT, scope: "read" },
+          { company_id: FARM, scope: "read" },
+        ],
+      },
+      { companies: [{ company_id: MERCHANT, scope: "read" }] },
+    ]);
+  });
+
+  it("does not preselect a company in the flag-off radio when the client asks only full", async () => {
+    serve(anAuthorization({ multi_company: false, scopes: ["full"] }));
+    renderPage();
+    const group = await screen.findByRole("radiogroup", { name: COMPANY_QUESTION });
+    expect(within(group).getByRole("radio", { name: /Cerealista Boa Safra/ })).not.toBeChecked();
+    expect(within(group).getByRole("radio", { name: /Fazenda Três Marias/ })).not.toBeChecked();
+    expect(screen.queryByText(FULL_ACCESS_TITLE)).not.toBeInTheDocument();
   });
 
   it("never offers the retired partners scope, even if the client asks for it", async () => {

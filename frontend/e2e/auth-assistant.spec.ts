@@ -166,7 +166,7 @@ test.describe("Conectar o assistente", () => {
     ]);
   });
 
-  test("ticks the companies of the replaced connection and says it replaces it", async ({ page }) => {
+  test("ticks the companies of the replaced connection with Somente consultar and says it replaces it", async ({ page }) => {
     await storeActiveCompany(page, owner.id);
     await mockApi(
       page,
@@ -189,7 +189,10 @@ test.describe("Conectar o assistente", () => {
     await expect(page.getByText("Substitui a conexão atual deste assistente.")).toBeVisible();
     await expect(page.getByRole("checkbox", { name: /Fazenda Três Marias/ })).toBeChecked();
     await expect(page.getByRole("checkbox", { name: /Cerealista Boa Safra/ })).not.toBeChecked();
-    await expect(page.getByRole("button", { name: "Dar acesso completo" })).toBeVisible();
+    await expect(
+      page.getByRole("radiogroup", { name: "O que o assistente pode fazer em Fazenda Três Marias" }).getByRole("radio", { name: "Somente consultar" }),
+    ).toBeChecked();
+    await expect(page.getByRole("button", { name: "Dar acesso completo" })).toHaveCount(0);
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
