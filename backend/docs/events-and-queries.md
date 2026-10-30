@@ -9,7 +9,7 @@ Changes reach other modules through events, saved in a transactional outbox in P
 - **Subscribing:** a subscriber in `infra/events/` implements the kernel's `EventSubscriber` for one event type, decodes the payload, and calls a usecase of its own module with `Actor::system(event.request_id, company_id)` or `Caller::system(event.request_id)`.
 - **Idempotency:** delivery is at least once. The usecase's `Request` carries an `InboxEntry`, and its repository write method calls the kernel's `inbox::record` in the same transaction as the change; if the event was already recorded, it writes nothing else.
 - Events don't arrive in order. When order matters, compare the event's `occurred_at` with what is stored.
-- **Sensitive events** carry a secret (only `LoginCodeRequested`, with a login code). Subscribers ignore them once the secret has expired, and they never go to a log.
+- **Sensitive events** carry a secret (`LoginCodeRequested`, with a login code) or one person's data meant for one recipient (`TicketAwaitingLinkDetected`, with a producer's name and code). They never go to a log, their payload is cleared when they fail for good, and they are never re-queued. Subscribers ignore an event whose secret has expired; an event without an expiry (`TicketAwaitingLinkDetected`) is never skipped for age.
 - **Payloads only grow.** A published event may still be in the outbox when a new version starts, so a payload only gains fields, as `Option` or with `#[serde(default)]`. A field is never renamed or removed, nor its type changed; a breaking change is a new event type, and the old one keeps its subscribers until none of it is left in the outbox.
 
 ## Queries between modules
