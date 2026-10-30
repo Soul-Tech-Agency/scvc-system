@@ -14,7 +14,7 @@ Implements ADR 0006 Decisions 4, 5, 11, and 16 in `crates/core` (`body.rs`, `sto
 
 ## Open set
 
-`Open` tickets go into `open_tickets` and are passed to every `read_since` until they come back finished, skipped, or invalid. An entry older than the edit window (30 days) is dropped. An open id that `read_since` does not return: if the system never accepted it (no 2xx), it leaves the open set and the ticket is `cancelled`, with no alert (AC-57); if the system accepted it, it stays open and follows the removal rules below (two absences in a row, or a delete row, then `present: false`).
+`Open` tickets go into `open_tickets` and are passed to every `read_since` until they come back finished, skipped, or invalid. An `Open` read with `closing_since` (weighed, only waiting for the scale to close it: BJ inbound without `PesoFinalTotal`) keeps that time; the status screen shows "{n} tickets de entrada esperam o peso final da balança há mais de 24 horas. …" for those weighed more than `CLOSING_WARN_HOURS` (24, PROVISIONAL: my number and text, the spec has none) ago. An entry older than the edit window (30 days) is dropped. An open id that `read_since` does not return: if the system never accepted it (no 2xx), it leaves the open set and the ticket is `cancelled`, with no alert (AC-57); if the system accepted it, it stays open and follows the removal rules below (two absences in a row, or a delete row, then `present: false`).
 
 ## Body, fingerprint, `event_id`
 
@@ -25,7 +25,7 @@ Implements ADR 0006 Decisions 4, 5, 11, and 16 in `crates/core` (`body.rs`, `sto
 
 ## Outbox
 
-SQLite at the path the shell gives (`%LOCALAPPDATA%\SCVC\Balanca\balanca.db`), WAL, `synchronous=FULL`, migrations by `PRAGMA user_version` (a database newer than the app refuses to open: `StoreError::TooNew`; migration 2 adds `tickets.last_failed_fp`; migration 3 adds the removal columns of `tickets`, `presence_reports` and `change_marks`; migration 4 adds `tickets.presence_refused`). **Backfill limit:** migration 3 fills `first_sent_at` from `sent_at`, which for a ticket sent more than once is its **last** accepted send, not its first. The app only uses it as the floor of `removed_at_scale_at`, so for those tickets a delete time between the real first send and the last one is left out of the report (the report still goes, without the field; the server's own floor is `created_at` − 5 minutes). Tickets sent after the update keep their real first send. One writer: the engine.
+SQLite at the path the shell gives (`%LOCALAPPDATA%\SCVC\Balanca\balanca.db`), WAL, `synchronous=FULL`, migrations by `PRAGMA user_version` (a database newer than the app refuses to open: `StoreError::TooNew`; migration 2 adds `tickets.last_failed_fp`; migration 3 adds the removal columns of `tickets`, `presence_reports` and `change_marks`; migration 4 adds `tickets.presence_refused`; migration 5 adds `tickets.held` and `open_tickets.closing_since`). **Backfill limit:** migration 3 fills `first_sent_at` from `sent_at`, which for a ticket sent more than once is its **last** accepted send, not its first. The app only uses it as the floor of `removed_at_scale_at`, so for those tickets a delete time between the real first send and the last one is left out of the report (the report still goes, without the field; the server's own floor is `created_at` − 5 minutes). Tickets sent after the update keep their real first send. One writer: the engine.
 
 | Read | Action |
 |---|---|
@@ -34,8 +34,10 @@ SQLite at the path the shell gives (`%LOCALAPPDATA%\SCVC\Balanca\balanca.db`), W
 | finished, same fingerprint as the last **failed** item | nothing until it changes or "Reenviar" (AC-44) |
 | finished, other fingerprint | the open item (pending or blocked) becomes `superseded` (body deleted); a new `pending` item with `n + 1` |
 | finished, back to the last sent content while the open item was never attempted | the open item is `superseded`, nothing new is sent |
+| held (`SourceRead::Held`, AC-18a), content not already queued, sent or refused | the open item, if any, is `superseded`; the ticket is `invalid` with `held = 1`: counted as "Retidos (peso final)" (`Counts::held`, `ListKind::Held`), not in "Com erro" nor `Counts::invalid`; a changed content holds again |
+| held, content already queued, sent or refused by the system (`Store::knows_fingerprint`) | handled as finished: nothing new, so what "Reenviar" sent is not held again |
 | skipped (product 2), cancelled or deleted (AC-36b), or invalid | the open item, if any, is `superseded`; the ticket shows as skipped or with its problem (once, not every cycle); a ticket already sent and then moved to product 2 stays sent; one cancelled or deleted is listed under "Excluídos ou cancelados" (with the "continua no sistema" text when it was sent); nothing is ever removed in the system |
-| "Reenviar" | a new item with `n + 1`, even with the same content; refused with "Este ticket já está na fila." while an item of the ticket is pending or sending (a blocked one is replaced) |
+| "Reenviar" | a new item with `n + 1`, even with the same content, and a held ticket is sent anyway (AC-18a); refused with "Este ticket já está na fila." while an item of the ticket is pending or sending (a blocked one is replaced) |
 
 - At most one open item (`pending`, `sending`, `blocked`) per ticket (unique index).
 - Items go out one at a time, oldest second weighing first. An item is `sending` while its request is in flight; at start-up `sending` becomes `pending` again with the same `event_id` (safe: the API applies an event once).
@@ -100,7 +102,7 @@ ADR 0006 Decision 16 and ADR 0008; AC-48 to AC-57. The app only reads the scale 
 | 422 `clock_skew` | stays `pending`; retried after 1 hour with a new `observed_at` read then; the status screen shows why | goes on |
 | 429 `too_many_requests` | every report waits `Retry-After` (1 s to 1 h, else 60 s), same body | goes on |
 | 429 `scale_removal_limit` | retried after 1 hour, same body | goes on |
-| 404 `not_found`, 404 without the API's error body, 405 with or without a body (e.g. `method_not_allowed`) | no route yet (an unknown route answers the same 404 `not_found`, ADR 0008 amended 2026-10-30): every report is held and retried after 1 hour; the status screen says so. Not a pause: a missing scale is caught by the import, where `POST /tickets` 404 `not_found` pauses with `ScaleNotFound` | goes on |
+| 404 `not_found`, 404 without the API's error body, 405 with or without a body (e.g. `method_not_allowed`) | no route yet (an unknown route answers the same 404 `not_found`, ADR 0008 amended 2026-10-30): every report is held and retried after 1 hour; the status screen says so in neutral words (`PRESENCE_ROUTE_MISSING`: no route yet **or** the scale not found, since a removed scale with nothing left to import is never caught by `POST /tickets`). Not a pause: a missing scale is caught by the import, where `POST /tickets` 404 `not_found` pauses with `ScaleNotFound` | goes on |
 | 409 other (`conflict`) | retried after its own backoff | goes on |
 | 408, 5xx, timeout, no link | stays `pending`, same body | the offline backoff |
 

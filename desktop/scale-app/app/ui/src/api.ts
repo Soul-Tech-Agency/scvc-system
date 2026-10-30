@@ -23,6 +23,7 @@ export interface Counters {
   with_error: number;
   incomplete: number;
   ignored: number;
+  held: number;
   cancelled: number;
 }
 
@@ -41,13 +42,14 @@ export interface AppStatus {
   removal_notices: string[];
   recreated: string | null;
   expiring: string | null;
+  closing_overdue: string | null;
   version: string;
   update_ready: string | null;
   update_error: string | null;
   quit_text: string;
 }
 
-export type ListName = "errors" | "sent" | "ignored";
+export type ListName = "errors" | "held" | "sent" | "ignored";
 
 export interface RowView {
   external_id: string;
@@ -84,6 +86,7 @@ export interface SetupView {
   start_locked: boolean;
   time_zone: string;
   window_days: number;
+  final_weight_tolerance_kg: string;
   today: string;
   bulk_warning_before: string;
 }
@@ -101,6 +104,7 @@ export interface SetupForm {
   start_date: string;
   time_zone: string | null;
   window_days: string | null;
+  final_weight_tolerance_kg: string | null;
   confirmed_source_change: boolean;
   confirmed_start: boolean;
   confirmed_overwrite: boolean;

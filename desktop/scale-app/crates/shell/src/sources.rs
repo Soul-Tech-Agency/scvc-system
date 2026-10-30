@@ -35,6 +35,7 @@ pub fn source_for(
             };
             let mut config = BjConfig::new(connection);
             config.zone = settings.time_zone;
+            config.final_total_tolerance_kg = settings.final_weight_tolerance_kg;
             Ok(Box::new(BjSource::new(config)))
         }
         other => Err(format!(

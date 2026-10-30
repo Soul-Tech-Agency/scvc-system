@@ -103,7 +103,9 @@ impl FakeSource {
 
 fn second_of(read: &SourceRead) -> Option<DateTime<Utc>> {
     match read {
-        SourceRead::Finished { ticket, .. } => Some(ticket.second_weighing_at.with_timezone(&Utc)),
+        SourceRead::Finished { ticket, .. } | SourceRead::Held { ticket, .. } => {
+            Some(ticket.second_weighing_at.with_timezone(&Utc))
+        }
         _ => None,
     }
 }

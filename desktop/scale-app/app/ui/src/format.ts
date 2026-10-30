@@ -111,6 +111,14 @@ export function windowDaysError(value: string): string | null {
   return null;
 }
 
+export function toleranceError(value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  const n = Number(v.replace(",", "."));
+  if (!/^\d+([.,]\d{1,3})?$/.test(v) || n > 100) return "Digite de 0 a 100 kg, com até 3 casas decimais.";
+  return null;
+}
+
 export function fixErrorsSummary(count: number): string {
   return count === 1 ? "Corrija 1 campo para salvar." : `Corrija ${count} campos para salvar.`;
 }

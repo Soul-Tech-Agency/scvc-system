@@ -24,6 +24,7 @@ import {
   startDateError,
   trimUrl,
   urlError,
+  toleranceError,
   windowDaysError,
 } from "./format";
 
@@ -39,6 +40,7 @@ const ORDER = [
   "start_date",
   "time_zone",
   "window_days",
+  "final_weight_tolerance_kg",
 ];
 
 interface Field {
@@ -188,6 +190,13 @@ export class SetupScreen {
       { type: "number", inputmode: "numeric", min: "1", max: "90" },
       "Tickets mais antigos só são reenviados com 'Reenviar'.",
     );
+    const tolerance = this.text(
+      "final_weight_tolerance_kg",
+      "Diferença aceita no peso final (kg)",
+      view.final_weight_tolerance_kg,
+      { inputmode: "decimal" },
+      "Tickets de entrada cujo peso final difere mais que isso do peso da balança ficam retidos.",
+    );
 
     const form = h(
       "form",
@@ -216,7 +225,7 @@ export class SetupScreen {
         { class: "group" },
         h("legend", {}, h("span", { class: "step" }, "3"), "Quais tickets enviar"),
         start,
-        h("details", { class: "advanced" }, h("summary", {}, "Avançado"), windowDays.wrap),
+        h("details", { class: "advanced" }, h("summary", {}, "Avançado"), windowDays.wrap, tolerance.wrap),
       ),
       h("h3", { class: "results-title" }, "Resultado do teste"),
       this.results,
@@ -474,6 +483,7 @@ export class SetupScreen {
       start_date: view.start_locked ? (view.start_date ?? "") : this.value("start_date").trim(),
       time_zone: view.time_zone,
       window_days: this.value("window_days").trim() || null,
+      final_weight_tolerance_kg: this.value("final_weight_tolerance_kg").trim() || null,
       confirmed_source_change: false,
       confirmed_start: false,
       confirmed_overwrite: false,
@@ -492,7 +502,7 @@ export class SetupScreen {
       f.db_user,
       f.db_password,
     ];
-    if (withStart) parts.push(f.start_date, f.window_days);
+    if (withStart) parts.push(f.start_date, f.window_days, f.final_weight_tolerance_kg);
     return JSON.stringify(parts);
   }
 
@@ -522,6 +532,8 @@ export class SetupScreen {
         return view.start_locked ? null : startDateError(v, view.today);
       case "window_days":
         return windowDaysError(v);
+      case "final_weight_tolerance_kg":
+        return toleranceError(v);
       default:
         return null;
     }

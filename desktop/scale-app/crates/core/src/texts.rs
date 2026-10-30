@@ -38,6 +38,18 @@ pub fn problem(problem: &TicketProblem, scale_code: Option<&str>, external_id: &
             format!("Ticket {code}: a segunda pesagem é anterior à primeira.")
         }
         TicketProblem::WeightOutOfRange => format!("Ticket {code}: peso inválido."),
+        TicketProblem::FinalWeightMismatch {
+            system_kg,
+            scale_kg,
+        } => format!(
+            "Ticket {code}: o peso final não bate com o da balança (sistema {} kg, balança {} kg).",
+            system_kg.normalize(),
+            scale_kg.normalize()
+        ),
+        TicketProblem::FinalWeightNegative { scale_kg } => format!(
+            "Ticket {code}: peso final negativo na balança ({} kg).",
+            scale_kg.normalize()
+        ),
         TicketProblem::Other { message } => format!("Ticket {code}: {message}"),
     }
 }
@@ -193,7 +205,24 @@ pub fn presence_failed(
 pub const CLOCK_SLOW: &str =
     "O relógio deste computador pode estar atrasado. Acerte a data e a hora do Windows.";
 pub const CLOCK_FAST_REFUSED: &str = "O sistema recusou um aviso porque o relógio deste computador está adiantado. Acerte a data e a hora do Windows; depois disso o aplicativo reenvia o aviso em até 1 hora.";
-pub const PRESENCE_ROUTE_MISSING: &str = "O sistema ainda não recebe avisos de exclusão na balança. O aplicativo tenta de novo a cada hora.";
+/// Neutral (ADR 0008 amended 2026-10-30): the same 404 `not_found` means an older system
+/// without the route or a scale that no longer exists, which the import cannot reveal when
+/// nothing is left to send.
+pub const PRESENCE_ROUTE_MISSING: &str = "O sistema não aceitou os avisos de exclusão na balança: ele ainda não recebe esses avisos ou não encontrou esta balança. Se a balança foi removida no sistema, confira o identificador em Configuração. O aplicativo tenta de novo a cada hora.";
+
+/// Below the error list: tickets weighed but still waiting for the scale to close them.
+pub fn closing_overdue(count: u64, hours: i64) -> String {
+    if count == 1 {
+        format!(
+            "1 ticket de entrada espera o peso final da balança há mais de {hours} horas. Confira se ele foi encerrado no programa da balança."
+        )
+    } else {
+        format!(
+            "{} tickets de entrada esperam o peso final da balança há mais de {hours} horas. Confira se eles foram encerrados no programa da balança.",
+            thousands(count)
+        )
+    }
+}
 
 /// ADR 0006 Decision 16: the PC's clock against the API's `Date` header. `skew_seconds` is
 /// the PC minus the server; `None` within 5 minutes.

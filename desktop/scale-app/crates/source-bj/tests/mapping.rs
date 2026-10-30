@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, TimeZone};
 use rust_decimal::Decimal;
 use scale_core::{
     DEFAULT_TIME_ZONE, Direction, PartnerType, ReadNote, SkipReason, SourceRead, TicketProblem,
+    texts,
 };
 use scale_source_bj::{
     MapOptions, RawDiscount, RawProduct, RawTicket, Related, is_finished, map_ticket, unreadable,
@@ -22,6 +23,7 @@ fn options() -> MapOptions {
     MapOptions {
         zone: DEFAULT_TIME_ZONE,
         skip_product_ids: vec!["2".to_owned()],
+        final_total_tolerance_kg: Decimal::ONE,
     }
 }
 
@@ -123,14 +125,14 @@ fn unfinished_tickets_are_open() {
         |t| t.net = 0,
         |t| t.code = None,
         |t| t.code = Some("  ".to_owned()),
-        |t| t.final_total = None,
     ] {
         let mut raw = inbound();
         edit(&mut raw);
         assert_eq!(
             map_ticket(&raw, &related(), &options()),
             SourceRead::Open {
-                external_id: "1".to_owned()
+                external_id: "1".to_owned(),
+                closing_since: None,
             }
         );
     }
@@ -631,12 +633,23 @@ fn nulls_in_optional_columns_map_to_absent_fields() {
     assert!(notes.is_empty());
 }
 
+/// The hold's text without the "Ticket {código}: " prefix and the final period.
 fn held(read: SourceRead) -> String {
     match read {
-        SourceRead::Invalid {
-            problem: TicketProblem::Other { message },
-            ..
-        } => message,
+        SourceRead::Held {
+            ticket, problem, ..
+        } => {
+            assert!(matches!(
+                problem,
+                TicketProblem::FinalWeightMismatch { .. }
+                    | TicketProblem::FinalWeightNegative { .. }
+            ));
+            let text = texts::problem(&problem, Some(&ticket.scale_code), &ticket.external_id);
+            text.strip_prefix(&format!("Ticket {}: ", ticket.scale_code))
+                .and_then(|t| t.strip_suffix('.'))
+                .expect("spec text")
+                .to_owned()
+        }
         other => panic!("expected a held ticket, got {other:?}"),
     }
 }
@@ -776,13 +789,26 @@ fn a_missing_inbound_final_total_waits_and_is_not_an_error() {
     let mut raw = inbound();
     raw.final_total = None;
     let read = map_ticket(&raw, &related(), &options());
+    let tare_at = DEFAULT_TIME_ZONE
+        .from_local_datetime(&at(13, 14, 35).unwrap())
+        .unwrap()
+        .fixed_offset();
     assert_eq!(
         read,
         SourceRead::Open {
-            external_id: "1".to_owned()
+            external_id: "1".to_owned(),
+            closing_since: Some(tare_at),
         }
     );
     assert!(!is_finished(&raw));
+    raw.tare_at = None;
+    assert_eq!(
+        map_ticket(&raw, &related(), &options()),
+        SourceRead::Open {
+            external_id: "1".to_owned(),
+            closing_since: None,
+        }
+    );
     raw.final_total = Some(dec("32000"));
     assert!(is_finished(&raw));
 }
@@ -949,4 +975,105 @@ fn trailer_plates_are_both_columns_trimmed_and_blank_ones_dropped() {
     raw.trailer_2 = Some("CAR2B22".to_owned());
     let (t, _) = finished(map_ticket(&raw, &related(), &options()));
     assert_eq!(t.trailer_plates, ["CAR2B22"]);
+}
+
+#[test]
+fn a_held_ticket_carries_the_ticket_that_reenviar_sends() {
+    let mut raw = inbound();
+    raw.final_total = Some(dec("31000"));
+    match map_ticket(&raw, &related(), &options()) {
+        SourceRead::Held {
+            ticket,
+            problem:
+                TicketProblem::FinalWeightMismatch {
+                    system_kg,
+                    scale_kg,
+                },
+            ..
+        } => {
+            assert_eq!(ticket.external_id, "1");
+            assert_eq!(ticket.gross_weight_kg, 48000);
+            assert_eq!((system_kg, scale_kg), (dec("32000"), dec("31000")));
+        }
+        other => panic!("expected Held, got {other:?}"),
+    }
+}
+
+#[test]
+fn the_final_weight_tolerance_is_a_setting() {
+    let mut raw = inbound();
+    raw.final_total = Some(dec("31998"));
+    assert!(held(map_ticket(&raw, &related(), &options())).starts_with("o peso final não bate"));
+    let mut wide = options();
+    wide.final_total_tolerance_kg = dec("2");
+    finished(map_ticket(&raw, &related(), &wide));
+    let mut strict = options();
+    strict.final_total_tolerance_kg = Decimal::ZERO;
+    raw.final_total = Some(dec("32000"));
+    finished(map_ticket(&raw, &related(), &strict));
+    raw.final_total = Some(dec("32000.001"));
+    assert!(held(map_ticket(&raw, &related(), &strict)).starts_with("o peso final não bate"));
+}
+
+#[test]
+fn a_negative_zero_final_total_is_zero_not_negative() {
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "100")];
+    let mut raw = inbound();
+    let negative_zero = Decimal::from_str("-0").unwrap();
+    raw.final_total = Some(negative_zero);
+    finished(map_ticket(&raw, &rel, &options()));
+    raw.final_total = Some(Decimal::from_f64_retain(-0.0).unwrap());
+    finished(map_ticket(&raw, &rel, &options()));
+    // without discounts -0.0 is 32000 kg away from the net: a mismatch, not "negativo"
+    assert_eq!(
+        held(map_ticket(&raw, &related(), &options())),
+        "o peso final não bate com o da balança (sistema 32000 kg, balança 0 kg)"
+    );
+}
+
+#[test]
+fn a_noisy_percentage_that_rounds_to_zero_sends_no_discount_and_passes_the_check() {
+    for noise in ["0.0000000001", "0.0004", "-0.0000000001", "-0.0004"] {
+        let mut rel = related();
+        rel.discounts = vec![discount(1, noise), discount(2, "1")];
+        let mut raw = inbound();
+        raw.final_total = Some(dec("31680"));
+        let (t, notes) = finished(map_ticket(&raw, &rel, &options()));
+        let ids: Vec<_> = t.discounts.iter().map(|d| d.external_id.as_str()).collect();
+        assert_eq!(ids, ["2"], "{noise}");
+        assert!(notes.is_empty(), "{noise}");
+    }
+}
+
+#[test]
+fn skipped_types_count_as_finished_whatever_their_weights_and_code() {
+    for ticket_type in [3, 4] {
+        let mut raw = inbound();
+        raw.ticket_type = Some(ticket_type);
+        raw.code = None;
+        raw.gross = 0;
+        raw.tare = 0;
+        raw.net = 0;
+        raw.final_total = None;
+        assert!(is_finished(&raw), "{ticket_type}");
+    }
+}
+
+#[test]
+fn a_null_ticket_type_is_finished_and_an_error_not_open() {
+    let mut raw = inbound();
+    raw.ticket_type = None;
+    raw.final_total = None;
+    assert!(is_finished(&raw));
+    assert_eq!(
+        map_ticket(&raw, &related(), &options()),
+        SourceRead::Invalid {
+            external_id: "1".to_owned(),
+            scale_code: Some("T001".to_owned()),
+            problem: TicketProblem::UnknownDirection {
+                value: "vazio".to_owned()
+            },
+        }
+    );
 }

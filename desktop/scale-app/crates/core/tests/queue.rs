@@ -67,6 +67,7 @@ async fn first_run_sends_every_ticket_since_the_start_date_oldest_first() {
         4,
         SourceRead::Open {
             external_id: "4".into(),
+            closing_since: None,
         },
     );
     source.put(5, finished(ticket(5, brt(2026, 10, 1, 0, 0))));
@@ -113,6 +114,7 @@ async fn following_picks_new_and_open_tickets_once_finished() {
         11,
         SourceRead::Open {
             external_id: "11".into(),
+            closing_since: None,
         },
     );
     e.read_cycle(now()).await.unwrap();
@@ -180,7 +182,7 @@ async fn the_queue_survives_a_killed_process_mid_send() {
         e.store().mark_sending(item.id).unwrap();
     }
     let store = Store::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 4);
+    assert_eq!(store.schema_version().unwrap(), 5);
     let pending = store.items(&[ItemState::Pending]).unwrap();
     assert_eq!(pending.len(), 1, "a send cut off is pending again");
     let event = pending[0].event_id.clone();
@@ -585,6 +587,7 @@ async fn an_open_ticket_never_sent_deleted_at_the_scale_leaves_the_open_set_unli
         2,
         SourceRead::Open {
             external_id: "2".into(),
+            closing_since: None,
         },
     );
     e.read_cycle(now()).await.unwrap();
@@ -851,6 +854,7 @@ async fn resend_texts_for_a_queued_a_skipped_an_open_and_an_unknown_ticket() {
         1,
         SourceRead::Open {
             external_id: "1".into(),
+            closing_since: None,
         },
     );
     assert_eq!(
@@ -990,4 +994,115 @@ async fn items_waiting_over_60_days_show_when_they_leave_the_queue() {
         e.status(later).unwrap().expiring,
         Some((1, now() + Duration::days(90)))
     );
+}
+
+fn held(t: scale_core::ScaleTicket, scale_kg: i64) -> SourceRead {
+    SourceRead::Held {
+        ticket: t,
+        notes: vec![],
+        problem: TicketProblem::FinalWeightMismatch {
+            system_kg: rust_decimal::Decimal::from(100),
+            scale_kg: rust_decimal::Decimal::from(scale_kg),
+        },
+    }
+}
+
+#[tokio::test]
+async fn a_held_ticket_is_counted_apart_and_reenviar_sends_it_anyway() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, held(ticket(1, brt(2026, 10, 20, 8, 0)), 90));
+    source.put(2, finished(ticket(2, brt(2026, 10, 21, 8, 0))));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    assert_eq!(
+        api.received().len(),
+        1,
+        "a held ticket is not sent by the reads"
+    );
+    let status = e.status(now()).unwrap();
+    assert_eq!((status.counts.held, status.counts.invalid), (1, 0));
+    assert_ne!(status.overall, Overall::AllClear);
+    let errors = list_of(e.store(), ListKind::Errors, 0, 20).unwrap();
+    assert_eq!(errors.total, 0, "a held ticket is not an error");
+    let page = list_of(e.store(), ListKind::Held, 0, 20).unwrap();
+    assert_eq!(page.total, 1);
+    assert!(page.rows[0].can_resend);
+    assert!(page.rows[0].second_weighing_at.is_some());
+    assert_eq!(
+        page.rows[0].text.as_deref(),
+        Some("Ticket C1: o peso final não bate com o da balança (sistema 100 kg, balança 90 kg).")
+    );
+
+    let text = e.resend("1", now()).await.unwrap();
+    assert_eq!(text, "Ticket C1: na fila para envio.");
+    e.read_cycle(now()).await.unwrap();
+    e.edit_scan(now()).await.unwrap();
+    assert_eq!(
+        e.status(now()).unwrap().counts.pending,
+        1,
+        "the reads keep the forced item"
+    );
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 2);
+    e.read_cycle(now()).await.unwrap();
+    e.edit_scan(now()).await.unwrap();
+    drain(&mut e, now()).await;
+    assert_eq!(
+        api.received().len(),
+        2,
+        "the content sent anyway is not held again"
+    );
+    assert_eq!(e.status(now()).unwrap().counts.held, 0);
+
+    source.put(1, held(ticket(1, brt(2026, 10, 20, 9, 0)), 80));
+    e.edit_scan(now()).await.unwrap();
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 2, "a new held version waits again");
+    assert_eq!(e.status(now()).unwrap().counts.held, 1);
+}
+
+#[tokio::test]
+async fn a_held_ticket_refused_by_the_system_stays_in_the_errors() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, held(ticket(1, brt(2026, 10, 20, 8, 0)), 90));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    e.resend("1", now()).await.unwrap();
+    api.status(422, Some("invalid"));
+    drain(&mut e, now()).await;
+    e.edit_scan(now()).await.unwrap();
+    let status = e.status(now()).unwrap();
+    assert_eq!((status.counts.failed, status.counts.held), (1, 0));
+}
+
+#[tokio::test]
+async fn tickets_waiting_for_the_scale_to_close_them_are_warned_after_a_day() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let open = |id: u32, since: Option<DateTime<chrono::FixedOffset>>| SourceRead::Open {
+        external_id: id.to_string(),
+        closing_since: since,
+    };
+    let at = |hours: i64| Some((now() - Duration::hours(hours)).fixed_offset());
+    source.put(1, open(1, at(30)));
+    source.put(2, open(2, at(2)));
+    source.put(3, open(3, None));
+    let mut e = engine(&source, &api);
+    read_all(&mut e, now()).await;
+    e.read_cycle(now()).await.unwrap();
+    let status = e.status(now()).unwrap();
+    assert_eq!(status.counts.open, 3);
+    assert_eq!(status.closing_overdue, 1);
+    assert_eq!(
+        e.status(now() + Duration::hours(23))
+            .unwrap()
+            .closing_overdue,
+        2
+    );
+    source.put(1, finished(ticket(1, brt(2026, 10, 28, 8, 0))));
+    e.read_cycle(now()).await.unwrap();
+    assert_eq!(e.status(now()).unwrap().closing_overdue, 0);
 }

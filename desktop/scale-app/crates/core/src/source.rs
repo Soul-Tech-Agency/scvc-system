@@ -56,6 +56,16 @@ pub enum TicketProblem {
     DiscountOnOutbound,
     SecondBeforeFirst,
     WeightOutOfRange,
+    /// The scale's own final weight differs from the one the system will compute by more
+    /// than the tolerance (AC-18a): held, not an error; "Reenviar" sends it anyway.
+    FinalWeightMismatch {
+        system_kg: Decimal,
+        scale_kg: Decimal,
+    },
+    /// The scale's final weight is negative (a reversal, AC-18a): held like a mismatch.
+    FinalWeightNegative {
+        scale_kg: Decimal,
+    },
     Other {
         message: String,
     },
@@ -86,6 +96,10 @@ pub enum SourceRead {
     },
     Open {
         external_id: String,
+        /// Set when the weighings are done and the ticket only waits for the scale to
+        /// close it (BJ: an inbound ticket without `PesoFinalTotal`): the second weighing.
+        #[serde(default)]
+        closing_since: Option<DateTime<FixedOffset>>,
     },
     Skipped {
         external_id: String,
@@ -97,13 +111,22 @@ pub enum SourceRead {
         scale_code: Option<String>,
         problem: TicketProblem,
     },
+    /// A ticket ready to send that a brand check holds (AC-18a): not sent by the reads,
+    /// counted apart ("Retidos"), and sent as it is by "Reenviar".
+    Held {
+        ticket: ScaleTicket,
+        notes: Vec<ReadNote>,
+        problem: TicketProblem,
+    },
 }
 
 impl SourceRead {
     pub fn external_id(&self) -> &str {
         match self {
-            SourceRead::Finished { ticket, .. } => &ticket.external_id,
-            SourceRead::Open { external_id }
+            SourceRead::Finished { ticket, .. } | SourceRead::Held { ticket, .. } => {
+                &ticket.external_id
+            }
+            SourceRead::Open { external_id, .. }
             | SourceRead::Skipped { external_id, .. }
             | SourceRead::Invalid { external_id, .. } => external_id,
         }

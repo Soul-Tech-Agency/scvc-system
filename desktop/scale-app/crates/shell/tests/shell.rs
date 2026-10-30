@@ -467,6 +467,7 @@ fn status(overall: Overall, counts: Counts) -> Status {
         low_disk: false,
         recreated_at: None,
         expiring: None,
+        closing_overdue: 0,
         errors: vec![],
         cancelled: vec![],
     }
@@ -957,5 +958,100 @@ fn removal_status_shows_the_clock_in_minutes_and_the_report_notices() {
     assert!(
         json["counters"].get("removed_in_system").is_none(),
         "AC-55: not on the screen"
+    );
+}
+
+#[test]
+fn the_final_weight_tolerance_is_a_setting_with_a_default() {
+    let mut store = Store::open_in_memory().unwrap();
+    let secrets = MemorySecretStore::new();
+    saved(&mut store, &secrets);
+    let s = settings::load(&cfg()).unwrap().unwrap();
+    assert_eq!(s.final_weight_tolerance_kg.to_string(), "1");
+    assert_eq!(
+        settings::view(&cfg(), &secrets, now())
+            .unwrap()
+            .final_weight_tolerance_kg,
+        "1"
+    );
+
+    let raw = std::fs::read_to_string(cfg()).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("final_weight_tolerance_kg")
+        .expect("saved");
+    std::fs::write(cfg(), value.to_string()).unwrap();
+    let old = settings::load(&cfg()).unwrap().unwrap();
+    assert_eq!(
+        old.final_weight_tolerance_kg.to_string(),
+        "1",
+        "an older file reads with the default"
+    );
+
+    for (typed, kept) in [
+        ("0,5", "0.5"),
+        ("2", "2"),
+        ("0", "0"),
+        ("100", "100"),
+        ("1.250", "1.25"),
+    ] {
+        let mut f = form();
+        f.final_weight_tolerance_kg = Some(typed.into());
+        let s = settings::parse_for_test(&f, today(), true, true).unwrap();
+        assert_eq!(s.final_weight_tolerance_kg.to_string(), kept, "{typed}");
+        assert_eq!(
+            settings::format_final_weight_tolerance(s.final_weight_tolerance_kg),
+            kept.replace('.', ","),
+        );
+    }
+    for typed in ["-1", "100,001", "0,0001", "um", "1e2", "1,2,3", ",5", "5,"] {
+        let mut f = form();
+        f.final_weight_tolerance_kg = Some(typed.into());
+        let errors = settings::parse_for_test(&f, today(), true, true).unwrap_err();
+        assert_eq!(
+            errors
+                .iter()
+                .map(|e| (e.field, e.message))
+                .collect::<Vec<_>>(),
+            [(
+                "final_weight_tolerance_kg",
+                settings::FINAL_WEIGHT_TOLERANCE_ERROR
+            )],
+            "{typed}"
+        );
+    }
+}
+
+#[test]
+fn held_tickets_and_late_closings_show_on_the_status_screen() {
+    use scale_shell::view;
+    let zone = chrono_tz::America::Sao_Paulo;
+    let mut s = status(
+        Overall::Working,
+        Counts {
+            held: 2,
+            ..Counts::default()
+        },
+    );
+    let v = view::status(&s, true, None, None, zone, now());
+    assert_eq!(v.counters.held, 2);
+    assert_eq!(v.counters.with_error, 0, "held tickets are not errors");
+    assert_eq!(v.closing_overdue, None);
+    s.closing_overdue = 1;
+    let v = view::status(&s, true, None, None, zone, now());
+    assert_eq!(
+        v.closing_overdue.as_deref(),
+        Some(
+            "1 ticket de entrada espera o peso final da balança há mais de 24 horas. Confira se ele foi encerrado no programa da balança."
+        )
+    );
+    s.closing_overdue = 1200;
+    let v = view::status(&s, true, None, None, zone, now());
+    assert!(
+        v.closing_overdue
+            .unwrap()
+            .starts_with("1.200 tickets de entrada esperam")
     );
 }

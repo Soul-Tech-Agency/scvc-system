@@ -32,6 +32,7 @@ pub enum ListName {
     Errors,
     Sent,
     Ignored,
+    Held,
 }
 
 #[tauri::command]
@@ -44,6 +45,7 @@ pub fn get_list(
         ListName::Errors => ListKind::Errors,
         ListName::Sent => ListKind::Sent,
         ListName::Ignored => ListKind::Ignored,
+        ListName::Held => ListKind::Held,
     };
     let snap = runtime::snapshot(&state)?;
     let store = state.reader()?;

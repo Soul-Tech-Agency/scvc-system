@@ -25,6 +25,12 @@ const VARIANT_ICON = {
 
 const LISTS: { name: ListName; label: string; short?: string; empty: string }[] = [
   { name: "errors", label: "Com erro", empty: "Nenhum ticket com erro." },
+  {
+    name: "held",
+    label: "Retidos (peso final)",
+    short: "Retidos",
+    empty: "Nenhum ticket retido.",
+  },
   { name: "sent", label: "Enviados", empty: "Nenhum ticket enviado ainda." },
   {
     name: "ignored",
@@ -279,6 +285,9 @@ export class StatusScreen {
       status.backlog ? h("p", { class: "backlog" }, status.backlog) : null,
       status.recreated ? h("p", { class: "muted" }, status.recreated) : null,
       status.expiring ? h("p", { class: "expiring" }, icon("alert"), status.expiring) : null,
+      status.closing_overdue
+        ? h("p", { class: "expiring" }, icon("alert"), status.closing_overdue)
+        : null,
     );
   }
 
@@ -310,6 +319,7 @@ export class StatusScreen {
       this.counters,
       item("Aguardando envio", c.waiting),
       item("Com erro", c.with_error, "errors"),
+      item("Retidos", c.held, "held", "(peso final)"),
       item("Aguardando a balança", c.incomplete, undefined, "(incompletos)"),
       item("Ignorados", c.ignored, "ignored", "(produto 2)"),
       item("Excluídos na balança", c.cancelled, "ignored"),

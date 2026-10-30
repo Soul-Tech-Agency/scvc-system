@@ -19,7 +19,7 @@ pub const TYPE_OUTBOUND: i32 = 1;
 /// Types 3 and 4 exist in the BJ database (other flows); they are skipped, never sent.
 pub const SKIPPED_TYPES: [i32; 2] = [3, 4];
 
-/// `PesoFinalTotal` may differ from the expected value by at most this many kg (float noise).
+/// Default of the setting: `PesoFinalTotal` may differ from the expected value by at most this many kg.
 pub const FINAL_TOTAL_TOLERANCE_KG: i32 = 1;
 
 pub const PRODUCT_LINK: &str = "dbo.ProdutoTicket";

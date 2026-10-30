@@ -11,6 +11,7 @@ name = "scale_shell"
 [dependencies]
 chrono.workspace = true
 chrono-tz.workspace = true
+rust_decimal.workspace = true
 scale-core = { path = "../core" }
 scale-secrets = { path = "../secrets" }
 scale-source-bj = { path = "../source-bj" }

@@ -24,6 +24,9 @@ pub const READ_EVERY: Duration = Duration::from_secs(10);
 pub const SCAN_EVERY: Duration = Duration::from_secs(5 * 60);
 pub const HOUSEKEEPING_EVERY: Duration = Duration::from_secs(60 * 60);
 pub const DEFAULT_WINDOW_DAYS: i64 = 30;
+/// An open ticket weighed this long ago that still waits for the scale to close it is
+/// shown on the status screen (PROVISIONAL: the spec has no number).
+pub const CLOSING_WARN_HOURS: i64 = 24;
 pub const CLOCK_TOLERANCE_SECONDS: i64 = 5 * 60;
 pub const SEND_ERROR_PAUSE: Duration = Duration::from_secs(5);
 pub const SEND_ERROR_PAUSE_MAX: Duration = Duration::from_secs(5 * 60);
@@ -157,6 +160,8 @@ pub struct Status {
     pub low_disk: bool,
     pub recreated_at: Option<DateTime<Utc>>,
     pub expiring: Option<(u64, DateTime<Utc>)>,
+    /// Open tickets weighed more than `CLOSING_WARN_HOURS` ago, still waiting for the scale to close them.
+    pub closing_overdue: u64,
     pub errors: Vec<ErrorLine>,
     pub cancelled: Vec<CancelledLine>,
 }
@@ -208,7 +213,7 @@ pub fn list_of(
                 ListKind::Ignored if e.removed_at_scale => {
                     Some(texts::REMOVED_AT_SCALE.to_string())
                 }
-                ListKind::Ignored => e.problem.clone(),
+                ListKind::Ignored | ListKind::Held => e.problem.clone(),
             };
             ListRow {
                 can_resend: kind != ListKind::Ignored,
@@ -525,9 +530,52 @@ impl Engine {
         manual: bool,
     ) -> Result<Handled, EngineError> {
         match item {
-            SourceRead::Open { external_id } => {
-                self.store.mark_open(&external_id, now)?;
+            SourceRead::Open {
+                external_id,
+                closing_since,
+            } => {
+                self.store.mark_open(
+                    &external_id,
+                    closing_since.map(|at| at.with_timezone(&Utc)),
+                    now,
+                )?;
                 Ok(Handled::Nothing)
+            }
+            SourceRead::Held {
+                ticket,
+                notes,
+                problem,
+            } => {
+                if manual
+                    || self
+                        .store
+                        .knows_fingerprint(&ticket.external_id, &body::fingerprint(&ticket))?
+                {
+                    return self.handle(SourceRead::Finished { ticket, notes }, now, manual);
+                }
+                self.store.clear_open(&ticket.external_id)?;
+                let second = ticket.second_weighing_at.with_timezone(&Utc);
+                if !self.config.start.includes(second) {
+                    return Ok(Handled::Nothing);
+                }
+                let text = texts::problem(&problem, Some(&ticket.scale_code), &ticket.external_id);
+                if self.store.hold(
+                    &ticket.external_id,
+                    Some(&ticket.scale_code),
+                    second,
+                    &text,
+                    now,
+                )? {
+                    tracing::warn!(external_id = %ticket.external_id, "ticket held: final weight");
+                    self.activity(
+                        now,
+                        "held",
+                        Some(&ticket.external_id),
+                        Some(&ticket.scale_code),
+                        text.clone(),
+                    )?;
+                }
+                Ok(Handled::NotQueued(text))
             }
             SourceRead::Skipped {
                 external_id,
@@ -1467,7 +1515,9 @@ impl Engine {
             SourceRead::Skipped { scale_code, .. } | SourceRead::Invalid { scale_code, .. } => {
                 scale_code.clone()
             }
-            SourceRead::Finished { ticket, .. } => Some(ticket.scale_code.clone()),
+            SourceRead::Finished { ticket, .. } | SourceRead::Held { ticket, .. } => {
+                Some(ticket.scale_code.clone())
+            }
             SourceRead::Open { .. } => None,
         }
         .or(self.store.ticket_scale_code(external_id)?)
@@ -1481,7 +1531,7 @@ impl Engine {
             self.seen(read, now, true)?;
             return Err(EngineError::Refused(text));
         }
-        if let SourceRead::Finished { ticket, .. } = &read
+        if let SourceRead::Finished { ticket, .. } | SourceRead::Held { ticket, .. } = &read
             && !self
                 .config
                 .start
@@ -1791,6 +1841,7 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
                 && counts.failed == 0
                 && counts.blocked == 0
                 && counts.invalid == 0
+                && counts.held == 0
                 && presence.pending == 0
                 && presence.failed == 0 =>
             {
@@ -1821,6 +1872,8 @@ pub fn status_of(store: &Store, now: DateTime<Utc>) -> Result<Status, EngineErro
         low_disk: store.low_disk()?,
         recreated_at: store.recreated_at()?,
         expiring: store.ageing(now)?,
+        closing_overdue: store
+            .closing_overdue(now - chrono::Duration::hours(CLOSING_WARN_HOURS))?,
         errors,
         cancelled: store
             .cancelled_tickets()?

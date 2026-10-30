@@ -13,6 +13,7 @@ import {
   startDateError,
   trimUrl,
   urlError,
+  toleranceError,
   windowDaysError,
 } from "./format";
 
@@ -69,6 +70,10 @@ describe("fields", () => {
     expect(serverError("x,70000")).not.toBeNull();
     expect(windowDaysError("91")).toBe("Digite de 1 a 90 dias.");
     expect(windowDaysError("30")).toBeNull();
+    for (const ok of ["", "0", "1", "0,5", "2.25", "100", "1,250"]) expect(toleranceError(ok)).toBeNull();
+    for (const bad of ["-1", "100,001", "0,0001", "um", ",5", "5,", "1e2"]) {
+      expect(toleranceError(bad)).toBe("Digite de 0 a 100 kg, com até 3 casas decimais.");
+    }
   });
 
   it("formats summaries and counts", () => {

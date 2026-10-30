@@ -43,6 +43,8 @@ pub struct Counters {
     pub with_error: u64,
     pub incomplete: u64,
     pub ignored: u64,
+    /// "Retidos (peso final)" (AC-32a): held by the final weight check, not errors.
+    pub held: u64,
     /// "Excluídos na balança" (AC-56): sent tickets removed at the scale whose alert is
     /// in the system, the same set as `PresenceCounts::removed`. A ticket never sent is
     /// not counted (AC-36b, AC-57).
@@ -66,6 +68,8 @@ pub struct StatusView {
     pub removal_notices: Vec<String>,
     pub recreated: Option<String>,
     pub expiring: Option<String>,
+    /// Inbound tickets weighed long ago still waiting for the scale's final weight.
+    pub closing_overdue: Option<String>,
 }
 
 fn wait_text(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
@@ -287,6 +291,7 @@ pub fn status(
             with_error: tray::errors(status),
             incomplete: status.counts.open,
             ignored: status.counts.skipped,
+            held: status.counts.held,
             cancelled: status.cancelled.len() as u64,
         },
         backlog: status.backlog.as_ref().map(|b| {
@@ -314,6 +319,12 @@ pub fn status(
             } else {
                 format!("{} tickets esperam há mais de 60 dias. O mais antigo sai da fila em {date} se não for enviado; depois disso, use Reenviar.", thousands(count))
             }
+        }),
+        closing_overdue: (status.closing_overdue > 0).then(|| {
+            texts::closing_overdue(
+                status.closing_overdue,
+                scale_core::engine::CLOSING_WARN_HOURS,
+            )
         }),
         recreated: status.recreated_at.map(|t| {
             format!(

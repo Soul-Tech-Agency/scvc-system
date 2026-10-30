@@ -14,7 +14,8 @@ fn ticket_columns() -> String {
 
 fn finished_predicate() -> String {
     format!(
-        "ISNULL({TICKET_GROSS}, 0) > 0 AND ISNULL({TICKET_TARE}, 0) > 0 AND ISNULL({TICKET_NET}, 0) > 0 AND {TICKET_CODE} IS NOT NULL AND ({TICKET_TYPE} <> {TYPE_INBOUND} OR {TICKET_FINAL_TOTAL} IS NOT NULL)"
+        "(ISNULL({TICKET_TYPE}, -1) IN ({skipped}) OR (ISNULL({TICKET_GROSS}, 0) > 0 AND ISNULL({TICKET_TARE}, 0) > 0 AND ISNULL({TICKET_NET}, 0) > 0 AND {TICKET_CODE} IS NOT NULL AND (ISNULL({TICKET_TYPE}, -1) <> {TYPE_INBOUND} OR {TICKET_FINAL_TOTAL} IS NOT NULL)))",
+        skipped = SKIPPED_TYPES.map(|t| t.to_string()).join(", ")
     )
 }
 
@@ -204,7 +205,11 @@ mod tests {
             assert!(sql.contains("ISNULL(PesoLiquido, 0) > 0"), "{sql}");
             assert!(sql.contains("Codigo IS NOT NULL"), "{sql}");
             assert!(
-                sql.contains("(TicketType <> 0 OR PesoFinalTotal IS NOT NULL)"),
+                sql.contains("(ISNULL(TicketType, -1) <> 0 OR PesoFinalTotal IS NOT NULL)"),
+                "{sql}"
+            );
+            assert!(
+                sql.contains("(ISNULL(TicketType, -1) IN (3, 4) OR ("),
                 "{sql}"
             );
         }

@@ -141,6 +141,10 @@ CREATE INDEX change_marks_seen ON change_marks (seen_at);
     r#"
 ALTER TABLE tickets ADD COLUMN presence_refused TEXT CHECK (presence_refused IN ('present', 'absent'));
 "#,
+    r#"
+ALTER TABLE tickets ADD COLUMN held INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE open_tickets ADD COLUMN closing_since TEXT;
+"#,
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -293,6 +297,8 @@ pub struct Counts {
     pub skipped: u64,
     pub cancelled: u64,
     pub invalid: u64,
+    /// Held by a brand check ("Retidos (peso final)", AC-32a): `state = 'invalid'` and `held`.
+    pub held: u64,
     pub open: u64,
     pub sent: u64,
 }
@@ -538,12 +544,59 @@ impl Store {
         Ok(ids)
     }
 
-    pub fn mark_open(&self, external_id: &str, now: DateTime<Utc>) -> StoreResult<()> {
+    pub fn mark_open(
+        &self,
+        external_id: &str,
+        closing_since: Option<DateTime<Utc>>,
+        now: DateTime<Utc>,
+    ) -> StoreResult<()> {
         self.conn.execute(
-            "INSERT INTO open_tickets (external_id, first_seen_at) VALUES (?1, ?2) ON CONFLICT (external_id) DO NOTHING",
-            params![external_id, ts(now)],
+            "INSERT INTO open_tickets (external_id, first_seen_at, closing_since) VALUES (?1, ?2, ?3)
+             ON CONFLICT (external_id) DO UPDATE SET closing_since = excluded.closing_since",
+            params![external_id, ts(now), closing_since.map(ts)],
         )?;
         Ok(())
+    }
+
+    /// Open tickets weighed before `cutoff` that still wait for the scale to close them.
+    pub fn closing_overdue(&self, cutoff: DateTime<Utc>) -> StoreResult<u64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM open_tickets WHERE closing_since IS NOT NULL AND closing_since < ?1",
+            [ts(cutoff)],
+            |r| r.get::<_, i64>(0),
+        )? as u64)
+    }
+
+    /// Whether this content is already queued, accepted, or refused by the system for the
+    /// ticket: the reads then leave it as it is (a held ticket sent by "Reenviar").
+    pub fn knows_fingerprint(
+        &self,
+        external_id: &str,
+        fingerprint: &Fingerprint,
+    ) -> StoreResult<bool> {
+        let fp = fingerprint.as_str();
+        let ticket: Option<(Option<String>, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT last_sent_fp, last_failed_fp FROM tickets WHERE external_id = ?1",
+                [external_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((sent, failed)) = &ticket
+            && (sent.as_deref() == Some(fp) || failed.as_deref() == Some(fp))
+        {
+            return Ok(true);
+        }
+        let latest: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT state, fingerprint FROM outbox WHERE external_id = ?1 AND state != 'superseded' ORDER BY id DESC LIMIT 1",
+                [external_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok(latest.is_some_and(|(state, f)| f == fp && state != "done"))
     }
 
     pub fn clear_open(&self, external_id: &str) -> StoreResult<()> {
@@ -583,7 +636,7 @@ impl Store {
                 if item.attempts == 0 && last_sent.as_deref() == Some(fp) {
                     supersede(&tx, item.id, now)?;
                     tx.execute(
-                        "UPDATE tickets SET state = 'sent', problem = NULL, last_read_fp = ?2, updated_at = ?3 WHERE external_id = ?1",
+                        "UPDATE tickets SET state = 'sent', problem = NULL, held = 0, last_read_fp = ?2, updated_at = ?3 WHERE external_id = ?1",
                         params![offer.external_id, fp, ts(now)],
                     )?;
                     tx.commit()?;
@@ -592,7 +645,7 @@ impl Store {
             } else {
                 if last_sent.as_deref() == Some(fp) {
                     tx.execute(
-                        "UPDATE tickets SET state = 'sent', problem = NULL, last_read_fp = ?2, updated_at = ?3 WHERE external_id = ?1",
+                        "UPDATE tickets SET state = 'sent', problem = NULL, held = 0, last_read_fp = ?2, updated_at = ?3 WHERE external_id = ?1",
                         params![offer.external_id, fp, ts(now)],
                     )?;
                     tx.commit()?;
@@ -656,7 +709,7 @@ impl Store {
             "INSERT INTO tickets (external_id, scale_code, second_weighing_at, state, last_read_fp, version, updated_at)
              VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?6)
              ON CONFLICT (external_id) DO UPDATE SET scale_code = excluded.scale_code, second_weighing_at = excluded.second_weighing_at,
-               state = 'queued', problem = NULL, last_read_fp = excluded.last_read_fp, last_failed_fp = NULL, version = excluded.version, updated_at = excluded.updated_at",
+               state = 'queued', problem = NULL, held = 0, last_read_fp = excluded.last_read_fp, last_failed_fp = NULL, version = excluded.version, updated_at = excluded.updated_at",
             params![
                 offer.external_id,
                 offer.scale_code,
@@ -681,12 +734,42 @@ impl Store {
         problem: Option<&str>,
         now: DateTime<Utc>,
     ) -> StoreResult<bool> {
+        self.withdraw_as(external_id, scale_code, state, problem, false, now)
+    }
+
+    /// A ticket held by a brand check (AC-18a): withdrawn like an invalid one, counted apart.
+    pub fn hold(
+        &mut self,
+        external_id: &str,
+        scale_code: Option<&str>,
+        second_weighing_at: DateTime<Utc>,
+        problem: &str,
+        now: DateTime<Utc>,
+    ) -> StoreResult<bool> {
+        let changed =
+            self.withdraw_as(external_id, scale_code, "invalid", Some(problem), true, now)?;
+        self.conn.execute(
+            "UPDATE tickets SET second_weighing_at = ?2 WHERE external_id = ?1",
+            params![external_id, ts(second_weighing_at)],
+        )?;
+        Ok(changed)
+    }
+
+    fn withdraw_as(
+        &mut self,
+        external_id: &str,
+        scale_code: Option<&str>,
+        state: &str,
+        problem: Option<&str>,
+        held: bool,
+        now: DateTime<Utc>,
+    ) -> StoreResult<bool> {
         let tx = self.conn.transaction()?;
-        let previous: Option<(String, Option<String>)> = tx
+        let previous: Option<(String, Option<String>, bool)> = tx
             .query_row(
-                "SELECT state, problem FROM tickets WHERE external_id = ?1",
+                "SELECT state, problem, held FROM tickets WHERE external_id = ?1",
                 [external_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
         if let Some(item) = open_item(&tx, external_id)?
@@ -708,14 +791,14 @@ impl Store {
             state
         };
         tx.execute(
-            "INSERT INTO tickets (external_id, scale_code, state, problem, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO tickets (external_id, scale_code, state, problem, held, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (external_id) DO UPDATE SET scale_code = COALESCE(excluded.scale_code, tickets.scale_code),
-               state = ?3, problem = ?4, updated_at = ?5",
-            params![external_id, scale_code, new_state, problem, ts(now)],
+               state = ?3, problem = ?4, held = ?5, updated_at = ?6",
+            params![external_id, scale_code, new_state, problem, held, ts(now)],
         )?;
         tx.commit()?;
         let changed = previous
-            .map(|(s, p)| s != new_state || p.as_deref() != problem)
+            .map(|(s, p, h)| s != new_state || p.as_deref() != problem || h != held)
             .unwrap_or(true);
         Ok(changed)
     }
@@ -1018,7 +1101,8 @@ impl Store {
             ))?,
             skipped: count("SELECT COUNT(*) FROM tickets WHERE state = 'skipped'")?,
             cancelled: count("SELECT COUNT(*) FROM tickets WHERE state = 'cancelled'")?,
-            invalid: count("SELECT COUNT(*) FROM tickets WHERE state = 'invalid'")?,
+            invalid: count("SELECT COUNT(*) FROM tickets WHERE state = 'invalid' AND held = 0")?,
+            held: count("SELECT COUNT(*) FROM tickets WHERE state = 'invalid' AND held = 1")?,
             open: count("SELECT COUNT(*) FROM open_tickets")?,
             sent: count("SELECT COUNT(*) FROM tickets WHERE last_sent_fp IS NOT NULL")?,
         })
@@ -1174,6 +1258,8 @@ pub enum ListKind {
     Errors,
     Sent,
     Ignored,
+    /// "Retidos (peso final)" (AC-32a): tickets a brand check holds; "Reenviar" sends them.
+    Held,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1223,7 +1309,7 @@ impl Store {
                 "SELECT external_id, scale_code, second_weighing_at, NULL AS sent_at, problem,
                         NULL AS last_status, NULL AS last_code, NULL AS last_message, 0 AS blocked,
                         NULL AS next_attempt_at, 0 AS corrected, 0 AS cancelled, 0 AS was_sent, 0 AS removed, updated_at AS ord
-                 FROM tickets WHERE state = 'invalid'
+                 FROM tickets WHERE state = 'invalid' AND held = 0
                  UNION ALL
                  SELECT o.external_id, o.scale_code, o.second_weighing_at, NULL, NULL,
                         o.last_status, o.last_code, o.last_message, o.state = 'blocked',
@@ -1241,6 +1327,10 @@ impl Store {
                         (SELECT COUNT(*) FROM outbox d WHERE d.external_id = t.external_id AND d.state = 'done') > 1,
                         0, 1, 0, t.sent_at AS ord
                  FROM tickets t WHERE t.sent_at IS NOT NULL"
+                .to_string(),
+            ListKind::Held => "SELECT external_id, scale_code, second_weighing_at, sent_at, problem,
+                        NULL, NULL, NULL, 0, NULL, 0, 0, last_sent_fp IS NOT NULL, 0, updated_at AS ord
+                 FROM tickets WHERE state = 'invalid' AND held = 1"
                 .to_string(),
             ListKind::Ignored => format!(
                 "SELECT external_id, scale_code, second_weighing_at, sent_at, problem,

@@ -4102,6 +4102,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "rust_decimal",
  "scale-core",
  "scale-secrets",
  "scale-source-bj",

@@ -36,6 +36,10 @@ pub fn report(
             ));
             out.push(format!("Início: {} ({})", s.start_date, s.time_zone.name()));
             out.push(format!("Janela de edição: {} dias", s.window_days));
+            out.push(format!(
+                "Tolerância do peso final: {} kg",
+                crate::settings::format_final_weight_tolerance(s.final_weight_tolerance_kg)
+            ));
         }
         None => out.push("Não configurado".into()),
     }
@@ -46,8 +50,8 @@ pub fn report(
     ));
     let c = store.counts()?;
     out.push(format!(
-        "Fila: aguardando {} · bloqueados {} · com erro {} · inválidos {} · ignorados {} · excluídos {} · incompletos {} · enviados {}",
-        c.pending, c.blocked, c.failed, c.invalid, c.skipped, c.cancelled, c.open, c.sent
+        "Fila: aguardando {} · bloqueados {} · com erro {} · inválidos {} · retidos {} · ignorados {} · excluídos {} · incompletos {} · enviados {}",
+        c.pending, c.blocked, c.failed, c.invalid, c.held, c.skipped, c.cancelled, c.open, c.sent
     ));
     let state = store.sender_state()?;
     out.push(format!(

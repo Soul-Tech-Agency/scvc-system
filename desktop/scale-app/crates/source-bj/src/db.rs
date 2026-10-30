@@ -358,5 +358,8 @@ mod tests {
         assert_eq!(float_to_decimal(f64::NAN), None);
         assert_eq!(float_to_decimal(f64::INFINITY), None);
         assert_eq!(float_to_decimal(1e300), None);
+        let negative_zero = float_to_decimal(-0.0).unwrap();
+        assert_eq!(negative_zero, Decimal::ZERO);
+        assert!(negative_zero >= Decimal::ZERO);
     }
 }
