@@ -133,7 +133,9 @@ impl Config {
         Self::from_lookup(|name| std::env::var(name).ok())
     }
 
-    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+    pub(crate) fn from_lookup(
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, ConfigError> {
         let environment = environment(&lookup)?;
         let client_ip_header = client_ip_header(&lookup)?;
         let awaiting_alert_mode = awaiting_alert_mode(&lookup)?;
