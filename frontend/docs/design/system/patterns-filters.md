@@ -1,0 +1,85 @@
+# Patterns: the filter bar (section 6.26)
+
+The one layout for the filters of every list. It replaces the "everything inline" bar of 6.2 (search, then every select side by side) with: **search + 2 or 3 main filters visible, the rest behind "Mais filtros"**, the active hidden ones shown as removable chips. It only changes how filters are presented: no filter is removed and none changes what it does, its URL parameter, or its API parameter. The period, month, search, and chip rules of 6.2 still hold; the screen-by-screen choice of what is visible is in `filters-rollout.md`.
+
+Why (user request of 2026-10-30): some lists show 8 or 9 controls at once and the clerk cannot tell which matter; other lists show one filter as wide as the whole screen. The second problem is a code cause, not taste: `AsyncCombobox` (behind `PartnerCombobox`, `ProductCombobox`, `OptionCombobox`, `MemberCombobox`, `FieldCombobox`) is `w-full`, so a filter combobox without `md:w-56` takes a full row of the wrapping bar (contracts, commissions, titles, applications, the commercial lists, withholdings...). `PeriodFilter` and `MonthRangeFilter` add `max-md:w-full` on the pages that use them alone.
+
+## 6.26 Layout
+
+```
+Desktop (>= 768 px)
+[ (lupa) Buscar por número…  ] [Situação: Abertos v] [Via assinada: Todos v] [Safra: Todas v] [ (sliders) Mais filtros (2) ] Limpar filtros
+Filtros aplicados: [Produto: Soja (remover filtro) x] [Corretor: Nome (remover filtro) x]
+
+Phone (< 768 px)
+[ (lupa) Buscar…                        x ]
+[Situação: Abertos v] [Via assinada: Todos v]        <- only the controls the spec marks "phone inline"
+[ (sliders) Filtros (3) ]   Limpar filtros
+Filtros aplicados: chips, wrapping
+```
+
+- **Order in the row:** search, main filters (in the order the spec lists), `Mais filtros`, `Limpar filtros`. The chip row is under the bar, only when a hidden filter is active.
+- **How many are visible.** Up to 3 main filters beside the search. A screen with 4 filters or fewer shows them all and has no "Mais filtros". With 5 or more: 3 main + the rest in "Mais filtros". "Mais filtros" never holds a single filter: if only one would be left, it stays visible (so a screen shows at most 4). The search is not counted. The period is a filter and counts.
+- **Which are main:** the ones the person touches in most visits and the ones other screens link to (the home counter, the month summary, "Ver histórico"). The spec of each screen in `filters-rollout.md` names them; a new list picks the same way.
+- **Widths follow the content, never the row.** From 768 px no filter, alone or not, is wider than: select/status `w-auto` (min `9rem`, max `16rem`), period/month `w-auto`, combobox and harvest select `w-56`, search `w-72` (`lg:w-80`). Nothing in the bar is `w-full` from 768 px; below it every control is `w-full` in a column (touch target 44 px). A list with a single filter and no search shows that one filter at its natural width. The width is set by `FilterField` (below), not by each screen.
+- **Spacing:** `gap-2` in the row, `gap-2` for the chips, `mb-4` under the bar. Between 768 and 1023 px the row wraps; the order is kept.
+
+## "Mais filtros" on desktop
+
+- Trigger: `Button` `outline`, icon `SlidersHorizontal` (`aria-hidden`), text "Mais filtros", and when there are active hidden filters a `Badge` `secondary` with the count. Accessible name: "Mais filtros" + the count with an `sr-only` " filtros ativos" ("Mais filtros 2 filtros ativos"); the visible text is the start of the name (WCAG 2.5.3). `aria-haspopup="dialog"`, `aria-expanded`.
+- Panel: `Popover` (`align="start"`), `w-[min(36rem,calc(100vw-2rem))]`, `max-h-(--radix-popover-content-available-height)` with its own scroll, title "Mais filtros" (an `h2`, the popover's `aria-labelledby`), a grid `grid-cols-1 sm:grid-cols-2 gap-3` of the controls (each fills its cell), and a "Fechar" `ghost` button at the end. Dependent filters (Área then Setor) sit side by side and keep their rules.
+- **A change applies at once** (the URL and the list change as with an inline filter), with no "Aplicar". The list stays visible behind and shows its normal "busy" state. Pickers inside the panel (partner, product) open their own popover on top; Esc closes the inner one first, then the panel.
+- Focus: opening focuses the first control; Esc, "Fechar", and a click outside close it and return focus to the trigger. A period control inside the panel keeps its own popover.
+- The panel is not remembered: a page opens with it closed. A hidden filter that comes active from the URL is visible in the chip row and in the count, so nothing active is ever out of sight.
+
+## On phones
+
+- The search is always visible. Controls marked **phone inline** in the screen's spec stay inline (at most 2; the contracts list keeps "Situação" and "Via assinada"). Every other filter, main or not, goes into the `Sheet` (side `bottom`) of 6.2 with its draft, "Aplicar" and "Limpar" in the footer, opened by an `outline` button: **"Filtros (n)"** when nothing is inline, **"Mais filtros (n)"** when something is. `n` counts the active filters inside the sheet.
+- A list with 2 filters or fewer and nothing hidden keeps them inline, stacked, as today. The sheet's title is "Filtros", with the same focus return as 6.2. The sheet is grouped: "Principais" (the desktop's visible ones that are not inline) then "Outros" (the desktop's "Mais filtros"), each an `h3`, so the sheet has the same shape as the desktop.
+
+## Active chips
+
+- Every active filter that is **not visible in the bar** is a chip under it: a `secondary` `sm` `Button` with the text "{filtro}: {valor}" and an `X` (`aria-hidden`), in a `ul` named "Filtros aplicados" (`li` per chip). The button's name is "{texto} (remover filtro)" ("Safra: 2025/26 (remover filtro)"), as the chips of 6.2.
+- Visible filters do not repeat as chips: their trigger already says the value ("Situação: Abertos").
+- Removing a chip takes the filter off, goes back to page 1, and moves focus to the next chip, or the previous one, or the "Mais filtros" button when none is left (this differs from the chips of 6.2 that came from a link, where focus goes to the heading: there the chip was the whole filter, here the bar is still on screen). The result count announcement of the list (`role="status"`) says the new total.
+- The values that arrive from a link with no control of their own (6.2 chips: ticket, contract, movement) are the same component and the same row.
+
+## "Limpar filtros"
+
+One button for the whole bar, `ghost`, last in the row, only when the search or any filter is different from the screen's default. It clears the search, the main filters, and the hidden ones, going back to the defaults the spec names (the contracts list goes back to "Abertos"). Focus goes to the search box. This is the 6.2 button, unchanged; the sheet's "Limpar" does the same and closes the sheet.
+
+## The component
+
+Evolve `components/shared/filter-bar.tsx` (the `FilterBar` of 6.2, which also owns the sheet, the draft, and `useInsideFilterSheet`). Backwards compatible: a screen that passes no `renderMore` and no `chips` keeps working as today until it is migrated.
+
+| Prop | Meaning |
+|---|---|
+| `search` | The search node (as today). A period control is no longer put in this slot (`tickets`, `shifts`, `observations` do): it is a main filter. |
+| `renderFilters(values, change)` | **Main** filters (as today, now meaning "visible in the bar"). |
+| `renderMore?(values, change)` | The filters of "Mais filtros". Absent: there is no button. |
+| `moreActiveCount` | How many of those are active (the badge). |
+| `chips?` | `{ key, label, value, onRemove }[]` for the active hidden filters; the screen builds them from the values it already reads (including the "not found" texts of Q99/Q106). |
+| `values`, `onChange`, `isFiltered`, `onClear` | As today. |
+| `filterCount`, `activeCount`, `sheetFrom` | Kept while screens migrate; the new rule (sheet from 3 on phones when anything is hidden) is built in, so `sheetFrom` is dropped at the end. |
+
+New small shared parts in `components/shared/`:
+
+- **`FilterField`**: wraps one control and gives it the width of its kind (`kind="select" | "combobox" | "period" | "switch"`) and, on phones, the placement (`phone="inline"`; the default is the sheet). The width lives here once, so no screen repeats `md:w-56` and none forgets it.
+- **`FilterChips`**: the chip row above.
+- `AsyncCombobox`/`OptionCombobox` with `variant="filter"` stop defaulting to `w-full` from 768 px (they take the width of `FilterField`); `PeriodFilter` and `MonthRangeFilter` drop `max-md:w-full` from the pages and are `w-full` only below 768 px. The standalone bars of `cost`, `category-report`, `employee-payments-summary`, `harvest-position` become a `FilterBar` with only `renderFilters` (one or two controls, natural width).
+- `tasks-filters.tsx`'s local `MoreFilters` (a `Collapsible`) is removed in favour of `renderMore`.
+
+Everything is built from existing shadcn parts (`Popover`, `Sheet`, `Button`, `Badge`, `Select`, `Command` via the pickers). No new dependency.
+
+## Accessibility
+
+- The bar is a `div role="group"` with `aria-label="Filtros da lista"`; the search keeps its own `role="search"`.
+- Names, contrast, and touch target: from the tokens; the trigger is 44 px on phones, 40 px from 768 px.
+- Keyboard: Tab order is the visual order (search, main filters, "Mais filtros", "Limpar filtros", the chips). Enter/Space opens the panel; Esc closes the innermost layer; nothing traps focus in the non-modal panel; the sheet is modal and returns focus to its button.
+- The count of the list is announced (`role="status"`, polite) after a filter changes, like today; opening the panel is not announced as a result.
+- Reflow: at 320 px (400 % zoom) the bar is one column, the panel is full width, no horizontal scroll. Reduced motion: no slide on the sheet and no fade on the panel (the shadcn animation classes are already under `motion-safe`/the tokens of 2.4; the test checks it).
+- Color is never the only signal: an active hidden filter has the count in text and a chip with words.
+
+## Tests for the migration (`frontend-qa`)
+
+Per migrated screen: the visible set is the spec's; every moved filter is still reachable and still sends the same API parameter; a hidden active filter shows its chip and the badge; removing the chip clears the URL parameter; "Limpar filtros" restores the default; axe on the closed and the open panel; at 360 px the sheet opens, applies, and returns focus; no control is wider than its kind from 768 px (the stretched-filter regression).

@@ -34,6 +34,8 @@ A list is a dense table with search, filters, and a pager. Defaults are chosen s
 
 ### 6.2 Filters and search
 
+**The layout of the bar (what is visible, "Mais filtros", the phone sheet, chips, widths) is section 6.26 in `patterns-filters.md`, which supersedes the "everything inline" bar and the phone rule below for the lists listed in `filters-rollout.md` as they migrate.** The search, the selects' wording, the period and month filters, and the URL parameters below still hold.
+
 - `FilterBar`: the search box first (full width on phones), then selects. A `Limpar filtros` ghost button appears only when a filter or the search is active.
 - **Search:** `SearchInput` is an `InputGroup` with a `Search` icon on the left and a clear button (`X`, `aria-label` "Limpar busca") on the right when it has text. Debounced 300 ms; Enter searches at once. **A search that must match a whole value** (the contracts list finds a contract by its whole number, `number`) turns the debounce off, so the list does not answer "nada encontrado" at every keystroke of "004/2026": it runs on Enter and on the clear `X`, and a helper under the box says so. The API parameter is `search`. The label is hidden visually but present (`aria-label` or an `sr-only` `FieldLabel`) and the placeholder is the hint ("Buscar por nome ou documento"). The search value is never put in a toast or a log.
 - **Selects:** the first option is "Todos" (all); `Select` shows the filter name in the trigger ("Tipo: Todos") so the closed control still says what it filters.
