@@ -138,22 +138,22 @@ function useTaskChips(
     me.data?.id === id
       ? MEMBER_ME_LABEL
       : (members.data?.data.find((member) => member.user_id === id)?.name ?? UNKNOWN_MEMBER_NAME);
-  const chip = (key: string, label: string, value: string, patch: Partial<TaskFilterValues>, phoneOnly = false): FilterChip => ({
+  const chip = (key: string, label: string, value: string, patch: Partial<TaskFilterValues>, show: FilterChip["show"] = "always"): FilterChip => ({
     key,
     label,
     value,
-    phoneOnly,
+    show,
     onRemove: () => onChange({ ...values, ...patch }),
   });
   const chips: FilterChip[] = [];
   if (values.status !== "open") {
-    chips.push(chip("status", "Status", STATUS_FILTER_LABELS[values.status], { status: "open" }, true));
+    chips.push(chip("status", "Status", STATUS_FILTER_LABELS[values.status], { status: "open" }, "phone"));
   }
   if (values.situacao) {
-    chips.push(chip("situacao", "Situação", TASK_SITUATION_LABELS[values.situacao], { situacao: null }, true));
+    chips.push(chip("situacao", "Situação", TASK_SITUATION_LABELS[values.situacao], { situacao: null }, "phone"));
   }
   if (values.responsavel && values.responsavel !== FORMER) {
-    chips.push(chip("responsavel", "Responsável", memberName(values.responsavel), { responsavel: null }, true));
+    chips.push(chip("responsavel", "Responsável", memberName(values.responsavel), { responsavel: null }, "phone"));
   }
   if (values.area) {
     const name = areas.data?.data.find((area) => area.id === values.area)?.name ?? values.area;

@@ -13,7 +13,7 @@ export type FilterChip = {
   label: string;
   value: string;
   onRemove: () => void;
-  phoneOnly?: boolean;
+  show?: "always" | "desktop" | "phone";
 };
 
 export type FilterChipsProps = {

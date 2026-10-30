@@ -114,7 +114,11 @@ export function FilterBar<TValues extends object>({
   sheetFrom = SHEET_FROM,
 }: FilterBarProps<TValues>) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const [open, setOpen] = useState(false);
+  const surfaceKey = isDesktop ? "desktop" : "phone";
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const open = openOn === surfaceKey;
+  const setOpen = (next: boolean) => setOpenOn(next ? surfaceKey : null);
+  const [keptFor, setKeptFor] = useState<string | null>(null);
   const [draft, setDraft] = useState(values);
   const [inlineCount, setInlineCount] = useState(0);
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -134,6 +138,7 @@ export function FilterBar<TValues extends object>({
       group.current?.querySelector<HTMLElement>('[role="search"] input') ??
       moreButton.current ??
       group.current?.querySelector<HTMLElement>('button[role="combobox"], [role="combobox"], input');
+    setKeptFor(null);
     onClear();
     target?.focus();
   };
@@ -144,7 +149,7 @@ export function FilterBar<TValues extends object>({
     </Button>
   ) : null;
 
-  const shownChips = chips.filter((chip) => !(chip.phoneOnly && isDesktop));
+  const shownChips = chips.filter((chip) => chip.show === "always" || chip.show === undefined || (chip.show === "desktop") === isDesktop);
   const chipRow = <FilterChips chips={shownChips} fallbackFocus={moreButton} />;
 
   const wrap = (surface: FilterSurface, content: ReactNode) => (
@@ -154,6 +159,7 @@ export function FilterBar<TValues extends object>({
   if (inSheet) {
     const openSheet = () => {
       setDraft(values);
+      setKeptFor(null);
       setOpen(true);
     };
     const changeDraft = (patch: Partial<TValues>) => setDraft((current) => ({ ...current, ...patch }));
@@ -164,7 +170,7 @@ export function FilterBar<TValues extends object>({
         {search}
 
         {hasMore ? (
-          <div className="flex flex-col gap-3">{wrap("phone-bar", renderFilters(values, (patch) => onChange({ ...values, ...patch })))}</div>
+          <div className="flex flex-col gap-3 empty:hidden">{wrap("phone-bar", renderFilters(values, (patch) => onChange({ ...values, ...patch })))}</div>
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
@@ -256,11 +262,14 @@ export function FilterBar<TValues extends object>({
   const confirm = moreMode === "confirm";
   const moreValues = confirm ? draft : values;
   const changeMore = (patch: Partial<TValues>) => {
-    if (confirm) setDraft((current) => ({ ...current, ...patch }));
+    if (confirm) {
+      setDraft((current) => ({ ...current, ...patch }));
+      setKeptFor(JSON.stringify(values));
+    }
     else onChange({ ...values, ...patch });
   };
   const changeOpen = (next: boolean) => {
-    if (next) setDraft(values);
+    if (next && keptFor !== JSON.stringify(values)) setDraft(values);
     setOpen(next);
   };
 
@@ -305,6 +314,7 @@ export function FilterBar<TValues extends object>({
               type="button"
               onClick={() => {
                 onChange(draft);
+                setKeptFor(null);
                 setOpen(false);
               }}
             >

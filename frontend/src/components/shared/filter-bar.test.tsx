@@ -389,7 +389,7 @@ describe("FilterBar with Mais filtros", () => {
     expect(within(sheet).getByRole("combobox", { name: /^Produto:/ })).toBeInTheDocument();
   });
 
-  it("shows a chip on desktop and on a phone unless it is marked phoneOnly", () => {
+  it("shows a chip on desktop and on a phone unless it is marked show phone", () => {
     const chip = { key: "k", label: "Produto", value: "Soja", onRemove: vi.fn() };
     const props = { values: {}, onChange: vi.fn(), filterCount: 1, activeCount: 1, isFiltered: true, onClear: vi.fn(), chips: [chip] };
     const { unmount } = render(<FilterBar {...props} />);
@@ -402,7 +402,7 @@ describe("FilterBar with Mais filtros", () => {
   });
 
   it("shows chips of phone-only filters on a phone and hides them on desktop", () => {
-    const chip = { key: "k", label: "Situação", value: "Abertos", onRemove: vi.fn(), phoneOnly: true };
+    const chip = { key: "k", label: "Situação", value: "Abertos", onRemove: vi.fn(), show: "phone" as const };
     const props = { values: {}, onChange: vi.fn(), filterCount: 1, activeCount: 1, isFiltered: true, onClear: vi.fn(), chips: [chip] };
     const { unmount } = render(<FilterBar {...props} />);
     expect(screen.queryByRole("list", { name: "Filtros aplicados" })).not.toBeInTheDocument();
@@ -411,6 +411,28 @@ describe("FilterBar with Mais filtros", () => {
     setViewportWidth(360);
     render(<FilterBar {...props} />);
     expect(screen.getByRole("list", { name: "Filtros aplicados" })).toBeInTheDocument();
+  });
+});
+
+describe("FilterBar confirm mode and breakpoints", () => {
+  it("keeps the draft when the confirmed panel closes without Aplicar", async () => {
+    const onChange = vi.fn();
+    render(<MoreBar moreMode="confirm" onChange={onChange} />);
+    await userEvent.click(screen.getByRole("button", { name: "Mais filtros" }));
+    await pick(/^Produto:/, "Soja");
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(screen.getByRole("button", { name: "Mais filtros" }));
+
+    expect(screen.getByRole("combobox", { name: /^Produto: Soja/ })).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("renders no empty block on a phone when nothing is inline", () => {
+    setViewportWidth(360);
+    render(<MoreBar />);
+
+    expect(screen.getByRole("group", { name: "Filtros da lista" }).querySelector(".empty\\:hidden:empty")).not.toBeNull();
   });
 });
 
