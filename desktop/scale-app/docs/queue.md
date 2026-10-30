@@ -95,12 +95,12 @@ ADR 0006 Decision 16 and ADR 0008; AC-48 to AC-57. The app only reads the scale 
 |---|---|---|
 | 2xx (204) | `done`; `reported_presence` updated | goes on |
 | 404 `scale_ticket_not_found`, 409 `ticket_conflict` | `closed`: the ticket is no longer watched; not an error, not listed or counted on the status screen (AC-55, user decision 2026-10-29), only in "Copiar diagnóstico" | goes on |
-| 401, 403, 404 `not_found` | stays `pending` | paused, as for a ticket |
+| 401, 403 | stays `pending` | paused, as for a ticket |
 | 422 `invalid`, 400, other 4xx | `failed`, in "Com erro", never retried by itself: the refused value is kept on the ticket (`presence_refused`), so the 30-day purge of failed rows does not resend it; a new change at the scale (back, or removed again) clears it; on `observed_at` the text points at a slow clock | goes on |
 | 422 `clock_skew` | stays `pending`; retried after 1 hour with a new `observed_at` read then; the status screen shows why | goes on |
 | 429 `too_many_requests` | every report waits `Retry-After` (1 s to 1 h, else 60 s), same body | goes on |
 | 429 `scale_removal_limit` | retried after 1 hour, same body | goes on |
-| 404 or 405 without the API's error body | the server has no route yet: retried every hour; the status screen says so | goes on |
+| 404 `not_found`, 404 without the API's error body, 405 with or without a body (e.g. `method_not_allowed`) | no route yet (an unknown route answers the same 404 `not_found`, ADR 0008 amended 2026-10-30): every report is held and retried after 1 hour; the status screen says so. Not a pause: a missing scale is caught by the import, where `POST /tickets` 404 `not_found` pauses with `ScaleNotFound` | goes on |
 | 409 other (`conflict`) | retried after its own backoff | goes on |
 | 408, 5xx, timeout, no link | stays `pending`, same body | the offline backoff |
 
