@@ -133,7 +133,7 @@ Night-released single messages don't count toward the ceiling.
 
 - `SendAwaitingLinkAlertUseCase` and `SendAwaitingLinkSummaryUseCase` (`System`), subscribers of the two events; recipients as today's alert: the responsible if still a member (`RecipientDirectory.members`), else the company's owners; WhatsApp only, proven phones only. Nobody reachable: the inbox entry is recorded, nothing fails.
 - New `Template` values `TicketAwaitingLink` (`ticket_awaiting_link`) and `TicketsAwaitingLinkSummary` (`tickets_awaiting_link_summary`), added to the enum and the `CHECK`; `TicketsAwaitingStock` stays.
-- `{link}` = `{APP_URL}/balanca/tickets?stock_status=awaiting_links&scale_id={scale_id}` (the frontend confirms the path in slice F). Dates and times in Brasília time.
+- `{link}` = `{APP_URL}/balanca/tickets?situacao=awaiting_links&balanca={scale_id}&periodo=todos` (the tickets screen's pt-BR query parameters, confirmed by the frontend). Dates and times in Brasília time.
 - Texts: the PO writes them in the spec; the contract fixes only what they hold. The single message: the scale's name, `scale_code`, the weighing's date and time, the producer's name (when present), the missing product's code and name and/or the missing producer's code, the link, and a "durante a noite" mention when `held`. The summary: the scale's name, `ticket_count`, the date range, the reason in words, the listed product codes and names (with "e mais N" when `product_code_count` exceeds the list), `producer_code_count` as a number, the link. Never a name or a producer code.
 - The producer's name and code never go to a log (only `LogGateway`, in development, writes texts).
 - `TicketsAwaitingStockDetected`'s subscriber stays until the release after `immediate` is on.
@@ -146,7 +146,7 @@ Night-released single messages don't count toward the ceiling.
 
 ### C6. Frontend (slice F)
 
-The tickets list opens filtered by `stock_status=awaiting_links` and `scale_id` from the URL; no other change.
+None: the tickets list already opens filtered from `situacao=awaiting_links&balanca=<scale_id>&periodo=todos` (its pt-BR query parameters), with no new code. Slice F only checks the link from a message.
 
 ## Slices and order
 
@@ -156,7 +156,7 @@ The tickets list opens filtered by `stock_status=awaiting_links` and `scale_id` 
 | W | `backend-dev` Owns `weighing`: C1 (API side), C3 | K's event types |
 | N | `backend-dev` Owns `notification`: C4 | K's event types; parallel with W |
 | D | Desktop engineer on `build/scale-app`: C1 (app side) | the header contract only; parallel with K, W, N |
-| F | `frontend-dev`: C6 | parallel |
+| F | `frontend-qa` (optional): C6, the link opens the filtered list | parallel |
 
 **Release:** K+W+N with `hourly` → D released and the site's app updated → `immediate` → the next release removes the switch, the old job and the old subscriber.
 
