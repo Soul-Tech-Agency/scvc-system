@@ -178,10 +178,10 @@ const figures: PlantingFiguresData = {
   final_grams: 17_460_000,
   net_grams: 18_000_000,
   planted_area_m2: 2_420_000,
-  sacks: 291,
-  sacks_per_hectare: 1.2,
-  sacks_per_alqueire_paulista: 2.91,
-  sacks_per_alqueire_mineiro: 5.82,
+  sacks: 29_100,
+  sacks_per_hectare: 120,
+  sacks_per_alqueire_paulista: 291,
+  sacks_per_alqueire_mineiro: 582,
 };
 
 const comparison: HarvestComparisonData = {

@@ -38,7 +38,7 @@ function widerThanViewport(page: Page): Promise<string[]> {
   );
 }
 
-const screens = [
+const screens: { path: string; heading: string; loaded?: string }[] = [
   { path: "/lavoura/aplicacoes", heading: "Aplicações" },
   { path: `/lavoura/aplicacoes/${APPLICATION_ID}`, heading: "Aplicação de 10/11/2025 no Talhão A" },
   { path: `/lavoura/aplicacoes/nova?plantio=${PLANTING_ID}`, heading: "Registrar aplicação" },
@@ -48,10 +48,10 @@ const screens = [
   { path: `/lavoura/talhoes/${FIELD_ID}`, heading: "Talhão A" },
   { path: `/lavoura/plantios/${PLANTING_ID}`, heading: "Talhão A · Soja 2025/26" },
   { path: "/lavoura/propriedades", heading: "Propriedades" },
-  { path: "/lavoura/colheitas", heading: "Colheitas" },
+  { path: "/lavoura/colheitas", heading: "Colheitas", loaded: "ticket 48213" },
   { path: "/lavoura/colheitas/nova", heading: "Registrar colheita" },
   { path: `/lavoura/colheitas/${HARVEST_RECORD_ID}`, heading: "Colheita de 02/04/2026" },
-  { path: "/lavoura/comparacao", heading: "Comparação da safra" },
+  { path: "/lavoura/comparacao", heading: "Comparação da safra", loaded: "Total da safra" },
 ];
 
 test.describe("Lavoura screens", () => {
@@ -59,6 +59,8 @@ test.describe("Lavoura screens", () => {
     test(`renders ${screen.path} without axe violations or horizontal scroll`, async ({ page }) => {
       await enter(page, screen.path);
       await expect(page.getByRole("heading", { level: 1, name: screen.heading })).toBeVisible();
+      if (screen.loaded) await expect(page.getByText(screen.loaded).first()).toBeAttached();
+      await expect(page.getByRole("heading", { name: "Não foi possível carregar" })).toHaveCount(0);
       await expect(page.getByRole("alert").filter({ hasText: "Registro não encontrado" })).toHaveCount(0);
       expect(await horizontalOverflow(page), (await widerThanViewport(page)).join("\n")).toBeLessThanOrEqual(0);
       expect(await wcagViolations(page)).toEqual([]);
