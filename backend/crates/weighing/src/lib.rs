@@ -9,6 +9,9 @@ pub use application::ports::harvest_catalog::HarvestCatalog;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
+pub use application::ports::scale_program_source::{
+    MAX_MANIFEST_BYTES, SCALE_PROGRAM_SERVICE, ScaleProgramManifest, ScaleProgramSource,
+};
 pub use application::queries::ticket::InboundTotal;
 pub use application::queries::ticket::RefusedExitSummary;
 pub use application::queries::ticket::TicketSummary;

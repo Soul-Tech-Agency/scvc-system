@@ -114,6 +114,7 @@ pub struct Config {
     pub messaging: Messaging,
     pub certificate_key: [u8; 32],
     pub file_storage: FileStorageSettings,
+    pub scale_app_download_base_url: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -155,6 +156,7 @@ impl Config {
             messaging: messaging(&lookup, environment)?,
             certificate_key: certificate_key(&lookup)?,
             file_storage: file_storage(&lookup, environment)?,
+            scale_app_download_base_url: scale_app_download_base_url(&lookup, environment)?,
         })
     }
 
@@ -450,6 +452,56 @@ fn s3_endpoint(
         ));
     }
     Ok(endpoint)
+}
+
+fn scale_app_download_base_url(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+) -> Result<Option<String>, ConfigError> {
+    const VARIABLE: &str = "SCALE_APP_DOWNLOAD_BASE_URL";
+    let Some(value) = optional(lookup, VARIABLE) else {
+        return Ok(None);
+    };
+    let url = reqwest::Url::parse(&value).map_err(|_| {
+        invalid(
+            VARIABLE,
+            "expected the URL of the scale app's releases on the downloads host, such as https://github.com/LvDias/scvc-balanca-releases/releases",
+        )
+    })?;
+    let scheme_allowed = match environment {
+        Environment::Production => url.scheme() == "https",
+        Environment::Development => matches!(url.scheme(), "https" | "http"),
+    };
+    if !scheme_allowed {
+        return Err(invalid(
+            VARIABLE,
+            "expected an https:// URL (http:// only in development), so the version and the SHA-256 shown to users come from the downloads host unchanged",
+        ));
+    }
+    let plain = url
+        .as_str()
+        .strip_suffix('/')
+        .filter(|_| url.path() == "/")
+        .unwrap_or(url.as_str());
+    let safe_path = url.path().bytes().all(|byte| {
+        byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'_' | b'-' | b'~')
+    });
+    if plain != value
+        || !safe_path
+        || url.path().contains("//")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || (url.path().ends_with('/') && url.path() != "/")
+    {
+        return Err(invalid(
+            VARIABLE,
+            "expected a plain URL without a user, query, fragment, or trailing slash, with a lowercase host and a path of letters, digits, '.', '_', '-', and '/', such as https://github.com/LvDias/scvc-balanca-releases/releases",
+        ));
+    }
+    Ok(Some(value))
 }
 
 fn server_side_encryption(lookup: &impl Fn(&str) -> Option<String>) -> Result<bool, ConfigError> {
@@ -1296,6 +1348,109 @@ mod tests {
             Err(ConfigError::Invalid { variable, .. }) => Some(variable),
             _ => None,
         }
+    }
+
+    #[test]
+    fn the_scale_app_download_address_is_optional() {
+        assert_eq!(
+            load(variables(&[])).unwrap().scale_app_download_base_url,
+            None
+        );
+        assert_eq!(
+            load(variables(&[("SCALE_APP_DOWNLOAD_BASE_URL", "  ")]))
+                .unwrap()
+                .scale_app_download_base_url,
+            None
+        );
+    }
+
+    #[test]
+    fn reads_a_plain_https_scale_app_download_address() {
+        for value in [
+            "https://downloads.example.com/scale-app",
+            "https://downloads.example.com",
+            "https://downloads.example.com:8443/scvc/scale-app",
+        ] {
+            assert_eq!(
+                load(variables(&[("SCALE_APP_DOWNLOAD_BASE_URL", value)]))
+                    .unwrap()
+                    .scale_app_download_base_url
+                    .as_deref(),
+                Some(value)
+            );
+        }
+        assert_eq!(
+            load(variables(&[(
+                "SCALE_APP_DOWNLOAD_BASE_URL",
+                " https://downloads.example.com/scale-app "
+            )]))
+            .unwrap()
+            .scale_app_download_base_url
+            .as_deref(),
+            Some("https://downloads.example.com/scale-app")
+        );
+    }
+
+    #[test]
+    fn an_invalid_scale_app_download_address_stops_the_startup() {
+        for value in [
+            "downloads.example.com/scale-app",
+            "http://downloads.example.com/scale-app",
+            "ftp://downloads.example.com/scale-app",
+            "file:///srv/scale-app",
+            "https://downloads.example.com/scale-app/",
+            "https://downloads.example.com/",
+            "https://downloads.example.com/scale-app?token=1",
+            "https://downloads.example.com/scale-app?",
+            "https://downloads.example.com/scale-app#latest",
+            "https://user:secret@downloads.example.com/scale-app",
+            "https://user@downloads.example.com/scale-app",
+            "https://Downloads.Example.com/scale-app",
+            "https://downloads.example.com:443/scale-app",
+            "https://downloads.example.com/a/../scale-app",
+            "https://downloads.example.com/scale%20app",
+            "https://downloads.example.com/scale app",
+            "https://downloads.example.com//scale-app",
+        ] {
+            assert_eq!(
+                invalid_variable(&[("SCALE_APP_DOWNLOAD_BASE_URL", value)]),
+                Some("SCALE_APP_DOWNLOAD_BASE_URL"),
+                "{value}"
+            );
+        }
+        let error = load(variables(&[(
+            "SCALE_APP_DOWNLOAD_BASE_URL",
+            "https://user:secret@downloads.example.com/scale-app",
+        )]))
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(error.starts_with("invalid environment variable SCALE_APP_DOWNLOAD_BASE_URL"));
+        assert!(!error.contains("secret"));
+    }
+
+    #[test]
+    fn development_accepts_an_http_scale_app_download_address() {
+        assert_eq!(
+            load(variables(&[
+                ("APP_ENV", "development"),
+                (
+                    "SCALE_APP_DOWNLOAD_BASE_URL",
+                    "http://localhost:9000/scale-app"
+                ),
+            ]))
+            .unwrap()
+            .scale_app_download_base_url
+            .as_deref(),
+            Some("http://localhost:9000/scale-app")
+        );
+        assert_eq!(
+            invalid_variable(&[
+                ("APP_ENV", "development"),
+                ("SCALE_APP_DOWNLOAD_BASE_URL", "ftp://localhost/scale-app"),
+            ]),
+            Some("SCALE_APP_DOWNLOAD_BASE_URL")
+        );
     }
 
     #[test]

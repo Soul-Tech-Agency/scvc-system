@@ -344,6 +344,7 @@ weighing_product_alias_list                read       -        Listar apelidos d
 weighing_product_alias_update              write      -        Atualizar apelido de produto
 weighing_scale_get                         read       -        Consultar balança
 weighing_scale_list                        read       -        Listar balanças
+weighing_scale_program_get                 closed     -        -
 weighing_scale_purge                       purge      physical Excluir balança de vez
 weighing_scale_register                    write      -        Cadastrar balança
 weighing_scale_remove                      write      soft     Remover balança
