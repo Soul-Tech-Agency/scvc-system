@@ -582,6 +582,7 @@ mod tests {
             Arc::new(world.products()),
             Arc::new(world.harvests()),
             Arc::new(world.memberships()),
+            AwaitingAlertMode::Hourly,
             source,
         );
         let mut request = Request::builder()
