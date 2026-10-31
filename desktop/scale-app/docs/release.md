@@ -1,6 +1,6 @@
 # Scale app: build, release, and update host
 
-**Owner:** DevOps (slice D4) · **Status:** skeleton; completed after D3 · **Decision:** [ADR 0006](../../../docs/adr/0006-scale-desktop-app.md) Decisions 11 and 12 · **Workflow:** `.github/workflows/scale-app.yml`
+**Owner:** DevOps (slice D4) · **Status:** skeleton; completed after D3 · **Decision:** [ADR 0006](../../../docs/adr/0006-scale-desktop-app.md) Decisions 11 and 12, [ADR 0010](../../../docs/adr/0010-scale-program-download.md) Decision 1 (`download.json`) · **Workflow:** `.github/workflows/scale-app.yml`
 
 User decisions this follows: Tauri 2 with a Rust core; automatic daily signed updates from our own host; installer unsigned (no Authenticode) for now. Items marked **ASSUMPTION** wait for D1, D2, D3, or the scale computer's facts; nothing below was verified against a real workspace yet.
 
@@ -8,10 +8,10 @@ User decisions this follows: Tauri 2 with a Rust core; automatic daily signed up
 
 | Job | Runs on | When | What |
 |---|---|---|---|
-| `linux-tests` | `ubuntu-24.04` + SQL Server service container | every push/PR touching `desktop/scale-app/**`, `backend/openapi.json`, or the workflow | `cargo fmt --check`, `clippy -D warnings`, `cargo test` of every crate except the Tauri one, then the UI's lint/typecheck/test when `app/ui` has a `pnpm-lock.yaml` |
+| `linux-tests` | `ubuntu-24.04` + SQL Server service container | every push/PR touching `desktop/scale-app/**`, `backend/openapi.json`, the workflow, or the release script | the release script's tests (`.github/scripts/test_scale_release.py`), `cargo fmt --check`, `clippy -D warnings`, `cargo test` of every crate except the Tauri one, then the UI's lint/typecheck/test when `app/ui` has a `pnpm-lock.yaml` |
 | `windows-build` | `windows-2022` | same | `cargo test --workspace`, then `cargo tauri build --bundles nsis` **without** the updater signature; uploads the unsigned installer and its SHA-256 (14 days) |
 | `windows-install-smoke` | `windows-2022` (fresh runner) | after `windows-build` | installs the unsigned installer with `/S` per user, checks files, version, HKCU uninstall and `Run` entries, nothing machine-wide, the `--pending-count` / `--forget-credentials` exit codes, runs the app hidden for about 20 s (no outbound connection before setup), a second launch (one process), uninstalls with the app running, checks the data folder is kept and a reinstall finds it; the job summary names the QA-plan cases covered and not covered (`.github/scripts/windows-install-smoke.ps1`). `release` needs it |
-| `release` | `windows-2022`, environment `scale-release` | tag `scale-app-vX.Y.Z` only | checks the tag equals `tauri.conf.json`'s version, builds with `createUpdaterArtifacts`, signs with the updater key, writes `latest.json` and `SHA256SUMS`, uploads them (90 days) |
+| `release` | `windows-2022`, environment `scale-release` | tag `scale-app-vX.Y.Z` only | checks the tag equals `tauri.conf.json`'s version, builds with `createUpdaterArtifacts`, signs with the updater key, writes `SHA256SUMS`, `download.json`, and `latest.json` laid out as the host serves them and checks them (`.github/scripts/scale_release.py`, steps 4 and 5 below), uploads them (90 days) |
 
 Until `desktop/scale-app/Cargo.toml` (and, for Windows, `app/src-tauri/tauri.conf.json`) exists, each job passes with a notice and does nothing, so the workflow can land before D1 and D3.
 
@@ -59,9 +59,19 @@ The public half of the key is not a secret. `tauri.conf.json` keeps the literal 
 1. D3's owner bumps the version in `tauri.conf.json` (and the crate versions) in a PR; CI is green.
 2. After merge, tag the merge commit: `git tag scale-app-vX.Y.Z && git push origin scale-app-vX.Y.Z` (push needs the user's authorization, as for any push).
 3. The `release` job waits for the environment's reviewer, then builds. It stops if the tag and `tauri.conf.json` disagree or the key or base URL is missing.
-4. Download the `scale-app-release-X.Y.Z` artifact: `*-setup.exe`, `*-setup.exe.sig`, `latest.json`, `SHA256SUMS`.
-5. Before publishing, check on any machine: the `SHA256SUMS` line matches the installer, `latest.json` has the right `version`, `url`, and a non-empty `signature` equal to the `.sig` file's contents.
-6. Publish to the update host (below) with `latest.json` **last**, so no app sees a manifest whose installer is not there yet.
+4. Download the `scale-app-release-X.Y.Z` artifact. It mirrors the host:
+   - `scale-app/X.Y.Z/`: `*-setup.exe`, `*-setup.exe.sig`, `SHA256SUMS`, `download.json`, `latest.json` (the version folder; its two manifests are the rollback copies);
+   - `scale-app/`: `download.json` and `latest.json` of this release (the current ones).
+5. Before publishing, check the files. The job already ran this; run it again on the downloaded artifact (any machine with Python 3): `python .github/scripts/scale_release.py check --dist <artifact folder> --version X.Y.Z --base-url <SCALE_UPDATE_BASE_URL>`. It must print `ok`. It checks:
+   - `SHA256SUMS` has one line, for the installer, equal to the file's SHA-256;
+   - `download.json` is `{schema: 1, version, file, url, sha256}` and nothing else: `sha256` equals the `SHA256SUMS` line and the file (lowercase hex), `version` equals the tag, `file` ends in `-setup.exe`, `url` is `<base URL>/X.Y.Z/<file>` (`https`, under the base URL);
+   - `latest.json` has the tag's `version`, the same `url`, and a non-empty `signature` equal to the `.sig` file's contents;
+   - `scale-app/download.json` and `scale-app/latest.json` equal the copies in the version folder.
+6. Publish to the update host (below) in this order, so no reader sees a manifest whose files are not there yet:
+   1. the version folder's installer, then its `.sig`, then `SHA256SUMS`;
+   2. the version folder's `download.json` and `latest.json` (the rollback copies; nothing reads them yet);
+   3. `scale-app/download.json` (read by the API's `GET /scale-program`, ADR 0010), with `Cache-Control: no-cache`;
+   4. `scale-app/latest.json` **last** (read by the installed apps), with `Cache-Control: no-cache`.
 7. QA [Desktop Applications] installs N-1 and confirms it updates to N, and that a tampered package is refused (ADR 0006 Decision 12, desktop QA).
 
 The first installer for a new computer is the `*-setup.exe` of the latest release, downloaded from the host with its SHA-256 shown next to it (ADR Decision 11).
@@ -74,10 +84,10 @@ The ADR asks for signed packages served over HTTPS from our infrastructure. The 
 
 - a **dedicated bucket**, `scvc-downloads`, separate from the API's file bucket; only the prefix `scale-app/` is public-read, nothing else is listable;
 - a domain `downloads.<domain>` routed to it by EasyPanel's proxy (HTTPS, as the other domains), so `SCALE_UPDATE_BASE_URL=https://downloads.<domain>/scale-app`;
-- layout: `scale-app/latest.json` (the updater endpoint, `Cache-Control: no-cache`), `scale-app/<version>/<installer>`, `<installer>.sig`, and `SHA256SUMS`; the last 5 versions kept so a rollback is a one-file change;
+- layout: `scale-app/latest.json` (the updater endpoint) and `scale-app/download.json` (the download manifest the API reads for the scales screen, ADR 0010), both `Cache-Control: no-cache`; `scale-app/<version>/<installer>`, `<installer>.sig`, `SHA256SUMS`, and copies of that version's `download.json` and `latest.json`; the last 5 versions kept so a rollback is a two-file change;
 - a **write-only credential** limited to that bucket, stored as an environment secret of `scale-release` once publishing is automated (the host is not GitHub, so OIDC does not apply); until then the owner uploads with their own credentials after step 5.
 
-The updater verifies the Tauri signature against the baked-in public key, so a compromised host or bucket can withhold updates but cannot push a malicious one; the host's secrets therefore carry less risk than the signing key. Automating step 6 (an `upload` job that runs after `release`, in the same environment, writing `latest.json` last) is added once the user approves this host.
+The updater verifies the Tauri signature against the baked-in public key, so a compromised host or bucket can withhold updates but cannot push a malicious one; the host's secrets therefore carry less risk than the signing key. Automating step 6 (an `upload` job that runs after `release`, in the same environment, in the order of step 6, `latest.json` last) is added once the user approves this host.
 
 Alternatives rejected: GitHub Releases (private repo); the API's host (coupling); a separate VPS (new infrastructure to run).
 
@@ -115,17 +125,28 @@ Decidido pelo usuário: o host de atualização acima foi aprovado; o usuário c
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: a senha escolhida no passo 3.
 5. Em **Environment variables**, crie `SCALE_UPDATER_PUBKEY` com o conteúdo do arquivo `scale-app-updater.key.pub` e `SCALE_UPDATE_BASE_URL` com o valor `https://downloads.<domínio>/scale-app` (sem barra no final).
 
-### 5. Conferência
+### 5. Endereço do programa da balança na API (EasyPanel)
 
-- Avise o Maestro quando os passos 1 a 4 estiverem prontos. A primeira release de teste é uma tag `scale-app-vX.Y.Z` depois que o app (D3) existir; o job espera sua aprovação no environment antes de usar a chave.
+A tela de balanças do sistema mostra o botão de baixar o programa da balança, com a versão e o SHA-256. Quem lê o arquivo `download.json` no host de downloads é a API, então só a API precisa saber o endereço (ADR 0010).
+
+1. No EasyPanel, abra o serviço da **API** (não o do frontend) e vá em **Environment**.
+2. Acrescente `SCALE_APP_DOWNLOAD_BASE_URL` com **o mesmo valor** de `SCALE_UPDATE_BASE_URL` do passo 4: `https://downloads.<domínio>/scale-app`, com `https://` e sem barra no final.
+3. Salve e faça o deploy da API. Se o valor não começar com `https://` ou terminar em barra, a API não sobe e o log diz "invalid environment variable". Corrija o valor e faça o deploy de novo.
+4. Sem a variável, o botão de download não aparece na tela de balanças. Com a variável e antes da primeira release publicada, a tela diz que ainda não há programa publicado.
+5. Não crie regra de CORS no bucket: o navegador não lê o host de downloads, só abre o link do instalador.
+
+### 6. Conferência
+
+- Avise o Maestro quando os passos 1 a 5 estiverem prontos. A primeira release de teste é uma tag `scale-app-vX.Y.Z` depois que o app (D3) existir; o job espera sua aprovação no environment antes de usar a chave.
 - A publicação dos arquivos no bucket é manual até a etapa de upload automático ser adicionada (veja "Releasing a version", passo 6).
 
 ## Rollback and recovery
 
-- **Bad release (app still starts):** publish a new higher version with the fix; the app only moves forward. Quick brake: restore the previous `latest.json` (kept in the version folder), so computers that have not updated yet stay on the old version. Computers already on the bad version need the fixed higher version.
+- **Bad release (app still starts):** publish a new higher version with the fix; the app only moves forward. Quick brake: restore the previous version's `download.json` and then its `latest.json` (both kept in its version folder) to `scale-app/`, so computers that have not updated yet stay on the old version and the scales screen offers the old installer again. Computers already on the bad version need the fixed higher version.
 - **Bad release (app does not start):** the installer is per-user and unsigned; reinstall the previous `*-setup.exe` by hand over it. Because the local queue is in `%LOCALAPPDATA%\SCVC\Balanca\balanca.db`, a reinstall keeps it.
 - **Lost key:** see Rotation and loss above.
 - The CI run, tag, and artifact name record the source commit and artifact identity of every release; keep `SHA256SUMS` with the published files.
+- **A wrong `download.json`:** an invalid one makes the API answer `502`, and the scales screen shows its error state with "Tentar de novo"; one published before its installer offers a link that fails. Installed apps are not affected (they read `latest.json`). Upload the missing file or restore the previous version's `download.json`.
 
 ## Open questions
 

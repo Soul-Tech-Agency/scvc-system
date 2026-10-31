@@ -8,11 +8,13 @@ on:
       - "desktop/scale-app/**"
       - "backend/openapi.json"
       - ".github/workflows/scale-app.yml"
+      - ".github/scripts/*scale_release.py"
   pull_request:
     paths:
       - "desktop/scale-app/**"
       - "backend/openapi.json"
       - ".github/workflows/scale-app.yml"
+      - ".github/scripts/*scale_release.py"
   workflow_dispatch:
 
 permissions:
@@ -58,6 +60,9 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+
+      - name: Test the release script
+        run: python3 -m unittest discover -s .github/scripts -p 'test_scale_release.py' -v
 
       - name: Look for the workspace
         id: ws
@@ -378,30 +383,16 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           UPDATE_BASE_URL: ${{ vars.SCALE_UPDATE_BASE_URL }}
         run: |
-          mkdir -p dist
           bundle="$WORKSPACE_DIR/target/release/bundle/nsis"
           installer="$(ls "$bundle"/*-setup.exe | head -n 1)"
-          [ -f "$installer.sig" ] || { echo "::error::$installer.sig is missing: the updater artifacts were not built."; exit 1; }
-          name="$(basename "$installer")"
-          cp "$installer" "$installer.sig" dist/
-          NAME="$name" SIG="$(cat "$installer.sig")" python - <<'PY'
-          import datetime, json, os
-          base = os.environ["UPDATE_BASE_URL"].rstrip("/")
-          manifest = {
-              "version": os.environ["VERSION"],
-              "notes": "",
-              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              "platforms": {
-                  "windows-x86_64": {
-                      "signature": os.environ["SIG"],
-                      "url": base + "/" + os.environ["VERSION"] + "/" + os.environ["NAME"],
-                  }
-              },
-          }
-          json.dump(manifest, open("dist/latest.json", "w"), indent=2)
-          PY
-          (cd dist && sha256sum -- "$name" > SHA256SUMS)
-          cat dist/SHA256SUMS dist/latest.json
+          python .github/scripts/scale_release.py write --dist dist --version "$VERSION" --base-url "$UPDATE_BASE_URL" --installer "$installer"
+          cat "dist/scale-app/$VERSION/SHA256SUMS" dist/scale-app/download.json dist/scale-app/latest.json
+
+      - name: Check the release files (release.md step 5)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          UPDATE_BASE_URL: ${{ vars.SCALE_UPDATE_BASE_URL }}
+        run: python .github/scripts/scale_release.py check --dist dist --version "$VERSION" --base-url "$UPDATE_BASE_URL"
 
       - name: Upload the release files
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
