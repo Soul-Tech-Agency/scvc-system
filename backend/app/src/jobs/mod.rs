@@ -212,6 +212,7 @@ mod tests {
             )),
             fiscal: None,
             client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
+            scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
         }
     }
 

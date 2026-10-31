@@ -31,6 +31,7 @@ import { isForbidden } from "../lib/page-errors";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { CreateLink } from "./list-parts";
 import { RemoveScaleDialog } from "./remove-scale-dialog";
+import { ScaleProgramDownload } from "./scale-program-download";
 import { TextLink } from "@/components/shared/text-link";
 
 export const NO_TICKET_YET = "Nenhum ticket ainda";
@@ -149,8 +150,14 @@ function ScalesList() {
     <EmptyState
       icon={ScaleIcon}
       title="Nenhuma balança cadastrada"
+      className="max-sm:px-0"
       description="Cadastre cada balança da companhia. A automação que lê a balança envia os tickets dela, e cada balança tem os seus próprios códigos de produtos e participantes."
-      action={canCreate ? <CreateLink href={NEW_SCALE_PATH}>Cadastrar balança</CreateLink> : null}
+      action={
+        <div className="flex flex-col items-center gap-3 max-sm:w-full max-sm:*:w-full">
+          {canCreate ? <CreateLink href={NEW_SCALE_PATH}>Cadastrar balança</CreateLink> : null}
+          <ScaleProgramDownload />
+        </div>
+      }
     />
   );
 
@@ -160,6 +167,7 @@ function ScalesList() {
         title="Balanças"
         count={total === undefined ? undefined : scaleCountText(total)}
         description="Cada balança tem a sua automação, que envia os tickets dela. O responsável recebe o aviso quando tickets ficam parados esperando vínculo."
+        actions={<ScaleProgramDownload className="max-sm:order-last" />}
         primaryAction={canCreate ? <CreateLink href={NEW_SCALE_PATH}>Nova balança</CreateLink> : null}
       />
       {scales.isPending ? (

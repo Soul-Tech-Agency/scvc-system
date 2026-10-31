@@ -1,0 +1,26 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The app's own commands for the setup and status screens; nothing else.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-status",
+    "allow-get-list",
+    "allow-get-setup",
+    "allow-save-setup",
+    "allow-test-connections",
+    "allow-resend",
+    "allow-resend-code",
+    "allow-set-paused",
+    "allow-try-now",
+    "allow-diagnostics",
+    "allow-check-update",
+    "allow-restart-now",
+    "allow-quit",
+    "allow-take-pending"
+  ]
+}
