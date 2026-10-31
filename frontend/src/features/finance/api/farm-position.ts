@@ -28,7 +28,8 @@ export async function fetchFarmSaleContracts(harvestId: string, signal?: AbortSi
     all.push(...result.data);
     if (result.data.length === 0 || all.length >= result.meta.total) break;
   }
-  return all;
+  const seen = new Set<string>();
+  return all.filter((contract) => (seen.has(contract.id) ? false : (seen.add(contract.id), true)));
 }
 
 export function useFarmProduction(harvestId: string | null, enabled: boolean) {

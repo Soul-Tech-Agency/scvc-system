@@ -108,9 +108,10 @@ describe("FarmHarvestPositionPage", () => {
     expect(reads.contracts[0]?.get("harvest_id")).toBe(HARVEST);
     expect(within(table).getByRole("link", { name: "Empresa B" })).toHaveAttribute("href", "/comercial/contratos/c4");
     const rows = within(table).getAllByRole("row");
-    expect(rows[1]).toHaveTextContent("005/2026");
-    expect(rows[1]).toHaveTextContent("A fixar");
-    expect(rows[2]).toHaveTextContent("Fixo");
+    expect(rows[1]).toHaveTextContent("004/2026");
+    expect(rows[1]).toHaveTextContent("Fixo");
+    expect(rows[2]).toHaveTextContent("005/2026");
+    expect(rows[2]).toHaveTextContent("A fixar");
     expect(screen.getByRole("link", { name: "Ver contratos" })).toHaveAttribute(
       "href",
       `/comercial/contratos?safra=${HARVEST}`,
@@ -154,6 +155,30 @@ describe("FarmHarvestPositionPage", () => {
     expect(figure("Vendido em contrato")).toHaveTextContent("Você não tem permissão para ver os contratos.");
     expect(figure("Fixado")).toHaveTextContent("Você não tem permissão para ver os contratos.");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "A vender" })).not.toBeInTheDocument();
+    expect(figure("Vendido em contrato")).not.toHaveTextContent(/contratos?$/);
+  });
+
+  it("says so, instead of a skeleton, without harvest:read and without ?safra=", async () => {
+    serve();
+    render(restrictedTo("field_cost:read", "contract:read"));
+
+    expect(await screen.findByText("Você não tem permissão para ver as safras.")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Produzido" })).not.toBeInTheDocument();
+  });
+
+  it("counts a contract once when a page repeats it", async () => {
+    serveHarvests([aHarvest()]);
+    server.use(
+      http.get("/farming/reports/harvest", ({ response }) => response(200).json({ data: AC9_REPORT })),
+      http.get("/contracts", ({ request, response }) => {
+        const page = Number(new URL(request.url).searchParams.get("page") ?? "1");
+        const data = page === 1 ? AC9_CONTRACTS : AC9_CONTRACTS.slice(-1);
+        return response(200).json({ data, meta: { page, per_page: 100, total: AC9_CONTRACTS.length + 1 } });
+      }),
+    );
+    render();
+    await waitFor(() => expect(figure("Vendido em contrato")).toHaveTextContent(/8\.000,00\s*sc/));
   });
 
   it("is forbidden with neither permission (AC-11)", async () => {

@@ -631,6 +631,7 @@ export function kindsForHref(
   href: string,
   items: readonly NavItem[] = NAV_ITEMS,
 ): CompanyKind[] | null {
-  const item = items.find((each) => each.href === href);
-  return item ? navItemKinds(item) : null;
+  const matching = items.filter((each) => each.href === href);
+  if (matching.length === 0) return null;
+  return [...new Set(matching.flatMap(navItemKinds))];
 }

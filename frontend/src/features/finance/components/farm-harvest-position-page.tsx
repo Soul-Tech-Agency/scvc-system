@@ -35,6 +35,7 @@ export const FARM_POSITION_TEXTS = {
   refreshing: "Atualizando…",
   summary: "Resumo da safra",
   noProductionPermission: "Você não tem permissão para ver a produção.",
+  noHarvestsPermission: "Você não tem permissão para ver as safras.",
   noContractsPermission: "Você não tem permissão para ver os contratos.",
   productionError: "Não foi possível carregar a produção.",
   contractsError: "Não foi possível carregar os contratos.",
@@ -68,11 +69,14 @@ function Figure({
           <span className="text-2xl font-semibold" aria-hidden={unavailable ? true : undefined}>
             —
           </span>
-          <span className="text-sm text-muted-foreground">{unavailable ?? note}</span>
+          {unavailable ?? note ? <span className="text-sm text-muted-foreground">{unavailable ?? note}</span> : null}
         </>
       ) : (
         <>
-          <Quantity value={value} unit="sc" className="text-2xl font-semibold tabular-nums" />
+          <span>
+            <Quantity value={value} unit="sc" abbr className="text-2xl font-semibold tabular-nums" />
+            <span className="sr-only"> sacas</span>
+          </span>
           <span className="text-sm text-muted-foreground">{note}</span>
         </>
       )}
@@ -81,7 +85,7 @@ function Figure({
 }
 
 function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleContract[]; canOpen: boolean }) {
-  const rows = [...contracts].sort((a, b) => (b.number ?? "").localeCompare(a.number ?? ""));
+  const rows = contracts;
   const buyer = (contract: FarmSaleContract) =>
     contract.partner_name === null ? (
       <span className="text-muted-foreground">Parceiro removido</span>
@@ -185,9 +189,16 @@ function FarmPosition() {
   const productionNote = !canReadProduction ? FARM_POSITION_TEXTS.noProductionPermission : undefined;
   const contractsNote = !canReadContracts ? FARM_POSITION_TEXTS.noContractsPermission : undefined;
   const count = contracts.data?.length ?? 0;
+  const contractsNoteCount = contracts.data === undefined ? null : count === 1 ? "1 contrato" : `${count} contratos`;
 
   let content: ReactNode;
-  if (harvestId === null) {
+  if (harvestId === null && !canReadHarvests) {
+    content = (
+      <Alert variant="info">
+        <AlertDescription>{FARM_POSITION_TEXTS.noHarvestsPermission}</AlertDescription>
+      </Alert>
+    );
+  } else if (harvestId === null) {
     content =
       canReadHarvests && harvests.isSuccess && harvests.data.data.length === 0 ? (
         <div className="rounded-lg border">
@@ -219,12 +230,12 @@ function FarmPosition() {
               <Figure label="Produzido" note="das colheitas" value={figures.produced} unavailable={productionNote} />
               <Figure
                 label="Vendido em contrato"
-                note={count === 1 ? "1 contrato" : `${count} contratos`}
+                note={contractsNoteCount ?? ""}
                 value={figures.sold}
                 unavailable={contractsNote}
               />
               <Figure label="Fixado" note="preço fechado" value={figures.fixed} unavailable={contractsNote} />
-              {canReadProduction && production.data ? (
+              {canReadProduction && canReadContracts && production.data ? (
                 <Figure label="A vender" note="produzido menos vendido" value={figures.toSell} />
               ) : null}
             </div>
@@ -233,12 +244,6 @@ function FarmPosition() {
             ) : null}
             {canReadContracts ? (
               <section aria-labelledby="farm-contracts" className="flex flex-col gap-3">
-                {figures.excess > 0 ? (
-                  <Alert variant="warning" role="status">
-                    <TriangleAlert aria-hidden="true" />
-                    <AlertDescription>{excessText(figures.excess)}</AlertDescription>
-                  </Alert>
-                ) : null}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 id="farm-contracts" className="text-lg font-semibold">
                     {FARM_POSITION_TEXTS.tableTitle}
@@ -247,6 +252,12 @@ function FarmPosition() {
                     <Link href={`${COMMERCIAL_PATHS.contracts}?safra=${harvestId}`}>Ver contratos</Link>
                   </Button>
                 </div>
+                {figures.excess > 0 ? (
+                  <Alert variant="warning" role="status">
+                    <TriangleAlert aria-hidden="true" />
+                    <AlertDescription>{excessText(figures.excess)}</AlertDescription>
+                  </Alert>
+                ) : null}
                 {contracts.error && !contracts.data ? (
                   <ErrorAlert message={FARM_POSITION_TEXTS.contractsError} onRetry={() => void contracts.refetch()} />
                 ) : contracts.data && contracts.data.length === 0 ? (
@@ -276,16 +287,20 @@ function FarmPosition() {
         {announce && loaded && !fetching ? FARM_POSITION_TEXTS.updated : ""}
       </p>
       <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <HarvestSelect
-          variant="filter"
-          label="Safra"
-          required
-          value={harvestId}
-          onChange={(next) => {
-            setAnnounce(true);
-            void setHarvestId(next);
-          }}
-        />
+        {harvestId === null && !canReadHarvests ? (
+          <span />
+        ) : (
+          <HarvestSelect
+            variant="filter"
+            label="Safra"
+            required
+            value={harvestId}
+            onChange={(next) => {
+              setAnnounce(true);
+              void setHarvestId(next);
+            }}
+          />
+        )}
         {loaded ? (
           <div className="flex items-center gap-3">
             <span className="text-sm text-muted-foreground">{`Atualizado às ${formatTime(new Date(updatedAt).toISOString())}`}</span>
