@@ -81,6 +81,7 @@ Features in priority order. Business rules live in each module's `CLAUDE.md` (`b
 | 66 | CADPRO on the partner and on the purchase contract (slice 4) | specified; blocked by D4 | `party`, `finance` | D4 (exact name, state, format); #67 for the print | [contract-and-partner-improvements](features/contract-and-partner-improvements.md) |
 | 67 | Print a contract (purchase and sale) as a PDF (slice 5) | specified; decided (D5), blocked by the contract text | `finance` | the user's contract text; #65 and #66 for the phone and CADPRO lines | [contract-and-partner-improvements](features/contract-and-partner-improvements.md) |
 | 68 | Signed contract attached (scan/PDF of the paper copy, up to 10 files of 20 MB) to a purchase or sale contract through file storage, with the "Assinado" mark, a list filter and a home-screen count; electronic signature is out (slice 6) | ready | `finance`, `shared_kernel` (PDF type, with #30), frontend | file storage (#33); the PDF type | [contract-and-partner-improvements](features/contract-and-partner-improvements.md) |
+| 69 | Immediate WhatsApp alert to the scale's responsible when a ticket is imported and stays awaiting a link (instead of after 24 h), grouped per scale, naming the missing code; the 24 h reminder question open | ready (Q-1 to Q-6 answered; needs the scale app's catch-up mark) | `weighing`, `notification` | the `no_stock` alias mark (firewood) so Lenha never alerts | [immediate-awaiting-alert](features/immediate-awaiting-alert.md) |
 
 ## Why this order
 

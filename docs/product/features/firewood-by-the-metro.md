@@ -28,7 +28,7 @@ The user: "existe o produto 'Lenha' que não é medido por KG e sim por Metro"; 
 
 ## Rules
 
-- **AC-1** Given a purchase request for Lenha with no product, when the buyer fills the item, then the unit offered are `m³` and `Tonelada` (both already in the 22 units, [purchase-requests-and-quotes AC-4](purchase-requests-and-quotes.md)), and the request is accepted without `product_id`. The metro estéreo is not offered.
+- **AC-1** Given a purchase request for Lenha with no product, when the buyer fills the item, then the unit list is the usual one, **not filtered**, and the request is accepted without `product_id`. The list has `m³` ("Metro cúbico") and `Tonelada` (see [purchase-requests-and-quotes AC-4](purchase-requests-and-quotes.md)); the metro estéreo does not exist in it; the label "Metro" becomes "Metro linear" (same unit, label only) so it is not taken for the firewood's measure.
 - **AC-2** The buyer chooses m³ or tonne on each purchase; a load is never converted between the two; quotes of one request compare only in the same unit.
 - **AC-3** No stock: no stock product, balance, entry or exit exists for Lenha. The existing Lenha product in production is retired by `remove` only when the read-only query shows zero references; if it shows any, nothing is removed and the PO is told.
 - **AC-4** Given a Lenha purchase request, when the user opens the payable form from it, then the form comes pre-filled with the category "Lenha" and the value, and the payable shows the quantity, unit (m³ or tonne) and unit price, which stay stored in `procurement`; given a payable entered by hand without a request, then it shows the value only and the category stays "Lenha" when chosen. Depends on #40 slice 2.
