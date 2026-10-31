@@ -92,7 +92,7 @@ function ProgramBody({
       <div className="flex flex-col gap-2">
         <p className="text-sm font-medium">{SHA256_LABEL}</p>
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
-          <span className="min-w-0 font-mono text-sm break-all select-all">{program.sha256}</span>
+          <span className="min-w-0 font-mono text-sm break-all select-all sm:flex-1 sm:basis-0">{program.sha256}</span>
           <CopySha256 sha256={program.sha256} onStatus={onStatus} />
         </div>
         <p className="text-sm text-muted-foreground">{CHECK_HINT}</p>
