@@ -163,6 +163,20 @@ describe("visibleNavigation", () => {
     ]);
   });
 
+  it("shows the farm's Posição da safra to whoever reads the production or the contracts (AC-11)", () => {
+    const commercial = (kind: "farm" | "grain_merchant", ...permissions: string[]) =>
+      visibleNavigation(kind, restricted(...permissions))
+        .find((section) => section.label === "Comercial")
+        ?.items.map((item) => item.label) ?? [];
+
+    expect(commercial("farm", "field_cost:read")).toEqual(["Posição da safra"]);
+    expect(commercial("farm", "contract:read")).toContain("Posição da safra");
+    expect(commercial("farm", "finance_report:read")).not.toContain("Posição da safra");
+    expect(commercial("farm", "sale:read")).not.toContain("Posição da safra");
+    expect(commercial("grain_merchant", "field_cost:read")).not.toContain("Posição da safra");
+    expect(commercial("grain_merchant", "finance_report:read")).toContain("Posição da safra");
+  });
+
   it("shows the receiving capacity alone to the person at the scale, and never to a farm", () => {
     expect(labels(visibleNavigation("grain_merchant", restricted("receiving_capacity:read")))).toContainEqual([
       "Comercial",
