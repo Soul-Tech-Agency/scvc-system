@@ -167,7 +167,7 @@ A ticket that does not meet a rule is **not sent and is re-read on the next cycl
 
 ### Automatic updates (slice 1; user decision 2026-10-28)
 
-- **AC-45.** Given the app running, then it checks for a new version **once a day** and when the person presses "Verificar atualização", downloads it from the project's own host, and installs it without the person doing anything beyond one visible notice; the update is installed when the sending queue is idle (nothing is lost: the queue survives, AC-23).
+- **AC-45.** Given the app running, then it checks for a new version **once a day** and when the person presses "Verificar atualização", downloads it from the project's own public release repository (GitHub, `LvDias/scvc-balanca-releases`; user decision 2026-10-31, ADR 0010 Amendment 1), and installs it without the person doing anything beyond one visible notice; the update is installed when the sending queue is idle (nothing is lost: the queue survives, AC-23).
 - **AC-46.** Given a downloaded package that is not authentic (not signed by the project's key, or damaged), then it is never installed and the status screen shows "Atualização recusada: o pacote não é confiável." (the installer being unsigned for Windows, the update's own signature is what protects the computer).
 - **AC-47.** Given the status screen, then it shows the app's version, "Atualizado" or "Atualização disponível/instalando", and a failed check (offline) is silent and tried again the next day; an update never changes the saved setup.
 
