@@ -20,6 +20,7 @@ import {
   FileText,
   LayoutDashboard,
   Gauge,
+  GitCompareArrows,
   Grid3x3,
   HandCoins,
   HardHat,
@@ -52,6 +53,7 @@ import {
   UserRoundCog,
   Users,
   WalletCards,
+  Wheat,
   type LucideIcon,
 } from "lucide-react";
 
@@ -140,6 +142,22 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: SprayCan,
     kinds: FARMING_KINDS,
     requires: "field_application:read",
+  },
+  {
+    group: "farming",
+    label: "Colheitas",
+    href: "/lavoura/colheitas",
+    icon: Wheat,
+    kinds: FARMING_KINDS,
+    requires: "field_harvest:read",
+  },
+  {
+    group: "farming",
+    label: "Comparação da safra",
+    href: "/lavoura/comparacao",
+    icon: GitCompareArrows,
+    kinds: FARMING_KINDS,
+    requires: "field_cost:read",
   },
   {
     group: "farming",

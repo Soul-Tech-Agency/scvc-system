@@ -98,7 +98,7 @@ The menu button is named "Ações da colheita de {data} do {talhão}".
 
 | Action | What it does | Call |
 |---|---|---|
-| Registrar colheita (`field_harvest:create`) | goes to `/lavoura/colheitas/nova`; the form starts with the safra the filter shows | none |
+| Registrar colheita (`field_harvest:create`) | goes to `/lavoura/colheitas/nova?safra={id}` with the safra the filter shows (no `safra` param when the filter is "Todas as safras"); the form starts with that safra (`harvest-record-form.md`) | none |
 | Open the list; search; filter; page | changes the URL, then the query | `GET /harvest-records?page=&per_page=&harvest_id=&field_id=&property_id=&destination_id=&ticket_code=&from=&to=` (`farming_harvest_record_list`) → `{ data: [{ id, planting_id, field_name, property_name, harvest_name, harvested_on, net_grams, final_grams, destination_id, destination_name, ticket_code, notes, created_at }], meta }` |
 | Remover | the confirmation above | `DELETE /harvest-records/{id}` (`farming_harvest_record_remove`) |
 | Limpar filtros | see Filters | same list call |

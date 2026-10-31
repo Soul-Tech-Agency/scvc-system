@@ -89,7 +89,7 @@ describe("visibleNavigation", () => {
   it("shows every item to an owner, in group order, with the scale only for a cerealista", () => {
     expect(labels(visibleNavigation("farm", owner))).toEqual([
       ["Geral", ["Resumo"]],
-      ["Lavoura", ["Aplicações", "Talhões"]],
+      ["Lavoura", ["Aplicações", "Colheitas", "Comparação da safra", "Talhões"]],
       STOCK,
       COMMERCIAL,
       FARM_FINANCE,
