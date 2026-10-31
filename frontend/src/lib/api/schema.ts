@@ -148,6 +148,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant-connections/{id}/companies/{row_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["auth_assistant_connection_company_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assistant/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["app_assistant_company_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assistant/confirmations": {
         parameters: {
             query?: never;
@@ -3835,6 +3867,19 @@ export interface components {
         };
         /** @enum {string} */
         AreaUnitData: "hectare" | "alqueire_paulista" | "alqueire_mineiro";
+        AssistantCompaniesBody: {
+            data: components["schemas"]["AssistantCompanyEntry"][];
+        };
+        AssistantCompanyEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @example farm */
+            kind: string;
+            name: string;
+            owner: boolean;
+            /** @example read */
+            scope: string;
+        };
         AssistantEmployee: {
             document: string;
             /** Format: uuid */
@@ -3915,6 +3960,8 @@ export interface components {
             expires_at: string;
             /** Format: uuid */
             id: string;
+            multi_company: boolean;
+            replaces_connection: components["schemas"]["ReplacedConnection"] | null;
             /**
              * @example [
              *       "read"
@@ -4681,19 +4728,42 @@ export interface components {
         ConnectionBody: {
             data: components["schemas"]["ConnectionData"];
         };
+        ConnectionCompanyData: {
+            /** Format: date-time */
+            added_at: string;
+            /** Format: uuid */
+            company_id: string;
+            /** @example Cerealista Boa Safra */
+            company_name: string | null;
+            /** Format: date-time */
+            last_used_at: string | null;
+            /** Format: date-time */
+            removed_at: string | null;
+            /** @example owner */
+            removed_reason: string | null;
+            /** Format: uuid */
+            row_id: string;
+            /** @example read */
+            scope: string;
+        };
         ConnectionData: {
             /** @example Claude */
             client_name: string;
+            companies?: components["schemas"]["ConnectionCompanyData"][] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
             id: string;
             /** Format: date-time */
             last_used_at: string | null;
+            /** Format: int64 */
+            other_companies?: number | null;
             /** Format: date-time */
             revoked_at: string | null;
+            /** Format: uuid */
+            row_id?: string | null;
             /** @example read */
-            scope: string;
+            scope?: string | null;
             /** Format: uuid */
             user_id: string;
         };
@@ -4701,7 +4771,11 @@ export interface components {
             data: components["schemas"]["ConnectionData"][];
             meta: components["schemas"]["PageMeta"];
         };
-        ConsentBody: {
+        ConsentBody: components["schemas"]["ConsentCompanies"] | components["schemas"]["ConsentCompany"];
+        ConsentCompanies: {
+            companies: components["schemas"]["ConsentCompany"][];
+        };
+        ConsentCompany: {
             /** Format: uuid */
             company_id: string;
             /** @example read */
@@ -5753,6 +5827,7 @@ export interface components {
             /** @example https://mcp.example.com/mcp */
             aud?: string | null;
             client_id?: string | null;
+            companies?: components["schemas"]["IntrospectionCompany"][] | null;
             /** Format: uuid */
             company_id?: string | null;
             /** Format: uuid */
@@ -5768,6 +5843,12 @@ export interface components {
             sub?: string | null;
             /** @example Bearer */
             token_type?: string | null;
+        };
+        IntrospectionCompany: {
+            /** Format: uuid */
+            company_id: string;
+            /** @example read */
+            scope: string;
         };
         InvoiceBody: {
             data: components["schemas"]["InvoiceData"];
@@ -7838,6 +7919,17 @@ export interface components {
             /** @example Faltou a saída do dia 16 */
             reason?: string | null;
         };
+        ReplacedCompany: {
+            /** Format: uuid */
+            company_id: string;
+            /** @example Cerealista Boa Safra */
+            company_name?: string | null;
+            /** @example read */
+            scope: string;
+        };
+        ReplacedConnection: {
+            companies: components["schemas"]["ReplacedCompany"][];
+        };
         ReportAreaData: {
             /** Format: uuid */
             id: string;
@@ -8874,7 +8966,7 @@ export interface components {
             expires_in: number;
             /** @example scr_c2VjcmV0LW9mLTMyLWJ5dGVz */
             refresh_token: string;
-            /** @example read */
+            /** @example read full */
             scope: string;
             /** @example Bearer */
             token_type: string;
@@ -10663,7 +10755,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The active company's connections not revoked, last used first and never used last: the member's own (`view=own`, the default) or every member's (`view=company`, owner only) */
+            /** @description Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10744,7 +10836,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The connection, revoked: its tokens stop working at once */
+            /** @description The connection's member (or the assistant on its own connection) revokes it in every company: its tokens stop working at once (the `view=own` shape). The owner of the active company who is not its member removes only his company's row (the `view=company` shape) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10780,7 +10872,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such connection in the company, or it was already revoked (`not_found`) */
+            /** @description No such connection, revoked, not in the active company for an owner, or another connection for the assistant (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10789,8 +10881,145 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It was revoked at the same time (`conflict`) */
+            /** @description It was revoked or removed at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    auth_assistant_connection_company_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The connection's id */
+                id: string;
+                /** @description The id of the connection's company row (`companies[].row_id` or `row_id`) */
+                row_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The row removed: the connection's member may remove any active company of his connection (the `view=own` shape); the owner of the active company only that company's row (the `view=company` shape). Removing the last active company revokes the connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another member's connection without being the owner, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such connection or active row, a row of another company for an owner, or an assistant caller (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It was removed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    app_assistant_company_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The MCP server's internal list of the connection's active companies, in the connection's order, with each one's consented scope (`read`, `partners_titles`, `full`) and the member's owner flag there; only those that still have the member and the assistant enabled. The one route an assistant token reaches without `X-Company-Id` (the header is ignored); not counted in the assistant's member and company limits but in its own budget of 60 per minute per connection; only for an assistant token with the MCP secret, and mounted only when the assistant is on */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantCompaniesBody"];
+                };
+            };
+            /** @description Not authenticated (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an assistant caller, or the assistant is off (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 60 lists a minute for this connection (`too_many_requests`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10962,7 +11191,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The pending request: the client, the member's companies with whether the owner enabled the assistant, and the scopes asked */
+            /** @description The pending request: the client, the member's companies with whether the owner enabled the assistant, the scopes asked, whether several companies may be chosen (`multi_company`), and the active companies of the member's connection this consent would replace (same client, redirect, and resource), or null */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11038,6 +11267,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description `{ companies: [{ company_id, scope }] }` (1 to 50 distinct companies, each with its own scope; more than one only while `multi_company` is on), or the previous `{ company_id, scope }` as a one-company list */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ConsentBody"];
@@ -11073,7 +11303,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a member of that company, or not a user (`forbidden`) */
+            /** @description Not a member of one of the companies, or not a user (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11091,7 +11321,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The owner has not enabled the assistant in that company (`assistant_disabled`), or the request was decided at the same time (`conflict`) */
+            /** @description The owner has not enabled the assistant in one of the companies (`assistant_disabled`), or the request was decided at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11100,7 +11330,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A scope the request did not ask (`invalid`, field `scope`) */
+            /** @description A scope the request did not ask (`invalid`, field `scope`), or no company, more than 50, a repeated one, or more than one while `multi_company` is off (`invalid`, field `companies`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -25668,7 +25898,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description RFC 7662: `active` with the member (`sub`), company, connection, scope, and audience (`aud`, the MCP server's URL) of a live access token; only `active: false` otherwise. Each call counts as the connection's last use (written at most once a minute) */
+            /** @description RFC 7662: `active` with the member (`sub`), the connection, its active companies with the scope of each (`companies`), and the audience (`aud`, the MCP server's URL) of a live access token; `company_id` and `scope` at the top only when the connection has exactly one active company; only `active: false` otherwise, also for a connection with no active company. Each call counts as the connection's last use (written at most once a minute) */
             200: {
                 headers: {
                     /** @description `no-store` */
@@ -25792,7 +26022,15 @@ export interface operations {
                     "application/json": components["schemas"]["OAuthError"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            /** @description OAuth `temporarily_unavailable`: the database aborted the transaction (deadlock or serialization failure); nothing was written and the same request may be retried; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
         };
     };
     tasks_observation_list: {

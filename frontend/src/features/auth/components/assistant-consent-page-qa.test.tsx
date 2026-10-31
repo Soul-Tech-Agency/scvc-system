@@ -27,6 +27,8 @@ function serveAuthorization() {
           client: { id: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude", redirect_host: "claude.ai" },
           companies: [{ id: MERCHANT, name: "Cerealista Boa Safra", owner: true, assistant_enabled: true }],
           scopes: ["read"],
+          multi_company: true,
+          replaces_connection: null,
           expires_at: "2026-10-26T12:10:00Z",
         },
       }),
@@ -50,17 +52,18 @@ describe("AssistantConsentPage (QA)", { timeout: 20_000 }, () => {
 
   afterEach(() => leaveTo.mockRestore());
 
-  it("preselects the only enabled company", async () => {
+  it("treats the only enabled company as already chosen", async () => {
     serveAuthorization();
     renderPage();
-    expect(await screen.findByRole("radio", { name: "Cerealista Boa Safra" })).toBeChecked();
+    expect(await screen.findByText("O que o assistente pode fazer em Cerealista Boa Safra")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("shows Permitindo… and disables the choices while the consent is sent", async () => {
     serveAuthorization();
     server.use(
       http.post("/auth/assistant/authorizations/{id}/consent", async ({ response }) => {
-        await delay(300);
+        await delay(1_000);
         return response(200).json({ data: { redirect_to: REDIRECT } });
       }),
     );
@@ -68,7 +71,6 @@ describe("AssistantConsentPage (QA)", { timeout: 20_000 }, () => {
     await userEvent.click(await screen.findByRole("button", { name: "Permitir" }));
     expect(await screen.findByRole("button", { name: /Permitindo…/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
-    expect(screen.getByRole("radio", { name: "Cerealista Boa Safra" })).toBeDisabled();
     await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
   });
 
@@ -85,5 +87,31 @@ describe("AssistantConsentPage (QA)", { timeout: 20_000 }, () => {
     expect(screen.getByRole("button", { name: "Permitir" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
     expect(leaveTo).not.toHaveBeenCalled();
+  });
+
+  it("never preselects full on a reconnect when the client asks only full", async () => {
+    const FARM = "01960000-0000-7000-8000-0000000000c2";
+    server.use(
+      http.get("/me", ({ response }) => response(200).json({ data: aUser({ name: "Ana Souza" }) })),
+      http.get("/auth/assistant/authorizations/{id}", ({ response }) =>
+        response(200).json({
+          data: {
+            id: REQUEST_ID,
+            client: { id: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude", redirect_host: "claude.ai" },
+            companies: [
+              { id: MERCHANT, name: "Cerealista Boa Safra", owner: true, assistant_enabled: true },
+              { id: FARM, name: "Fazenda Três Marias", owner: true, assistant_enabled: true },
+            ],
+            scopes: ["full"],
+            multi_company: true,
+            replaces_connection: { companies: [{ company_id: MERCHANT, company_name: "Cerealista Boa Safra", scope: "read" }] },
+            expires_at: "2026-10-26T12:10:00Z",
+          },
+        }),
+      ),
+    );
+    renderPage();
+    expect(await screen.findByText("Substitui a conexão atual deste assistente.")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Cerealista Boa Safra/ })).not.toBeChecked();
   });
 });

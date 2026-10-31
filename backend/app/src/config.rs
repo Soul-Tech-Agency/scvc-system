@@ -383,7 +383,19 @@ fn assistant(
             .map(str::to_string)
             .collect(),
         introspection_secret,
+        multi_company: multi_company(lookup)?,
     }))
+}
+
+fn multi_company(lookup: &impl Fn(&str) -> Option<String>) -> Result<bool, ConfigError> {
+    match optional(lookup, "ASSISTANT_MULTI_COMPANY")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(invalid("ASSISTANT_MULTI_COMPANY", "expected true or false")),
+    }
 }
 
 fn is_https(url: &str) -> bool {
@@ -1667,6 +1679,24 @@ mod tests {
             custom.redirect_uris,
             ["https://claude.ai/api/mcp/auth_callback"]
         );
+    }
+
+    #[test]
+    fn several_companies_per_connection_are_off_unless_turned_on() {
+        let multi_company = |value: Option<&str>| {
+            let overrides: Vec<(&str, &str)> = value
+                .map(|value| vec![("ASSISTANT_MULTI_COMPANY", value)])
+                .unwrap_or_default();
+            load(assistant_variables(&overrides))
+                .map(|config| config.assistant.unwrap().multi_company)
+        };
+
+        assert_eq!(multi_company(None).ok(), Some(false));
+        assert_eq!(multi_company(Some("false")).ok(), Some(false));
+        assert_eq!(multi_company(Some(" TRUE ")).ok(), Some(true));
+        for value in ["yes", "1"] {
+            assert!(multi_company(Some(value)).is_err(), "{value}");
+        }
     }
 
     #[test]

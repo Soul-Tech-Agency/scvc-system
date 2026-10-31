@@ -37,6 +37,27 @@ impl AssistantRateLimit {
     }
 }
 
+#[derive(Clone)]
+pub struct MinuteBudget {
+    keys: Arc<RateLimiter<Uuid>>,
+}
+
+impl MinuteBudget {
+    pub fn new() -> Self {
+        Self {
+            keys: RateLimiter::shared(LIMIT, WINDOW),
+        }
+    }
+
+    pub fn allow(&self, key: Uuid) -> bool {
+        self.keys.allow(key, Instant::now())
+    }
+}
+
+pub fn too_many() -> Response {
+    error_response(StatusCode::TOO_MANY_REQUESTS, "too_many_requests", TOO_MANY)
+}
+
 fn assistant_of(request: &Request) -> Option<(Uuid, Uuid)> {
     let actor = request.extensions().get::<Actor>()?;
     actor.caller().assistant_connection_id()?;
@@ -64,7 +85,7 @@ pub async fn limit(
     if allowed {
         next.run(request).await
     } else {
-        error_response(StatusCode::TOO_MANY_REQUESTS, "too_many_requests", TOO_MANY)
+        too_many()
     }
 }
 
@@ -223,5 +244,15 @@ mod tests {
             send("POST", "/things", bruno).await,
             StatusCode::TOO_MANY_REQUESTS
         );
+    }
+
+    #[test]
+    fn refusals_without_a_company_count_sixty_a_minute_per_member() {
+        let budget = MinuteBudget::new();
+        let (ana, bruno) = (Uuid::now_v7(), Uuid::now_v7());
+
+        assert!((0..LIMIT).all(|_| budget.allow(ana)));
+        assert!(!budget.allow(ana));
+        assert!(budget.allow(bruno));
     }
 }
