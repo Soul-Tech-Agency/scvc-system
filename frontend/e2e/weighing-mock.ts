@@ -136,6 +136,7 @@ export function weighing(extra: Handlers = {}): Handlers {
       const scale = [matriz, filial, porto].find((each) => each.id === id);
       return scale ? { status: 200, body: { data: scale } } : notFound();
     },
+    "GET /scale-program": () => ({ status: 200, body: { data: { status: "not_configured" } } }),
     "GET /members": () => ({
       status: 200,
       body: pageOf([
