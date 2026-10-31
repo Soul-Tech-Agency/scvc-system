@@ -101,7 +101,7 @@ pub struct TicketsAwaitingLinkSummarized {       // TYPE "TicketsAwaitingLinkSum
 
 Never: a ticket moved to `AwaitingLinks` by a user's correction (`PATCH /tickets/{id}`), by `repost`, or by a job; a `Skipped` ticket (it never enters `AwaitingLinks`).
 
-**Catch-up due time.** All held `catch_up` rows of one `(scale_id, catch_up_id)` share `due_at` = the latest row's `created_at` + 10 minutes, capped at the first row's `created_at` + 2 hours; each new row updates the batch's `due_at`. Past the cap, the next row starts a new batch under the same id.
+**Catch-up due time.** All held `catch_up` rows of one `(scale_id, catch_up_id)` share `due_at` = the latest row's `created_at` + 10 minutes, capped at the first row's `created_at` + 2 hours; each new row updates the batch's `due_at`. Past the cap, the next row starts a new batch under the same id. **Spacing (amended 2026-10-31):** two `catch_up` summaries of one scale are at least 10 minutes apart; when a batch falls due sooner after the last one (the newest `settled_at` of a `sent` `catch_up` row of the scale), its rows' `due_at` moves to that last + 10 minutes and they join the next summary. So a scale sends at most 6 catch-up summaries an hour, whatever ids the client sends.
 
 **Table `weighing.ticket_alerts`** (additive migration, `SET lock_timeout = '5s'`):
 
@@ -121,8 +121,8 @@ Indexes: `(due_at) WHERE status = 'held'`; `(scale_id, settled_at) WHERE reason 
 **The job.** `DispatchAwaitingAlertsUseCase` (`System`), run by `app` every minute through `dispatch_awaiting_alerts(pool, request_id)`, replacing `alert_awaiting_tickets` in the schedule (the hourly job runs only with `AWAITING_ALERT_MODE=hourly`). It takes the `held` rows with `due_at <= now()`, across companies (acting with `Actor::system(None, company_id)`), grouped as below, each group in its own transaction, locking the rows (`FOR UPDATE SKIP LOCKED`, so two instances never send twice):
 1. rows whose ticket is no longer `AwaitingLinks`, or is removed → `dropped`;
 2. the rest, by group:
-   - `catch_up` rows of one `(scale_id, catch_up_id)` batch, or `ceiling` rows of one scale and hour → one `TicketsAwaitingLinkSummarized` (`reason` `catch_up` / `ceiling`); if now is in the quiet hours, the rows' `due_at` moves to 06:00 instead and they join that morning's group;
-   - at 06:00, every remaining `held` row of a scale (night rows, plus catch-up and ceiling rows moved to the morning): **more than 3** → one summary with `reason` `night`; **3 or fewer** → one `TicketAwaitingLinkDetected` each, `held: true` (none of them are catch-up rows; catch-up rows always go in a summary);
+   - all due `catch_up` rows of one scale, **whatever their `catch_up_id`** (amended 2026-10-31: the id only sets the due time; batches due together go as one message, so a client that changes the id cannot multiply messages), or `ceiling` rows of one scale and hour → one `TicketsAwaitingLinkSummarized` (`reason` `catch_up` / `ceiling`); if now is in the quiet hours, the rows' `due_at` moves to 06:00 instead and they join that morning's group;
+   - at 06:00, every remaining `held` row of a scale (night rows, plus catch-up and ceiling rows moved to the morning): **more than 3** → one summary with `reason` `night`; **3 or fewer** → one `TicketAwaitingLinkDetected` each, `held: true`, **for the night rows only**; the moved `catch_up` rows go as one `catch_up` summary and the moved `ceiling` rows as one `ceiling` summary (amended 2026-10-31: a row held for a summary never becomes a single message; only a ticket that arrived at night can);
 3. the rows become `sent` with `settled_at`, the events are published in the same transaction, and one `ActionPerformed` per group (`weighing.ticket_alert.dispatch`) holds the scale, the counts and the ticket ids, no personal fields.
 
 Night-released single messages don't count toward the ceiling.
