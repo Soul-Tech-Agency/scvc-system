@@ -274,7 +274,7 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
       }),
     );
     renderPage();
-    expect(await screen.findByText("Substitui a conexão atual deste assistente.")).toBeInTheDocument();
+    expect(await screen.findByText("Substitui a conexão atual deste assistente. Marcamos as mesmas companhias; confira.")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Cerealista Boa Safra/ })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Fazenda Três Marias/ })).not.toBeChecked();
     expect(within(scopeGroup("Cerealista Boa Safra")).getByRole("radio", { name: "Somente consultar" })).toBeChecked();

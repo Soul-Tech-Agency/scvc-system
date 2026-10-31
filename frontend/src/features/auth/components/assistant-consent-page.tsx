@@ -42,6 +42,7 @@ import {
   MULTI_COMPANY_NOTICE,
   READ_ONLY_REQUEST_NOTE,
   REPLACES_TEXT,
+  REPLACES_TICKED_TEXT,
   fullAccessPoints,
   joinNames,
   notEnabledLine,
@@ -251,6 +252,7 @@ function Consent({
     const first = eligible[0];
     return first && (defaultScope !== FULL_SCOPE || eligible.length === 1) ? { [first.id]: defaultScope } : {};
   });
+  const [preTicked] = useState(() => replaces != null && Object.keys(choices).length > 0);
   const [choiceError, setChoiceError] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
@@ -511,7 +513,7 @@ function Consent({
           ))}
         </div>
       ) : null}
-      {replaces ? <p className="text-sm text-muted-foreground">{REPLACES_TEXT}</p> : null}
+      {replaces ? <p className="text-sm text-muted-foreground">{preTicked ? REPLACES_TICKED_TEXT : REPLACES_TEXT}</p> : null}
       {fullAccess ? (
         <Alert
           variant="warning"

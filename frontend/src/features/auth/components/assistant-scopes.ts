@@ -58,6 +58,7 @@ export function fullAccessPoints({
 export const MULTI_COMPANY_NOTICE =
   "Com mais de uma companhia, o que o assistente lê de cada uma vai ao mesmo provedor de IA, na mesma conversa.";
 export const REPLACES_TEXT = "Substitui a conexão atual deste assistente.";
+export const REPLACES_TICKED_TEXT = `${REPLACES_TEXT} Marcamos as mesmas companhias; confira.`;
 export const OWNER_MARK = "Você é proprietário";
 export const SCOPE_GROUP_LABEL = "O que o assistente pode fazer";
 export const NO_ACCESS_COMPANY_NAME = "Empresa que você não acessa mais";
