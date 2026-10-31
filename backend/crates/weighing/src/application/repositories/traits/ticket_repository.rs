@@ -95,6 +95,7 @@ pub struct DueScale {
     pub scale_name: String,
     pub responsible_user_id: Uuid,
     pub alerts: Vec<DueAlert>,
+    pub last_catch_up_summary_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Default)]

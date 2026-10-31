@@ -8,6 +8,7 @@ pub const MAX_LISTED_PRODUCTS: usize = 10;
 const CEILING_WINDOW: Duration = Duration::minutes(60);
 const CATCH_UP_QUIET: Duration = Duration::minutes(10);
 const CATCH_UP_CAP: Duration = Duration::hours(2);
+const CATCH_UP_SUMMARY_GAP: Duration = Duration::minutes(10);
 const QUIET_FROM: u32 = 22;
 const QUIET_UNTIL: u32 = 6;
 
@@ -106,6 +107,15 @@ pub fn next_hour(now: DateTime<Utc>) -> DateTime<Utc> {
 pub fn catch_up_due(now: DateTime<Utc>, open_batch_since: Option<DateTime<Utc>>) -> DateTime<Utc> {
     let first = open_batch_since.unwrap_or(now);
     (now + CATCH_UP_QUIET).min(first + CATCH_UP_CAP)
+}
+
+pub fn next_catch_up_summary(
+    now: DateTime<Utc>,
+    last_catch_up_summary_at: Option<DateTime<Utc>>,
+) -> Option<DateTime<Utc>> {
+    last_catch_up_summary_at
+        .map(|last| last + CATCH_UP_SUMMARY_GAP)
+        .filter(|next| *next > now)
 }
 
 pub fn place(now: DateTime<Utc>, catch_up_id: Option<&str>, context: AlertContext) -> Placement {

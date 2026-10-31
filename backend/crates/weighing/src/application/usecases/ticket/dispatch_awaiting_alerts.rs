@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, AwaitingSummaryReason, EventEnvelope, MissingProduct,
@@ -16,7 +16,8 @@ use crate::application::repositories::traits::ticket_repository::{
 };
 use crate::application::usecases::require_system_caller;
 use crate::enterprise::value_objects::awaiting_alert::{
-    AlertReason, MAX_LISTED_PRODUCTS, SUMMARY_ABOVE, in_quiet_hours, is_morning, next_morning,
+    AlertReason, MAX_LISTED_PRODUCTS, SUMMARY_ABOVE, in_quiet_hours, is_morning,
+    next_catch_up_summary, next_morning,
 };
 
 const ACTION: &str = "weighing.ticket_alert.dispatch";
@@ -99,6 +100,17 @@ fn plan(actor: &Actor, now: DateTime<Utc>, scale: &DueScale) -> AlertSettlement 
     };
     let (morning, daytime): (Vec<&DueAlert>, Vec<&DueAlert>) =
         live.into_iter().partition(|alert| is_morning_row(alert));
+    let daytime = match next_catch_up_summary(now, scale.last_catch_up_summary_at) {
+        Some(next) => {
+            let (waiting, daytime): (Vec<&DueAlert>, Vec<&DueAlert>) = daytime
+                .into_iter()
+                .partition(|alert| alert.reason == AlertReason::CatchUp);
+            settlement.postponed = waiting.iter().map(|alert| alert.ticket_id).collect();
+            settlement.postponed_to = Some(next);
+            daytime
+        }
+        None => daytime,
+    };
 
     let mut groups: BTreeMap<GroupKey, Vec<&DueAlert>> = BTreeMap::new();
     for alert in daytime {
@@ -246,6 +258,10 @@ fn summarize(
                 .collect(),
             product_code_count,
             producer_code_count: producers.len() as i64,
+            ceiling_window_start: (reason == AwaitingSummaryReason::Ceiling)
+                .then(|| rows.iter().map(|alert| alert.due_at).min())
+                .flatten()
+                .map(|due_at| due_at - Duration::hours(1)),
         },
     ));
     settlement
@@ -398,6 +414,60 @@ mod tests {
 
         assert_eq!(messages, 1);
         assert_eq!(summaries(&world)[0].ticket_count, 3);
+    }
+
+    #[tokio::test]
+    async fn catch_up_summaries_of_one_scale_keep_ten_minutes_apart_whatever_their_ids() {
+        let world = World::new();
+        for (number, minute) in [(0, "00"), (1, "01"), (2, "02"), (3, "15")] {
+            arrive(
+                &world,
+                &format!("2026-10-30T10:{minute}:00-03:00"),
+                number,
+                Some(&format!("ep-{number}")),
+                |_| {},
+            )
+            .await;
+        }
+
+        let first = run(&world, "2026-10-30T10:10:00-03:00").await;
+        let too_soon = [
+            run(&world, "2026-10-30T10:11:00-03:00").await,
+            run(&world, "2026-10-30T10:12:00-03:00").await,
+            run(&world, "2026-10-30T10:19:00-03:00").await,
+        ];
+        let second = run(&world, "2026-10-30T10:20:00-03:00").await;
+        let third = run(&world, "2026-10-30T10:25:00-03:00").await;
+        let fourth = run(&world, "2026-10-30T10:30:00-03:00").await;
+
+        assert_eq!(
+            (first, too_soon, second, third, fourth),
+            (1, [0, 0, 0], 1, 0, 1)
+        );
+        let counts: Vec<i64> = summaries(&world)
+            .iter()
+            .map(|summary| summary.ticket_count)
+            .collect();
+        assert_eq!(counts, [1, 2, 1]);
+        assert_eq!(statuses(&world), vec![AlertStatus::Sent; 4]);
+    }
+
+    #[tokio::test]
+    async fn the_ceiling_summary_names_the_start_of_its_hour() {
+        let world = World::new();
+        for number in 0..21 {
+            arrive(&world, "2026-10-30T10:40:00-03:00", number, None, |_| {}).await;
+        }
+
+        run(&world, "2026-10-30T11:00:00-03:00").await;
+
+        let summary = &summaries(&world)[0];
+        assert_eq!(summary.reason, AwaitingSummaryReason::Ceiling);
+        assert_eq!(
+            summary.ceiling_window_start,
+            Some(moment("2026-10-30T10:00:00-03:00"))
+        );
+        assert_eq!(summary.from, moment("2026-10-30T10:40:00-03:00"));
     }
 
     #[tokio::test]

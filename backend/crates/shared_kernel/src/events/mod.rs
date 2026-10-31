@@ -667,6 +667,7 @@ mod tests {
                 }],
                 product_code_count: 1,
                 producer_code_count: 2,
+                ceiling_window_start: None,
             },
             "TicketsAwaitingLinkSummarized",
             false,
@@ -682,6 +683,7 @@ mod tests {
                 "product_codes",
                 "product_code_count",
                 "producer_code_count",
+                "ceiling_window_start",
             ],
         );
         assert_event(

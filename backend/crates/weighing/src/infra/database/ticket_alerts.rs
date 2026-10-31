@@ -261,6 +261,13 @@ pub async fn begin(
         .bind(&ids)
         .fetch_all(&mut *tx)
         .await?;
+        let last_catch_up_summary_at: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT max(settled_at) FROM weighing.ticket_alerts
+             WHERE scale_id = $1 AND reason = 'catch_up' AND status = 'sent'",
+        )
+        .bind(scale_id)
+        .fetch_one(&mut *tx)
+        .await?;
         let mut alerts = Vec::with_capacity(rows.len());
         for row in rows {
             let (
@@ -309,6 +316,7 @@ pub async fn begin(
                 scale_name: header.1,
                 responsible_user_id: header.2,
                 alerts,
+                last_catch_up_summary_at,
             },
         })));
     }

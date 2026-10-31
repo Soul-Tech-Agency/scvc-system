@@ -111,6 +111,8 @@ pub struct TicketsAwaitingLinkSummarized {
     pub product_codes: Vec<MissingProduct>,
     pub product_code_count: i64,
     pub producer_code_count: i64,
+    #[serde(default)]
+    pub ceiling_window_start: Option<DateTime<Utc>>,
 }
 
 impl_event!(
@@ -197,6 +199,21 @@ mod tests {
             }],
             product_code_count: 1,
             producer_code_count: 4,
+            ceiling_window_start: None,
+        });
+        assert_round_trip(TicketsAwaitingLinkSummarized {
+            company_id: id(),
+            scale_id: id(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: id(),
+            reason: AwaitingSummaryReason::Ceiling,
+            ticket_count: 3,
+            from: Utc::now(),
+            to: Utc::now(),
+            product_codes: Vec::new(),
+            product_code_count: 0,
+            producer_code_count: 1,
+            ceiling_window_start: Some(Utc::now()),
         });
     }
 
@@ -209,6 +226,33 @@ mod tests {
         assert!(envelope.sensitive);
         assert!(!debug.contains("João"));
         assert!(!debug.contains("12345678909"));
+    }
+
+    #[test]
+    fn a_summary_stored_without_the_ceiling_window_decodes_without_it() {
+        let mut payload = serde_json::to_value(TicketsAwaitingLinkSummarized {
+            company_id: Uuid::now_v7(),
+            scale_id: Uuid::now_v7(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: Uuid::now_v7(),
+            reason: AwaitingSummaryReason::Night,
+            ticket_count: 4,
+            from: Utc::now(),
+            to: Utc::now(),
+            product_codes: Vec::new(),
+            product_code_count: 0,
+            producer_code_count: 0,
+            ceiling_window_start: None,
+        })
+        .unwrap();
+        payload
+            .as_object_mut()
+            .unwrap()
+            .remove("ceiling_window_start");
+
+        let decoded: TicketsAwaitingLinkSummarized = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(decoded.ceiling_window_start, None);
     }
 
     #[test]

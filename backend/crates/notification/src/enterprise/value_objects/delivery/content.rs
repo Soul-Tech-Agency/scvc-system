@@ -57,6 +57,8 @@ pub enum Content {
         product_codes: Vec<MissingProduct>,
         product_code_count: i64,
         producer_code_count: i64,
+        ceiling_window_start: Option<DateTime<Utc>>,
+        sent_at: DateTime<Utc>,
         link: String,
     },
     CertificateExpiring {
@@ -247,6 +249,8 @@ impl Content {
                     product_codes,
                     product_code_count,
                     producer_code_count,
+                    ceiling_window_start,
+                    sent_at,
                     link,
                 },
                 _,
@@ -255,6 +259,7 @@ impl Content {
                 *reason,
                 *ticket_count,
                 (from, to),
+                ceiling_since(ceiling_window_start.as_ref().unwrap_or(from), sent_at),
                 product_codes,
                 (*product_code_count, *producer_code_count),
                 link,
@@ -495,16 +500,31 @@ fn product_text(product: &MissingProduct) -> String {
 
 fn producer_text(producer: &MissingProducer) -> String {
     match &producer.code {
-        Some(code) => format!("produtor (código {})", scale_text(code.as_str())),
+        Some(code) => format!("produtor (código {})", producer_code_text(code.as_str())),
         None => "produtor (o ticket veio sem produtor)".to_string(),
     }
 }
 
+fn producer_code_text(code: &str) -> String {
+    let cleaned = scale_text(code);
+    let digits: String = cleaned
+        .chars()
+        .filter(|character| !matches!(character, '.' | '-' | '/' | ' '))
+        .collect();
+    if matches!(digits.len(), 11 | 14) && digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        format!("***{}", &digits[digits.len() - 4..])
+    } else {
+        cleaned
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn tickets_awaiting_link_summary(
     scale_name: &str,
     reason: SummaryReason,
     ticket_count: i64,
     (from, to): (&DateTime<Utc>, &DateTime<Utc>),
+    ceiling_since: String,
     product_codes: &[MissingProduct],
     (product_code_count, producer_code_count): (i64, i64),
     link: &str,
@@ -545,15 +565,9 @@ fn tickets_awaiting_link_summary(
         SummaryReason::Ceiling => {
             let rest = "passamos de 20 avisos nesta hora e juntamos o restante aqui.";
             if single {
-                format!(
-                    "mais {tickets} aguarda vínculo desde {}; {rest}",
-                    time(from)
-                )
+                format!("mais {tickets} aguarda vínculo desde {ceiling_since}; {rest}")
             } else {
-                format!(
-                    "mais {tickets} aguardam vínculo desde {}; {rest}",
-                    time(from)
-                )
+                format!("mais {tickets} aguardam vínculo desde {ceiling_since}; {rest}")
             }
         }
     };
@@ -600,6 +614,17 @@ fn tickets_awaiting_link_summary(
     Ok(format!(
         "Balança {scale_name}: {intro}{missing} Vincule em: {link}"
     ))
+}
+
+fn ceiling_since(start: &DateTime<Utc>, sent_at: &DateTime<Utc>) -> String {
+    if date(start) == date(sent_at) {
+        time(start)
+    } else {
+        start
+            .with_timezone(&Sao_Paulo)
+            .format("%d/%m %H:%M")
+            .to_string()
+    }
 }
 
 fn when(days_left: i64) -> Result<String, DomainError> {
@@ -710,6 +735,9 @@ mod tests {
                 .collect(),
             product_code_count: products as i64,
             producer_code_count: producers,
+            ceiling_window_start: (reason == SummaryReason::Ceiling)
+                .then(|| at(2026, 10, 30, 14, 0)),
+            sent_at: at(2026, 10, 30, 15, 1),
             link: LINK.to_string(),
         }
     }
@@ -744,6 +772,35 @@ mod tests {
             both.contains("Falta vincular: produto (código P1) e produtor (código 777)."),
             "{both}"
         );
+    }
+
+    #[test]
+    fn the_single_alert_masks_a_producer_code_that_looks_like_a_cpf_or_a_cnpj() {
+        let text = |code: &str| {
+            whatsapp_text(&single(
+                None,
+                Some(MissingProducer {
+                    code: Some(Personal::new(code)),
+                }),
+                false,
+            ))
+        };
+
+        let cpf = text("123.456.789-09");
+        let cnpj = text("12.345.678/0001-95");
+        let bare_cpf = text("12345678909");
+        let common = text("PROD-0042");
+
+        assert!(cpf.contains("produtor (código ***8909)."), "{cpf}");
+        assert!(!cpf.contains("123.456"), "{cpf}");
+        assert!(cnpj.contains("produtor (código ***0195)."), "{cnpj}");
+        assert!(
+            bare_cpf.contains("produtor (código ***8909)."),
+            "{bare_cpf}"
+        );
+        assert!(common.contains("produtor (código PROD-0042)."), "{common}");
+        assert!(text("1234567890").contains("(código 1234567890)."));
+        assert!(text("1234567890A").contains("(código 1234567890A)."));
     }
 
     #[test]
@@ -837,9 +894,40 @@ mod tests {
         );
         assert!(
             ceiling.contains(
-                "mais 7 tickets aguardam vínculo desde 10:00; passamos de 20 avisos nesta hora e juntamos o restante aqui."
+                "mais 7 tickets aguardam vínculo desde 11:00; passamos de 20 avisos nesta hora e juntamos o restante aqui."
             ),
             "{ceiling}"
+        );
+    }
+
+    #[test]
+    fn the_ceiling_summary_starts_at_its_hour_and_dates_it_when_it_is_not_today() {
+        let since = |window: Option<DateTime<Utc>>, sent_at: DateTime<Utc>| {
+            let mut content = summary(SummaryReason::Ceiling, 1, 0, 1);
+            if let Content::TicketsAwaitingLinkSummary {
+                ceiling_window_start,
+                sent_at: sent,
+                ..
+            } = &mut content
+            {
+                *ceiling_window_start = window;
+                *sent = sent_at;
+            }
+            whatsapp_text(&content)
+        };
+
+        let today = since(Some(at(2026, 10, 30, 20, 0)), at(2026, 10, 30, 21, 0));
+        let yesterday = since(Some(at(2026, 10, 30, 0, 0)), at(2026, 10, 30, 12, 0));
+        let without_window = since(None, at(2026, 10, 28, 14, 0));
+
+        assert!(today.contains("aguarda vínculo desde 17:00;"), "{today}");
+        assert!(
+            yesterday.contains("aguarda vínculo desde 29/10 21:00;"),
+            "{yesterday}"
+        );
+        assert!(
+            without_window.contains("aguarda vínculo desde 10:00;"),
+            "{without_window}"
         );
     }
 

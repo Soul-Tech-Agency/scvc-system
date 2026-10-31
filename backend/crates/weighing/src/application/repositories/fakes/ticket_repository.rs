@@ -732,6 +732,18 @@ impl TicketRepository for FakeStore {
                 scale_name: scale.name().to_string(),
                 responsible_user_id: scale.responsible_user_id(),
                 alerts,
+                last_catch_up_summary_at: self
+                    .alerts
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|row| {
+                        row.scale_id == scale_id
+                            && row.reason == AlertReason::CatchUp
+                            && row.status == AlertStatus::Sent
+                    })
+                    .filter_map(|row| row.settled_at)
+                    .max(),
             },
             alerts: self.alerts.clone(),
             actions: self.actions.clone(),

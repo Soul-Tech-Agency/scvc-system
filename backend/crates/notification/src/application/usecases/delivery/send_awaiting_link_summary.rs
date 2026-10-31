@@ -26,6 +26,7 @@ pub struct SendAwaitingLinkSummaryRequest {
     pub product_codes: Vec<MissingProduct>,
     pub product_code_count: i64,
     pub producer_code_count: i64,
+    pub ceiling_window_start: Option<DateTime<Utc>>,
     pub inbox: InboxEntry,
 }
 
@@ -82,6 +83,8 @@ impl SendAwaitingLinkSummaryUseCase {
             product_codes: request.product_codes,
             product_code_count: request.product_code_count,
             producer_code_count: request.producer_code_count,
+            ceiling_window_start: request.ceiling_window_start,
+            sent_at: Utc::now(),
             link: links_url(&self.app_url, request.scale_id),
         };
         let outgoing = responsible_or_owners(&members, request.responsible_user_id)
@@ -154,6 +157,7 @@ mod tests {
             }],
             product_code_count: 1,
             producer_code_count: 4,
+            ceiling_window_start: None,
             inbox: inbox("notification.TicketsAwaitingLinkSummarized"),
         }
     }

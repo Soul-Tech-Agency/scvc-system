@@ -70,6 +70,7 @@ impl EventSubscriber for TicketsAwaitingLinkSummarizedSubscriber {
                         .collect(),
                     product_code_count: payload.product_code_count,
                     producer_code_count: payload.producer_code_count,
+                    ceiling_window_start: payload.ceiling_window_start,
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),
@@ -136,6 +137,7 @@ mod tests {
                 }],
                 product_code_count: 1,
                 producer_code_count: 2,
+                ceiling_window_start: None,
             },
         );
 
