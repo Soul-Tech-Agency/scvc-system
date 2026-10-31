@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, ImagePlus, Info, Video, X, type LucideIcon } from "lucide-react";
+import { Camera, FileUp, ImagePlus, Info, Video, X, type LucideIcon } from "lucide-react";
 import { useId, useState, type ChangeEvent, type Ref } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -199,7 +199,32 @@ export type MultipleFileInputProps = {
   className?: string;
 };
 
-export type FileInputProps = SingleFileInputProps | MultipleFileInputProps;
+export const DOCUMENTS_INPUT_TEXTS = {
+  legend: "Adicionar vias assinadas",
+  takePhoto: "Fotografar o contrato",
+  choose: "Escolher PDF ou foto",
+  chooseFiles: "Escolher arquivos",
+} as const;
+
+export const ACCEPT_DOCUMENTS =
+  "application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp";
+
+export type DocumentsFileInputProps = {
+  multiple: true;
+  variant: "documents";
+  maxFiles: number;
+  existing: number;
+  onFiles: (files: File[]) => void;
+  messages: { limit: string; overflow: string };
+  accept?: string;
+  disabled?: boolean;
+  className?: string;
+};
+
+export type FileInputProps =
+  | SingleFileInputProps
+  | MultipleFileInputProps
+  | DocumentsFileInputProps;
 
 export type MediaChoice = {
   kept: File[];
@@ -413,7 +438,86 @@ function MultipleFileInput({
   );
 }
 
+function DocumentsFileInput({
+  maxFiles,
+  existing,
+  onFiles,
+  messages,
+  accept = ACCEPT_DOCUMENTS,
+  disabled = false,
+  className,
+}: DocumentsFileInputProps) {
+  const id = useId();
+  const isPhone = useMediaQuery(COARSE_POINTER_QUERY);
+  const [announcement, setAnnouncement] = useState("");
+  const [overflow, setOverflow] = useState(false);
+  const slots = Math.max(0, maxFiles - existing);
+  const full = slots === 0;
+
+  const choose = (files: File[]) => {
+    const kept = files.slice(0, slots);
+    setOverflow(files.length > kept.length);
+    setAnnouncement(kept.length > 0 ? addedAnnouncement(kept.length) : "");
+    if (kept.length > 0) onFiles(kept);
+  };
+
+  return (
+    <fieldset className={cn("flex flex-col gap-2", className)}>
+      <legend className="sr-only">{DOCUMENTS_INPUT_TEXTS.legend}</legend>
+      {isPhone ? (
+        <div className="flex flex-col gap-2">
+          <MediaButton
+            id={`${id}-photo`}
+            label={DOCUMENTS_INPUT_TEXTS.takePhoto}
+            icon={Camera}
+            accept={ACCEPT_PHOTOS}
+            capture="environment"
+            disabled={disabled || full}
+            variant="outline"
+            onChoose={choose}
+          />
+          <MediaButton
+            id={`${id}-files`}
+            label={DOCUMENTS_INPUT_TEXTS.choose}
+            icon={FileUp}
+            accept={accept}
+            multiple
+            disabled={disabled || full}
+            variant="outline"
+            onChoose={choose}
+          />
+        </div>
+      ) : (
+        <MediaButton
+          id={`${id}-files`}
+          label={DOCUMENTS_INPUT_TEXTS.chooseFiles}
+          icon={FileUp}
+          accept={accept}
+          multiple
+          disabled={disabled || full}
+          variant="outline"
+          className="md:w-fit"
+          onChoose={choose}
+        />
+      )}
+      {full ? <p className="text-sm text-muted-foreground">{messages.limit}</p> : null}
+      {overflow ? (
+        <Alert variant="info">
+          <Info aria-hidden="true" />
+          <AlertDescription>{messages.overflow}</AlertDescription>
+        </Alert>
+      ) : null}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+    </fieldset>
+  );
+}
+
 export function FileInput(props: FileInputProps) {
-  if (props.multiple) return <MultipleFileInput {...props} />;
+  if (props.multiple) {
+    if ("variant" in props) return <DocumentsFileInput {...props} />;
+    return <MultipleFileInput {...props} />;
+  }
   return <SingleFileInput {...props} />;
 }
