@@ -179,6 +179,24 @@ describe("ScaleProgramDownload", () => {
     expect(within(dialog).getByRole("status")).toHaveTextContent("Não foi possível copiar.");
   });
 
+  it("forgets the copy message when the dialog is closed and reopened", async () => {
+    serveScales([aScale()]);
+    serveScaleProgram(available);
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    renderPage(<ScalesPage />);
+
+    await user.click(await screen.findByRole("button", { name: BUTTON }));
+    const dialog = await screen.findByRole("dialog", { name: "Programa da balança" });
+    await user.click(await within(dialog).findByRole("button", { name: "Copiar o SHA-256 do instalador" }));
+    expect(await within(dialog).findByRole("status")).toHaveTextContent("SHA-256 copiado.");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: BUTTON }));
+    const reopened = await screen.findByRole("dialog", { name: "Programa da balança" });
+    await waitFor(() => expect(within(reopened).getByRole("status")).toHaveTextContent("Programa da balança carregado."));
+  });
+
   it("uses role alert only for the error, and puts Baixar before Fechar", async () => {
     serveScales([aScale()]);
     serveScaleProgram(available);

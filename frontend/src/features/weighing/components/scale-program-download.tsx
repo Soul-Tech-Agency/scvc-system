@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy, Download, Info } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -91,7 +91,7 @@ function ProgramBody({
       <p className="font-medium">Versão {program.version}</p>
       <div className="flex flex-col gap-2">
         <p className="text-sm font-medium">{SHA256_LABEL}</p>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
           <span className="min-w-0 font-mono text-sm break-all select-all">{program.sha256}</span>
           <CopySha256 sha256={program.sha256} onStatus={onStatus} />
         </div>
@@ -108,11 +108,23 @@ function ProgramBody({
   );
 }
 
-function ProgramDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function ProgramDialog({
+  open,
+  onOpenChange,
+  returnFocusRef,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnFocusRef: RefObject<HTMLButtonElement | null>;
+}) {
   const program = useScaleProgram();
   const data = program.isError ? undefined : program.data;
   const { refetch } = program;
   const [copyStatus, setCopyStatus] = useState("");
+  const handleOpenChange = (next: boolean) => {
+    if (!next) setCopyStatus("");
+    onOpenChange(next);
+  };
   const loadStatus = program.isError
     ? "Falha ao ler a versão do programa."
     : data?.status === "available"
@@ -126,14 +138,20 @@ function ProgramDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   }, [open, refetch]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocusRef.current?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{DIALOG_TITLE}</DialogTitle>
           <DialogDescription>{DIALOG_DESCRIPTION}</DialogDescription>
         </DialogHeader>
         <p role="status" className="sr-only">
-          {copyStatus || loadStatus}
+          {program.isError ? loadStatus : copyStatus || loadStatus}
         </p>
         {program.isPending ? (
           <div aria-busy="true" className="flex flex-col gap-3">
@@ -169,7 +187,7 @@ function ProgramDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           </div>
         ) : null}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="max-sm:h-11">
+          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} className="max-sm:h-11">
             Fechar
           </Button>
           {program.isPending ? <Skeleton className="h-11 w-24" /> : null}
@@ -195,12 +213,14 @@ function ProgramDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
 export function ScaleProgramDownload({ className }: { className?: string }) {
   const program = useScaleProgram();
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   if (!program.isFetched || program.data?.status === "not_configured" || isHandledByTheApp(program.error)) return null;
 
   return (
     <>
       <Button
+        ref={triggerRef}
         type="button"
         variant="outline"
         onClick={() => setOpen(true)}
@@ -209,7 +229,7 @@ export function ScaleProgramDownload({ className }: { className?: string }) {
         <Download aria-hidden="true" data-icon="inline-start" />
         {DOWNLOAD_BUTTON_LABEL}
       </Button>
-      <ProgramDialog open={open} onOpenChange={setOpen} />
+      <ProgramDialog open={open} onOpenChange={setOpen} returnFocusRef={triggerRef} />
     </>
   );
 }
