@@ -15498,7 +15498,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file as stored, with the `Content-Type` read from its bytes when it was sent, `Content-Disposition` `attachment` for a PDF (with `Content-Security-Policy: sandbox`) or `inline` for a photo, each with `filename="contrato-<número>-<n>.<ext>"`, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, max-age=86400` */
+            /** @description The file as stored, with the `Content-Type` read from its bytes when it was sent, `Content-Disposition` `attachment` for a PDF (with `Content-Security-Policy: sandbox`) or `inline` for a photo, each with `filename="contrato-<número>-<n>.<ext>"`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag` (the file's SHA-256) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15506,6 +15506,13 @@ export interface operations {
                 content: {
                     "application/octet-stream": unknown;
                 };
+            };
+            /** @description `If-None-Match` holds the file's `ETag`: no body */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
             400: {
@@ -15606,7 +15613,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not its sender nor holding `contract:update` (`forbidden`), or an integration key */
+            /** @description Missing `contract:update` (`forbidden`), or an integration key */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -15653,7 +15660,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A photo's preview: a JPEG of 320 px on the long side, with `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=86400` */
+            /** @description A photo's preview: a JPEG of 320 px on the long side, with `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15661,6 +15668,13 @@ export interface operations {
                 content: {
                     "image/jpeg": unknown;
                 };
+            };
+            /** @description `If-None-Match` holds the preview's `ETag`: no body */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
             400: {
@@ -36977,6 +36991,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Integration keys only (ignored for a user's session): marks the send as part of the scale app's catch-up on old tickets, so a ticket this request puts in `awaiting_links` is announced in a summary instead of one message. 1 to 64 characters of letters, digits, and hyphens (the app sends a lowercase hyphenated UUID); any other value answers 400 `bad_request` and saves nothing. Never stored, never in the audit, never in the answer */
+                "X-Scale-Catch-Up"?: string | null;
             };
             path?: never;
             cookie?: never;
