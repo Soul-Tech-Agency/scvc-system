@@ -149,6 +149,7 @@ mod tests {
             messaging: crate::config::Messaging::Log,
             certificate_key: [7; 32],
             file_storage: crate::config::FileStorageSettings::Local,
+            scale_app_download_base_url: None,
         }
     }
 
