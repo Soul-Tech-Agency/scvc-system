@@ -481,6 +481,36 @@ async fn source_down_is_shown_and_nothing_is_lost() {
     assert_eq!(e.status(now()).unwrap().overall, Overall::AllClear);
 }
 
+#[test]
+fn a_query_error_never_prints_the_sql_message() {
+    use scale_core::SourceError;
+    let error = SourceError::Query(
+        "Conversion failed when converting the varchar value 'ABC1D23' to data type int. (245)"
+            .into(),
+    );
+    for printed in [error.to_string(), format!("{error:?}")] {
+        assert!(!printed.contains("ABC1D23"), "{printed}");
+        assert!(!printed.contains("Conversion"), "{printed}");
+    }
+    let SourceError::Query(message) = &error else {
+        unreachable!()
+    };
+    assert!(message.raw().ends_with("(245)"));
+}
+
+#[test]
+fn a_change_log_timeout_tries_again_instead_of_calling_support() {
+    use scale_core::{SourceError, texts};
+    assert_eq!(
+        texts::change_log_error(&SourceError::QueryTimeout),
+        texts::source_error(&SourceError::QueryTimeout)
+    );
+    assert_eq!(
+        texts::change_log_error(&SourceError::Query("x".into())),
+        texts::CHANGE_LOG_FAILED
+    );
+}
+
 #[tokio::test]
 async fn a_sql_read_error_is_a_read_error_not_a_lost_connection() {
     use scale_core::SourceError;
@@ -503,7 +533,7 @@ async fn a_sql_read_error_is_a_read_error_not_a_lost_connection() {
         ),
         (
             SourceError::Query("Conversion failed when converting the varchar value 'ABC1D23' to data type int. (245)".into()),
-            "O banco da balança recusou a leitura (erro 245 do SQL Server). Use Copiar diagnóstico e chame o suporte.",
+            "Não foi possível ler o banco da balança (erro 245 do SQL Server). Use Copiar diagnóstico e chame o suporte.",
         ),
         (
             SourceError::QueryTimeout,

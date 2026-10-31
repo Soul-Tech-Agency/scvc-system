@@ -112,7 +112,7 @@ pub fn pause(cause: PauseCause) -> &'static str {
             "A chave de integração não foi aceita. Confira em Configurações."
         }
         PauseCause::KeyForbidden => {
-            "A chave não tem permissão para enviar tickets. Confira em Configurações."
+            "A chave de integração não tem as permissões necessárias (Balanças: Ver e Tickets: Criar). Confira em Configurações."
         }
         PauseCause::ScaleNotFound => {
             "A balança não existe ou foi removida no sistema. Confira o identificador em Configurações."
@@ -137,9 +137,7 @@ pub const CHANGE_LOG_FAILED: &str = "Erro ao ler o histórico de alterações da
 
 pub fn change_log_error(error: &SourceError) -> String {
     match error {
-        SourceError::Query(_) | SourceError::QueryTimeout | SourceError::Config(_) => {
-            CHANGE_LOG_FAILED.into()
-        }
+        SourceError::Query(_) | SourceError::Config(_) => CHANGE_LOG_FAILED.into(),
         other => source_error(other),
     }
 }
@@ -155,7 +153,7 @@ pub fn source_error(error: &SourceError) -> String {
         SourceError::QueryTimeout => {
             "O banco da balança demorou demais para responder à leitura. A leitura tenta de novo em instantes.".into()
         }
-        SourceError::Query(message) => query_error(message),
+        SourceError::Query(message) => query_error(message.raw()),
         SourceError::Config(_) => {
             "A conexão com o banco da balança está configurada errada. Confira em Configurações."
                 .into()
@@ -188,7 +186,7 @@ fn query_error(message: &str) -> String {
             name("tabela")
         )),
         Some(code) => format!(
-            "O banco da balança recusou a leitura (erro {code} do SQL Server). Use Copiar diagnóstico e chame o suporte."
+            "Não foi possível ler o banco da balança (erro {code} do SQL Server). Use Copiar diagnóstico e chame o suporte."
         ),
         None => READ_FAILED.into(),
     }

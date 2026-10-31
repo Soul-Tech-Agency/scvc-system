@@ -67,12 +67,12 @@ pub fn map_error(error: Error) -> SourceError {
             SourceError::Config("o banco recusou o usuário ou a senha".to_owned())
         }
         Error::Server(token) => {
-            SourceError::Query(format!("{} ({})", token.message(), token.code()))
+            SourceError::Query(format!("{} ({})", token.message(), token.code()).into())
         }
         Error::Io { .. } | Error::Tls(_) | Error::Routing { .. } | Error::Protocol(_) => {
             SourceError::Unavailable(error.to_string())
         }
-        other => SourceError::Query(other.to_string()),
+        other => SourceError::Query(other.to_string().into()),
     }
 }
 

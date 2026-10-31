@@ -53,37 +53,49 @@ pub fn database(result: &Result<(), SourceError>, server: &str, database: &str) 
             format!("{DB}: não encontramos o servidor {server}."),
             "Confira o nome do servidor e se o programa da balança está aberto neste computador.",
         ),
-        SourceError::Query(message) => match sql_code(message) {
-            Some(4060) => fail(
-                format!("{DB}: o banco {database} não existe nesse servidor."),
-                "Confira o nome do banco.",
-            ),
-            Some(229) => fail(
-                format!(
-                    "{DB}: o usuário não consegue ler a tabela {}.",
-                    sql_name(message).unwrap_or(DEFAULT_TABLE)
+        SourceError::Query(message) => {
+            let message = message.raw();
+            match sql_code(message) {
+                Some(4060) => fail(
+                    format!("{DB}: o banco {database} não existe nesse servidor."),
+                    "Confira o nome do banco.",
                 ),
-                "Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário.",
-            ),
-            Some(230) => fail(
-                match sql_name(message) {
-                    Some(column) => format!("{DB}: o usuário não consegue ler a coluna {column}."),
-                    None => format!("{DB}: o usuário não consegue ler uma das colunas."),
-                },
-                "Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário.",
-            ),
-            Some(208) => fail(
-                format!(
-                    "{DB}: a tabela {} não existe nesse banco.",
-                    sql_name(message).unwrap_or(DEFAULT_TABLE)
+                Some(229) => fail(
+                    format!(
+                        "{DB}: o usuário não consegue ler a tabela {}.",
+                        sql_name(message).unwrap_or(DEFAULT_TABLE)
+                    ),
+                    "Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário.",
                 ),
-                "Confira se este é o banco do programa da balança.",
-            ),
-            _ => fail(
-                format!("{DB}: a consulta falhou."),
-                "Confira o banco e as permissões do usuário.",
-            ),
-        },
+                Some(230) => fail(
+                    match sql_name(message) {
+                        Some(column) => {
+                            format!("{DB}: o usuário não consegue ler a coluna {column}.")
+                        }
+                        None => format!("{DB}: o usuário não consegue ler uma coluna."),
+                    },
+                    "Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário.",
+                ),
+                Some(208) => fail(
+                    format!(
+                        "{DB}: a tabela {} não existe nesse banco.",
+                        sql_name(message).unwrap_or(DEFAULT_TABLE)
+                    ),
+                    "Confira se este é o banco do programa da balança.",
+                ),
+                Some(207) => fail(
+                    match sql_name(message) {
+                        Some(column) => format!("{DB}: a coluna {column} não existe nesse banco."),
+                        None => format!("{DB}: uma coluna não existe nesse banco."),
+                    },
+                    "Confira se este é o banco do programa da balança.",
+                ),
+                _ => fail(
+                    format!("{DB}: a consulta falhou."),
+                    "Confira o banco e as permissões do usuário.",
+                ),
+            }
+        }
         SourceError::QueryTimeout => fail(
             format!("{DB}: a consulta demorou demais para responder."),
             "Tente de novo em instantes.",

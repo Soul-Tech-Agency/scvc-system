@@ -95,6 +95,7 @@ Show, in one glance, whether the tickets are reaching the system, what is waitin
 | Sem conexão com o banco da balança | "Confira se o programa da balança está aberto." (AC-34) | `Tentar agora` |
 | Erro ao ler o banco da balança (the database answers, but a read fails: a query error or a change-log series above the cap; `texts::CHANGE_LOG_FAILED`) | "Erro ao ler o histórico de alterações da balança. Os tickets continuam sendo enviados, mas uma exclusão na balança só será notada mais tarde. Use Copiar diagnóstico e chame o suporte." Never "Sem conexão": the connection works and "abra o programa da balança" would send the clerk to the wrong fix | `Tentar agora` |
 | Envio parado: a chave de integração não foi aceita | "Confira em Configurações. O envio volta sozinho depois que você salvar." (AC-27) | `Abrir configurações` |
+| Envio parado: a chave de integração não tem permissão (403 on a ticket send or on the scale's presence check) | "Peça ao dono da empresa uma chave com Balanças: Ver e Tickets: Criar, troque em Configurações e o envio volta sozinho." Labels as the system's key screen shows them | `Abrir configurações` |
 | Envio parado: a balança não existe ou foi removida no sistema | "Confira o identificador em Configurações." (AC-27) | `Abrir configurações` |
 | Envio parado: configuração inválida | the cause in plain words (ADR Decision 5) | `Abrir configurações` |
 | Pausado por você | "Os tickets continuam sendo lidos e ficam guardados. Nada é enviado até você retomar." | `Retomar envio` |
@@ -204,7 +205,7 @@ Every text with a ticket count uses the singular for exactly one and the plural 
   - 229: "O usuário do banco não tem permissão para ler a tabela {tabela}. Peça a quem cuida do banco para liberar leitura (SELECT)."
   - 230: "O usuário do banco não tem permissão para ler a coluna {coluna}. Peça a quem cuida do banco para liberar leitura (SELECT)."
   - 207 / 208: "A coluna {coluna}" / "A tabela {tabela}" + " não existe no banco da balança. Confira se este é o banco do programa da balança e chame o suporte."
-  - Any other number: "O banco da balança recusou a leitura (erro {n} do SQL Server). Use Copiar diagnóstico e chame o suporte."
+  - Any other number: "Não foi possível ler o banco da balança (erro {n} do SQL Server). Use Copiar diagnóstico e chame o suporte."
   - Query timeout: "O banco da balança demorou demais para responder à leitura. A leitura tenta de novo em instantes."
   - No number: "Erro ao ler o banco da balança."
 - **Why two states:** "Sem conexão" asks the clerk to open the scale program; a read error needs support, so it says so and tells that tickets keep flowing.

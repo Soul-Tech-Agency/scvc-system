@@ -175,6 +175,35 @@ pub struct ChangePage {
     pub future_rows: u32,
 }
 
+/// The raw message of a failed query. It may quote ticket values, so `Debug` hides it;
+/// only `raw` reads it, to summarize the error by number and object name.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SqlMessage(String);
+
+impl SqlMessage {
+    pub fn raw(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for SqlMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SqlMessage(..)")
+    }
+}
+
+impl From<String> for SqlMessage {
+    fn from(message: String) -> Self {
+        SqlMessage(message)
+    }
+}
+
+impl From<&str> for SqlMessage {
+    fn from(message: &str) -> Self {
+        SqlMessage(message.to_owned())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SourceError {
     #[error("source unavailable: {0}")]
@@ -183,8 +212,8 @@ pub enum SourceError {
     LockTimeout,
     #[error("source query timed out")]
     QueryTimeout,
-    #[error("source query failed: {0}")]
-    Query(String),
+    #[error("source query failed")]
+    Query(SqlMessage),
     #[error("source configuration invalid: {0}")]
     Config(String),
 }

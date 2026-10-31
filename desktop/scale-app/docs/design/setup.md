@@ -117,6 +117,7 @@ Each line: icon (`CircleCheck`, `CircleX`) + the sentence + (on failure) a secon
 | Banco | database not found | "Não foi possível conectar ao banco da balança: o banco {nome} não existe nesse servidor." · "Confira o nome do banco." |
 | Banco | cannot read | "Não foi possível conectar ao banco da balança: o usuário não consegue ler a tabela {tabela}." · "Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário." |
 | Banco | cannot read a column (SQL 230) | "Não foi possível conectar ao banco da balança: o usuário não consegue ler a coluna {coluna}." · "Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário." |
+| Banco | column not found (SQL 207) | "Não foi possível conectar ao banco da balança: a coluna {coluna} não existe nesse banco." · "Confira se este é o banco do programa da balança." |
 | Banco | query timeout (15 s) | "Não foi possível conectar ao banco da balança: a consulta demorou demais para responder." · "Tente de novo em instantes." |
 | Banco | timeout | "Não foi possível conectar ao banco da balança: sem resposta em 10 segundos." · "Confira se o programa da balança está aberto." |
 | Sistema | ok | "Conectou ao sistema." and "Balança: {nome}." |

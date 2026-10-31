@@ -687,6 +687,17 @@ fn connection_checks_name_the_cause() {
         .message,
         "Não foi possível conectar ao banco da balança: o usuário não consegue ler a coluna Placa."
     );
+    let missing = db(Err(SourceError::Query(
+        "Invalid column name 'PesoLiquido'. (207)".into(),
+    )));
+    assert_eq!(
+        missing.message,
+        "Não foi possível conectar ao banco da balança: a coluna PesoLiquido não existe nesse banco."
+    );
+    assert_eq!(
+        missing.todo.as_deref(),
+        Some("Confira se este é o banco do programa da balança.")
+    );
     assert_eq!(
         db(Err(SourceError::QueryTimeout)).message,
         "Não foi possível conectar ao banco da balança: a consulta demorou demais para responder."
@@ -845,6 +856,29 @@ fn status_view_card_and_texts() {
             Some("Balança: erro ao ler o banco da balança")
         );
     }
+    let mut forbidden = status(
+        Overall::Paused(scale_core::texts::pause(PauseCause::KeyForbidden).into()),
+        c(2, 0),
+    );
+    forbidden.pause_cause = Some(PauseCause::KeyForbidden);
+    let v = view::status(&forbidden, true, None, None, zone, now());
+    assert_eq!(
+        (
+            v.card.variant,
+            v.card.title.as_str(),
+            v.card.sentence.as_str()
+        ),
+        (
+            Variant::Destructive,
+            "Envio parado: a chave de integração não tem permissão",
+            "Peça ao dono da empresa uma chave com Balanças: Ver e Tickets: Criar, troque em Configurações e o envio volta sozinho."
+        )
+    );
+    assert_eq!(v.card.action, Some(CardAction::OpenSettings));
+    assert_eq!(
+        scale_core::texts::pause(PauseCause::KeyForbidden),
+        "A chave de integração não tem as permissões necessárias (Balanças: Ver e Tickets: Criar). Confira em Configurações."
+    );
     down.manual_pause = true;
     let v = view::status(&down, true, None, None, zone, now());
     assert_eq!(v.card.title, "Pausado por você");

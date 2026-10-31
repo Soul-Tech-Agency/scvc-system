@@ -156,8 +156,8 @@ fn card(health: &Health<'_>, now: DateTime<Utc>) -> Card {
         Some(PauseCause::KeyForbidden) => {
             return make(
                 Variant::Destructive,
-                "Envio parado: a chave não tem permissão para enviar tickets",
-                "Confira em Configurações. O envio volta sozinho depois que você salvar.",
+                "Envio parado: a chave de integração não tem permissão",
+                "Peça ao dono da empresa uma chave com Balanças: Ver e Tickets: Criar, troque em Configurações e o envio volta sozinho.",
                 Some(CardAction::OpenSettings),
             );
         }

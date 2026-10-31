@@ -89,7 +89,7 @@ fn decode_log_rows(rows: &[Row]) -> Result<Vec<changes::LogRow>, SourceError> {
     rows.iter()
         .map(db::log_row)
         .collect::<Result<_, _>>()
-        .map_err(|()| SourceError::Query(UNREADABLE_LOG_ROW.to_owned()))
+        .map_err(|()| SourceError::Query(UNREADABLE_LOG_ROW.into()))
 }
 
 fn decoded_id(decoded: &Decoded) -> i64 {
@@ -430,7 +430,7 @@ impl ScaleSource for BjSource {
                 }
                 None => {
                     return Err(SourceError::Query(
-                        "não foi possível paginar a leitura da balança".to_owned(),
+                        "não foi possível paginar a leitura da balança".into(),
                     ));
                 }
             }
@@ -514,7 +514,7 @@ impl ScaleSource for BjSource {
                         .await?,
                 )?;
                 if !changes::series_fits(&series) {
-                    return Err(SourceError::Query(LOG_SERIES_TOO_LONG.to_owned()));
+                    return Err(SourceError::Query(LOG_SERIES_TOO_LONG.into()));
                 }
                 changes::series_page(&series, at, &start, self.config.zone, now_local)
             }
