@@ -78,7 +78,7 @@ Purging a scale (owner only, only for one without tickets: 422 `scale_has_ticket
 |---|---|
 | Loading, first | the real header; 3 skeleton rows (3 list items on a phone) |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
-| Empty, no scale yet | `Empty` with icon `Scale`, title "Nenhuma balança cadastrada", text "Cadastre cada balança da companhia. A automação que lê a balança envia os tickets dela, e cada balança tem os seus próprios códigos de produtos e participantes.", button "Cadastrar balança" (only with `scale:create`), then the `outline` button "Baixar programa da balança" when the downloads address is configured |
+| Empty, no scale yet | `Empty` with icon `Scale`, title "Nenhuma balança cadastrada", text "Cadastre cada balança da companhia. A automação que lê a balança envia os tickets dela, e cada balança tem os seus próprios códigos de produtos e participantes.", button "Cadastrar balança" (only with `scale:create`), then the `outline` button "Baixar programa da balança" unless the API answers `not_configured` |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | Not available (farm) | `NotAvailableState` |
