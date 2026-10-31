@@ -1,6 +1,6 @@
 # Registrar ou editar colheita
 
-**Routes:** `/lavoura/colheitas/nova` (register; optional `?plantio={id}`) and `/lavoura/colheitas/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the office clerk or the farm manager typing the loads from the cerealista's tickets, many in a row during the harvest; the owner · **Permission to open:** owner or `field_harvest:create` (new), `field_harvest:read` (view), `field_harvest:update` (edit); removing needs `field_harvest:delete`; the pickers need `harvest:read`, `field:read`, and `partner:read` · **Company kind:** farm only
+**Routes:** `/lavoura/colheitas/nova` (register; optional `?plantio={id}` or `?safra={id}`; `plantio` wins when both come) and `/lavoura/colheitas/{id}` (edit; also the read-only view) · **Layout:** App · **Users:** the office clerk or the farm manager typing the loads from the cerealista's tickets, many in a row during the harvest; the owner · **Permission to open:** owner or `field_harvest:create` (new), `field_harvest:read` (view), `field_harvest:update` (edit); removing needs `field_harvest:delete`; the pickers need `harvest:read`, `field:read`, and `partner:read` · **Company kind:** farm only
 
 Rules: `backend/crates/farming/docs/harvest-records.md` (HarvestRecord, Usecases, Routes, Errors), `backend/crates/farming/docs/costs-and-yield.md` (the figures). Feature: `docs/product/features/fields.md` (F9, F10, F12; slice 4: AC-24, AC-26, AC-27). Contract: `POST /harvest-records`, `GET /harvest-records/{id}`, `PATCH /harvest-records/{id}` (`farming_harvest_record_register`, `_get`, `_update`); confirmed against the API when the backend is built. Patterns: `design-system.md` 6.3, 6.12, 6.20 (steps), 7.2, 7.5, 8, 9.
 
@@ -22,6 +22,7 @@ The new record has 8 questions (safra, talhão, data, destino, código do ticket
 | 2 | A carga | Código do ticket (opcional) · Peso líquido · Peso final · Observações (opcional) | always | `ticket_code`, `net_grams`, `final_grams`, `notes` |
 
 - **`formId`** `colheita`, **`draftVersion`** 1. No field is `sensitive`.
+- **`?safra={id}`** (from "Registrar colheita" on the list, `harvest-records.md`) only chooses the initial safra; the talhão stays empty, so `hasPreset` is false and the form opens on step 1. `?plantio` wins: when both are present, the plantio's safra is used and `safra` is ignored. A `safra` that is `todas`, unknown, or not readable falls back to the default (the safra in progress), without an error. After registering, the person goes back to the list (`/lavoura/colheitas`), which opens on its default view.
 - **`hasPreset`** is true when the URL has `plantio` (the plantio's page, `planting.md`, "Registrar colheita"). The preset answers the safra and the talhão; the date is today and the destination is optional, so step 1 is valid and the form **opens on step 2, "A carga"**.
 - **"Registrar e adicionar outra carga"** (`another`): registers, shows the toast "Colheita registrada.", **keeps step 1** (safra, talhão, data, destino), clears step 2, and reopens on step 2 with focus on "Código do ticket". The `announcement` is "Colheita registrada. Formulário limpo para a próxima carga." For a different talhão or day, the person goes back to step 1 with `Voltar`; nothing else is lost.
 - **Edit page:** one page with the two sections, `mode="page"` (6.20): "De onde e para onde" (the safra and the talhão as `LabeledValue`s with the line "O talhão e a safra não podem ser trocados. Para isso, remova a colheita e registre outra.", then "Data da colheita" and "Destino" as fields) and "A carga". "Remover colheita" is in the `PageHeader` (owner or `field_harvest:delete`).
@@ -65,7 +66,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Safra | `HarvestSelect` (any crop) | yes | the safra in progress that started last, else the latest; the plantio's safra with `?plantio=` | "Escolha a safra." | (filters the talhões; not sent) |
+| Safra | `HarvestSelect` (any crop) | yes | the safra in progress that started last, else the latest; the plantio's safra with `?plantio=`; the safra of `?safra=` (a safra id) when there is no `plantio` | "Escolha a safra." | (filters the talhões; not sent) |
 | Talhão | `PlantingCombobox` of the chosen safra (`application-form.md`); changing the safra clears it | yes | empty; the plantio with `?plantio=` | "Escolha o talhão." · from the API: `field_removed` | `planting_id` |
 | Data da colheita | `DateInput` | yes | today | "Informe a data da colheita." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `harvested_on` |
 | Destino (opcional) | `PartnerCombobox` with the cerealistas first (`typeFirst`, 6.12): where the grain went | no | empty | none | `destination_id` |
