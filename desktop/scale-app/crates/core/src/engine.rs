@@ -374,7 +374,7 @@ impl Engine {
                 } else {
                     texts::source_error(e)
                 };
-                self.store.record_read(now, Some(text))?;
+                self.store.record_read(now, Some(&text))?;
             }
             Err(_) => {}
         }
@@ -497,7 +497,8 @@ impl Engine {
                 Ok(page) => page,
                 Err(e) => {
                     tracing::warn!(error = e.kind(), "edit scan failed");
-                    self.store.record_read(now, Some(texts::source_error(&e)))?;
+                    self.store
+                        .record_read(now, Some(&texts::source_error(&e)))?;
                     return Err(e.into());
                 }
             };
@@ -1794,7 +1795,7 @@ impl Engine {
         match error {
             EngineError::NotFound => "Ticket não encontrado no programa da balança.".into(),
             EngineError::Refused(text) => text,
-            EngineError::Source(e) => texts::source_error(&e).into(),
+            EngineError::Source(e) => texts::source_error(&e),
             EngineError::Store(e) => {
                 tracing::error!(error = %e, "local database error");
                 "Erro no banco local do aplicativo.".into()

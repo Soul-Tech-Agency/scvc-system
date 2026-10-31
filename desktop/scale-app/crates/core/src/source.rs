@@ -181,6 +181,8 @@ pub enum SourceError {
     Unavailable(String),
     #[error("source busy: lock timeout")]
     LockTimeout,
+    #[error("source query timed out")]
+    QueryTimeout,
     #[error("source query failed: {0}")]
     Query(String),
     #[error("source configuration invalid: {0}")]
@@ -192,6 +194,7 @@ impl SourceError {
         match self {
             SourceError::Unavailable(_) => "unavailable",
             SourceError::LockTimeout => "lock_timeout",
+            SourceError::QueryTimeout => "query_timeout",
             SourceError::Query(_) => "query",
             SourceError::Config(_) => "config",
         }

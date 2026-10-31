@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use scale_core::SourceError;
 use scale_core::api::{ScaleInfo, TransportError};
+use scale_core::texts::{sql_code, sql_name};
 use serde::Serialize;
 
 pub const TEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -35,19 +36,6 @@ fn fail(message: String, todo: &str) -> CheckResult {
     }
 }
 
-fn server_code(message: &str) -> Option<u32> {
-    let open = message.rfind('(')?;
-    message[open + 1..].strip_suffix(')')?.parse().ok()
-}
-
-fn quoted_object(message: &str) -> Option<&str> {
-    let start = message.find('\'')? + 1;
-    let len = message[start..].find('\'')?;
-    let name = &message[start..start + len];
-    let name = name.rsplit('.').next().unwrap_or(name);
-    (!name.is_empty() && name.len() <= 128).then_some(name)
-}
-
 pub fn database(result: &Result<(), SourceError>, server: &str, database: &str) -> CheckResult {
     let Err(error) = result else {
         return ok("Conectou ao banco da balança.", None);
@@ -65,22 +53,29 @@ pub fn database(result: &Result<(), SourceError>, server: &str, database: &str) 
             format!("{DB}: não encontramos o servidor {server}."),
             "Confira o nome do servidor e se o programa da balança está aberto neste computador.",
         ),
-        SourceError::Query(message) => match server_code(message) {
+        SourceError::Query(message) => match sql_code(message) {
             Some(4060) => fail(
                 format!("{DB}: o banco {database} não existe nesse servidor."),
                 "Confira o nome do banco.",
             ),
-            Some(229 | 230) => fail(
+            Some(229) => fail(
                 format!(
                     "{DB}: o usuário não consegue ler a tabela {}.",
-                    quoted_object(message).unwrap_or(DEFAULT_TABLE)
+                    sql_name(message).unwrap_or(DEFAULT_TABLE)
                 ),
+                "Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário.",
+            ),
+            Some(230) => fail(
+                match sql_name(message) {
+                    Some(column) => format!("{DB}: o usuário não consegue ler a coluna {column}."),
+                    None => format!("{DB}: o usuário não consegue ler uma das colunas."),
+                },
                 "Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário.",
             ),
             Some(208) => fail(
                 format!(
                     "{DB}: a tabela {} não existe nesse banco.",
-                    quoted_object(message).unwrap_or(DEFAULT_TABLE)
+                    sql_name(message).unwrap_or(DEFAULT_TABLE)
                 ),
                 "Confira se este é o banco do programa da balança.",
             ),
@@ -89,6 +84,10 @@ pub fn database(result: &Result<(), SourceError>, server: &str, database: &str) 
                 "Confira o banco e as permissões do usuário.",
             ),
         },
+        SourceError::QueryTimeout => fail(
+            format!("{DB}: a consulta demorou demais para responder."),
+            "Tente de novo em instantes.",
+        ),
         SourceError::LockTimeout => fail(
             format!("{DB}: o banco está ocupado."),
             "Tente de novo em instantes.",
@@ -124,8 +123,8 @@ pub fn system(result: &Result<ScaleInfo, TransportError>) -> CheckResult {
                 "Peça uma chave nova ao dono da empresa e use Trocar.",
             ),
             403 => fail(
-                "A chave não tem permissão para enviar tickets.".into(),
-                "Peça ao dono da empresa uma chave com a permissão de criar tickets.",
+                "A chave de integração não tem a permissão Balanças: Ver.".into(),
+                "Peça ao dono da empresa que marque Balanças: Ver na chave de integração e teste de novo.",
             ),
             404 => fail(
                 "Esta balança não existe na empresa da chave.".into(),

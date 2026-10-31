@@ -304,7 +304,7 @@ async fn a_failed_change_log_read_never_confirms_a_delete() {
     assert!(api.presence().is_empty());
     assert_eq!(
         e.status(later(1)).unwrap().overall,
-        Overall::SourceDown(texts::source_error(&SourceError::LockTimeout).into())
+        Overall::SourceDown(texts::source_error(&SourceError::LockTimeout))
     );
 
     source.state().fail_changes = Some(SourceError::Query("série longa demais".into()));

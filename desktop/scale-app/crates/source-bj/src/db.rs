@@ -166,9 +166,9 @@ impl Session {
                 .await
                 .map_err(map_error)
         };
-        timeout(QUERY_TIMEOUT, query).await.map_err(|_| {
-            SourceError::Unavailable("tempo esgotado na consulta ao banco".to_owned())
-        })?
+        timeout(QUERY_TIMEOUT, query)
+            .await
+            .map_err(|_| SourceError::QueryTimeout)?
     }
 }
 

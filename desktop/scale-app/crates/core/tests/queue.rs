@@ -482,6 +482,49 @@ async fn source_down_is_shown_and_nothing_is_lost() {
 }
 
 #[tokio::test]
+async fn a_sql_read_error_is_a_read_error_not_a_lost_connection() {
+    use scale_core::SourceError;
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    let mut e = engine(&source, &api);
+    let cases = [
+        (
+            SourceError::Query("The SELECT permission was denied on the column 'Placa' of the object 'Tickets', database 'Pesagem', schema 'dbo'. (230)".into()),
+            "O usuário do banco não tem permissão para ler a coluna Placa. Peça a quem cuida do banco para liberar leitura (SELECT).",
+        ),
+        (
+            SourceError::Query("Invalid column name 'PesoLiquido'. (207)".into()),
+            "A coluna PesoLiquido não existe no banco da balança. Confira se este é o banco do programa da balança e chame o suporte.",
+        ),
+        (
+            SourceError::Query("Invalid object name 'dbo.Tickets'. (208)".into()),
+            "A tabela Tickets não existe no banco da balança. Confira se este é o banco do programa da balança e chame o suporte.",
+        ),
+        (
+            SourceError::Query("Conversion failed when converting the varchar value 'ABC1D23' to data type int. (245)".into()),
+            "O banco da balança recusou a leitura (erro 245 do SQL Server). Use Copiar diagnóstico e chame o suporte.",
+        ),
+        (
+            SourceError::QueryTimeout,
+            "O banco da balança demorou demais para responder à leitura. A leitura tenta de novo em instantes.",
+        ),
+    ];
+    for (error, text) in cases {
+        source.state().fail = Some(error);
+        assert!(e.read_cycle(now()).await.is_err());
+        assert_eq!(
+            e.status(now()).unwrap().overall,
+            Overall::SourceDown(text.into())
+        );
+    }
+    source.state().fail = None;
+    read_all(&mut e, now()).await;
+    drain(&mut e, now()).await;
+    assert_eq!(api.received().len(), 1);
+}
+
+#[tokio::test]
 async fn clock_skew_is_detected_from_the_date_header() {
     let source = FakeSource::default();
     let api = FakeApi::default();

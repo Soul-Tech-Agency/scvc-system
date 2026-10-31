@@ -116,11 +116,13 @@ Each line: icon (`CircleCheck`, `CircleX`) + the sentence + (on failure) a secon
 | Banco | login refused | "Não foi possível conectar ao banco da balança: usuário ou senha recusados." · "Confira o usuário e a senha." |
 | Banco | database not found | "Não foi possível conectar ao banco da balança: o banco {nome} não existe nesse servidor." · "Confira o nome do banco." |
 | Banco | cannot read | "Não foi possível conectar ao banco da balança: o usuário não consegue ler a tabela {tabela}." · "Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário." |
+| Banco | cannot read a column (SQL 230) | "Não foi possível conectar ao banco da balança: o usuário não consegue ler a coluna {coluna}." · "Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário." |
+| Banco | query timeout (15 s) | "Não foi possível conectar ao banco da balança: a consulta demorou demais para responder." · "Tente de novo em instantes." |
 | Banco | timeout | "Não foi possível conectar ao banco da balança: sem resposta em 10 segundos." · "Confira se o programa da balança está aberto." |
 | Sistema | ok | "Conectou ao sistema." and "Balança: {nome}." |
 | Sistema | address wrong or unreachable | "Não foi possível conectar ao sistema: o endereço não respondeu." · "Confira o endereço e a internet." |
 | Sistema | 401 | "A chave de integração não foi aceita." · "Peça uma chave nova ao dono da empresa e use Trocar." |
-| Sistema | 403 | "A chave não tem permissão para enviar tickets." · "Peça ao dono da empresa uma chave com a permissão de criar tickets." |
+| Sistema | 403 (the test calls `GET /scales/{id}`, which needs Balanças: Ver) | "A chave de integração não tem a permissão Balanças: Ver." · "Peça ao dono da empresa que marque Balanças: Ver na chave de integração e teste de novo." The 403 of the ticket send keeps its own text. |
 | Sistema | 404 | "Esta balança não existe na empresa da chave." · "Confira o identificador da balança." |
 | Sistema | other | the system's own message, then "Tente de novo em instantes." |
 

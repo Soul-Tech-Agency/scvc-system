@@ -4,7 +4,7 @@ use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use scale_core::answer::PauseCause;
 use scale_core::engine::{Overall, Status};
 use scale_core::store::{Activity, Counts, Store};
-use scale_core::{ReadPosition, SourceCursor};
+use scale_core::{ReadPosition, SourceCursor, SourceError};
 use scale_secrets::{MemorySecretStore, Secret, SecretKey, SecretStore};
 use scale_shell::paths::AppPaths;
 use scale_shell::settings::{self, Confirm, DbAuth, SaveResult, SetupForm};
@@ -642,7 +642,6 @@ fn paths_and_daily_log_files() {
 
 #[test]
 fn connection_checks_name_the_cause() {
-    use scale_core::SourceError;
     use scale_core::answer::ApiAnswer;
     use scale_core::api::{ScaleInfo, TransportError};
     use scale_shell::checks;
@@ -682,6 +681,17 @@ fn connection_checks_name_the_cause() {
         Some("Peça a quem cuida do banco para liberar leitura (SELECT) a este usuário.")
     );
     assert_eq!(
+        db(Err(SourceError::Query(
+            "The SELECT permission was denied on the column 'Placa' of the object 'Tickets', database 'Pesagem', schema 'dbo'. (230)".into()
+        )))
+        .message,
+        "Não foi possível conectar ao banco da balança: o usuário não consegue ler a coluna Placa."
+    );
+    assert_eq!(
+        db(Err(SourceError::QueryTimeout)).message,
+        "Não foi possível conectar ao banco da balança: a consulta demorou demais para responder."
+    );
+    assert_eq!(
         db(Err(SourceError::Unavailable(
             "tempo esgotado ao conectar ao banco".into()
         )))
@@ -705,7 +715,13 @@ fn connection_checks_name_the_cause() {
     );
     assert_eq!(
         checks::system(&info(403)).message,
-        "A chave não tem permissão para enviar tickets."
+        "A chave de integração não tem a permissão Balanças: Ver."
+    );
+    assert_eq!(
+        checks::system(&info(403)).todo.as_deref(),
+        Some(
+            "Peça ao dono da empresa que marque Balanças: Ver na chave de integração e teste de novo."
+        )
     );
     assert_eq!(
         checks::system(&info(404)).message,
@@ -812,6 +828,23 @@ fn status_view_card_and_texts() {
         tray::tooltip(&Health::Running(&log), zone).lines().next(),
         Some("Balança: erro ao ler o banco da balança")
     );
+    for error in [
+        SourceError::Query("The SELECT permission was denied on the column 'Placa' of the object 'Tickets', database 'Pesagem', schema 'dbo'. (230)".into()),
+        SourceError::QueryTimeout,
+    ] {
+        let text = scale_core::texts::source_error(&error);
+        let read = status(Overall::SourceDown(text.clone()), c(2, 0));
+        let v = view::status(&read, true, None, None, zone, now());
+        assert_eq!(
+            (v.card.variant, v.card.title.as_str(), v.card.sentence.as_str()),
+            (Variant::Warning, "Erro ao ler o banco da balança", text.as_str())
+        );
+        assert_eq!(v.card.action, Some(CardAction::TryNow));
+        assert_eq!(
+            tray::tooltip(&Health::Running(&read), zone).lines().next(),
+            Some("Balança: erro ao ler o banco da balança")
+        );
+    }
     down.manual_pause = true;
     let v = view::status(&down, true, None, None, zone, now());
     assert_eq!(v.card.title, "Pausado por você");

@@ -135,24 +135,91 @@ pub const SOURCE_UNAVAILABLE: &str =
 /// tickets still flow, deletes are found later by absence (ADR 0006 Decision 16).
 pub const CHANGE_LOG_FAILED: &str = "Erro ao ler o histórico de alterações da balança. Os tickets continuam sendo enviados, mas uma exclusão na balança só será notada mais tarde. Use Copiar diagnóstico e chame o suporte.";
 
-pub fn change_log_error(error: &SourceError) -> &'static str {
+pub fn change_log_error(error: &SourceError) -> String {
     match error {
-        SourceError::Query(_) | SourceError::Config(_) => CHANGE_LOG_FAILED,
+        SourceError::Query(_) | SourceError::QueryTimeout | SourceError::Config(_) => {
+            CHANGE_LOG_FAILED.into()
+        }
         other => source_error(other),
     }
 }
 
-pub fn source_error(error: &SourceError) -> &'static str {
+pub const READ_FAILED: &str = "Erro ao ler o banco da balança.";
+
+pub fn source_error(error: &SourceError) -> String {
     match error {
-        SourceError::Unavailable(_) => SOURCE_UNAVAILABLE,
+        SourceError::Unavailable(_) => SOURCE_UNAVAILABLE.into(),
         SourceError::LockTimeout => {
-            "O banco da balança está ocupado. A leitura tenta de novo em instantes."
+            "O banco da balança está ocupado. A leitura tenta de novo em instantes.".into()
         }
-        SourceError::Query(_) => "Erro ao ler o banco da balança.",
+        SourceError::QueryTimeout => {
+            "O banco da balança demorou demais para responder à leitura. A leitura tenta de novo em instantes.".into()
+        }
+        SourceError::Query(message) => query_error(message),
         SourceError::Config(_) => {
             "A conexão com o banco da balança está configurada errada. Confira em Configurações."
+                .into()
         }
     }
+}
+
+/// Summarizes a SQL Server error by its number; only object and column names are quoted,
+/// never the rest of the message, which may carry ticket values.
+fn query_error(message: &str) -> String {
+    let name = |kind: &str| match sql_name(message) {
+        Some(name) => format!("a {kind} {name}"),
+        None => format!("uma {kind}"),
+    };
+    match sql_code(message) {
+        Some(229) => format!(
+            "O usuário do banco não tem permissão para ler {}. Peça a quem cuida do banco para liberar leitura (SELECT).",
+            name("tabela")
+        ),
+        Some(230) => format!(
+            "O usuário do banco não tem permissão para ler {}. Peça a quem cuida do banco para liberar leitura (SELECT).",
+            name("coluna")
+        ),
+        Some(207) => capitalized(format!(
+            "{} não existe no banco da balança. Confira se este é o banco do programa da balança e chame o suporte.",
+            name("coluna")
+        )),
+        Some(208) => capitalized(format!(
+            "{} não existe no banco da balança. Confira se este é o banco do programa da balança e chame o suporte.",
+            name("tabela")
+        )),
+        Some(code) => format!(
+            "O banco da balança recusou a leitura (erro {code} do SQL Server). Use Copiar diagnóstico e chame o suporte."
+        ),
+        None => READ_FAILED.into(),
+    }
+}
+
+fn capitalized(text: String) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// The SQL Server error number, appended as `(N)` to the message by the source.
+pub fn sql_code(message: &str) -> Option<u32> {
+    let open = message.rfind('(')?;
+    message[open + 1..].strip_suffix(')')?.parse().ok()
+}
+
+/// The first quoted name of a SQL Server message, without its schema.
+pub fn sql_name(message: &str) -> Option<&str> {
+    let start = message.find('\'')? + 1;
+    let len = message[start..].find('\'')?;
+    let name = &message[start..start + len];
+    let name = name.rsplit('.').next().unwrap_or(name);
+    (!name.is_empty()
+        && name.len() <= 128
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | ' ' | '#' | '$' | '@')))
+    .then_some(name)
 }
 
 pub fn cancelled(scale_code: Option<&str>, external_id: &str) -> String {

@@ -200,5 +200,12 @@ Every text with a ticket count uses the singular for exactly one and the plural 
 ## Read error of the scale's database (follow-up of #62)
 
 - **Where it shows:** the top card (`warning`, title "Erro ao ler o banco da balança", the sentence above, `Tentar agora`); the tray tooltip "Balança: erro ao ler o banco da balança" (the connection failure stays "Balança: sem conexão com o banco da balança"); and `Copiar diagnóstico`, which adds the line "Erro de leitura: {texto}" ("-" when none). The text is fixed pt-BR from the app, with no data of the scale or secrets.
+- **SQL read errors (pilot follow-up):** a ticket read the SQL Server answers with an error, or a query past 15 s, is a read error too, never "Sem conexão" (only a failed connection is). The sentence summarizes the SQL error by its number, quoting only the table or column name, never the rest of the message, which may carry ticket values:
+  - 229: "O usuário do banco não tem permissão para ler a tabela {tabela}. Peça a quem cuida do banco para liberar leitura (SELECT)."
+  - 230: "O usuário do banco não tem permissão para ler a coluna {coluna}. Peça a quem cuida do banco para liberar leitura (SELECT)."
+  - 207 / 208: "A coluna {coluna}" / "A tabela {tabela}" + " não existe no banco da balança. Confira se este é o banco do programa da balança e chame o suporte."
+  - Any other number: "O banco da balança recusou a leitura (erro {n} do SQL Server). Use Copiar diagnóstico e chame o suporte."
+  - Query timeout: "O banco da balança demorou demais para responder à leitura. A leitura tenta de novo em instantes."
+  - No number: "Erro ao ler o banco da balança."
 - **Why two states:** "Sem conexão" asks the clerk to open the scale program; a read error needs support, so it says so and tells that tickets keep flowing.
 - **Recovery** is the support's (manual, with the app closed: `bj-source.md`); the user only sees the card and copies the diagnostic.
