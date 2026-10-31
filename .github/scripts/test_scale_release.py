@@ -10,6 +10,8 @@ BASE = "https://github.com/LvDias/scvc-balanca-releases/releases"
 VERSION = "1.2.0"
 TAG = "scale-app-v1.2.0"
 NAME = "scvc-balanca_1.2.0_x64-setup.exe"
+# What NSIS produces from productName "SCVC Balança": a space and a non-ASCII letter.
+NSIS_NAME = "SCVC Balança_1.2.0_x64-setup.exe"
 PREFIX = f"{BASE}/download/{TAG}"
 
 
@@ -19,9 +21,9 @@ class ScaleReleaseTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         bundle = self.tmp / "bundle"
         bundle.mkdir()
-        self.installer = bundle / NAME
+        self.installer = bundle / NSIS_NAME
         self.installer.write_bytes(b"installer bytes")
-        (bundle / (NAME + ".sig")).write_text("dW50cnVzdGVkIGNvbW1lbnQ=\n")
+        (bundle / (NSIS_NAME + ".sig")).write_text("dW50cnVzdGVkIGNvbW1lbnQ=\n")
         self.dist = self.tmp / "dist"
         self.folder = release.write(self.dist, VERSION, BASE, self.installer, "2026-10-31T12:00:00Z")
 
@@ -53,6 +55,22 @@ class ScaleReleaseTest(unittest.TestCase):
             sorted(p.name for p in self.folder.iterdir()),
             sorted([NAME, NAME + ".sig", "SHA256SUMS", "download.json", "latest.json"]),
         )
+
+    def test_the_nsis_name_is_replaced_by_the_fixed_ascii_name(self):
+        names = sorted(p.name for p in self.folder.iterdir())
+        self.assertEqual(names, sorted([NAME, NAME + ".sig", "SHA256SUMS", "download.json", "latest.json"]))
+        self.assertTrue(all(n.isascii() and " " not in n for n in names))
+        self.assertEqual((self.folder / NAME).read_bytes(), self.installer.read_bytes())
+        self.assertEqual((self.folder / (NAME + ".sig")).read_text(), self.installer.with_name(NSIS_NAME + ".sig").read_text())
+        for target in ("download.json", "latest.json"):
+            self.assertNotIn("Balan", (self.folder / target).read_text())
+            self.assertNotIn("%20", (self.folder / target).read_text())
+
+    def test_the_check_refuses_a_name_github_would_rewrite(self):
+        for bad in ("SCVC Balança_1.2.0_x64-setup.exe", "scvc balanca_1.2.0_x64-setup.exe", "scvc-balança-setup.exe", "a/b-setup.exe"):
+            with self.subTest(name=bad):
+                self.edit("download.json", lambda b: b.update(file=bad))
+                self.assertTrue(any("does not match" in p for p in self.check()))
 
     def test_a_consistent_release_passes_the_check(self):
         self.assertEqual(self.check(), [])
@@ -135,7 +153,7 @@ class ScaleReleaseTest(unittest.TestCase):
             release.write(self.tmp / "x", VERSION, "http://github.com/LvDias/scvc-balanca-releases/releases", self.installer, "")
         with self.assertRaises(release.ReleaseError):
             release.write(self.tmp / "x", "1.2", BASE, self.installer, "")
-        (self.installer.with_name(NAME + ".sig")).write_text("\n")
+        (self.installer.with_name(NSIS_NAME + ".sig")).write_text("\n")
         with self.assertRaises(release.ReleaseError):
             release.write(self.tmp / "x", VERSION, BASE, self.installer, "")
 

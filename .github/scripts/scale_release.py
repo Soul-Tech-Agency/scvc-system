@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 TAG_PREFIX = "scale-app-v"
 SCHEMA = 1
 VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+ASSET_NAME = re.compile(r"^[A-Za-z0-9._-]+-setup\.exe$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 PLATFORM = "windows-x86_64"
 
@@ -59,6 +60,10 @@ def tag_of(version: str) -> str:
     return TAG_PREFIX + version
 
 
+def asset_name(version: str) -> str:
+    return f"scvc-balanca_{version}_x64-setup.exe"
+
+
 def asset_url(base: str, version: str, name: str) -> str:
     return f"{base}/download/{tag_of(version)}/{name}"
 
@@ -78,6 +83,9 @@ def write(dist: Path, version: str, base: str, installer: Path, pub_date: str) -
     sig = installer.with_name(installer.name + ".sig")
     if not installer.name.endswith("-setup.exe"):
         raise ReleaseError(f"the installer must end in -setup.exe: {installer.name}")
+    # NSIS names the file after productName ("SCVC Balança_1.2.0_x64-setup.exe"); GitHub rewrites such names,
+    # so the published asset has a fixed ASCII name. The .sig signs the content, not the name.
+    name = asset_name(version)
     if not sig.is_file():
         raise ReleaseError(f"{sig} is missing: the updater artifacts were not built")
     signature = sig.read_text(encoding="utf-8").strip()
@@ -86,10 +94,9 @@ def write(dist: Path, version: str, base: str, installer: Path, pub_date: str) -
 
     folder = dist / tag_of(version)
     folder.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(installer, folder / installer.name)
-    shutil.copyfile(sig, folder / sig.name)
+    shutil.copyfile(installer, folder / name)
+    shutil.copyfile(sig, folder / (name + ".sig"))
 
-    name = installer.name
     url = asset_url(base, version, name)
     sha256 = sha256_of(folder / name)
     (folder / "SHA256SUMS").write_text(f"{sha256}  {name}\n", encoding="utf-8", newline="\n")
@@ -156,8 +163,8 @@ def check(dist: Path, version: str, base: str) -> list:
     name = download.get("file")
     url = download.get("url")
     sha256 = download.get("sha256")
-    if not isinstance(name, str) or not name.endswith("-setup.exe") or "/" in name:
-        problems.append(f"download.json file {name!r} is not an installer name")
+    if not isinstance(name, str) or not ASSET_NAME.match(name):
+        problems.append(f"download.json file {name!r} does not match {ASSET_NAME.pattern}")
         name = None
     prefix = f"{base}/download/{tag_of(version)}/"
     if not isinstance(url, str) or not url.startswith(prefix):

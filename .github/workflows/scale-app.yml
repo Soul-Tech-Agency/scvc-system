@@ -312,9 +312,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           UPDATE_BASE_URL: ${{ vars.SCALE_UPDATE_BASE_URL }}
           UPDATER_PUBKEY: ${{ vars.SCALE_UPDATER_PUBKEY }}
-          RELEASES_TOKEN: ${{ secrets.SCALE_RELEASES_TOKEN }}
         run: |
-          [ -n "$RELEASES_TOKEN" ] || { echo "::error::Secret SCALE_RELEASES_TOKEN is not set in the scale-release environment (the publish job needs it)."; exit 1; }
           [ -n "$UPDATER_PUBKEY" ] || { echo "::error::Variable SCALE_UPDATER_PUBKEY (the public key, not a secret) is not set in the scale-release environment."; exit 1; }
           [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is not set in the scale-release environment."; exit 1; }
           [ -n "$UPDATE_BASE_URL" ] || { echo "::error::Variable SCALE_UPDATE_BASE_URL is not set in the scale-release environment."; exit 1; }
