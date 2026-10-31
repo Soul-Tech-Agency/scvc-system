@@ -93,7 +93,7 @@ An unknown part, before or after `file`, or a body that isn't multipart, answers
 
 ## Audit
 
-`finance.contract_attachment.create` and `finance.contract_attachment.remove`, the contract's removal adding one `.remove` per attachment it removes. Each holds the attachment's `id`, `contract_id`, its system name `file_name` (`contrato-<número>-<n>.<ext>`, AC-41), `kind`, `content_type`, `size_bytes`, `sha256`, and who: never the content, the key, or an original file name. No personal field; the subject is the contract's counterparty, as in the contract's own records.
+`finance.contract_attachment.create` and `finance.contract_attachment.remove`, the contract's removal adding one `.remove` per attachment it removes. Each holds the attachment's `id`, `contract_id`, its system name `file_name` (`contrato-<número>-<n>.<ext>`, AC-41; the `<n>` is the one at the time of sending, worked out before the insert, so two sends to the same contract at the same moment may record an `<n>` that differs from the name served afterwards; the name in the answers and the `GET` is always worked out again from the stored order and is stable), `kind`, `content_type`, `size_bytes`, `sha256`, and who: never the content, the key, or an original file name. No personal field; the subject is the contract's counterparty, as in the contract's own records.
 
 ## Personal data
 
