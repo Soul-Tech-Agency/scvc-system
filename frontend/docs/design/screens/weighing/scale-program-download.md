@@ -82,7 +82,7 @@ Failure recovery is "Tentar de novo" or closing; there is nothing to cancel and 
 
 ## Accessibility
 
-- A modal `Dialog` (Radix): focus goes to the first focusable element (the "Copiar" button, or "Fechar" while loading), Esc closes, and focus returns to the button that opened it (the list's, the empty state's, ).
+- A modal `Dialog` (Radix): focus goes to the first focusable element (the "Copiar" button, or "Fechar" while loading), Esc closes, and focus returns to the button that opened it (the list's or the empty state's).
 - Reading order: description, version, SHA-256 and "Copiar", the check hint, the note, the actions. The version and the SHA-256 are text, so a screen reader reads them; the 64 characters can be read in groups with `<span>`s of 8 characters separated by a visually hidden space (the copy keeps them whole).
 - The state changes (loading to ready, error) are in a polite `role="status"`; the error `Alert` is `role="alert"`.
 - The `Info` icon is decorative; the note is words. Touch targets 44 px on a phone; no horizontal scroll at 320 px (`break-all` on the hash and the command).
