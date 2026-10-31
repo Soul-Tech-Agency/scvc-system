@@ -1,5 +1,6 @@
 mod local_file_storage;
 mod s3_file_storage;
+mod scale_program_host;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,12 +10,14 @@ use crate::config::{Config, Environment, FileStorageSettings};
 
 pub use local_file_storage::LocalFileStorage;
 pub use s3_file_storage::{S3FileStorage, S3Settings};
+pub use scale_program_host::{HttpScaleProgramHost, UnconfiguredScaleProgramHost};
 
 #[derive(Clone)]
 pub struct Gateways {
     pub file_storage: Arc<dyn shared_kernel::storage::FileStorage>,
     pub fiscal: Option<fiscal::FiscalGateways>,
     pub client_metadata: Arc<dyn auth::ClientMetadataGateway>,
+    pub scale_program: Arc<dyn weighing::ScaleProgramSource>,
 }
 
 impl Gateways {
@@ -29,6 +32,7 @@ impl Gateways {
                 auth::HttpClientMetadataGateway::new()
                     .map_err(|error| crate::gateway_setup("ASSISTANT_*", &error))?,
             ),
+            scale_program: scale_program(config.scale_app_download_base_url.as_deref())?,
         })
     }
 }
@@ -57,6 +61,18 @@ fn file_storage(
             );
             Ok(Arc::new(LocalFileStorage::new(root)))
         }
+    }
+}
+
+fn scale_program(
+    base_url: Option<&str>,
+) -> Result<Arc<dyn weighing::ScaleProgramSource>, BoxError> {
+    match base_url {
+        Some(base_url) => Ok(Arc::new(
+            HttpScaleProgramHost::new(base_url.to_string())
+                .map_err(|error| crate::gateway_setup("SCALE_APP_DOWNLOAD_BASE_URL", &error))?,
+        )),
+        None => Ok(Arc::new(UnconfiguredScaleProgramHost)),
     }
 }
 
@@ -140,6 +156,21 @@ mod tests {
         });
 
         assert!(file_storage(&settings).is_ok());
+    }
+
+    #[tokio::test]
+    async fn without_a_download_address_the_scale_program_is_not_configured() {
+        let source = scale_program(None).unwrap();
+
+        assert_eq!(
+            source.latest().await.unwrap(),
+            weighing::ScaleProgramManifest::NotConfigured
+        );
+    }
+
+    #[test]
+    fn a_download_address_builds_the_http_host() {
+        assert!(scale_program(Some("https://downloads.example.com/scale-app")).is_ok());
     }
 
     #[test]

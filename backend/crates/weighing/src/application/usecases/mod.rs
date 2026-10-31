@@ -5,6 +5,7 @@ pub(crate) mod fixtures;
 pub mod participant_alias;
 pub mod product_alias;
 pub mod scale;
+pub mod scale_program;
 pub mod ticket;
 
 use std::collections::HashMap;

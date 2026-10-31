@@ -211,6 +211,7 @@ fn api_routes(
                 products.clone(),
                 harvests.clone(),
                 memberships.clone(),
+                gateways.scale_program.clone(),
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -384,6 +385,7 @@ mod tests {
             messaging: crate::config::Messaging::Log,
             certificate_key: [7; 32],
             file_storage: crate::config::FileStorageSettings::Local,
+            scale_app_download_base_url: None,
         }
     }
 
@@ -394,6 +396,7 @@ mod tests {
             )),
             fiscal: None,
             client_metadata: Arc::new(ClaudeMetadata),
+            scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
         }
     }
 

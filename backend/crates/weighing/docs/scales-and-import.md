@@ -46,8 +46,16 @@ Tickets are sent by a local automation running next to each scale, through this 
 | remove | owner or `scale:delete` | the scale stops accepting tickets; its tickets and aliases stay |
 | purge | owner only | only for a scale without tickets (`DomainError::Rule` with code `scale_has_tickets`); also deletes its aliases |
 
+### Scale program (`GetScaleProgramUseCase`, ADR 0010)
+
+The Windows installer of the scale app that the scales screen offers, read from the downloads host through the port `ScaleProgramSource` (built in `app` from `SCALE_APP_DOWNLOAD_BASE_URL`). Owner or `scale:read`; the same answer for every company, no state.
+
+- The port answers `NotConfigured` (no address; the host is not called), `NotPublished` (the host answers 404 for `download.json`), or the manifest's body (at most 16 KiB) with the base URL.
+- The usecase validates the manifest (`ScaleProgramRelease`): `schema` 1, `version` `X.Y.Z`, `sha256` 64 lowercase hex, `file` ending in `-setup.exe` and equal to the last segment of `url`, and `url` = the base URL + `/` + segments of letters, digits, `.`, `_`, `-`, `~` (no `.` or `..`, no query, fragment, or percent-encoding). Unknown fields are ignored. Anything else, and every failure of the host, is `UseCaseError::Gateway` with service `scale_program_host`: the reason is logged, never answered.
+
 ## Routes
 
+- `GET /scale-program` (`weighing_scale_program_get`, session): 200 `{ "data": { "status": "not_configured" | "not_published" | "available", "version", "file", "url", "sha256" } }`, the four fields only with `available`; `Cache-Control: no-store`; 502 `gateway_error` when the host fails or the manifest is invalid.
 - `POST /tickets` is the import (see Import): it answers 201 with the new ticket, 200 with the existing one when the resend is identical (or its `event_id` was already applied), or 200 with the updated ticket when the resend changed it. `event_id` is optional (see Import). `third_party`, the plates, the product, the participants (`partner_type`, `external_id`, `name`), and the discounts (`external_id`, `name`, `measured_value`, `discount_percentage`, `weight_kg`) may be absent or `null`, and so may each entry's `external_id` and `name` (see Import for blank codes, names, and plates); a product, participant, or discount without a name is answered with `name` `null`. `measured_value`, `discount_percentage`, and a discount's `weight_kg` come as numbers or strings.
 
 ## Errors
