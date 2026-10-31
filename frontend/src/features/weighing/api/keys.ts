@@ -18,6 +18,10 @@ export const weighingKeys = {
   all: ROOT,
 };
 
+export const scaleProgramKeys = {
+  all: [...ROOT, "scale-program"] as const,
+};
+
 export const scaleKeys = {
   all: [...ROOT, "scales"] as const,
   lists: () => [...scaleKeys.all, "list"] as const,
