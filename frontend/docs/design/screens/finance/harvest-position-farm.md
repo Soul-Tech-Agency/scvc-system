@@ -52,7 +52,7 @@ All in sacas, `Quantity` with `tabular-nums`, right-aligned in the table.
 
 ## The table
 
-"Contratos de venda desta safra": one row per contract, newest number first. Columns: "Comprador" (`partner_name`, link to `/comercial/contratos/{id}` with `contract:read`; "Parceiro removido" when `null`), "Contrato" (`number`; "sem número" in `text-muted-foreground` when `null`), "Quantidade" (`quantity`), "Fixado" (`Quantity`, plus the badge "Fixo" when `pricing` is `fixed` and "A fixar" otherwise). The button "Ver contratos" goes to `/comercial/contratos?safra={id}`. The table has no totals row: the cards are the totals.
+"Contratos de venda desta safra": one row per contract, most recent first (the API's order). Columns: "Comprador" (`partner_name`, link to `/comercial/contratos/{id}` with `contract:read`; "Parceiro removido" when `null`), "Contrato" (`number`; "sem número" in `text-muted-foreground` when `null`), "Quantidade" (`quantity`), "Fixado" (`Quantity`, plus the badge "Fixo" when `pricing` is `fixed` and "A fixar" otherwise). The button "Ver contratos" goes to `/comercial/contratos?safra={id}`. The table has no totals row: the cards are the totals.
 
 ## Fields
 
