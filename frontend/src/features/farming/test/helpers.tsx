@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
-import { aCompany, aHarvest, aProduct, aStockBalance } from "@/test/factories";
+import { aCompany, aHarvest, aPartner, aProduct, aStockBalance } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
@@ -14,6 +14,9 @@ type ApplicationItemData = components["schemas"]["ApplicationItemData"];
 type PlantingData = components["schemas"]["PlantingData"];
 type PlantingCostsData = components["schemas"]["PlantingCostsData"];
 type HarvestData = components["schemas"]["HarvestData"];
+type PlantingFiguresData = components["schemas"]["PlantingFiguresData"];
+type HarvestRecordData = components["schemas"]["HarvestRecordData"];
+type HarvestComparisonData = components["schemas"]["HarvestComparisonData"];
 type ProductData = components["schemas"]["ProductData"];
 type StockBalanceData = components["schemas"]["StockBalanceData"];
 
@@ -137,6 +140,134 @@ export function somePlantingCosts(overrides: Partial<PlantingCostsData> = {}): P
   };
 }
 
+export const HARVEST_RECORD_ID = "01960000-0000-7000-8000-000000000f01";
+
+export function aHarvestRecord(overrides: Partial<HarvestRecordData> = {}): HarvestRecordData {
+  return {
+    id: HARVEST_RECORD_ID,
+    planting_id: PLANTING_ID,
+    field_id: FIELD_ID,
+    field_name: "Talhão A",
+    property_name: "Paraúna",
+    harvest_id: HARVEST_ID,
+    harvest_name: "Soja 2025/26",
+    harvested_on: "2026-04-02",
+    net_grams: 18_000_000,
+    final_grams: 17_460_000,
+    destination_id: "01960000-0000-7000-8000-000000000f11",
+    destination_name: "Cerealista Boa Safra",
+    ticket_code: "48213",
+    notes: null,
+    created_at: "2026-04-02T21:42:00Z",
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+export function harvestedCosts(overrides: Partial<PlantingCostsData> = {}): PlantingCostsData {
+  return somePlantingCosts({
+    total: 65_340_000,
+    cost_per_hectare: 270_000,
+    cost_per_alqueire_paulista: 653_400,
+    cost_per_alqueire_mineiro: 1_306_800,
+    final_grams: 871_200_000,
+    net_grams: 880_000_000,
+    planted_area_m2: 2_420_000,
+    sacks: 1_452_000,
+    sacks_per_hectare: 6_000,
+    sacks_per_alqueire_paulista: 14_520,
+    sacks_per_alqueire_mineiro: 29_040,
+    cost_per_sack: 4_500,
+    ...overrides,
+  });
+}
+
+export function aComparison(overrides: Partial<HarvestComparisonData> = {}): HarvestComparisonData {
+  const harvested = harvestedCosts();
+  const figures: PlantingFiguresData = {
+    total: harvested.total,
+    cost_per_hectare: harvested.cost_per_hectare,
+    cost_per_alqueire_paulista: harvested.cost_per_alqueire_paulista,
+    cost_per_alqueire_mineiro: harvested.cost_per_alqueire_mineiro,
+    cost_per_sack: harvested.cost_per_sack,
+    final_grams: harvested.final_grams,
+    net_grams: harvested.net_grams,
+    planted_area_m2: harvested.planted_area_m2,
+    sacks: harvested.sacks,
+    sacks_per_hectare: harvested.sacks_per_hectare,
+    sacks_per_alqueire_paulista: harvested.sacks_per_alqueire_paulista,
+    sacks_per_alqueire_mineiro: harvested.sacks_per_alqueire_mineiro,
+  };
+  return {
+    harvest_id: HARVEST_ID,
+    harvest_name: "Soja 2025/26",
+    crop: "soybean",
+    season: null,
+    rows: [
+      {
+        ...figures,
+        planting_id: PLANTING_ID,
+        field_id: FIELD_ID,
+        field_name: "Talhão A",
+        property_name: "Paraúna",
+      },
+      {
+        ...figures,
+        planting_id: "01960000-0000-7000-8000-000000000b02",
+        field_id: "01960000-0000-7000-8000-000000000b12",
+        field_name: "Baixada",
+        property_name: null,
+        planted_area_m2: 96_800,
+        total: 2_500_000,
+        cost_per_hectare: 258_264,
+        cost_per_alqueire_paulista: 625_000,
+        cost_per_alqueire_mineiro: 1_250_000,
+        final_grams: 0,
+        net_grams: 0,
+        sacks: null,
+        sacks_per_hectare: null,
+        sacks_per_alqueire_paulista: null,
+        sacks_per_alqueire_mineiro: null,
+        cost_per_sack: null,
+      },
+    ],
+    totals: {
+      ...figures,
+      planted_area_m2: 2_516_800,
+      total: 67_840_000,
+      cost_per_hectare: 269_537,
+      cost_per_alqueire_paulista: 652_314,
+      cost_per_alqueire_mineiro: 1_304_628,
+    },
+    ...overrides,
+  };
+}
+
+export function serveHarvestRecords(rows: (query: URLSearchParams) => HarvestRecordData[] = () => []): Served {
+  const record: Served = { queries: [], bodies: [] };
+  server.use(
+    http.get("/harvest-records", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      const data = rows(query);
+      return response(200).json({ data, meta: meta(query, data.length) });
+    }),
+  );
+  return record;
+}
+
+export function serveComparison(next: (query: URLSearchParams) => HarvestComparisonData): Served {
+  const record: Served = { queries: [], bodies: [] };
+  server.use(
+    http.get("/farming/reports/harvest", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      return response(200).json({ data: next(query) });
+    }),
+  );
+  return record;
+}
+
 export type Served = { queries: URLSearchParams[]; bodies: unknown[] };
 
 function meta(query: URLSearchParams, total: number) {
@@ -243,6 +374,22 @@ export function serveFields(rows: FieldData[] = [aField()], properties: Property
     }),
   );
   return record;
+}
+
+export const BOA_SAFRA_ID = "01960000-0000-7000-8000-000000000f11";
+
+export const boaSafra = aPartner({ id: BOA_SAFRA_ID, name: "Cerealista Boa Safra", types: ["grain_merchant"] });
+
+export function servePartners(rows = [boaSafra]) {
+  server.use(
+    http.get("/partners", ({ request, response }) =>
+      response(200).json({ data: rows, meta: meta(new URL(request.url).searchParams, rows.length) }),
+    ),
+    http.get("/partners/{id}", ({ params, response }) => {
+      const partner = rows.find((row) => row.id === params.id);
+      return partner ? response(200).json({ data: partner }) : response(404).json(NOT_FOUND);
+    }),
+  );
 }
 
 export function serveFarmFilters() {
