@@ -16,10 +16,16 @@ A company usually has one to three scales, so the list is short: no filters, no 
 
 ```
 +------------------------------------------------------------------------------------+
-| Balanças                  [ Baixar programa da balança ] [ + Nova balança ]        |
+| Balanças                                                      [ + Nova balança ]   |
 | 2 balanças                                                                         |
 | Cada balança tem a sua automação, que envia os tickets dela. O responsável recebe  |
 | o aviso quando tickets ficam parados esperando vínculo.                            |
+|                                                                                    |
+| +--------------------------------------------------------------------------------+ |
+| | Programa da balança                                                            | |
+| | Versão 1.2.0 · Para Windows. Instale no computador da balança.                 | |
+| | SHA-256  3b7c…e91f   [ Copiar ]            [ Baixar programa da balança ]      | |
+| +--------------------------------------------------------------------------------+ |
 |                                                                                    |
 | +--------------------------------------------------------------------------------+ |
 | | Nome                 Responsável            Último ticket                  [..] | |
@@ -32,11 +38,11 @@ A company usually has one to three scales, so the list is short: no filters, no 
 +------------------------------------------------------------------------------------+
 ```
 
-Phone (360 px): list rows: the name as a link, "Responsável: Ana Souza" and "Último ticket: 14/10/2026 09:12" below in `text-muted-foreground`, the actions button at the top right. The primary button "Nova balança" goes under the title, full width, and "Baixar programa da balança" under it (`outline`, full width).
+Phone (360 px): list rows: the name as a link, "Responsável: Ana Souza" and "Último ticket: 14/10/2026 09:12" below in `text-muted-foreground`, the actions button at the top right. The primary button "Nova balança" goes under the title, full width, and the download area of `scale-program-download.md` right under it, full width (button, version, SHA-256, note, in that order).
 
 ## Components
 
-`PageHeader`, `DataTable` (with `mobileRow`), `Badge` (outline, "Você"), `DateTime`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Empty`, `Alert`, `Skeleton`, `Button`, `RequirePermission`, and the download dialog of `scale-program-download.md`.
+`PageHeader`, `DataTable` (with `mobileRow`), `Badge` (outline, "Você"), `DateTime`, `DropdownMenu`, `ConfirmDialog` (`simple`), `Empty`, `Alert`, `Skeleton`, `Button`, `RequirePermission`, and the download area of `scale-program-download.md` (only when the downloads address is configured).
 
 ## Columns
 
@@ -78,7 +84,7 @@ Purging a scale (owner only, only for one without tickets: 422 `scale_has_ticket
 |---|---|
 | Loading, first | the real header; 3 skeleton rows (3 list items on a phone) |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
-| Empty, no scale yet | `Empty` with icon `Scale`, title "Nenhuma balança cadastrada", text "Cadastre cada balança da companhia. A automação que lê a balança envia os tickets dela, e cada balança tem os seus próprios códigos de produtos e participantes.", button "Cadastrar balança" (only with `scale:create`), then the `outline` button "Baixar programa da balança" when the downloads address is configured |
+| Empty, no scale yet | `Empty` with icon `Scale`, title "Nenhuma balança cadastrada", text "Cadastre cada balança da companhia. A automação que lê a balança envia os tickets dela, e cada balança tem os seus próprios códigos de produtos e participantes.", button "Cadastrar balança" (only with `scale:create`); the download area stays, **below** the `Empty`, so it does not compete with the primary action |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | Not available (farm) | `NotAvailableState` |

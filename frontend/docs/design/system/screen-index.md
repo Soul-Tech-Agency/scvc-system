@@ -58,7 +58,7 @@ The scale (backlog #6, #7, #8), grain merchants only:
 | Descontos da balança | `/balanca/codigos/descontos` | `screens/weighing/discount-aliases.md` |
 | Balanças | `/balanca/balancas` | `screens/weighing/scales.md` |
 | Cadastrar ou editar balança | `/balanca/balancas/nova`, `/balanca/balancas/{id}` | `screens/weighing/scale-form.md` |
-| Baixar o programa da balança (a dialog of the scales list and of the edit page; no route) | none | `screens/weighing/scale-program-download.md` |
+| Baixar o programa da balança (an area of the scales list; no route) | none | `screens/weighing/scale-program-download.md` |
 
 The weighing specs use the module's real routes, parameters, bodies, and error codes, read from its `utoipa` annotations and DTOs (`backend/crates/weighing/src/infra/http/`) and from `backend/crates/weighing/CLAUDE.md` and its `docs/` files (Routes, Errors), with the operation ids `weighing_<entity>_<usecase>`. The module is in `backend/openapi.json` now, and `src/lib/api/schema.ts` is generated from it. The responses carry names as flat fields (`scale_name`, `product_name`, `partner_name`, `user_name`), not nested objects (Q24).
 

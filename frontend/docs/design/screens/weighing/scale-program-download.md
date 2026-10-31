@@ -1,98 +1,78 @@
 # Baixar o programa da balança
 
-**Not a route.** A dialog opened from `/balanca/balancas` (the list, `scales.md`) and from the edit page of a scale (`/balanca/balancas/{id}`, `scale-form.md`). · **Layout:** App · **Users:** whoever sees the scales list (owner or `scale:read`); no permission of its own · **Company kind:** grain merchant only (the list is) · **Request:** user, 2026-10-31.
+**Not a route.** An area of the scales list, `/balanca/balancas` (`scales.md`); nothing on the scale form in this slice. · **Layout:** App · **Users:** whoever sees the scales list (owner or `scale:read`); no permission of its own · **Company kind:** grain merchant only (the list is) · **Request:** user, 2026-10-31.
 
-Rules: `desktop/scale-app/docs/release.md` (update host, approved 2026-10-28), `docs/adr/0006-scale-desktop-app.md` Decision 11 (the first installer comes from the host with its SHA-256 next to it). Patterns: `design-system.md` 6.5, 8, 9. The acceptance criteria are the Product Owner's (written in parallel); this spec names none.
+Rules: `docs/product/features/scale-app-download.md` (ACs 1 to 12, branch `build/scale-download-spec`), `desktop/scale-app/docs/release.md` (update host, approved 2026-10-28), `docs/adr/0006-scale-desktop-app.md` Decision 11 (the first installer comes from the host with its SHA-256 next to it). Patterns: `design-system.md` 6.5, 8, 9. The acceptance criteria are the Product Owner's; this spec names the one each part covers.
 
 ## Purpose
 
 Let the person who sets up a scale download the Windows program that reads it and sends its tickets (the scale app, #62), and check that the file is the right one. Not in scope: the signature of the installer (Authenticode) and publishing a release.
 
-## Where the button is
+## Where the area is
 
-One shared piece (`ScaleProgramDownload`: a trigger button plus the dialog below), three places:
-
-| Place | How | Why |
-|---|---|---|
-| **Scales list**, `PageHeader` actions | `outline` `Button`, icon `Download`, text **"Baixar programa da balança"**, left of "Nova balança" (the primary stays the only filled button) | The first place a person looks for "the program" |
-| **Scales list, empty** (`Empty` "Nenhuma balança cadastrada") | the same `outline` button under "Cadastrar balança" | A company that starts here needs both |
-| **Edit page of a scale**, section "Para a automação da balança" | after the identifier and the key link, a third line: `outline` `sm` button "Baixar programa da balança" with the helper "Instale no computador da balança. O programa pede este identificador e a chave de integração." | The technician has the identifier and the key on this page and needs the program next. Not shown on "Nova balança" (the section is edit-only) |
-
-No button in the row menu (it is not about one row) and none on a phone's sticky bar. **Without the download address configured the button, the helper, and the dialog do not exist**: no disabled button, no empty space, no broken link. A member who cannot open the list never sees it.
-
-On a phone (360 px) the header buttons stack full width under the title, "Nova balança" first, then "Baixar programa da balança" (44 px each).
-
-## The address
-
-The web needs the public address of the downloads host (`https://downloads.<domain>/scale-app`, `release.md`; the bucket and the domain are created by the user). It is a configuration of the web, not a value typed by a person: absent, empty, or not `https://` means "no address" (above). The name of the variable and the CORS rule of the host are open points below.
-
-## Dialog "Programa da balança"
-
-`Dialog` (modal), `max-w-lg`; on 360 px it is full width with its own scroll and its actions stacked. Opening it reads the version (not before: the list does not call the host on every visit).
+One `div role="group"` named "Programa da balança" (not a `Card`: it is a light block, `rounded-md border p-3`, `gap-3`), on the scales list **right under the intro paragraph and above the table**. The primary action of the page stays "Nova balança"; the download button is `outline`. Without the downloads address configured **the whole area does not exist** (AC-4): no button, no note, no space, and no request to the host. A member who cannot open the list never sees it, and a member with only `scale:read` does (AC-7). A farm company gets the screen's "not available" state and no download anywhere else (AC-8).
 
 ```
-+--------------------------------------------------+
-| Programa da balança                          (x) |
-| Instala no computador da balança e envia os      |
-| tickets dela para o sistema.                     |
-|                                                  |
-| Versão 1.2.0                                     |
-|                                                  |
-| SHA-256 do instalador                            |
-| 3b7c…e91f (64 caracteres, font-mono)  [ Copiar ] |
-| Depois de baixar, confira se o SHA-256 do        |
-| arquivo é este. No PowerShell:                   |
-|   Get-FileHash .\NOME-setup.exe                  |
-|                                                  |
-| (i) Só para Windows. Instale no computador       |
-| onde roda o programa da balança. ...             |
-|                                                  |
-|                       [ Fechar ] [ Baixar ]      |
-+--------------------------------------------------+
+Desktop (>= 768 px)
++----------------------------------------------------------------------------+
+| Versão 1.2.0 · Para Windows. Instale no computador da balança.             |
+| SHA-256  3b7c…(64 caracteres)…e91f   [ Copiar ]  [ Baixar programa da balança ] |
++----------------------------------------------------------------------------+
+
+Phone (360 px): everything in one column, in this order
+[ Baixar programa da balança ]   (full width, 44 px, under the title and "Nova balança")
+Versão 1.2.0
+SHA-256
+3b7c… (wraps in lines of 32/16 characters)
+[ Copiar ]   (full width)
+Para Windows. Instale no computador da balança.
 ```
 
-- **Title** "Programa da balança"; description "Instala no computador da balança e envia os tickets dela para o sistema."
-- **Version:** "Versão {x.y.z}" (from `latest.json`, `version`), plain text.
-- **SHA-256:** label "SHA-256 do instalador"; the 64 hex characters in `font-mono`, `break-all`, selectable text (never an image); button "Copiar" (`outline`, `sm`, says "Copiado" for 3 seconds; polite status "SHA-256 copiado."). On 360 px "Copiar" is full width under the value. Under it, `text-muted-foreground`: "Depois de baixar, confira se o SHA-256 do arquivo é este." and the command `Get-FileHash .\{arquivo}` in `font-mono` (the file name is the installer's). Nothing is checked by the web; the person does it.
-- **Note (Windows):** `Alert` `info` (icon `Info`), no title: "Só para Windows 10 ou mais novo, de 64 bits. Instale no computador onde roda o programa da balança, não neste." Second sentence, **only while the installer has no Microsoft signature (remove it when signing is done):** "Como o instalador ainda não é assinado, o Windows pode mostrar o aviso «O Windows protegeu o computador». Escolha «Mais informações» e «Executar assim mesmo» se o SHA-256 conferir."
-- **Actions:** "Fechar" (`outline`) and **"Baixar"** (primary, icon `Download`) as a link (`Button asChild` with `<a href download rel="noopener">`) to the installer's `url` read from the manifest. Its accessible name: "Baixar programa da balança, versão {x.y.z}, para Windows". The installer opens in the browser's own download; the dialog stays open, so the person can copy the SHA-256 after.
-- The link is shown only if the `url` of the manifest is `https` and starts with the configured address; any other value is treated as a read error. The file is never fetched by the web.
+- **No scale yet** (`Empty` "Nenhuma balança cadastrada"): the area is **below** the `Empty`, so it does not compete with "Cadastrar balança" (AC-10).
+- **Order of the parts (all widths):** the button (`outline`, icon `Download`, text **"Baixar programa da balança"**), "Versão {x.y.z}", the SHA-256 with "Copiar", the note. On desktop the button sits at the right of the first row; on a phone it is first and full width (AC-9). The button is on the screen, never inside the row menu.
 
-## Where the data comes from
+## The parts
 
-| Data | Source | Used for |
-|---|---|---|
-| Version and installer `url` | `{address}/latest.json` (the updater manifest: `version`, `platforms.<windows>.url`) | the version line and the "Baixar" link |
-| SHA-256 | `{address}/{version}/SHA256SUMS`, the line of the installer's file name | the SHA-256 line |
+- **Button:** `Button` `outline` as a link (`asChild` with `<a href download rel="noopener">`) to the installer's address. Accessible name "Baixar programa da balança, versão {x.y.z}, para Windows". The browser downloads; the app shows no message. The installer's file name carries the version (AC-11): it is the release pipeline's name (`<product>_<version>_x64-setup.exe`); the web does not rename it, and it sends no cookie, header, or parameter of the company or the user to the host (a plain link, `rel="noopener"`, no `fetch` of the file).
+- **Version:** text "Versão {x.y.z}".
+- **SHA-256:** label "SHA-256" and the 64 hex characters in `font-mono`, `break-all`, selectable text (never an image), `text-sm`; "Copiar" (`outline`, `sm`) says "Copiado" for 3 seconds and a polite status announces **"SHA-256 copiado."** (AC-3). Under it, `text-muted-foreground`: "Depois de baixar, confira se o SHA-256 do arquivo é este." and, in `font-mono`, `Get-FileHash .\{arquivo}` (PowerShell). The web checks nothing itself.
+- **Note (AC-2):** `text-muted-foreground`, `Info` icon decorative: **"Para Windows. Instale no computador da balança."** Optional second sentence, **only while the installer has no Microsoft signature** and if the PO accepts it (the AC leaves it to the designer; the user accepted the warning): "O Windows pode avisar «O Windows protegeu o computador». Escolha «Mais informações» e «Executar assim mesmo» se o SHA-256 conferir." It leaves with the signature.
 
-Both are read with the browser (`fetch`, no credentials, cache off: `latest.json` is served `no-cache`), once per open with a short cache (TanStack Query, `staleTime` 5 minutes, no retry loop). "Baixar" is enabled only when **both** were read: an installer without the hash next to it is not offered (ADR 0006 Decision 11).
+## Where the data comes from (abstract)
+
+The area needs three values from a source that holds nothing of the company: **version**, **installer address**, **SHA-256 of that very installer** (AC-1, AC-3). The source is the Architect's decision (the browser reading the downloads host directly, or an endpoint of the API); the screen depends on one function, `useScaleProgram()`, that returns `{ version, url, sha256 }`, or loading, or unavailable. Rules the screen applies whatever the source:
+
+- The three values come together: **no button and no SHA-256 unless all three are known** (never a link without its checksum, never a made-up version, AC-5; ADR 0006 Decision 11).
+- The installer address must be `https` and on the downloads host; anything else is "unavailable".
+- Read once each time the list is opened, with no cache kept past a reload (AC-12); the read never blocks the list (AC-6); no read at all without an address (AC-4).
 
 ## States and texts
 
 | State | What the user sees |
 |---|---|
-| No address configured | no button, no dialog (see above) |
-| Loading | the real title and description; "Versão" and "SHA-256" as `Skeleton` lines; "Baixar" disabled with `Spinner`; `aria-busy` on the body |
+| No address configured | nothing (AC-4) |
+| Loading (AC-6) | the list shows as always; in the area, `Skeleton` lines in place of the button (44 px high, 14rem wide), the version, and the SHA-256; `aria-busy`; no disabled button |
 | Ready | as drawn |
-| No release published yet (`latest.json` answers 404) | `Alert` `info`: title "Ainda não há programa publicado", text "Peça ao suporte para publicar a primeira versão." No "Baixar"; "Fechar" only. Not an error |
-| Error reading the version (network, other status, invalid file, `url` outside the address, hash line not found) | `Alert` `destructive`, title "Não foi possível ver a versão do programa", text "Confira a internet e tente de novo. Se continuar, avise o suporte." and the button "Tentar de novo" (reads again; disabled while it reads). No "Baixar" and no SHA-256 |
-| Copied | "Copiado" on the button for 3 seconds; polite status "SHA-256 copiado." |
-| Download | nothing in the app: the browser downloads; no success message |
+| Unavailable (host down, manifest missing or invalid, no SHA-256 line for that installer, no release yet, address outside the host) (AC-5) | no button, no version, no SHA-256; one muted line **"Download indisponível no momento. Tente de novo mais tarde."** and the `link` button **"Tentar de novo"** (reads again; disabled with `Spinner` while it reads). The list stays usable. One text for every cause: the person cannot act on the difference |
+| Copied | "Copiado" for 3 seconds; polite status "SHA-256 copiado." |
 
-Failure recovery is "Tentar de novo" or closing; there is nothing to cancel and nothing to submit twice (a link, and a read that is disabled while it runs).
+The text of the unavailable state is the Product Owner's (AC-5); this spec adopts it and drops the earlier "Não foi possível ver a versão do programa" and the separate "Ainda não há programa publicado". Nothing to cancel and nothing to submit twice (a link, and a read disabled while it runs).
 
 ## Accessibility
 
-- A modal `Dialog` (Radix): focus goes to the first focusable element (the "Copiar" button, or "Fechar" while loading), Esc closes, and focus returns to the button that opened it (the list's, the empty state's, or the edit page's).
-- Reading order: description, version, SHA-256 and "Copiar", the check hint, the note, the actions. The version and the SHA-256 are text, so a screen reader reads them; the 64 characters can be read in groups with `<span>`s of 8 characters separated by a visually hidden space (the copy keeps them whole).
-- The state changes (loading to ready, error) are in a polite `role="status"`; the error `Alert` is `role="alert"`.
-- The `Info` icon is decorative; the note is words. Touch targets 44 px on a phone; no horizontal scroll at 320 px (`break-all` on the hash and the command).
+- `role="group"` named "Programa da balança"; the state changes (loading to ready, unavailable) are announced by a polite `role="status"`, not `role="alert"` (it is not an error of the person's action).
+- Reading order is the visual order (button, version, SHA-256 and "Copiar", hint, note). The version and the SHA-256 are text. "Copiar" is named "Copiar o SHA-256".
+- Touch targets 44 px on a phone; at 320 px no horizontal scroll (`break-all` on the hash and the command); the `Info` icon is decorative and the note is words.
+- Focus is never moved by the area; after "Tentar de novo" it stays on that button (or goes to "Baixar programa da balança" when the read succeeds, announced by the status).
+
+## Acceptance criteria covered
+
+AC-1 to AC-12 of `docs/product/features/scale-app-download.md`: AC-1/2/3 (button, version, SHA-256, copy, note), AC-4 (no address), AC-5 and AC-6 (unavailable, loading), AC-7 and AC-8 (permission, farm), AC-9 and AC-10 (360 px, empty state), AC-11 (no company data to the host, versioned file name), AC-12 (read on each open).
 
 ## Open points
 
-1. **CORS of the host (Architect/DevOps).** The browser can read `latest.json` and `SHA256SUMS` from `downloads.<domain>` only if the host answers with `Access-Control-Allow-Origin` for the web's address. `release.md` does not say it. If the host will not, the alternative is a small endpoint of the API that reads both files and answers `{ version, url, sha256 }`; this spec then reads that instead and changes nothing else.
-2. **Name and delivery of the address.** The name of the web variable (build time or run time) is the Architect's; the user creates the bucket and domain and sets it.
-3. **The Windows warning sentence** depends on the installer being unsigned (`release.md`); it leaves with the signature. The PO decides whether the text belongs in the product.
-4. **Installer file name and manifest key** (`platforms.<windows>`) are the release pipeline's; the dev reads the key from a real `latest.json` of the first release.
-5. **Visibility.** Whoever opens the list sees the button (Maestro's default). If the PO wants only `scale:update` or the owner, only the condition changes.
-6. **A manual** for the technician (the steps after installing) is not specified; the helper on the edit page names what the program asks for.
+1. **Source of the three values (Architect).** Browser reading the host needs CORS on `downloads.<domain>` (`release.md` does not say it); the alternative is an API endpoint. The screen does not change either way (`useScaleProgram()`).
+2. **Name and delivery of the address in the web** (Architect); the user creates the bucket and the domain.
+3. **The signature sentence** (the optional part of the note) is for the PO to accept or drop.
+4. **File name with the version (AC-11)** depends on the release pipeline keeping the version in the installer's name.
+5. **The edit page of a scale** has no download in this slice (the PO's out of scope); if wanted later, the same area is reused beside "Identificador da balança".
