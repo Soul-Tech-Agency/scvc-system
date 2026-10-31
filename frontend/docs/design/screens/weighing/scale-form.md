@@ -55,6 +55,8 @@ Edit (the title is the scale's name; "Remover balança" is an `outline` destruct
 
 `max-w-2xl`. The section "Para a automação da balança" appears only in edit mode. The identifier is shown in `font-mono` (it is copied into another system, see 2.2), selectable, with the button "Copiar" (`outline`, `sm`; it says "Copiado" for 3 seconds and a polite status announces "Identificador copiado."). The link "Criar chave de integração" (to `/chaves-de-integracao/nova`) is shown with `integration_key:create`; in the key's form the person gives the "Criar" permission in "Tickets".
 
+After the key link, in edit mode and only when the downloads address is configured: a line with the `outline` `sm` button "Baixar programa da balança" (dialog of `scale-program-download.md`) and the helper "Instale no computador da balança. O programa pede este identificador e a chave de integração."
+
 Phone (360 px): one column, fields at 44 px, `FormActions` as the sticky bottom bar; the identifier wraps on two lines and "Copiar" is full width below it.
 
 ## Components
