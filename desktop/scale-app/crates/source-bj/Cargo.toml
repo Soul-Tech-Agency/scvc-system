@@ -1,0 +1,28 @@
+[package]
+name = "scale-source-bj"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "scale_source_bj"
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+rust_decimal.workspace = true
+scale-core = { path = "../core" }
+scale-secrets = { path = "../secrets" }
+thiserror.workspace = true
+tiberius = { version = "0.12.3", default-features = false, features = ["tds73", "chrono", "rust_decimal", "native-tls", "sql-browser-tokio"] }
+tokio = { workspace = true, features = ["net"] }
+tokio-util = { version = "0.7.18", features = ["compat"] }
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+tiberius = { version = "0.12.3", default-features = false, features = ["tds73", "chrono", "rust_decimal", "native-tls", "winauth", "sql-browser-tokio"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
