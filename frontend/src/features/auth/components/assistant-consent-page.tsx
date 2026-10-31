@@ -252,7 +252,7 @@ function Consent({
     const first = eligible[0];
     return first && (defaultScope !== FULL_SCOPE || eligible.length === 1) ? { [first.id]: defaultScope } : {};
   });
-  const [preTicked] = useState(() => replaces != null && Object.keys(choices).length > 0);
+  const [preTicked] = useState(() => (replaces?.companies ?? []).some((old) => old.company_id in choices));
   const [choiceError, setChoiceError] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
