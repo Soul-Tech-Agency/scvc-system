@@ -1,6 +1,6 @@
 # ADR 0010: Where the web reads the scale program's download
 
-**Status:** proposed (2026-10-31), not built · **Author:** Software Architect · **Backlog:** #62 (download slice) · **Inputs:** design spec `frontend/docs/design/screens/weighing/scale-program-download.md` (`build/scale-download-design` @ 2887a57, open points 1, 2, 4), product spec `docs/product/features/scale-app-download.md` (`build/scale-download-spec` @ 7a58900), `desktop/scale-app/docs/release.md` and ADR 0006 Decision 11 (`build/scale-app`), user decision 2026-10-28 in [decisions](../delivery/decisions.md) (bucket `scvc-downloads`, public prefix `scale-app/`, `downloads.<domain>` via EasyPanel)
+**Status:** accepted (2026-10-31, Maestro), not built · **Author:** Software Architect · **Backlog:** #62 (download slice) · **Inputs:** design spec `frontend/docs/design/screens/weighing/scale-program-download.md` (`build/scale-download-design` @ 2887a57, open points 1, 2, 4), product spec `docs/product/features/scale-app-download.md` (`build/scale-download-spec` @ 7a58900), `desktop/scale-app/docs/release.md` and ADR 0006 Decision 11 (`build/scale-app`), user decision 2026-10-28 in [decisions](../delivery/decisions.md) (bucket `scvc-downloads`, public prefix `scale-app/`, `downloads.<domain>` via EasyPanel)
 
 ## Context
 
