@@ -1,3 +1,4 @@
+mod cached_scale_program;
 mod local_file_storage;
 mod s3_file_storage;
 mod scale_program_host;
@@ -8,6 +9,7 @@ use std::sync::Arc;
 use crate::BoxError;
 use crate::config::{Config, Environment, FileStorageSettings};
 
+pub use cached_scale_program::CachedScaleProgramSource;
 pub use local_file_storage::LocalFileStorage;
 pub use s3_file_storage::{S3FileStorage, S3Settings};
 pub use scale_program_host::{HttpScaleProgramHost, UnconfiguredScaleProgramHost};
@@ -68,10 +70,11 @@ fn scale_program(
     base_url: Option<&str>,
 ) -> Result<Arc<dyn weighing::ScaleProgramSource>, BoxError> {
     match base_url {
-        Some(base_url) => Ok(Arc::new(
-            HttpScaleProgramHost::new(base_url.to_string())
-                .map_err(|error| crate::gateway_setup("SCALE_APP_DOWNLOAD_BASE_URL", &error))?,
-        )),
+        Some(base_url) => {
+            let host = HttpScaleProgramHost::new(base_url.to_string())
+                .map_err(|error| crate::gateway_setup("SCALE_APP_DOWNLOAD_BASE_URL", &error))?;
+            Ok(Arc::new(CachedScaleProgramSource::new(Arc::new(host))))
+        }
         None => Ok(Arc::new(UnconfiguredScaleProgramHost)),
     }
 }
