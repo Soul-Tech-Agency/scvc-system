@@ -182,7 +182,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     const groups = await groupsOf(page);
     expect(names(groups)).toEqual(["Geral", "Comercial", "Tarefas", "Companhia"]);
     expect(texts(groups, "Geral")).toEqual(["Resumo"]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Vendas"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Vendas", "Posição da safra"]);
     expect(texts(groups, "Companhia")).toEqual(["Dados da companhia", "Assistentes conectados"]);
   });
 
