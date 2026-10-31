@@ -16,6 +16,7 @@ ALTER TABLE notification.deliveries
     'company_purged_notice',
     'payment_account_changed',
     'withholding_tax_payment_changed',
+    'ticket_removed_at_scale',
     'ticket_awaiting_link',
     'tickets_awaiting_link_summary'
   ));
