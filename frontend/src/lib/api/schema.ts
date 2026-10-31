@@ -2932,6 +2932,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scale-program": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_scale_program_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scales": {
         parameters: {
             query?: never;
@@ -8105,6 +8121,22 @@ export interface components {
             data: components["schemas"]["ScaleData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        ScaleProgramBody: {
+            data: components["schemas"]["ScaleProgramData"];
+        };
+        ScaleProgramData: {
+            /** @example scvc-balanca_1.2.0_x64-setup.exe */
+            file?: string | null;
+            /** @example 2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881 */
+            sha256?: string | null;
+            status: components["schemas"]["ScaleProgramStatusData"];
+            /** @example https://downloads.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe */
+            url?: string | null;
+            /** @example 1.2.0 */
+            version?: string | null;
+        };
+        /** @enum {string} */
+        ScaleProgramStatusData: "not_configured" | "not_published" | "available";
         SectorBody: {
             data: components["schemas"]["SectorData"];
         };
@@ -32984,6 +33016,77 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_scale_program_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest scale program the downloads host publishes, the same for every company: `not_configured` (no download address; the host was not called; no other field), `not_published` (the host has no `download.json` yet; no other field), or `available` with `version`, `file`, `url` (on the configured address, to link to; the web never fetches it), and `sha256` (the installer's, lowercase hex) */
+            200: {
+                headers: {
+                    /** @description `no-store`: a new version shows on the next open */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScaleProgramBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `scale:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The downloads host failed, timed out, redirected, answered other than 200 or 404, or published an invalid `download.json` (`gateway_error`); the reason is only logged */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
