@@ -67,7 +67,7 @@ test.describe("Download do programa da balança (browser)", () => {
     await openAs(page, "/balanca/balancas", weighing({ "GET /scales": () => ({ status: 200, body: pageOf([]) }), "GET /scale-program": () => ({ status: 200, body: { data: available } }) }));
     await expect(page.getByRole("link", { name: "Cadastrar balança" })).toBeVisible();
     const all = page.getByRole("button", { name: BUTTON });
-    console.log("EMPTY-STATE buttons:", await all.count());
+    await expect(all).toHaveCount(2);
     const trigger = all.last();
     await expect(trigger).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
