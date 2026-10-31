@@ -8,7 +8,8 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Unconfirmed users | daily | `party`'s `PurgeUnconfirmedUsersUseCase`: users not confirmed within 24 hours |
 | Auth cleanup | daily | `auth`'s `CleanUpUseCase`: old codes and sessions |
 | Ticket stock | every minute | `weighing`'s `RequestTicketStockUseCase`: tickets whose links are now complete |
-| Ticket alerts | every hour | `weighing`'s `AlertAwaitingTicketsUseCase`: tickets more than 24 hours without reaching the stock |
+| Ticket alerts | every hour, only with `AWAITING_ALERT_MODE=hourly` (the default) | `weighing`'s `AlertAwaitingTicketsUseCase`: tickets more than 24 hours without reaching the stock |
+| Awaiting alerts | every minute, only with `AWAITING_ALERT_MODE=immediate`, in place of Ticket alerts | `weighing`'s `DispatchAwaitingAlertsUseCase` (`dispatch_awaiting_alerts`): releases the held alerts whose time has come (ADR 0009) |
 | Notes in processing | every 5 minutes, only when the NF-e gateway started (see `app/docs/startup.md`) | `fiscal`'s `CheckProcessingInvoicesUseCase`: notes SEFAZ hasn't answered yet |
 | Certificate expiry | daily, at 08:00 Brasília time | `fiscal`'s `AlertExpiringCertificatesUseCase`: warns the owners before the A1 certificate expires |
 | Scheduled company purges | every minute | `party`'s `StartScheduledCompanyPurgesUseCase`: purge requests whose 24 hours have passed |

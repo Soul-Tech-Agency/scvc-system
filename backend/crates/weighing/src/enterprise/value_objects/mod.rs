@@ -33,6 +33,7 @@ macro_rules! text_enum {
     };
 }
 
+pub mod awaiting_alert;
 pub mod direction;
 pub mod discount_values;
 pub mod normalized_name;

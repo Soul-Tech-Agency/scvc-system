@@ -1,5 +1,7 @@
 pub mod purge_user;
 pub mod send_alert;
+pub mod send_awaiting_link_alert;
+pub mod send_awaiting_link_summary;
 pub mod send_certificate_alert;
 pub mod send_code;
 pub mod send_company_export_ready;
@@ -61,6 +63,18 @@ fn require_system(origin: &impl Origin) -> Result<(), UseCaseError> {
     match origin.caller().kind() {
         CallerKind::System => Ok(()),
         _ => Err(UseCaseError::Forbidden("system")),
+    }
+}
+
+fn responsible_or_owners(
+    members: &[MemberRecipient],
+    responsible_user_id: Uuid,
+) -> Vec<&Recipient> {
+    match members.iter().find(|member| {
+        member.recipient.user_id == responsible_user_id && member.recipient.usable_phone().is_some()
+    }) {
+        Some(responsible) => vec![&responsible.recipient],
+        None => owners(members).collect(),
     }
 }
 

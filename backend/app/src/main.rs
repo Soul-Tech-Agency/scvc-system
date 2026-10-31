@@ -106,7 +106,11 @@ async fn serve() -> Result<(), BoxError> {
         )
         .run(shutdown.clone()),
     );
-    let jobs = jobs::start(pool.clone(), jobs::all(&gateways), shutdown.clone());
+    let jobs = jobs::start(
+        pool.clone(),
+        jobs::all(&gateways, config.awaiting_alert_mode),
+        shutdown.clone(),
+    );
 
     let listener = TcpListener::bind(config.bind_address).await?;
     tracing::info!(address = %config.bind_address, "listening");
@@ -291,6 +295,7 @@ fn export_openapi() -> Result<(), BoxError> {
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
+    use shared_kernel::events::Event;
 
     use super::*;
 
@@ -372,6 +377,77 @@ mod tests {
     #[test]
     fn requeue_failed_rejects_an_id_that_is_not_a_uuid() {
         assert!(parse(&["requeue-failed", "--id", "42"]).is_err());
+    }
+
+    fn awaiting_link_consumers(overrides: &[(&str, &str)]) -> Vec<&'static str> {
+        let mut variables: std::collections::HashMap<&str, &str> = [
+            ("DATABASE_URL", "postgres://nobody@localhost:1/none"),
+            ("BIND_ADDRESS", "127.0.0.1:0"),
+            ("APP_ENV", "development"),
+            ("ALLOWED_ORIGINS", "http://localhost:3000"),
+            (
+                "AUTH_CODE_SECRET",
+                "YS1kZXZlbG9wbWVudC1zZWNyZXQtb2YtYXQtbGVhc3QtMzItYnl0ZXM=",
+            ),
+            ("APP_NAME", "Safra"),
+            (
+                "CERTIFICATE_KEY",
+                "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+            ),
+        ]
+        .into_iter()
+        .collect();
+        variables.extend(overrides.iter().copied());
+        let config =
+            Config::from_lookup(|name| variables.get(name).map(|value| value.to_string())).unwrap();
+        let gateways = Gateways {
+            file_storage: Arc::new(crate::gateways::LocalFileStorage::new(
+                std::env::temp_dir().join(format!("main-{}", Uuid::now_v7())),
+            )),
+            fiscal: None,
+            client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
+        };
+        let pool = PgPool::connect_lazy(&config.database_url).unwrap();
+
+        subscribers(
+            &pool,
+            &config,
+            Arc::new(notification::LogGateway),
+            &gateways,
+        )
+        .iter()
+        .map(|subscriber| subscriber.event_type())
+        .filter(|event_type| {
+            [
+                shared_kernel::events::TicketAwaitingLinkDetected::TYPE,
+                shared_kernel::events::TicketsAwaitingLinkSummarized::TYPE,
+            ]
+            .contains(event_type)
+        })
+        .collect()
+    }
+
+    #[tokio::test]
+    async fn the_immediate_mode_always_consumes_both_awaiting_link_events() {
+        assert_eq!(
+            awaiting_link_consumers(&[
+                ("AWAITING_ALERT_MODE", "immediate"),
+                ("APP_URL", "http://localhost:3000"),
+            ]),
+            [
+                "TicketAwaitingLinkDetected",
+                "TicketsAwaitingLinkSummarized"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_hourly_mode_without_an_app_url_consumes_no_awaiting_link_event() {
+        assert!(awaiting_link_consumers(&[]).is_empty());
+        assert_eq!(
+            awaiting_link_consumers(&[("APP_URL", "http://localhost:3000")]).len(),
+            2
+        );
     }
 
     fn providers(from: &str, api_url: &str) -> Messaging {

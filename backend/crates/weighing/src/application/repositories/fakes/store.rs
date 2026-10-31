@@ -1,6 +1,7 @@
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
 use uuid::Uuid;
@@ -11,6 +12,19 @@ use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::awaiting_alert::{AlertReason, AlertStatus};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeAlert {
+    pub ticket_id: Uuid,
+    pub scale_id: Uuid,
+    pub status: AlertStatus,
+    pub reason: AlertReason,
+    pub catch_up_id: Option<String>,
+    pub due_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub settled_at: Option<DateTime<Utc>>,
+}
 
 type AliasesOnWrite = Box<dyn FnOnce(&mut TicketAliases) + Send>;
 
@@ -23,8 +37,9 @@ pub struct FakeStore {
     pub(super) discount_aliases: Mutex<Vec<DiscountAlias>>,
     pub(super) aliases_on_write: Mutex<Option<AliasesOnWrite>>,
     pub(super) scale_events: Mutex<Vec<ScaleEvent>>,
-    actions: Mutex<Vec<ActionPerformed>>,
-    events: Mutex<Vec<EventEnvelope>>,
+    pub(super) alerts: Arc<Mutex<Vec<FakeAlert>>>,
+    pub(super) actions: Arc<Mutex<Vec<ActionPerformed>>>,
+    pub(super) events: Arc<Mutex<Vec<EventEnvelope>>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
 
@@ -101,6 +116,10 @@ impl FakeStore {
 
     pub fn discount_aliases(&self) -> Vec<DiscountAlias> {
         self.discount_aliases.lock().unwrap().clone()
+    }
+
+    pub fn alerts(&self) -> Vec<FakeAlert> {
+        self.alerts.lock().unwrap().clone()
     }
 
     pub fn scale_events(&self) -> Vec<ScaleEvent> {
