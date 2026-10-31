@@ -1,11 +1,12 @@
-"""Writes and checks the scale app's release files (release.md steps 4 and 5, ADR 0010 Decision 1).
+"""Writes and checks the scale app's release files (release.md steps 4 and 5, ADR 0010 Decision 1 and Amendment 1).
 
-The output mirrors the update host, so publishing copies the tree as it is:
+The output is the set of assets of one GitHub release, in one folder named as the tag:
 
-    <dist>/scale-app/<version>/<installer>, <installer>.sig, SHA256SUMS, download.json, latest.json
-    <dist>/scale-app/download.json, latest.json   (the current release; latest.json is published last)
+    <dist>/scale-app-v<version>/<installer>, <installer>.sig, SHA256SUMS, download.json, latest.json
 
-The copies inside the version folder let a rollback restore the previous release's two manifests.
+The base URL is the public repository's releases URL (https://github.com/LvDias/scvc-balanca-releases/releases);
+every asset URL is <base>/download/scale-app-v<version>/<file>. Publishing uploads the five files in that
+order (latest.json last) to a draft release and publishes it afterwards.
 """
 
 import argparse
@@ -18,7 +19,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-PREFIX = "scale-app"
+TAG_PREFIX = "scale-app-v"
 SCHEMA = 1
 VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -38,11 +39,32 @@ def sha256_of(path: Path) -> str:
 
 
 def base_url(value: str) -> str:
-    base = value.rstrip("/")
-    parts = urlsplit(base)
-    if parts.scheme != "https" or not parts.netloc or parts.query or parts.fragment:
-        raise ReleaseError(f"the base URL must be https:// without query or fragment: {value!r}")
-    return base
+    """The releases URL of the public repository: https://github.com/<owner>/<repo>/releases, no trailing slash."""
+    parts = urlsplit(value)
+    if (
+        parts.scheme != "https"
+        or parts.netloc != "github.com"
+        or parts.query
+        or parts.fragment
+        or value.endswith("/")
+        or not re.fullmatch(r"/[^/]+/[^/]+/releases", parts.path)
+    ):
+        raise ReleaseError(
+            f"the base URL must be https://github.com/<owner>/<repo>/releases without a trailing slash: {value!r}"
+        )
+    return value
+
+
+def tag_of(version: str) -> str:
+    return TAG_PREFIX + version
+
+
+def asset_url(base: str, version: str, name: str) -> str:
+    return f"{base}/download/{tag_of(version)}/{name}"
+
+
+def updater_endpoint(base: str) -> str:
+    return f"{base_url(base)}/latest/download/latest.json"
 
 
 def check_version(version: str) -> None:
@@ -62,14 +84,13 @@ def write(dist: Path, version: str, base: str, installer: Path, pub_date: str) -
     if not signature:
         raise ReleaseError(f"{sig} is empty")
 
-    root = dist / PREFIX
-    folder = root / version
+    folder = dist / tag_of(version)
     folder.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(installer, folder / installer.name)
     shutil.copyfile(sig, folder / sig.name)
 
     name = installer.name
-    url = f"{base}/{version}/{name}"
+    url = asset_url(base, version, name)
     sha256 = sha256_of(folder / name)
     (folder / "SHA256SUMS").write_text(f"{sha256}  {name}\n", encoding="utf-8", newline="\n")
     latest = {
@@ -82,8 +103,7 @@ def write(dist: Path, version: str, base: str, installer: Path, pub_date: str) -
     for target, body in (("latest.json", latest), ("download.json", download)):
         text = json.dumps(body, indent=2) + "\n"
         (folder / target).write_text(text, encoding="utf-8", newline="\n")
-        (root / target).write_text(text, encoding="utf-8", newline="\n")
-    return root
+    return folder
 
 
 def read_sums(path: Path) -> dict:
@@ -118,8 +138,7 @@ def check(dist: Path, version: str, base: str) -> list:
         base = base_url(base)
     except ReleaseError as e:
         return [str(e)]
-    root = dist / PREFIX
-    folder = root / version
+    folder = dist / tag_of(version)
     try:
         download = read_json(folder / "download.json")
         latest = read_json(folder / "latest.json")
@@ -140,10 +159,11 @@ def check(dist: Path, version: str, base: str) -> list:
     if not isinstance(name, str) or not name.endswith("-setup.exe") or "/" in name:
         problems.append(f"download.json file {name!r} is not an installer name")
         name = None
-    if not isinstance(url, str) or not url.startswith(base + "/"):
-        problems.append(f"download.json url {url!r} is not under the base URL {base}/")
-    elif name and url != f"{base}/{version}/{name}":
-        problems.append(f"download.json url {url!r} is not {base}/{version}/{name}")
+    prefix = f"{base}/download/{tag_of(version)}/"
+    if not isinstance(url, str) or not url.startswith(prefix):
+        problems.append(f"download.json url {url!r} is not under {prefix}")
+    elif name and url != prefix + name:
+        problems.append(f"download.json url {url!r} is not {prefix}{name}")
     if not isinstance(sha256, str) or not SHA256.match(sha256):
         problems.append(f"download.json sha256 {sha256!r} is not 64 lowercase hex")
 
@@ -172,26 +192,30 @@ def check(dist: Path, version: str, base: str) -> list:
         elif not sig.is_file() or sig.read_text(encoding="utf-8").strip() != signature:
             problems.append(f"latest.json signature differs from {sig.name}")
 
-    for target in ("download.json", "latest.json"):
-        current = root / target
-        if not current.is_file() or current.read_bytes() != (folder / target).read_bytes():
-            problems.append(f"{PREFIX}/{target} differs from {PREFIX}/{version}/{target}")
+    expected = {name, name + ".sig", "SHA256SUMS", "download.json", "latest.json"} if name else None
+    if expected and {p.name for p in folder.iterdir()} != expected:
+        problems.append(f"{folder.name} holds {sorted(p.name for p in folder.iterdir())}, expected {sorted(expected)}")
     return problems
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    w = commands.add_parser("write", help="lay out the release files as the host serves them")
+    w = commands.add_parser("write", help="lay out the assets of the GitHub release")
     c = commands.add_parser("check", help="check the files before publishing (release.md step 5)")
     for p in (w, c):
         p.add_argument("--dist", type=Path, required=True)
         p.add_argument("--version", required=True)
         p.add_argument("--base-url", required=True)
+    e = commands.add_parser("endpoint", help="print the updater endpoint derived from the base URL")
+    e.add_argument("--base-url", required=True)
     w.add_argument("--installer", type=Path, required=True)
     w.add_argument("--pub-date")
     args = parser.parse_args(argv)
     try:
+        if args.command == "endpoint":
+            print(updater_endpoint(args.base_url))
+            return 0
         if args.command == "write":
             pub_date = args.pub_date or datetime.datetime.now(datetime.timezone.utc).strftime(
                 "%Y-%m-%dT%H:%M:%SZ"
@@ -205,7 +229,7 @@ def main(argv=None) -> int:
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
     if not problems:
-        print(f"ok: {PREFIX}/{args.version} is consistent and can be published")
+        print(f"ok: {tag_of(args.version)} is consistent and can be published")
     return 1 if problems else 0
 
 
