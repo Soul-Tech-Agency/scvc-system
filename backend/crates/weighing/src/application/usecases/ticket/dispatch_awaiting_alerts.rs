@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, AwaitingSummaryReason, EventEnvelope, MissingProduct,
@@ -16,7 +16,7 @@ use crate::application::repositories::traits::ticket_repository::{
 };
 use crate::application::usecases::require_system_caller;
 use crate::enterprise::value_objects::awaiting_alert::{
-    AlertReason, MAX_LISTED_PRODUCTS, SUMMARY_ABOVE, in_quiet_hours, is_morning,
+    AlertReason, MAX_LISTED_PRODUCTS, SUMMARY_ABOVE, hour_start, in_quiet_hours, is_morning,
     next_catch_up_summary, next_morning,
 };
 
@@ -259,9 +259,9 @@ fn summarize(
             product_code_count,
             producer_code_count: producers.len() as i64,
             ceiling_window_start: (reason == AwaitingSummaryReason::Ceiling)
-                .then(|| rows.iter().map(|alert| alert.due_at).min())
+                .then(|| rows.iter().map(|alert| alert.created_at).min())
                 .flatten()
-                .map(|due_at| due_at - Duration::hours(1)),
+                .map(hour_start),
         },
     ));
     settlement
@@ -468,6 +468,24 @@ mod tests {
             Some(moment("2026-10-30T10:00:00-03:00"))
         );
         assert_eq!(summary.from, moment("2026-10-30T10:40:00-03:00"));
+    }
+
+    #[tokio::test]
+    async fn a_ceiling_summary_postponed_by_the_night_names_the_hour_the_tickets_came_in() {
+        let world = World::new();
+        for number in 0..21 {
+            arrive(&world, "2026-10-30T21:40:00-03:00", number, None, |_| {}).await;
+        }
+
+        assert_eq!(run(&world, "2026-10-30T22:00:00-03:00").await, 0);
+        run(&world, MORNING).await;
+
+        let summary = &summaries(&world)[0];
+        assert_eq!(summary.reason, AwaitingSummaryReason::Ceiling);
+        assert_eq!(
+            summary.ceiling_window_start,
+            Some(moment("2026-10-30T21:00:00-03:00"))
+        );
     }
 
     #[tokio::test]

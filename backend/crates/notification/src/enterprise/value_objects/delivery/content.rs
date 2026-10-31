@@ -789,6 +789,7 @@ mod tests {
         let cpf = text("123.456.789-09");
         let cnpj = text("12.345.678/0001-95");
         let bare_cpf = text("12345678909");
+        let bare_cnpj = text("12345678000195");
         let common = text("PROD-0042");
 
         assert!(cpf.contains("produtor (código ***8909)."), "{cpf}");
@@ -798,6 +799,11 @@ mod tests {
             bare_cpf.contains("produtor (código ***8909)."),
             "{bare_cpf}"
         );
+        assert!(
+            bare_cnpj.contains("produtor (código ***0195)."),
+            "{bare_cnpj}"
+        );
+        assert!(!bare_cnpj.contains("12345678"), "{bare_cnpj}");
         assert!(common.contains("produtor (código PROD-0042)."), "{common}");
         assert!(text("1234567890").contains("(código 1234567890)."));
         assert!(text("1234567890A").contains("(código 1234567890A)."));

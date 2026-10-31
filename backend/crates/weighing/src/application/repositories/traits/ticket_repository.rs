@@ -83,6 +83,7 @@ pub struct DueAlert {
     pub reason: AlertReason,
     pub catch_up_id: Option<String>,
     pub due_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
     pub awaiting: bool,
     pub missing_product: Option<MissingProduct>,
     pub missing_producer: Option<MissingProducer>,

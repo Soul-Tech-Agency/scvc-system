@@ -9,7 +9,8 @@ use crate::application::repositories::traits::ticket_repository::{
     AlertBatch, AlertRequest, AlertSettlement, DueAlert, DueScale,
 };
 use crate::enterprise::value_objects::awaiting_alert::{
-    AlertContext, AlertReason, AlertStatus, Placement, catch_up_due, ceiling_window_start, place,
+    AlertContext, AlertReason, AlertStatus, Placement, catch_up_due, catch_up_summary_gap_start,
+    ceiling_window_start, place,
 };
 
 pub async fn record(conn: &mut PgConnection, alert: &AlertRequest) -> Result<(), RepositoryError> {
@@ -192,6 +193,7 @@ type DueRow = (
     String,
     Option<String>,
     DateTime<Utc>,
+    DateTime<Utc>,
     bool,
     bool,
     Option<String>,
@@ -242,7 +244,7 @@ pub async fn begin(
         .await?;
         let rows: Vec<DueRow> = sqlx::query_as(
             "SELECT a.ticket_id, t.scale_code, t.second_weighing_at, tp.name, a.reason,
-                    a.catch_up_id, a.due_at,
+                    a.catch_up_id, a.due_at, a.created_at,
                     (k.stock_status = 'awaiting_links' AND t.deleted_at IS NULL),
                     COALESCE(pa.product_id IS NULL, FALSE), pa.external_id, p.name,
                     (tp.ticket_id IS NULL OR (ra.partner_id IS NULL AND NOT ra.own_stock)),
@@ -263,9 +265,11 @@ pub async fn begin(
         .await?;
         let last_catch_up_summary_at: Option<DateTime<Utc>> = sqlx::query_scalar(
             "SELECT max(settled_at) FROM weighing.ticket_alerts
-             WHERE scale_id = $1 AND reason = 'catch_up' AND status = 'sent'",
+             WHERE scale_id = $1 AND reason = 'catch_up' AND status = 'sent'
+               AND settled_at > $2",
         )
         .bind(scale_id)
+        .bind(catch_up_summary_gap_start(now))
         .fetch_one(&mut *tx)
         .await?;
         let mut alerts = Vec::with_capacity(rows.len());
@@ -278,6 +282,7 @@ pub async fn begin(
                 reason,
                 catch_up_id,
                 due_at,
+                created_at,
                 awaiting,
                 product_missing,
                 product_code,
@@ -296,6 +301,7 @@ pub async fn begin(
                 reason,
                 catch_up_id,
                 due_at,
+                created_at,
                 awaiting,
                 missing_product: product_code.filter(|_| product_missing).map(|code| {
                     MissingProduct {

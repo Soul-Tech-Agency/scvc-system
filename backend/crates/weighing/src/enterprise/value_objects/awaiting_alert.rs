@@ -95,18 +95,24 @@ pub fn is_morning(at: DateTime<Utc>) -> bool {
         && local.nanosecond() == 0
 }
 
-pub fn next_hour(now: DateTime<Utc>) -> DateTime<Utc> {
-    let start = now
-        .with_minute(0)
+pub fn hour_start(at: DateTime<Utc>) -> DateTime<Utc> {
+    at.with_minute(0)
         .and_then(|at| at.with_second(0))
         .and_then(|at| at.with_nanosecond(0))
-        .unwrap_or(now);
-    start + Duration::hours(1)
+        .unwrap_or(at)
+}
+
+pub fn next_hour(now: DateTime<Utc>) -> DateTime<Utc> {
+    hour_start(now) + Duration::hours(1)
 }
 
 pub fn catch_up_due(now: DateTime<Utc>, open_batch_since: Option<DateTime<Utc>>) -> DateTime<Utc> {
     let first = open_batch_since.unwrap_or(now);
     (now + CATCH_UP_QUIET).min(first + CATCH_UP_CAP)
+}
+
+pub fn catch_up_summary_gap_start(now: DateTime<Utc>) -> DateTime<Utc> {
+    now - CATCH_UP_SUMMARY_GAP
 }
 
 pub fn next_catch_up_summary(

@@ -18,7 +18,8 @@ use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::awaiting_alert::{
-    AlertContext, AlertReason, AlertStatus, Placement, catch_up_due, ceiling_window_start, place,
+    AlertContext, AlertReason, AlertStatus, Placement, catch_up_due, catch_up_summary_gap_start,
+    ceiling_window_start, place,
 };
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use shared_kernel::events::{MissingProducer, MissingProduct};
@@ -168,6 +169,7 @@ impl FakeStore {
             reason: row.reason,
             catch_up_id: row.catch_up_id.clone(),
             due_at: row.due_at.unwrap_or(row.created_at),
+            created_at: row.created_at,
             awaiting: ticket.stock().status() == StockStatus::AwaitingLinks && !ticket.is_removed(),
             missing_product,
             missing_producer,
@@ -741,6 +743,9 @@ impl TicketRepository for FakeStore {
                         row.scale_id == scale_id
                             && row.reason == AlertReason::CatchUp
                             && row.status == AlertStatus::Sent
+                            && row
+                                .settled_at
+                                .is_some_and(|at| at > catch_up_summary_gap_start(now))
                     })
                     .filter_map(|row| row.settled_at)
                     .max(),
