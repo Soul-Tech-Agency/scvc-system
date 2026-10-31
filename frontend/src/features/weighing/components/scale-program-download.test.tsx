@@ -146,6 +146,50 @@ describe("ScaleProgramDownload", () => {
     expect(within(dialog).queryByText("SHA-256 do instalador")).not.toBeInTheDocument();
   });
 
+  it("hides the cached version, SHA-256 and link when the refresh on open fails (AC-12)", async () => {
+    serveScales([aScale()]);
+    serveScaleProgram(available);
+    renderPage(<ScalesPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: BUTTON }));
+    server.use(rawHttp.get(`${API_URL}/scale-program`, () => HttpResponse.json(errorBody("gateway_error", "x"), { status: 502 })));
+    const dialog = await screen.findByRole("dialog", { name: "Programa da balança" });
+    await userEvent.click(within(dialog).getAllByRole("button", { name: "Fechar" })[0]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+    const reopened = await screen.findByRole("dialog", { name: "Programa da balança" });
+    expect(await within(reopened).findByText("Não foi possível ver a versão do programa")).toBeInTheDocument();
+    expect(within(reopened).queryByText("SHA-256 do instalador")).not.toBeInTheDocument();
+    expect(within(reopened).queryByText(/Versão 1.2.0/)).not.toBeInTheDocument();
+    expect(within(reopened).queryByRole("link", { name: /Baixar/ })).not.toBeInTheDocument();
+  });
+
+  it("announces the loaded program and tells the failure to copy", async () => {
+    serveScales([aScale()]);
+    serveScaleProgram(available);
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+    renderPage(<ScalesPage />);
+
+    await user.click(await screen.findByRole("button", { name: BUTTON }));
+    const dialog = await screen.findByRole("dialog", { name: "Programa da balança" });
+    await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent("Programa da balança carregado."));
+    await user.click(await within(dialog).findByRole("button", { name: "Copiar o SHA-256 do instalador" }));
+    expect(await within(dialog).findAllByText("Não foi possível copiar. Selecione o SHA-256 e copie.")).not.toHaveLength(0);
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Não foi possível copiar.");
+  });
+
+  it("uses role alert only for the error, and puts Baixar before Fechar", async () => {
+    serveScales([aScale()]);
+    serveScaleProgram(available);
+    renderPage(<ScalesPage />);
+
+    const dialog = await openDialog();
+    const link = await within(dialog).findByRole("link", { name: /Baixar/ });
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(link.closest("[data-slot=dialog-footer]")).toHaveClass("flex-col-reverse");
+  });
+
   it("keeps the button and shows one error with 'Tentar de novo' when the API fails (AC-5)", async () => {
     serveScales([aScale()]);
     const requests = failWith(502, "gateway_error");

@@ -34,12 +34,14 @@ export const NOT_PUBLISHED_TITLE = "Ainda não há programa publicado";
 export const NOT_PUBLISHED_TEXT = "Peça ao suporte para publicar a primeira versão.";
 export const READ_ERROR_TITLE = "Não foi possível ver a versão do programa";
 export const READ_ERROR_TEXT = "Confira a internet e tente de novo. Se continuar, avise o suporte.";
+export const COPY_FAILED = "Não foi possível copiar. Selecione o SHA-256 e copie.";
+export const LOADED_STATUS = "Programa da balança carregado.";
 export const RETRY_LABEL = "Tentar de novo";
 const COPIED_MS = 3_000;
 
-function CopySha256({ sha256 }: { sha256: string }) {
+function CopySha256({ sha256, onStatus }: { sha256: string; onStatus: (message: string) => void }) {
   const [copied, setCopied] = useState(false);
-  const [status, setStatus] = useState("");
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!copied) return;
@@ -48,10 +50,14 @@ function CopySha256({ sha256 }: { sha256: string }) {
   }, [copied]);
 
   const copy = async () => {
-    setStatus("");
+    onStatus("");
+    setFailed(false);
     if (await copyText(sha256)) {
       setCopied(true);
-      setStatus(SHA256_COPIED);
+      onStatus(SHA256_COPIED);
+    } else {
+      setFailed(true);
+      onStatus(COPY_FAILED);
     }
   };
 
@@ -68,17 +74,17 @@ function CopySha256({ sha256 }: { sha256: string }) {
         {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
         {copied ? "Copiado" : "Copiar"}
       </Button>
-      <p role="status" className="sr-only">
-        {status}
-      </p>
+      {failed ? <p className="text-sm text-destructive sm:basis-full">{COPY_FAILED}</p> : null}
     </>
   );
 }
 
 function ProgramBody({
   program,
+  onStatus,
 }: {
   program: { version: string; file: string; sha256: string };
+  onStatus: (message: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-4">
@@ -87,12 +93,12 @@ function ProgramBody({
         <p className="text-sm font-medium">{SHA256_LABEL}</p>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <span className="min-w-0 font-mono text-sm break-all select-all">{program.sha256}</span>
-          <CopySha256 sha256={program.sha256} />
+          <CopySha256 sha256={program.sha256} onStatus={onStatus} />
         </div>
         <p className="text-sm text-muted-foreground">{CHECK_HINT}</p>
         <code className="font-mono text-sm break-all">{`Get-FileHash .\\${program.file}`}</code>
       </div>
-      <Alert variant="info">
+      <Alert variant="info" role={undefined}>
         <Info aria-hidden="true" />
         <AlertDescription>
           {WINDOWS_NOTE} {UNSIGNED_NOTE}
@@ -104,8 +110,16 @@ function ProgramBody({
 
 function ProgramDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const program = useScaleProgram();
-  const data = program.data;
+  const data = program.isError ? undefined : program.data;
   const { refetch } = program;
+  const [copyStatus, setCopyStatus] = useState("");
+  const loadStatus = program.isError
+    ? "Falha ao ler a versão do programa."
+    : data?.status === "available"
+      ? LOADED_STATUS
+      : data?.status === "not_published"
+        ? "Nenhum programa publicado."
+        : "";
 
   useEffect(() => {
     if (open) void refetch();
@@ -118,6 +132,9 @@ function ProgramDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           <DialogTitle>{DIALOG_TITLE}</DialogTitle>
           <DialogDescription>{DIALOG_DESCRIPTION}</DialogDescription>
         </DialogHeader>
+        <p role="status" className="sr-only">
+          {copyStatus || loadStatus}
+        </p>
         {program.isPending ? (
           <div aria-busy="true" className="flex flex-col gap-3">
             <Skeleton className="h-5 w-32" />
@@ -125,9 +142,9 @@ function ProgramDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             <Skeleton className="h-5 w-3/4" />
           </div>
         ) : null}
-        {data?.status === "available" ? <ProgramBody program={data} /> : null}
+        {data?.status === "available" ? <ProgramBody program={data} onStatus={setCopyStatus} /> : null}
         {data?.status === "not_published" ? (
-          <Alert variant="info">
+          <Alert variant="info" role={undefined}>
             <Info aria-hidden="true" />
             <AlertTitle>{NOT_PUBLISHED_TITLE}</AlertTitle>
             <AlertDescription>{NOT_PUBLISHED_TEXT}</AlertDescription>
@@ -151,7 +168,7 @@ function ProgramDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             </Button>
           </div>
         ) : null}
-        <DialogFooter className="max-sm:flex-col">
+        <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="max-sm:h-11">
             Fechar
           </Button>
