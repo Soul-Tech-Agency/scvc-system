@@ -3,6 +3,8 @@ const INSTALLER_SUFFIX: &str = "-setup.exe";
 const MAX_VERSION_PART: usize = 9;
 const MAX_FILE_LENGTH: usize = 200;
 const MAX_URL_LENGTH: usize = 2048;
+const ASSETS_SEGMENT: &str = "download";
+const TAG_PREFIX: &str = "scale-app-v";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScaleProgramRelease {
@@ -30,8 +32,14 @@ impl ScaleProgramRelease {
             return Err("file is not an installer name ending in -setup.exe");
         }
         let segments = path_under(base_url, url).ok_or("url is not under the base URL")?;
-        if segments.last() != Some(&file) {
-            return Err("file is not the last segment of url");
+        let tag = format!("{TAG_PREFIX}{version}");
+        match segments.as_slice() {
+            [assets, release, last] if *assets == ASSETS_SEGMENT && *release == tag => {
+                if *last != file {
+                    return Err("file is not the last segment of url");
+                }
+            }
+            _ => return Err("url is not the base URL + /download/scale-app-v<version>/<file>"),
         }
         Ok(Self {
             version: version.to_string(),
@@ -108,18 +116,22 @@ fn path_under<'a>(base_url: &str, url: &'a str) -> Option<Vec<&'a str>> {
 mod tests {
     use super::*;
 
-    const BASE: &str = "https://downloads.example.com/scale-app";
+    const BASE: &str = "https://github.com/LvDias/scvc-balanca-releases/releases";
     const FILE: &str = "scvc-balanca_1.2.0_x64-setup.exe";
-    const URL: &str =
-        "https://downloads.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe";
+    const URL: &str = "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe";
     const SHA256: &str = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
+    const NOT_THE_ASSET: &str = "url is not the base URL + /download/scale-app-v<version>/<file>";
 
     fn release(version: &str, file: &str, url: &str, sha256: &str) -> Result<(), &'static str> {
         ScaleProgramRelease::new(BASE, version, file, url, sha256).map(|_| ())
     }
 
+    fn asset_of(version: &str) -> String {
+        format!("{BASE}/download/scale-app-v{version}/{FILE}")
+    }
+
     #[test]
-    fn a_release_on_the_base_url_keeps_its_fields() {
+    fn a_release_asset_of_its_tag_keeps_its_fields() {
         let release = ScaleProgramRelease::new(BASE, "1.2.0", FILE, URL, SHA256).unwrap();
 
         assert_eq!(release.version(), "1.2.0");
@@ -131,7 +143,11 @@ mod tests {
     #[test]
     fn the_version_is_three_numbers() {
         for version in ["10.0.12", "0.0.1"] {
-            assert_eq!(release(version, FILE, URL, SHA256), Ok(()), "{version}");
+            assert_eq!(
+                release(version, FILE, &asset_of(version), SHA256),
+                Ok(()),
+                "{version}"
+            );
         }
         for version in [
             "",
@@ -146,7 +162,7 @@ mod tests {
             "1234567890.0.0",
         ] {
             assert_eq!(
-                release(version, FILE, URL, SHA256),
+                release(version, FILE, &asset_of(version), SHA256),
                 Err("version is not X.Y.Z"),
                 "{version}"
             );
@@ -190,24 +206,24 @@ mod tests {
     }
 
     #[test]
-    fn the_url_is_under_the_base_path_on_its_host() {
+    fn the_url_is_on_the_base_urls_host_and_path() {
         let refused = [
-            "http://downloads.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://evil.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://downloads.example.com.evil.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://downloads.example.com@evil.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://downloads.example.com:8443/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://downloads.example.com/scale-app-evil/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://downloads.example.com/other/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://downloads.example.com/scale-app/../other/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://downloads.example.com/scale-app/./scvc-balanca_1.2.0_x64-setup.exe",
-            "https://downloads.example.com/scale-app//scvc-balanca_1.2.0_x64-setup.exe",
-            "https://downloads.example.com/scale-app/%2e%2e/scvc-balanca_1.2.0_x64-setup.exe",
-            "https://downloads.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe?x=1",
-            "https://downloads.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe#x",
-            "https://downloads.example.com/scale-app\\1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "http://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://evil.example.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com.evil.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com@evil.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com:8443/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/LvDias/scvc-balanca-releases/releases-evil/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/Other/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/../scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/LvDias/scvc-balanca-releases/releases/download/./scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/LvDias/scvc-balanca-releases/releases//download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/LvDias/scvc-balanca-releases/releases/download/%2e%2e/scvc-balanca_1.2.0_x64-setup.exe",
+            "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe?x=1",
+            "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe#x",
+            "https://github.com/LvDias/scvc-balanca-releases/releases\\download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
             "javascript:alert(1)//scvc-balanca_1.2.0_x64-setup.exe",
-            "/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
             "",
         ];
         for url in refused {
@@ -217,7 +233,7 @@ mod tests {
                 "{url}"
             );
         }
-        let long = format!("{BASE}/{}/{FILE}", "a".repeat(MAX_URL_LENGTH));
+        let long = format!("{BASE}/download/{}/{FILE}", "a".repeat(MAX_URL_LENGTH));
         assert_eq!(
             release("1.2.0", FILE, &long, SHA256),
             Err("url is not under the base URL")
@@ -225,8 +241,33 @@ mod tests {
     }
 
     #[test]
+    fn the_url_is_the_asset_of_the_versions_tag_never_latest() {
+        let refused = [
+            format!("{BASE}/latest/download/{FILE}"),
+            format!("{BASE}/download/scale-app-v1.1.0/{FILE}"),
+            format!("{BASE}/download/scale-app-v1.2.0-beta/{FILE}"),
+            format!("{BASE}/download/v1.2.0/{FILE}"),
+            format!("{BASE}/download/1.2.0/{FILE}"),
+            format!("{BASE}/tag/scale-app-v1.2.0/{FILE}"),
+            format!("{BASE}/download/scale-app-v1.2.0/extra/{FILE}"),
+            format!("{BASE}/scale-app-v1.2.0/{FILE}"),
+            format!("{BASE}/{FILE}"),
+        ];
+        for url in refused {
+            assert_eq!(
+                release("1.2.0", FILE, &url, SHA256),
+                Err(NOT_THE_ASSET),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
     fn an_empty_base_or_one_with_a_trailing_slash_accepts_nothing() {
-        for base in ["", "https://downloads.example.com/scale-app/"] {
+        for base in [
+            "",
+            "https://github.com/LvDias/scvc-balanca-releases/releases/",
+        ] {
             assert_eq!(
                 ScaleProgramRelease::new(base, "1.2.0", FILE, URL, SHA256),
                 Err("url is not under the base URL"),
@@ -236,13 +277,13 @@ mod tests {
     }
 
     #[test]
-    fn a_base_without_a_path_accepts_a_url_on_its_host() {
+    fn a_base_without_a_path_accepts_the_asset_on_its_host() {
         assert!(
             ScaleProgramRelease::new(
-                "https://downloads.example.com",
+                "https://github.com",
                 "1.2.0",
                 FILE,
-                &format!("https://downloads.example.com/1.2.0/{FILE}"),
+                &format!("https://github.com/download/scale-app-v1.2.0/{FILE}"),
                 SHA256,
             )
             .is_ok()

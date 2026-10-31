@@ -49,6 +49,7 @@ impl GetScaleProgramUseCase {
         _request: GetScaleProgramRequest,
     ) -> Result<GetScaleProgramResponse, UseCaseError> {
         actor.require("scale:read")?;
+        actor.user_id().ok_or(UseCaseError::Forbidden("user"))?;
 
         let data = match self.scale_program_source.latest().await? {
             ScaleProgramManifest::NotConfigured => ScaleProgramState::NotConfigured,
@@ -97,10 +98,9 @@ mod tests {
     use crate::application::ports::fakes::scale_program_source::FakeScaleProgramSource;
     use crate::application::usecases::fixtures::{integration, member, owner};
 
-    const BASE: &str = "https://downloads.example.com/scale-app";
+    const BASE: &str = "https://github.com/LvDias/scvc-balanca-releases/releases";
     const FILE: &str = "scvc-balanca_1.2.0_x64-setup.exe";
-    const URL: &str =
-        "https://downloads.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe";
+    const URL: &str = "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe";
     const SHA256: &str = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
 
     fn manifest() -> Value {
@@ -200,6 +200,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_integration_key_never_reads_it_even_with_scale_read() {
+        let (result, source) = get(
+            &integration(Uuid::now_v7(), &["scale:read"]),
+            FakeScaleProgramSource::published(BASE, &manifest().to_string()),
+        )
+        .await;
+
+        assert!(matches!(result, Err(UseCaseError::Forbidden("user"))));
+        assert_eq!(source.calls(), 0);
+    }
+
+    #[tokio::test]
     async fn a_failing_host_is_a_gateway_error() {
         let (result, _) = get(&owner(Uuid::now_v7()), FakeScaleProgramSource::failing()).await;
 
@@ -245,7 +257,7 @@ mod tests {
                 with(
                     "url",
                     json!(
-                        "https://evil.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+                        "https://evil.example.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
                     ),
                 ),
                 "url is not under the base URL",
@@ -254,10 +266,23 @@ mod tests {
                 with(
                     "url",
                     json!(
-                        "http://downloads.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+                        "http://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
                     ),
                 ),
                 "url is not under the base URL",
+            ),
+            (
+                with(
+                    "url",
+                    json!(
+                        "https://github.com/LvDias/scvc-balanca-releases/releases/latest/download/scvc-balanca_1.2.0_x64-setup.exe"
+                    ),
+                ),
+                "url is not the base URL + /download/scale-app-v<version>/<file>",
+            ),
+            (
+                with("version", json!("1.3.0")),
+                "url is not the base URL + /download/scale-app-v<version>/<file>",
             ),
         ];
         for (body, reason) in cases {

@@ -538,14 +538,14 @@ mod tests {
         }
     }
 
-    const PROGRAM_BASE: &str = "https://downloads.example.com/scale-app";
+    const PROGRAM_BASE: &str = "https://github.com/LvDias/scvc-balanca-releases/releases";
 
     fn program_manifest() -> Value {
         json!({
             "schema": 1,
             "version": "1.2.0",
             "file": "scvc-balanca_1.2.0_x64-setup.exe",
-            "url": "https://downloads.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "url": "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
             "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
         })
     }
@@ -644,8 +644,9 @@ mod tests {
     #[tokio::test]
     async fn a_failing_host_or_an_invalid_manifest_answers_502_without_the_reason() {
         let mut outside = program_manifest();
-        outside["url"] =
-            json!("https://evil.example.com/scale-app/1.2.0/scvc-balanca_1.2.0_x64-setup.exe");
+        outside["url"] = json!(
+            "https://evil.example.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+        );
         let sources = [
             FakeScaleProgramSource::failing(),
             FakeScaleProgramSource::published(PROGRAM_BASE, "not json"),
@@ -672,6 +673,31 @@ mod tests {
         ));
 
         let (status, _, body) = scale_program_as(source.clone(), false, &["ticket:read"]).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"]["code"], "forbidden");
+        assert_eq!(source.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_with_scale_read_is_forbidden_the_scale_program() {
+        let source = Arc::new(FakeScaleProgramSource::published(
+            PROGRAM_BASE,
+            &program_manifest().to_string(),
+        ));
+        let key_id = Uuid::now_v7();
+
+        let (status, _, body) = scale_program(
+            source.clone(),
+            Caller::new(None, CallerKind::Integration(key_id)),
+            Some(Actor::integration(
+                None,
+                key_id,
+                Uuid::now_v7(),
+                ["scale:read".to_string()].into(),
+            )),
+        )
+        .await;
 
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         assert_eq!(body["error"]["code"], "forbidden");
