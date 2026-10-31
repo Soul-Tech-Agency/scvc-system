@@ -34,6 +34,7 @@ pub struct AttachmentUpload {
     company_id: Uuid,
     observation_id: Uuid,
     media: MediaType,
+    kind: AttachmentKind,
     uploaded_by: Uuid,
 }
 
@@ -82,14 +83,15 @@ impl AttachmentUpload {
         observation_id: Uuid,
         media: MediaType,
         uploaded_by: Uuid,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, DomainError> {
+        Ok(Self {
             id: Uuid::now_v7(),
             company_id,
             observation_id,
             media,
+            kind: media.kind().try_into()?,
             uploaded_by,
-        }
+        })
     }
 
     pub fn id(&self) -> Uuid {
@@ -97,7 +99,7 @@ impl AttachmentUpload {
     }
 
     pub fn kind(&self) -> AttachmentKind {
-        self.media.kind().into()
+        self.kind
     }
 
     pub fn key(&self) -> String {
@@ -231,7 +233,23 @@ mod tests {
     const SHA: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
     fn upload(media: MediaType) -> AttachmentUpload {
-        AttachmentUpload::new(Uuid::now_v7(), Uuid::now_v7(), media, Uuid::now_v7())
+        AttachmentUpload::new(Uuid::now_v7(), Uuid::now_v7(), media, Uuid::now_v7()).unwrap()
+    }
+
+    #[test]
+    fn an_upload_is_never_a_document() {
+        let refused = AttachmentUpload::new(
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            MediaType::Pdf,
+            Uuid::now_v7(),
+        );
+
+        assert!(matches!(
+            refused,
+            Err(DomainError::Invalid { field: "file", message })
+                if message == "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+        ));
     }
 
     #[test]

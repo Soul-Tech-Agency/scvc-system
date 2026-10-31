@@ -13,6 +13,8 @@ const NOSNIFF: &str = "nosniff";
 const NO_STORE: &str = "no-store";
 const HSTS: &str = "max-age=63072000; includeSubDomains";
 const CSP: &str = "default-src 'none'; frame-ancestors 'none'";
+const SANDBOX: &str = "sandbox";
+const SANDBOXED_CSP: &str = "default-src 'none'; frame-ancestors 'none'; sandbox";
 const CORP: &str = "same-site";
 const CROSS_ORIGIN_RESOURCE_POLICY: HeaderName =
     HeaderName::from_static("cross-origin-resource-policy");
@@ -47,7 +49,13 @@ pub async fn set(
         .entry(CACHE_CONTROL)
         .or_insert_with(|| HeaderValue::from_static(NO_STORE));
     if is_api {
-        headers.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP));
+        let sandboxed = headers
+            .get(CONTENT_SECURITY_POLICY)
+            .is_some_and(|policy| policy == SANDBOX);
+        headers.insert(
+            CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(if sandboxed { SANDBOXED_CSP } else { CSP }),
+        );
         headers.insert(CROSS_ORIGIN_RESOURCE_POLICY, HeaderValue::from_static(CORP));
     }
     if response_headers.environment == Environment::Production {
@@ -83,6 +91,14 @@ mod tests {
         Router::new()
             .route("/plain", get(|| async { "ok" }))
             .route("/own", get(own_headers))
+            .route(
+                "/sandboxed",
+                get(|| async { ([(CONTENT_SECURITY_POLICY, "sandbox")], "pdf") }),
+            )
+            .route(
+                "/loose",
+                get(|| async { ([(CONTENT_SECURITY_POLICY, "default-src *")], "ok") }),
+            )
             .layer(axum::middleware::from_fn_with_state(
                 ResponseHeaders::new(environment),
                 set,
@@ -171,6 +187,22 @@ mod tests {
             "default-src 'none'; frame-ancestors 'none'"
         );
         assert_eq!(headers["cross-origin-resource-policy"], "same-site");
+    }
+
+    #[tokio::test]
+    async fn a_sandboxed_download_keeps_its_sandbox_and_any_other_policy_is_replaced() {
+        let sandboxed = headers_of(Environment::Production, "/sandboxed").await;
+        let loose = headers_of(Environment::Production, "/loose").await;
+
+        assert_eq!(
+            sandboxed[CONTENT_SECURITY_POLICY],
+            "default-src 'none'; frame-ancestors 'none'; sandbox"
+        );
+        assert_eq!(sandboxed.get_all(CONTENT_SECURITY_POLICY).iter().count(), 1);
+        assert_eq!(
+            loose[CONTENT_SECURITY_POLICY],
+            "default-src 'none'; frame-ancestors 'none'"
+        );
     }
 
     #[tokio::test]

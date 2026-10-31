@@ -4,6 +4,7 @@ mod category;
 mod commission;
 mod common;
 mod contract;
+mod contract_attachment;
 mod contract_link;
 mod employee_payment;
 mod fixation;
@@ -25,7 +26,9 @@ mod withholding;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
+use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
@@ -51,6 +54,7 @@ pub fn router(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    file_storage: Arc<dyn FileStorage>,
 ) -> Router {
     let finance = Finance {
         repositories: repositories(&pool),
@@ -63,6 +67,7 @@ pub fn router(
             members,
             plantings,
         },
+        file_storage,
     };
 
     Router::new()
@@ -144,6 +149,19 @@ pub fn router(
                 .delete(contract::remove),
         )
         .route("/contracts/{id}/close", post(contract::close))
+        .route(
+            "/contracts/{id}/attachments",
+            post(contract_attachment::send)
+                .layer(DefaultBodyLimit::max(contract_attachment::BODY_LIMIT)),
+        )
+        .route(
+            "/contracts/{id}/attachments/{attachment_id}",
+            get(contract_attachment::file).delete(contract_attachment::remove),
+        )
+        .route(
+            "/contracts/{id}/attachments/{attachment_id}/preview",
+            get(contract_attachment::preview),
+        )
         .route("/fixations", post(fixation::register).get(fixation::list))
         .route(
             "/fixations/{id}",
@@ -263,6 +281,10 @@ pub fn router(
         contract::update,
         contract::close,
         contract::remove,
+        contract_attachment::send,
+        contract_attachment::file,
+        contract_attachment::preview,
+        contract_attachment::remove,
         fixation::register,
         fixation::list,
         fixation::get,
@@ -385,6 +407,10 @@ pub fn router(
         contract::UpdateContractBody,
         contract::ContractData,
         contract::ContractBody,
+        contract_attachment::AttachmentMemberData,
+        contract_attachment::ContractAttachmentData,
+        contract_attachment::ContractAttachmentBody,
+        contract_attachment::SendContractAttachmentForm,
         contract::ContractListBody,
         contract::ContractNumberData,
         contract::ContractNumberBody,

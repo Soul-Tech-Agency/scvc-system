@@ -190,6 +190,7 @@ fn subscribers(
         Arc::new(InventoryStockDirectory::new(pool.clone())),
         Arc::new(PartyMemberDirectory::new(pool.clone())),
         Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+        gateways.file_storage.clone(),
     ));
     subscribers.extend(fiscal::subscribers(pool.clone()));
     subscribers.extend(tasks::subscribers(

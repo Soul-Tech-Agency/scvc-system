@@ -8,6 +8,7 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
@@ -76,6 +77,7 @@ pub struct Changes {
     pub contracts: Vec<Stored<Contract>>,
     pub suggested_numbers: Vec<uuid::Uuid>,
     pub touched_contracts: Vec<Contract>,
+    pub removed_attachments: Vec<ContractAttachment>,
     pub fixations: Vec<Fixation>,
     pub deleted_fixations: Vec<Fixation>,
     pub links: Vec<Stored<ContractLink>>,

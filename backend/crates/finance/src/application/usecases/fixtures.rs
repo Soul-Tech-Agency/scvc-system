@@ -4,6 +4,7 @@ use std::sync::Arc;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::Actor;
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, InboxEntry};
+use shared_kernel::storage::InMemoryFileStorage;
 use uuid::Uuid;
 
 use super::{Ports, Repositories};
@@ -187,6 +188,7 @@ pub fn assert_typed_text_is_personal(action: &ActionPerformed, typed: &[&str]) {
 pub struct Kit {
     pub company_id: Uuid,
     pub store: Arc<FakeFinance>,
+    pub storage: Arc<InMemoryFileStorage>,
     pub repositories: Repositories,
     pub ports: Ports,
     pub partners: Arc<FakePartnerDirectory>,
@@ -218,6 +220,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         board_prices: store.clone(),
         settings: store.clone(),
         contracts: store.clone(),
+        contract_attachments: store.clone(),
         fixations: store.clone(),
         links: store.clone(),
         purchases: store.clone(),
@@ -311,6 +314,7 @@ impl Kit {
                 plantings: plantings.clone(),
             },
             store,
+            storage: Arc::new(InMemoryFileStorage::default()),
             members,
             plantings,
             partners,

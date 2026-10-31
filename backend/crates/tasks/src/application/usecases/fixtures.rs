@@ -216,7 +216,7 @@ impl World {
     }
 
     pub fn attachment(&self, observation: &Observation, media: MediaType, by: Uuid) -> Attachment {
-        let upload = AttachmentUpload::new(self.company_id, observation.id(), media, by);
+        let upload = AttachmentUpload::new(self.company_id, observation.id(), media, by).unwrap();
         let attachment = upload
             .stored(
                 4,

@@ -1,6 +1,6 @@
 # File storage (feature `storage`)
 
-The platform's private S3-compatible bucket, shared by every module that keeps files: `data_export`'s .zip and `tasks`' photos and videos (later #30's laudos and #36's photos). The gateway lives here; `app` builds one implementation and hands the same `Arc<dyn FileStorage>` to each module that needs it. The rules below hold for every module's users' files; each module's docs say how it applies them (`crates/tasks/docs/attachments.md`). Spec: `docs/product/features/file-storage.md` (at the repository root).
+The platform's private S3-compatible bucket, shared by every module that keeps files: `data_export`'s .zip and `tasks`' photos and videos (later `finance`'s signed contracts (#68), #30's laudos, and #36's photos). The gateway lives here; `app` builds one implementation and hands the same `Arc<dyn FileStorage>` to each module that needs it. The rules below hold for every module's users' files; each module's docs say how it applies them (`crates/tasks/docs/attachments.md`). Spec: `docs/product/features/file-storage.md` (at the repository root).
 
 ## Gateway
 
@@ -55,9 +55,12 @@ Built by `app` (`app/src/gateways/`) from the `S3_*` variables (see Environment 
 |---|---|---|
 | Photo | JPEG (`image/jpeg`), PNG (`image/png`), WebP (`image/webp`) | 10 MB |
 | Video | MP4 (`video/mp4`), MOV (`video/quicktime`), WebM (`video/webm`) | 60 MB, about 30 seconds of 1080p from a phone |
+| Document | PDF (`application/pdf`) | 20 MB (`DOCUMENT_LIMIT`) |
 
-- The type is read from the bytes (`MediaType::sniff(first_bytes)`; the consumer buffers about 64 leading bytes of the body before calling it, since the `ftyp` and EBML headers can be longer than the first chunk, in this feature, with `mime()`, `kind()` (`MediaKind::Photo` or `Video`), `limit_bytes()`, and `check_size(size_bytes)`); the file's name and the browser's type are ignored. MP4 is accepted only with a video brand in its `ftyp` box (`isom`, `iso2`-`iso6`, `mp41`, `mp42`, `avc1`, `M4V `, `MSNV`, `dash`, `mmp4`), so a HEIC or AVIF photo (`ftyp heic`, `mif1`, `avif`) is refused; WebM is an EBML file whose header names `webm` (Matroska is refused). The limits are binary: 10 MB is 10 × 1,024 × 1,024 bytes, 60 MB is 60 × 1,024 × 1,024. Each module sets how many files a record takes (`tasks`: 10 photos and 3 videos per observation).
-- Errors, all `DomainError::Invalid` on `file`: another type, "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."; a photo above its limit, "A foto passa de 10 MB."; a video above its limit, "O vídeo passa de 60 MB. Grave um vídeo mais curto."; an empty file, "O arquivo está vazio."; a photo that can't be decoded, "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP.".
+- The type is read from the bytes (`MediaType::sniff(first_bytes)`; the consumer buffers about 64 leading bytes of the body before calling it, since the `ftyp` and EBML headers can be longer than the first chunk, in this feature, with `mime()`, `kind()` (`MediaKind::Photo`, `Video`, or `Document`), `limit_bytes()`, and `check_size(size_bytes)`); the file's name and the browser's type are ignored. MP4 is accepted only with a video brand in its `ftyp` box (`isom`, `iso2`-`iso6`, `mp41`, `mp42`, `avc1`, `M4V `, `MSNV`, `dash`, `mmp4`), so a HEIC or AVIF photo (`ftyp heic`, `mif1`, `avif`) is refused; WebM is an EBML file whose header names `webm` (Matroska is refused). A PDF is a file starting with `%PDF-` at offset 0; the PDF spec's leniency (the marker anywhere in the first 1,024 bytes) is not taken, so a file with anything before it (a BOM, whitespace, an HTML page) is refused. The limits are binary: 10 MB is 10 × 1,024 × 1,024 bytes, 60 MB is 60 × 1,024 × 1,024, 20 MB is 20 × 1,024 × 1,024; each is one constant in `media.rs` (`DOCUMENT_LIMIT` is exported for the routes' body limits), never an environment variable, so the frontend's pre-check, the route's body limit, and the message can't drift. Each module sets how many files a record takes (`tasks`: 10 photos and 3 videos per observation).
+- Each consumer says which kinds it takes. `MediaType::sniff` takes photos and videos (what `tasks` takes; it refuses a PDF with its usual message). Any other consumer declares a module constant `MediaPolicy { kinds, refused_message, max_bytes }` and calls `MediaType::sniff_for(first_bytes, &POLICY)`, which refuses a type of another kind with the policy's `refused_message`, and checks sizes with `POLICY.limit_bytes(media)` and `POLICY.check_size(media, size_bytes)`. `max_bytes: Some(n)` lowers the kind's limit for that consumer (the message names the lower number, "O arquivo passa de 5,5 MB."); a value above the kind's limit is ignored, so a consumer can never raise it. The lower limit holds only through the policy's `limit_bytes` and `check_size`: `MediaType::limit_bytes` and `MediaType::check_size` know only the kind's limit, so a consumer with `max_bytes` checks every size (while streaming and when storing) through its policy. `sniff`'s message is the exported `PHOTO_OR_VIDEO_REFUSED`, for a consumer that refuses a kind after sniffing (`tasks`' `AttachmentKind`). Example, `finance`'s signed contracts: `kinds: &[MediaKind::Photo, MediaKind::Document]`, `refused_message: "Envie o contrato assinado em PDF ou foto (JPG, PNG ou WEBP)."`, `max_bytes: None`.
+- The server never parses, renders, previews, counts the pages of, or checks the signature of a PDF: it reads only the first bytes to know the type, and keeps the file as sent (an encrypted or broken PDF included). A PDF has no preview.
+- Errors, all `DomainError::Invalid` on `file`: another type, "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."; a photo above its limit, "A foto passa de 10 MB."; a video above its limit, "O vídeo passa de 60 MB. Grave um vídeo mais curto."; a document above its limit, "O arquivo passa de 20 MB."; an empty file, "O arquivo está vazio."; a photo that can't be decoded, "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP.".
 
 ### On the device
 
@@ -73,7 +76,7 @@ The frontend reduces every photo before sending it: at most 2,048 px on the long
 
 ### Viewing
 
-Only through the API, behind the session, for whoever can read the record the file belongs to: never public, never a pre-signed link. Another company's file answers 404. A stored file never changes, so it goes with `Cache-Control: private, max-age=86400`. Videos are kept as sent: one the browser can't play (an iPhone's HEVC on a computer) is offered for download.
+Only through the API, behind the session, for whoever can read the record the file belongs to: never public, never a pre-signed link. Another company's file answers 404. A stored file never changes, so it goes with `Cache-Control: private, max-age=86400`. A PDF goes with `Content-Type: application/pdf` and `Content-Disposition: attachment` (photos and videos stay `inline`), so the browser never renders it inside the API's origin; `X-Content-Type-Options: nosniff` is already global. Videos are kept as sent: one the browser can't play (an iPhone's HEVC on a computer) is offered for download.
 
 ### Removal, retention, and quotas
 
@@ -88,3 +91,10 @@ Only through the API, behind the session, for whoever can read the record the fi
 ### Personal data
 
 A photo or video can show people (employees at work), plates, and voices: personal data under the LGPD. The company is the controller, and telling its employees that photos and videos are recorded at work is its duty. The content can't be anonymized, so removal and the company purge are how it leaves. An audit record of a file holds only its metadata (kind, type, size, SHA-256, who sent or removed it), never the content, the key, or a name.
+
+## Changes
+
+| Version | Date | Change |
+|---|---|---|
+| 2 | 2026-10-30 | PDF (#68, reused by #30): `MediaType::Pdf` (`application/pdf`, `%PDF-` at offset 0), `MediaKind::Document` with `DOCUMENT_LIMIT` (20 MB), per-consumer `MediaPolicy` with `MediaType::sniff_for`, `MediaKind::limit_bytes()`, `PHOTO_OR_VIDEO_REFUSED`; PDFs served as `attachment` and never processed. `sniff` and its message unchanged, so `tasks` still refuses PDFs. A `match` on `MediaKind` in a consumer now has a `Document` arm (`tasks` refuses it in `AttachmentUpload::new`). |
+| 1 | | Photos and videos (`tasks`). |

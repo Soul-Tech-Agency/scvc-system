@@ -60,10 +60,11 @@ pub fn is_file_upload(method: &Method, path: &str) -> bool {
 
 pub fn is_media_upload(method: &Method, path: &str) -> bool {
     method == Method::POST
-        && path
-            .strip_prefix("/observations/")
-            .and_then(|rest| rest.strip_suffix("/attachments"))
-            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        && ["/observations/", "/contracts/"].iter().any(|prefix| {
+            path.strip_prefix(prefix)
+                .and_then(|rest| rest.strip_suffix("/attachments"))
+                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        })
 }
 
 fn calls_sefaz(method: &Method, path: &str) -> bool {
@@ -234,6 +235,8 @@ mod tests {
         for path in [
             format!("/observations/{id}/attachments"),
             "/observations/{id}/attachments".to_string(),
+            format!("/contracts/{id}/attachments"),
+            "/contracts/{id}/attachments".to_string(),
         ] {
             assert_eq!(
                 timeouts.for_request(&Method::POST, &path),
@@ -260,6 +263,10 @@ mod tests {
             (Method::GET, format!("/observations/{id}/attachments")),
             (Method::POST, "/observations//attachments".to_string()),
             (Method::POST, format!("/observations/{id}/x/attachments")),
+            (Method::GET, format!("/contracts/{id}/attachments/{id}")),
+            (Method::DELETE, format!("/contracts/{id}/attachments/{id}")),
+            (Method::POST, "/contracts//attachments".to_string()),
+            (Method::POST, format!("/contracts/{id}/close")),
         ] {
             assert_eq!(
                 timeouts.for_request(&method, &path),
