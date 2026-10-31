@@ -14,6 +14,7 @@ pub mod participant_alias_repository;
 pub mod product_alias_repository;
 pub mod queries;
 pub mod scale_repository;
+pub mod ticket_alerts;
 pub mod ticket_repository;
 
 use shared_kernel::{DomainError, RepositoryError};
@@ -60,8 +61,8 @@ pub(crate) mod testing {
 
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
-        Admission, Admit, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases, TicketFilter,
-        TicketKey, TicketRepository,
+        Admission, Admit, AlertBatch, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases,
+        TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
@@ -275,6 +276,14 @@ pub(crate) mod testing {
         ) -> Result<Ticket, RepositoryError> {
             self.rival_writes_first().await;
             self.inner.resend(candidates, apply).await
+        }
+
+        async fn begin_alert_dispatch(
+            &self,
+            now: DateTime<Utc>,
+            skip_scales: &[Uuid],
+        ) -> Result<Option<Box<dyn AlertBatch>>, RepositoryError> {
+            self.inner.begin_alert_dispatch(now, skip_scales).await
         }
 
         async fn find_event(

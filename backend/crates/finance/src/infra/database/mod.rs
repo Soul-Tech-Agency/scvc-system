@@ -4,6 +4,7 @@ pub mod brokerage_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
 pub mod employee_payment_repository;
@@ -52,6 +53,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         )),
         settings: Arc::new(settings_repository::PgSettingsRepository::new(pool.clone())),
         contracts: Arc::new(contract_repository::PgContractRepository::new(pool.clone())),
+        contract_attachments: Arc::new(
+            contract_attachment_repository::PgContractAttachmentRepository::new(pool.clone()),
+        ),
         fixations: Arc::new(fixation_repository::PgFixationRepository::new(pool.clone())),
         links: Arc::new(contract_link_repository::PgContractLinkRepository::new(
             pool.clone(),
@@ -110,6 +114,8 @@ fn conflict(table: &str) -> RepositoryError {
     RepositoryError::Conflict(format!("finance.{table}"))
 }
 
+#[cfg(test)]
+mod contract_attachment_tests;
 #[cfg(test)]
 mod tests;
 

@@ -13,10 +13,10 @@ use uuid::Uuid;
 use super::discount_alias_repository::DiscountAliasRow;
 use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
-use super::{INBOX, corrupt, foreign_key_conflict, like_pattern};
+use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases, TicketFilter,
-    TicketKey, TicketRepository,
+    Admission, Admit, AlertBatch, AwaitingScale, ScaleEvent, StockAnswer, TicketAliases,
+    TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::ticket::{
     Discount, Participant, Ticket, TicketCorrection, TicketProduct, TicketRecord, TicketStock,
@@ -712,6 +712,9 @@ impl PgTicketRepository {
             insert_event(&mut tx, event).await?;
         }
         outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
+        if let Some(alert) = &admission.alert {
+            ticket_alerts::record(&mut tx, alert).await?;
+        }
         tx.commit().await?;
         Ok(admission.ticket)
     }
@@ -729,6 +732,9 @@ impl PgTicketRepository {
             insert_event(&mut tx, event).await?;
         }
         outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
+        if let Some(alert) = &admission.alert {
+            ticket_alerts::record(&mut tx, alert).await?;
+        }
         tx.commit().await?;
         Ok(admission.ticket)
     }
@@ -1086,6 +1092,14 @@ impl TicketRepository for PgTicketRepository {
                 },
             )
             .collect())
+    }
+
+    async fn begin_alert_dispatch(
+        &self,
+        now: DateTime<Utc>,
+        skip_scales: &[Uuid],
+    ) -> Result<Option<Box<dyn AlertBatch>>, RepositoryError> {
+        ticket_alerts::begin(&self.pool, now, skip_scales).await
     }
 
     async fn mark_alerted(

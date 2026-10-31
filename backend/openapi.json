@@ -1410,7 +1410,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The active company's connections not revoked, last used first and never used last: the member's own (`view=own`, the default) or every member's (`view=company`, owner only)",
+            "description": "Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies",
             "content": {
               "application/json": {
                 "schema": {
@@ -1513,7 +1513,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The connection, revoked: its tokens stop working at once",
+            "description": "The connection's member (or the assistant on its own connection) revokes it in every company: its tokens stop working at once (the `view=own` shape). The owner of the active company who is not its member removes only his company's row (the `view=company` shape)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1553,7 +1553,7 @@
             }
           },
           "404": {
-            "description": "No such connection in the company, or it was already revoked (`not_found`)",
+            "description": "No such connection, revoked, not in the active company for an owner, or another connection for the assistant (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1563,7 +1563,7 @@
             }
           },
           "409": {
-            "description": "It was revoked at the same time (`conflict`)",
+            "description": "It was revoked or removed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1589,6 +1589,184 @@
         "security": [
           {
             "session": []
+          }
+        ]
+      }
+    },
+    "/assistant-connections/{id}/companies/{row_id}": {
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_assistant_connection_company_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "row_id",
+            "in": "path",
+            "description": "The id of the connection's company row (`companies[].row_id` or `row_id`)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The row removed: the connection's member may remove any active company of his connection (the `view=own` shape); the owner of the active company only that company's row (the `view=company` shape). Removing the last active company revokes the connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another member's connection without being the owner, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such connection or active row, a row of another company for an owner, or an assistant caller (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was removed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/assistant/companies": {
+      "get": {
+        "tags": [
+          "app"
+        ],
+        "operationId": "app_assistant_company_list",
+        "responses": {
+          "200": {
+            "description": "The MCP server's internal list of the connection's active companies, in the connection's order, with each one's consented scope (`read`, `partners_titles`, `full`) and the member's owner flag there; only those that still have the member and the assistant enabled. The one route an assistant token reaches without `X-Company-Id` (the header is ignored); not counted in the assistant's member and company limits but in its own budget of 60 per minute per connection; only for an assistant token with the MCP secret, and mounted only when the assistant is on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantCompaniesBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not an assistant caller, or the assistant is off (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 60 lists a minute for this connection (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "integration_key": []
           }
         ]
       }
@@ -1793,7 +1971,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The pending request: the client, the member's companies with whether the owner enabled the assistant, and the scopes asked",
+            "description": "The pending request: the client, the member's companies with whether the owner enabled the assistant, the scopes asked, whether several companies may be chosen (`multi_company`), and the active companies of the member's connection this consent would replace (same client, redirect, and resource), or null",
             "content": {
               "application/json": {
                 "schema": {
@@ -1892,6 +2070,7 @@
           }
         ],
         "requestBody": {
+          "description": "`{ companies: [{ company_id, scope }] }` (1 to 50 distinct companies, each with its own scope; more than one only while `multi_company` is on), or the previous `{ company_id, scope }` as a one-company list",
           "content": {
             "application/json": {
               "schema": {
@@ -1941,7 +2120,7 @@
             }
           },
           "403": {
-            "description": "Not a member of that company, or not a user (`forbidden`)",
+            "description": "Not a member of one of the companies, or not a user (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1961,7 +2140,7 @@
             }
           },
           "409": {
-            "description": "The owner has not enabled the assistant in that company (`assistant_disabled`), or the request was decided at the same time (`conflict`)",
+            "description": "The owner has not enabled the assistant in one of the companies (`assistant_disabled`), or the request was decided at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1971,7 +2150,7 @@
             }
           },
           "422": {
-            "description": "A scope the request did not ask (`invalid`, field `scope`)",
+            "description": "A scope the request did not ask (`invalid`, field `scope`), or no company, more than 50, a repeated one, or more than one while `multi_company` is off (`invalid`, field `companies`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6762,6 +6941,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "signed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "false"
           }
         ],
         "responses": {
@@ -7362,6 +7550,464 @@
           },
           "500": {
             "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/contracts/{id}/attachments": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_attachment_send",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name and type are ignored and never kept. One file per request",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SendContractAttachmentForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same bytes are already attached to the contract and not removed: that attachment, and nothing new is stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractAttachmentBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The attachment, stored (a photo with its preview); the contract is now `signed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractAttachmentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a multipart form, an unknown part, a body cut midway, or a malformed id (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `contract:update` (`forbidden`), or an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/TimeoutOrBusy"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/contracts/{id}/attachments/{attachment_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_attachment_file",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "The attachment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file as stored, with the `Content-Type` read from its bytes when it was sent, `Content-Disposition` `attachment` for a PDF (with `Content-Security-Policy: sandbox`) or `inline` for a photo, each with `filename=\"contrato-<número>-<n>.<ext>\"`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag` (the file's SHA-256)",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` holds the file's `ETag`: no body"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `contract:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract or attachment in the company, the contract or the attachment was removed, or the attachment is another contract's (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_attachment_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "The attachment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed for good: its file and preview are deleted; it stays in the contract's `attachments` with who removed it and when"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `contract:update` (`forbidden`), or an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `contract:update`, no such contract or attachment in the company, or already removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/contracts/{id}/attachments/{attachment_id}/preview": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_attachment_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "The attachment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A photo's preview: a JPEG of 320 px on the long side, with `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` holds the preview's `ETag`: no body"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `contract:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract or attachment, removed, another contract's, or a PDF, which has no preview (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -21879,7 +22525,7 @@
         },
         "responses": {
           "200": {
-            "description": "RFC 7662: `active` with the member (`sub`), company, connection, scope, and audience (`aud`, the MCP server's URL) of a live access token; only `active: false` otherwise. Each call counts as the connection's last use (written at most once a minute)",
+            "description": "RFC 7662: `active` with the member (`sub`), the connection, its active companies with the scope of each (`companies`), and the audience (`aud`, the MCP server's URL) of a live access token; `company_id` and `scope` at the top only when the connection has exactly one active company; only `active: false` otherwise, also for a connection with no active company. Each call counts as the connection's last use (written at most once a minute)",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -22034,7 +22680,14 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "description": "OAuth `temporarily_unavailable`: the database aborted the transaction (deadlock or serialization failure); nothing was written and the same request may be retried; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
           }
         }
       }
@@ -32167,6 +32820,97 @@
         ]
       }
     },
+    "/scale-program": {
+      "get": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_scale_program_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The latest scale program the downloads host publishes, the same for every company: `not_configured` (no download address; the host was not called; no other field), `not_published` (the host has no `download.json` yet; no other field), or `available` with `version`, `file`, `url` (the installer's asset of its version, `<base>/download/scale-app-v<version>/<file>`, to link to; the web never fetches it), and `sha256` (the installer's, lowercase hex)",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-store`: a new version shows on the next open"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScaleProgramBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `scale:read`, or not a user: an integration key never reads it, even with `scale:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The downloads host failed, timed out (5 s for the whole chain), redirected more than 3 times or to a target other than `https` on the default port of `github.com`, `release-assets.githubusercontent.com`, or `objects.githubusercontent.com`, gave a final answer other than 200 or 404, or published an invalid `download.json` (`gateway_error`); the reason is only logged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/scales": {
       "get": {
         "tags": [
@@ -36918,6 +37662,18 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "X-Scale-Catch-Up",
+            "in": "header",
+            "description": "Integration keys only (ignored for a user's session): marks the send as part of the scale app's catch-up on old tickets, so a ticket this request puts in `awaiting_links` is announced in a summary instead of one message. 1 to 64 characters of letters, digits, and hyphens (the app sends a lowercase hyphenated UUID); any other value answers 400 `bad_request` and saves nothing. Never stored, never in the audit, never in the answer",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -41477,6 +42233,50 @@
           "alqueire_mineiro"
         ]
       },
+      "AssistantCompaniesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantCompanyEntry"
+            }
+          }
+        }
+      },
+      "AssistantCompanyEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "scope",
+          "owner"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "farm"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "boolean"
+          },
+          "scope": {
+            "type": "string",
+            "example": "read"
+          }
+        }
+      },
       "AssistantEmployee": {
         "type": "object",
         "required": [
@@ -41674,6 +42474,26 @@
           "video"
         ]
       },
+      "AttachmentMemberData": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "AuthorizationBody": {
         "type": "object",
         "required": [
@@ -41739,7 +42559,9 @@
           "client",
           "companies",
           "scopes",
-          "expires_at"
+          "expires_at",
+          "multi_company",
+          "replaces_connection"
         ],
         "properties": {
           "client": {
@@ -41758,6 +42580,19 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "multi_company": {
+            "type": "boolean"
+          },
+          "replaces_connection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReplacedConnection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "scopes": {
             "type": "array",
@@ -43940,13 +44775,71 @@
           }
         }
       },
+      "ConnectionCompanyData": {
+        "type": "object",
+        "required": [
+          "row_id",
+          "company_id",
+          "company_name",
+          "scope",
+          "added_at",
+          "last_used_at",
+          "removed_at",
+          "removed_reason"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "company_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Cerealista Boa Safra"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "removed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "removed_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "owner"
+          },
+          "row_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope": {
+            "type": "string",
+            "example": "read"
+          }
+        }
+      },
       "ConnectionData": {
         "type": "object",
         "required": [
           "id",
           "client_name",
           "user_id",
-          "scope",
           "created_at",
           "last_used_at",
           "revoked_at"
@@ -43955,6 +44848,15 @@
           "client_name": {
             "type": "string",
             "example": "Claude"
+          },
+          "companies": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConnectionCompanyData"
+            }
           },
           "created_at": {
             "type": "string",
@@ -43971,6 +44873,13 @@
             ],
             "format": "date-time"
           },
+          "other_companies": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "revoked_at": {
             "type": [
               "string",
@@ -43978,8 +44887,18 @@
             ],
             "format": "date-time"
           },
+          "row_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "scope": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "read"
           },
           "user_id": {
@@ -44007,6 +44926,31 @@
         }
       },
       "ConsentBody": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ConsentCompanies"
+          },
+          {
+            "$ref": "#/components/schemas/ConsentCompany"
+          }
+        ]
+      },
+      "ConsentCompanies": {
+        "type": "object",
+        "required": [
+          "companies"
+        ],
+        "properties": {
+          "companies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsentCompany"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConsentCompany": {
         "type": "object",
         "required": [
           "company_id",
@@ -44058,6 +45002,78 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ContractAttachmentBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ContractAttachmentData"
+          }
+        }
+      },
+      "ContractAttachmentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "content_type",
+          "size_bytes",
+          "file_name",
+          "uploaded_by",
+          "uploaded_at",
+          "removed_by",
+          "removed_at"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "example": "application/pdf"
+          },
+          "file_name": {
+            "type": "string",
+            "example": "contrato-004-2026-1.pdf"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "document"
+          },
+          "removed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "removed_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentMemberData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "example": 482113
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by": {
+            "$ref": "#/components/schemas/AttachmentMemberData"
           }
         }
       },
@@ -44192,9 +45208,19 @@
           "created_at",
           "deleted_at",
           "quality_items",
-          "barter"
+          "barter",
+          "signed"
         ],
         "properties": {
+          "attachments": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ContractAttachmentData"
+            }
+          },
           "average_linked_price": {
             "type": [
               "integer",
@@ -44407,6 +45433,9 @@
           "quantity": {
             "type": "integer",
             "format": "int64"
+          },
+          "signed": {
+            "type": "boolean"
           },
           "status": {
             "type": "string",
@@ -47289,6 +48318,15 @@
               "null"
             ]
           },
+          "companies": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/IntrospectionCompany"
+            }
+          },
           "company_id": {
             "type": [
               "string",
@@ -47331,6 +48369,23 @@
               "null"
             ],
             "example": "Bearer"
+          }
+        }
+      },
+      "IntrospectionCompany": {
+        "type": "object",
+        "required": [
+          "company_id",
+          "scope"
+        ],
+        "properties": {
+          "company_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope": {
+            "type": "string",
+            "example": "read"
           }
         }
       },
@@ -53661,6 +54716,44 @@
           }
         }
       },
+      "ReplacedCompany": {
+        "type": "object",
+        "required": [
+          "company_id",
+          "scope"
+        ],
+        "properties": {
+          "company_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "company_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Cerealista Boa Safra"
+          },
+          "scope": {
+            "type": "string",
+            "example": "read"
+          }
+        }
+      },
+      "ReplacedConnection": {
+        "type": "object",
+        "required": [
+          "companies"
+        ],
+        "properties": {
+          "companies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReplacedCompany"
+            }
+          }
+        }
+      },
       "ReportAreaData": {
         "type": "object",
         "required": [
@@ -54534,6 +55627,64 @@
           }
         }
       },
+      "ScaleProgramBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ScaleProgramData"
+          }
+        }
+      },
+      "ScaleProgramData": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "scvc-balanca_1.2.0_x64-setup.exe"
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScaleProgramStatusData"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.2.0"
+          }
+        }
+      },
+      "ScaleProgramStatusData": {
+        "type": "string",
+        "enum": [
+          "not_configured",
+          "not_published",
+          "available"
+        ]
+      },
       "SectorBody": {
         "type": "object",
         "required": [
@@ -54657,6 +55808,18 @@
         }
       },
       "SendAttachmentForm": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        }
+      },
+      "SendContractAttachmentForm": {
         "type": "object",
         "required": [
           "file"
@@ -57122,7 +58285,7 @@
           },
           "scope": {
             "type": "string",
-            "example": "read"
+            "example": "read full"
           },
           "token_type": {
             "type": "string",

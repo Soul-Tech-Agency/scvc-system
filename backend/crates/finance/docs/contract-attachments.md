@@ -52,13 +52,13 @@ The route's limits, in `app`: a time limit of 10 minutes; a body of up to 21 MB 
 
 ## Viewing
 
-- `GET /contracts/{id}/attachments/{attachment_id}`: the file, for the owner or `contract:read`, with its stored `Content-Type`, `Content-Disposition` **`attachment`** for a PDF and `inline` for a photo, each with `filename="<file_name>"`, and `Cache-Control: private, max-age=86400` (a stored file never changes). The frontend fetches it as a blob (the session and `X-Company-Id`), never through a public or pre-signed link.
+- `GET /contracts/{id}/attachments/{attachment_id}`: the file, for the owner or `contract:read`, with its stored `Content-Type`, `Content-Disposition` **`attachment`** for a PDF and `inline` for a photo, each with `filename="<file_name>"`, `Cache-Control: private, no-cache`, and `ETag: "<sha256>"` (`"<sha256>-preview"` for the preview): a stored file never changes, so an `If-None-Match` holding its tag answers **304** without a body, and a browser revalidates every time instead of keeping a copy for a day. The frontend fetches it as a blob (the session and `X-Company-Id`), never through a public or pre-signed link.
 - `GET /contracts/{id}/attachments/{attachment_id}/preview`: a photo's preview, same permission and cache; 404 for a PDF.
 - A removed attachment, one of another contract, of a removed contract, or of another company answers 404; without a session, 401; without permission, 403.
 
 ## Removal
 
-`DELETE /contracts/{id}/attachments/{attachment_id}` (204), by whoever sent it, the owner, or a member with `contract:update`; also on a closed contract. The attachment is marked removed, then its object and preview are deleted from the bucket (a missing object is fine; a failure is logged at `warn` with the attachment's id, the removal still succeeds, and the company purge clears what is left). No trash and no way back. A removed attachment answers 404 to another removal.
+`DELETE /contracts/{id}/attachments/{attachment_id}` (204), by the owner or a member with `contract:update` (user decision Q-D: whoever may change the contract removes; whoever sent it without `contract:update` does not); also on a closed contract. The attachment is marked removed, then its object and preview are deleted from the bucket (a missing object is fine; a failure is logged at `warn` with the attachment's id, the removal still succeeds, and the company purge clears what is left). No trash and no way back. A removed attachment answers 404 to another removal.
 
 **Removing the contract** (contract `remove`) marks every attachment not removed as removed by the remover, in the same transaction, and deletes their objects after the commit, the same way. Its attachments' routes then answer 404.
 
@@ -93,7 +93,7 @@ An unknown part, before or after `file`, or a body that isn't multipart, answers
 
 ## Audit
 
-`finance.contract_attachment.create` and `finance.contract_attachment.remove`, the contract's removal adding one `.remove` per attachment it removes. Each holds the attachment's `id`, `contract_id`, `kind`, `content_type`, `size_bytes`, `sha256`, and who: never the content, the key, or a name. No personal field; the subject is the contract's counterparty, as in the contract's own records.
+`finance.contract_attachment.create` and `finance.contract_attachment.remove`, the contract's removal adding one `.remove` per attachment it removes. Each holds the attachment's `id`, `contract_id`, its system name `file_name` (`contrato-<número>-<n>.<ext>`, AC-41; the `<n>` is the one at the time of sending, worked out before the insert, so two sends to the same contract at the same moment may record an `<n>` that differs from the name served afterwards; the name in the answers and the `GET` is always worked out again from the stored order and is stable), `kind`, `content_type`, `size_bytes`, `sha256`, and who: never the content, the key, or an original file name. No personal field; the subject is the contract's counterparty, as in the contract's own records.
 
 ## Personal data
 

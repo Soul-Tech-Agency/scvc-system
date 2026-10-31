@@ -2,6 +2,7 @@ mod discount_alias;
 mod participant_alias;
 mod product_alias;
 mod scale;
+mod scale_program;
 mod ticket;
 
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
+use crate::application::ports::scale_program_source::ScaleProgramSource;
 use crate::application::repositories::traits::discount_alias_repository::DiscountAliasRepository;
 use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
@@ -37,6 +39,7 @@ use crate::application::usecases::scale::purge::PurgeScaleUseCase;
 use crate::application::usecases::scale::register::RegisterScaleUseCase;
 use crate::application::usecases::scale::remove::RemoveScaleUseCase;
 use crate::application::usecases::scale::update::UpdateScaleUseCase;
+use crate::application::usecases::scale_program::get::GetScaleProgramUseCase;
 use crate::application::usecases::ticket::get::GetTicketUseCase;
 use crate::application::usecases::ticket::list::ListTicketsUseCase;
 use crate::application::usecases::ticket::purge::PurgeTicketUseCase;
@@ -45,6 +48,7 @@ use crate::application::usecases::ticket::remove::RemoveTicketUseCase;
 use crate::application::usecases::ticket::repost::RepostTicketUseCase;
 use crate::application::usecases::ticket::revert::RevertTicketUseCase;
 use crate::application::usecases::ticket::update::UpdateTicketUseCase;
+use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::infra::database::discount_alias_repository::PgDiscountAliasRepository;
 use crate::infra::database::participant_alias_repository::PgParticipantAliasRepository;
 use crate::infra::database::product_alias_repository::PgProductAliasRepository;
@@ -59,6 +63,7 @@ struct UseCases {
     update_scale: UpdateScaleUseCase,
     remove_scale: RemoveScaleUseCase,
     purge_scale: PurgeScaleUseCase,
+    get_scale_program: GetScaleProgramUseCase,
     register_ticket: RegisterTicketUseCase,
     list_tickets: ListTicketsUseCase,
     get_ticket: GetTicketUseCase,
@@ -94,6 +99,8 @@ pub fn router(
     products: Arc<dyn ProductCatalog>,
     harvests: Arc<dyn HarvestCatalog>,
     memberships: Arc<dyn MembershipDirectory>,
+    alert_mode: AwaitingAlertMode,
+    scale_program: Arc<dyn ScaleProgramSource>,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -118,7 +125,9 @@ pub fn router(
         update_scale: UpdateScaleUseCase::new(scales.clone(), memberships.clone()),
         remove_scale: RemoveScaleUseCase::new(scales.clone(), memberships.clone()),
         purge_scale: PurgeScaleUseCase::new(scales.clone(), memberships),
-        register_ticket: RegisterTicketUseCase::new(tickets.clone(), sources.clone()),
+        get_scale_program: GetScaleProgramUseCase::new(scale_program),
+        register_ticket: RegisterTicketUseCase::new(tickets.clone(), sources.clone())
+            .with_alert_mode(alert_mode),
         list_tickets: ListTicketsUseCase::new(tickets.clone(), sources.clone()),
         get_ticket: GetTicketUseCase::new(tickets.clone(), sources.clone()),
         update_ticket: UpdateTicketUseCase::new(tickets.clone(), sources.clone()),
@@ -171,6 +180,7 @@ pub fn router(
             get(scale::get).patch(scale::update).delete(scale::remove),
         )
         .route("/scales/{id}/purge", post(scale::purge))
+        .route("/scale-program", get(scale_program::get))
         .route("/tickets", post(ticket::register).get(ticket::list))
         .route(
             "/tickets/{id}",
@@ -208,6 +218,7 @@ pub fn router(
         scale::update,
         scale::remove,
         scale::purge,
+        scale_program::get,
         ticket::register,
         ticket::list,
         ticket::get,
@@ -233,6 +244,9 @@ pub fn router(
         scale::ScaleData,
         scale::ScaleBody,
         scale::ScaleListBody,
+        scale_program::ScaleProgramStatusData,
+        scale_program::ScaleProgramData,
+        scale_program::ScaleProgramBody,
         ticket::DirectionData,
         ticket::StockStatusData,
         ticket::ImportedCodeBody,
@@ -306,7 +320,9 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::fakes::scale_program_source::FakeScaleProgramSource;
     use crate::application::ports::product_catalog::CatalogProduct;
+    use crate::application::ports::scale_program_source::ScaleProgramManifest;
     use crate::application::usecases::fixtures::World;
     use crate::infra::database::testing::{migrate, published};
 
@@ -333,6 +349,10 @@ mod tests {
                 Arc::new(world.products()),
                 Arc::new(world.harvests()),
                 Arc::new(world.memberships()),
+                AwaitingAlertMode::Hourly,
+                Arc::new(FakeScaleProgramSource::answering(
+                    ScaleProgramManifest::NotConfigured,
+                )),
             ),
             user_id: Uuid::now_v7(),
             world,
@@ -352,6 +372,10 @@ mod tests {
                 Arc::new(products(&world)),
                 Arc::new(world.harvests()),
                 Arc::new(world.memberships()),
+                AwaitingAlertMode::Hourly,
+                Arc::new(FakeScaleProgramSource::answering(
+                    ScaleProgramManifest::NotConfigured,
+                )),
             ),
             user_id: Uuid::now_v7(),
             world,
@@ -376,10 +400,25 @@ mod tests {
             uri: &str,
             body: Option<Value>,
         ) -> (StatusCode, Value) {
-            let mut request = Request::builder()
+            self.call_with(who, method, uri, body, &[]).await
+        }
+
+        async fn call_with(
+            &self,
+            who: As,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+            headers: &[(&str, &str)],
+        ) -> (StatusCode, Value) {
+            let mut builder = Request::builder()
                 .method(method)
                 .uri(uri)
-                .header("content-type", "application/json")
+                .header("content-type", "application/json");
+            for (name, value) in headers {
+                builder = builder.header(*name, *value);
+            }
+            let mut request = builder
                 .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
                 .unwrap();
             let granted = |values: &[&str]| -> BTreeSet<String> {
@@ -516,6 +555,202 @@ mod tests {
                 .await;
             assert_eq!(status, StatusCode::OK, "{body}");
             assert_eq!(body["data"]["partner_name"], "Marco Antonio da Silva");
+        }
+    }
+
+    const PROGRAM_BASE: &str = "https://github.com/LvDias/scvc-balanca-releases/releases";
+
+    fn program_manifest() -> Value {
+        json!({
+            "schema": 1,
+            "version": "1.2.0",
+            "file": "scvc-balanca_1.2.0_x64-setup.exe",
+            "url": "https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe",
+            "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+        })
+    }
+
+    async fn scale_program(
+        source: Arc<FakeScaleProgramSource>,
+        caller: Caller,
+        actor: Option<Actor>,
+    ) -> (StatusCode, Option<String>, Value) {
+        let world = World::new();
+        let router = router(
+            PgPool::connect_lazy("postgres://localhost/unused").unwrap(),
+            Arc::new(world.partners()),
+            Arc::new(world.products()),
+            Arc::new(world.harvests()),
+            Arc::new(world.memberships()),
+            AwaitingAlertMode::Hourly,
+            source,
+        );
+        let mut request = Request::builder()
+            .method(Method::GET)
+            .uri("/scale-program")
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(caller);
+        if let Some(actor) = actor {
+            request.extensions_mut().insert(actor);
+        }
+        let response = router.oneshot(request).await.unwrap();
+        let status = response.status();
+        let cache = response
+            .headers()
+            .get("cache-control")
+            .map(|value| value.to_str().unwrap().to_string());
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            cache,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn scale_program_as(
+        source: Arc<FakeScaleProgramSource>,
+        owner: bool,
+        permissions: &[&str],
+    ) -> (StatusCode, Option<String>, Value) {
+        let user_id = Uuid::now_v7();
+        scale_program(
+            source,
+            Caller::new(None, CallerKind::User(user_id)),
+            Some(Actor::user(
+                None,
+                user_id,
+                Uuid::now_v7(),
+                owner,
+                permissions.iter().map(|value| value.to_string()).collect(),
+            )),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn the_scale_program_is_available_to_scale_read_and_never_cached() {
+        let source = Arc::new(FakeScaleProgramSource::published(
+            PROGRAM_BASE,
+            &program_manifest().to_string(),
+        ));
+
+        let (status, cache, body) = scale_program_as(source.clone(), false, &["scale:read"]).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(cache.as_deref(), Some("no-store"));
+        let mut expected = program_manifest();
+        expected.as_object_mut().unwrap().remove("schema");
+        expected["status"] = json!("available");
+        assert_eq!(body, json!({ "data": expected }));
+        assert_eq!(source.calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn not_configured_and_not_published_answer_200_with_only_the_status() {
+        for (answer, status_text) in [
+            (ScaleProgramManifest::NotConfigured, "not_configured"),
+            (ScaleProgramManifest::NotPublished, "not_published"),
+        ] {
+            let source = Arc::new(FakeScaleProgramSource::answering(answer));
+
+            let (status, cache, body) = scale_program_as(source, true, &[]).await;
+
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(cache.as_deref(), Some("no-store"));
+            assert_eq!(body, json!({ "data": { "status": status_text } }));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failing_host_or_an_invalid_manifest_answers_502_without_the_reason() {
+        let mut outside = program_manifest();
+        outside["url"] = json!(
+            "https://evil.example.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe"
+        );
+        let sources = [
+            FakeScaleProgramSource::failing(),
+            FakeScaleProgramSource::published(PROGRAM_BASE, "not json"),
+            FakeScaleProgramSource::published(PROGRAM_BASE, &outside.to_string()),
+        ];
+        for source in sources {
+            let (status, cache, body) = scale_program_as(Arc::new(source), true, &[]).await;
+
+            assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+            assert_eq!(cache.as_deref(), Some("no-store"));
+            assert_eq!(body["error"]["code"], "gateway_error");
+            let text = body.to_string();
+            assert!(!text.contains("download.json"), "{text}");
+            assert!(!text.contains("evil"), "{text}");
+            assert!(!text.contains("host"), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_scale_read_the_scale_program_is_forbidden_and_the_host_is_not_called() {
+        let source = Arc::new(FakeScaleProgramSource::published(
+            PROGRAM_BASE,
+            &program_manifest().to_string(),
+        ));
+
+        let (status, _, body) = scale_program_as(source.clone(), false, &["ticket:read"]).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"]["code"], "forbidden");
+        assert_eq!(source.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_with_scale_read_is_forbidden_the_scale_program() {
+        let source = Arc::new(FakeScaleProgramSource::published(
+            PROGRAM_BASE,
+            &program_manifest().to_string(),
+        ));
+        let key_id = Uuid::now_v7();
+
+        let (status, _, body) = scale_program(
+            source.clone(),
+            Caller::new(None, CallerKind::Integration(key_id)),
+            Some(Actor::integration(
+                None,
+                key_id,
+                Uuid::now_v7(),
+                ["scale:read".to_string()].into(),
+            )),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"]["code"], "forbidden");
+        assert_eq!(source.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_scale_program_needs_a_session_and_an_active_company() {
+        let cases = [
+            (
+                CallerKind::User(Uuid::now_v7()),
+                StatusCode::BAD_REQUEST,
+                "company_required",
+            ),
+            (
+                CallerKind::Anonymous,
+                StatusCode::UNAUTHORIZED,
+                "unauthenticated",
+            ),
+        ];
+        for (kind, expected, code) in cases {
+            let source = Arc::new(FakeScaleProgramSource::published(
+                PROGRAM_BASE,
+                &program_manifest().to_string(),
+            ));
+
+            let (status, _, body) =
+                scale_program(source.clone(), Caller::new(None, kind), None).await;
+
+            assert_eq!(status, expected, "{body}");
+            assert_eq!(body["error"]["code"], code);
+            assert_eq!(source.calls(), 0);
         }
     }
 
@@ -1249,7 +1484,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 23);
+        assert_eq!(ids.len(), 24);
     }
 
     #[test]
@@ -2276,7 +2511,7 @@ mod tests {
                 let refusing = method == "post"
                     || (method == "patch" && path != "/discount-aliases/{id}")
                     || (method == "delete" && path.starts_with("/tickets"));
-                let lists = method == "get" && !path.contains("{id}");
+                let lists = method == "get" && !path.contains("{id}") && path != "/scale-program";
                 if refusing || lists {
                     assert!(documented("422"), "{method} {path} lacks 422");
                 }
@@ -2300,5 +2535,57 @@ mod tests {
                 assert!(!security.is_empty(), "{method} {path} has no security");
             }
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_catch_up_header_is_checked_for_an_integration_key_and_never_echoed(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut ticket = api.ticket();
+        ticket["scale_id"] = scale["id"].clone();
+
+        let send = |headers: &'static [(&'static str, &'static str)], who: As| {
+            let api = &api;
+            let ticket = ticket.clone();
+            async move {
+                api.call_with(who, Method::POST, "/tickets", Some(ticket), headers)
+                    .await
+            }
+        };
+        let (bad, body) = send(
+            &[("x-scale-catch-up", "not valid!")],
+            As::Key(&["ticket:create"]),
+        )
+        .await;
+        let (empty, _) = send(&[("x-scale-catch-up", "")], As::Key(&["ticket:create"])).await;
+        let (long, _) = send(
+            &[(
+                "x-scale-catch-up",
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            )],
+            As::Key(&["ticket:create"]),
+        )
+        .await;
+        let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM weighing.tickets")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let (by_user, _) = send(&[("x-scale-catch-up", "not valid!")], As::Owner).await;
+        let (good, body_ok) = send(
+            &[("x-scale-catch-up", "0192f4a8-7c1d-7b52-a3e0-5f1d2c9b8a47")],
+            As::Key(&["ticket:create"]),
+        )
+        .await;
+
+        assert_eq!(bad, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["code"], "bad_request");
+        assert_eq!(
+            (empty, long),
+            (StatusCode::BAD_REQUEST, StatusCode::BAD_REQUEST)
+        );
+        assert_eq!(stored, 0);
+        assert_eq!(by_user, StatusCode::CREATED);
+        assert_eq!(good, StatusCode::OK);
+        assert!(!body_ok.to_string().contains("0192f4a8"));
     }
 }

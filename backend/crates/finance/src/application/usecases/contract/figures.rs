@@ -9,6 +9,7 @@ use crate::application::usecases::barter::{BarterView, barter_views};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::quality_standard::QualityItems;
 use crate::enterprise::entities::title::Title;
@@ -48,6 +49,7 @@ pub struct ContractView {
     pub owed: Option<BrokerageOwed>,
     pub quality_items: QualityItems,
     pub barter: Option<BarterView>,
+    pub attachments: Vec<ContractAttachment>,
 }
 
 impl ContractView {
@@ -55,6 +57,7 @@ impl ContractView {
         contract: Contract,
         figures: ContractFigures,
         quality_items: QualityItems,
+        attachments: Vec<ContractAttachment>,
     ) -> Self {
         Self {
             contract,
@@ -63,7 +66,14 @@ impl ContractView {
             owed: None,
             quality_items,
             barter: None,
+            attachments,
         }
+    }
+
+    pub fn signed(&self) -> bool {
+        self.attachments
+            .iter()
+            .any(|attachment| !attachment.is_removed())
     }
 }
 
@@ -285,6 +295,17 @@ pub async fn views(
             .collect()
     };
     let mut barters = barter_views(repositories, &contracts).await?;
+    let mut attachments: HashMap<Uuid, Vec<ContractAttachment>> = HashMap::new();
+    for attachment in repositories
+        .contract_attachments
+        .of_contracts(company_id, &ids)
+        .await?
+    {
+        attachments
+            .entry(attachment.contract_id())
+            .or_default()
+            .push(attachment);
+    }
     let mut brokerage_ids = ids.clone();
     brokerage_ids.extend(other_ids.iter().copied());
     let brokerages: HashMap<Uuid, Brokerage> = repositories
@@ -310,6 +331,7 @@ pub async fn views(
             ContractView {
                 brokerage: brokerages.get(&contract.id()).cloned(),
                 barter: barters.remove(&contract.id()),
+                attachments: attachments.remove(&contract.id()).unwrap_or_default(),
                 owed: None,
                 contract,
                 figures,

@@ -18,6 +18,7 @@ import {
   Cylinder,
   FileSignature,
   FileText,
+  LayoutDashboard,
   Gauge,
   GitCompareArrows,
   Grid3x3,
@@ -68,7 +69,10 @@ export const FARMING_KINDS: readonly CompanyKind[] = ["farm"];
 export const OWNER_ONLY = "owner";
 export const EMPLOYEE_ONLY = "employee";
 
+export const SUMMARY_HREF = "/";
+
 export const NAV_GROUPS = [
+  { id: "summary", label: "Geral", kinds: EVERY_KIND },
   { id: "my_work", label: "Meu trabalho", kinds: EVERY_KIND },
   { id: "farming", label: "Lavoura", kinds: FARMING_KINDS },
   { id: "weighing", label: "Balança", kinds: WEIGHING_KINDS },
@@ -107,6 +111,14 @@ export type NavOptions = {
 };
 
 export const NAV_ITEMS: readonly NavItem[] = [
+  {
+    group: "summary",
+    label: "Resumo",
+    href: SUMMARY_HREF,
+    icon: LayoutDashboard,
+    kinds: EVERY_KIND,
+    requires: "contract:read",
+  },
   {
     group: "my_work",
     label: "Início",
@@ -610,9 +622,9 @@ export function homeHref(
   items: readonly NavItem[] = NAV_ITEMS,
   options: NavOptions = {},
 ): string | null {
-  const visible = visibleNavigation(kind, membership, items, options).flatMap(
-    (section) => section.items,
-  );
+  const visible = visibleNavigation(kind, membership, items, options)
+    .flatMap((section) => section.items)
+    .filter((item) => item.href !== SUMMARY_HREF);
   const ownWork = visible.filter((item) => item.group === "my_work");
   const work = visible.filter((item) => item.group !== "my_work" && !isEveryMemberEntry(item));
   if (options.isEmployee && work.length === 0 && ownWork.length > 0) return ownWork[0].href;

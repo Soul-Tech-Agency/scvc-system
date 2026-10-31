@@ -303,6 +303,7 @@ impl RegisterContractUseCase {
             barter: barter_views(&self.repositories, std::slice::from_ref(&contract))
                 .await?
                 .remove(&contract.id()),
+            attachments: Vec::new(),
             contract,
         };
         let labels = load_labels(
@@ -849,10 +850,14 @@ mod tests {
             .unwrap()
             .data
             .contract;
-        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), RemoveContractRequest { id: second.id() })
-            .await
-            .unwrap();
+        RemoveContractUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.storage.clone(),
+        )
+        .handle(&kit.owner(), RemoveContractRequest { id: second.id() })
+        .await
+        .unwrap();
 
         let suggested = number_of(&usecase, &kit, sale(&kit, None)).await;
         let retyped = number_of(&usecase, &kit, sale(&kit, Some(&numbered(year, 2)))).await;

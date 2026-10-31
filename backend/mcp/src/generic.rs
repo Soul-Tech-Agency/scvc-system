@@ -557,6 +557,7 @@ mod tests {
                 limiter: crate::limits::Limiter::new(1, std::time::Duration::from_secs(60)),
                 writes: crate::limits::Limiter::new(1, std::time::Duration::from_secs(60)),
                 rejected: crate::limits::Rejected::default(),
+                directory: crate::limits::Directory::default(),
             }),
         }
     }
@@ -568,6 +569,7 @@ mod tests {
             company_id: uuid::Uuid::now_v7(),
             connection_id: uuid::Uuid::now_v7(),
             scope: "full".to_owned(),
+            companies: Default::default(),
         }
     }
 

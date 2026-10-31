@@ -337,12 +337,13 @@ function inDays(days: number): string {
 }
 
 test.describe("The weighing, finance, commercial, and purge areas against the real API", () => {
-  test("registers a scale as a grain merchant, starts at the tickets, and lists the scale", async ({ page }) => {
+  test("registers a scale as a grain merchant, starts at the Resumo, and lists the scale", async ({ page }) => {
     test.setTimeout(120_000);
     await workspace(page);
 
     await page.goto("/");
-    await expect(page).toHaveURL(/\/balanca\/tickets$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
+    await page.goto("/balanca/tickets");
     await expect(page.getByRole("heading", { level: 1, name: "Tickets" })).toBeVisible();
 
     await page.goto("/balanca/balancas/nova");

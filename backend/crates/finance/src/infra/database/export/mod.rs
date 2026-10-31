@@ -1,10 +1,11 @@
+mod contract_attachments;
 mod labels;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
-use shared_kernel::RepositoryError;
 use shared_kernel::export::{CsvField, CsvWriter, ExportEntry};
 use shared_kernel::value_objects::MovementKind;
+use shared_kernel::{DomainError, RepositoryError};
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::QueryAs;
 use sqlx::{FromRow, PgConnection, PgPool, Postgres};
@@ -73,12 +74,20 @@ const BARTER_PURCHASES: &str = "financeiro/trocas.csv";
 const OFFSETS: &str = "financeiro/compensacoes.csv";
 
 const PAGE_ROWS: i64 = 1_000;
+const TABLES_PAGE: u32 = 1;
 const FIRST_LINE: (Uuid, i16) = (Uuid::nil(), 0);
 
 pub async fn export_company(
     pool: &PgPool,
     company_id: Uuid,
 ) -> Result<Vec<ExportEntry>, RepositoryError> {
+    Ok(tables(pool, company_id).await?.0)
+}
+
+async fn tables(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -119,8 +128,31 @@ pub async fn export_company(
         barter_purchases(&mut tx, company_id).await?,
         offsets(&mut tx, company_id).await?,
     ];
+    let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
+    let mut files = files;
+    files.push(contract_attachments::csv(&attachments)?);
     tx.commit().await?;
-    Ok(files)
+    Ok((files, contract_attachments::has_files(&attachments)))
+}
+
+pub async fn export_company_page(
+    pool: &PgPool,
+    company_id: Uuid,
+    page: u32,
+) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
+    match page {
+        0 => Err(corrupt(DomainError::Invalid {
+            field: "page",
+            message: "A página da exportação é inválida.".to_string(),
+        })),
+        TABLES_PAGE => tables(pool, company_id).await,
+        page => {
+            let mut conn = pool.acquire().await?;
+            let attachments = contract_attachments::attachments(&mut conn, company_id).await?;
+            let files_page = usize::try_from(page - TABLES_PAGE - 1).unwrap_or(usize::MAX);
+            contract_attachments::files_page(&attachments, files_page)
+        }
+    }
 }
 
 trait Cursor: Copy {

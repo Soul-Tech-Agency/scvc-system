@@ -5,6 +5,8 @@ mod company_purge_scheduled;
 mod login_code_requested;
 mod member_added;
 mod partner_payment_account_changed;
+mod ticket_awaiting_link_detected;
+mod tickets_awaiting_link_summarized;
 mod tickets_awaiting_stock_detected;
 mod user_purged;
 mod withholding_tax_payment_changed;
@@ -20,6 +22,8 @@ use crate::application::ports::recipient_directory::RecipientDirectory;
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::application::usecases::delivery::purge_user::PurgeUserDeliveriesUseCase;
 use crate::application::usecases::delivery::send_alert::SendAlertUseCase;
+use crate::application::usecases::delivery::send_awaiting_link_alert::SendAwaitingLinkAlertUseCase;
+use crate::application::usecases::delivery::send_awaiting_link_summary::SendAwaitingLinkSummaryUseCase;
 use crate::application::usecases::delivery::send_certificate_alert::SendCertificateAlertUseCase;
 use crate::application::usecases::delivery::send_code::SendCodeUseCase;
 use crate::application::usecases::delivery::send_company_export_ready::SendCompanyExportReadyUseCase;
@@ -36,6 +40,8 @@ use company_purge_scheduled::CompanyPurgeScheduledSubscriber;
 use login_code_requested::LoginCodeRequestedSubscriber;
 use member_added::MemberAddedSubscriber;
 use partner_payment_account_changed::PartnerPaymentAccountChangedSubscriber;
+use ticket_awaiting_link_detected::TicketAwaitingLinkDetectedSubscriber;
+use tickets_awaiting_link_summarized::TicketsAwaitingLinkSummarizedSubscriber;
 use tickets_awaiting_stock_detected::TicketsAwaitingStockDetectedSubscriber;
 use user_purged::UserPurgedSubscriber;
 use withholding_tax_payment_changed::WithholdingTaxPaymentChangedSubscriber;
@@ -50,8 +56,9 @@ pub fn subscribers(
     let directory = recipient_directory;
     let gateway = message_gateway;
     let app_name = settings.app_name;
+    let app_url = settings.app_url;
 
-    vec![
+    let mut subscribers: Vec<Arc<dyn EventSubscriber>> = vec![
         Arc::new(LoginCodeRequestedSubscriber::new(SendCodeUseCase::new(
             deliveries.clone(),
             gateway.clone(),
@@ -114,15 +121,32 @@ pub fn subscribers(
         Arc::new(WithholdingTaxPaymentChangedSubscriber::new(
             SendWithholdingTaxPaymentChangedUseCase::new(
                 deliveries.clone(),
-                directory,
-                gateway,
-                app_name,
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
             ),
         )),
         Arc::new(UserPurgedSubscriber::new(PurgeUserDeliveriesUseCase::new(
-            deliveries,
+            deliveries.clone(),
         ))),
-    ]
+    ];
+
+    if let Some(app_url) = app_url {
+        subscribers.push(Arc::new(TicketAwaitingLinkDetectedSubscriber::new(
+            SendAwaitingLinkAlertUseCase::new(
+                deliveries.clone(),
+                directory.clone(),
+                gateway.clone(),
+                app_name.clone(),
+                app_url.clone(),
+            ),
+        )));
+        subscribers.push(Arc::new(TicketsAwaitingLinkSummarizedSubscriber::new(
+            SendAwaitingLinkSummaryUseCase::new(deliveries, directory, gateway, app_name, app_url),
+        )));
+    }
+
+    subscribers
 }
 
 fn span(subscriber: &'static str, event: &EventEnvelope) -> tracing::Span {
@@ -141,6 +165,10 @@ mod tests {
     use crate::application::ports::fakes::recipient_directory::FakeRecipientDirectory;
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
+        registered_with(Some("https://app.example.com".to_string()))
+    }
+
+    fn registered_with(app_url: Option<String>) -> Vec<Arc<dyn EventSubscriber>> {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
         subscribers(
             pool,
@@ -148,8 +176,20 @@ mod tests {
             Arc::new(FakeMessageGateway::default()),
             Settings {
                 app_name: "Safra".to_string(),
+                app_url,
             },
         )
+    }
+
+    #[tokio::test]
+    async fn without_an_app_url_the_awaiting_link_events_are_not_consumed() {
+        let names: Vec<&str> = registered_with(None)
+            .iter()
+            .map(|subscriber| subscriber.event_type())
+            .collect();
+
+        assert!(!names.iter().any(|name| name.contains("AwaitingLink")));
+        assert!(names.contains(&"TicketsAwaitingStockDetected"));
     }
 
     #[tokio::test]
@@ -187,6 +227,14 @@ mod tests {
                     "WithholdingTaxPaymentChanged"
                 ),
                 ("notification.UserPurged", "UserPurged"),
+                (
+                    "notification.TicketAwaitingLinkDetected",
+                    "TicketAwaitingLinkDetected"
+                ),
+                (
+                    "notification.TicketsAwaitingLinkSummarized",
+                    "TicketsAwaitingLinkSummarized"
+                ),
             ]
         );
     }
@@ -276,6 +324,7 @@ mod persistence_tests {
             gateway,
             Settings {
                 app_name: "Safra".to_string(),
+                app_url: Some("https://app.example.com".to_string()),
             },
         )
         .into_iter()

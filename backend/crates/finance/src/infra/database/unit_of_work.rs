@@ -5,6 +5,7 @@ use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::contract_attachment_repository::{kept_of, mark_removed};
 use super::contract_repository::highest_sequence;
 use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::monthly_withholding_repository::MonthRow;
@@ -1714,6 +1715,19 @@ impl UnitOfWork for PgUnitOfWork {
                 claim_suggested_number(&mut tx, change.entity()).await?;
             }
             write_contract(&mut tx, change).await?;
+        }
+        for attachment in &changes.removed_attachments {
+            if !mark_removed(&mut tx, attachment).await? {
+                return Err(conflict("contract_attachments"));
+            }
+        }
+        for change in &changes.contracts {
+            let contract = change.entity();
+            if contract.deleted_at().is_some()
+                && kept_of(&mut tx, contract.company_id(), contract.id()).await? > 0
+            {
+                return Err(conflict("contract_attachments"));
+            }
         }
         for quality in &changes.contract_qualities {
             write_contract_quality(&mut tx, quality).await?;

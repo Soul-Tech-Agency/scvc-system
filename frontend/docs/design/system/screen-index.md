@@ -58,6 +58,7 @@ The scale (backlog #6, #7, #8), grain merchants only:
 | Descontos da balança | `/balanca/codigos/descontos` | `screens/weighing/discount-aliases.md` |
 | Balanças | `/balanca/balancas` | `screens/weighing/scales.md` |
 | Cadastrar ou editar balança | `/balanca/balancas/nova`, `/balanca/balancas/{id}` | `screens/weighing/scale-form.md` |
+| Baixar o programa da balança (a dialog opened from the scales list; no route) | none | `screens/weighing/scale-program-download.md` |
 
 The weighing specs use the module's real routes, parameters, bodies, and error codes, read from its `utoipa` annotations and DTOs (`backend/crates/weighing/src/infra/http/`) and from `backend/crates/weighing/CLAUDE.md` and its `docs/` files (Routes, Errors), with the operation ids `weighing_<entity>_<usecase>`. The module is in `backend/openapi.json` now, and `src/lib/api/schema.ts` is generated from it. The responses carry names as flat fields (`scale_name`, `product_name`, `partner_name`, `user_name`), not nested objects (Q24).
 
@@ -71,7 +72,7 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Troca por insumos no contrato de venda, e "Compensado na troca" nas contas (changes to the contract form and page, the conta, and the input purchase) | `/comercial/contratos/…`, `/financeiro/{tipo}/{id}` | `screens/finance/contract-barter.md` |
 | Registrar fixação (a dialog opened from a sale contract) | none | `screens/finance/fixation-dialog.md` |
 | Ligar contratos (a dialog opened from a contract) | none | `screens/finance/contract-link-dialog.md` |
-| Vias assinadas do contrato (section of the contract, mark and filter of the list, counter on the home; #68 slice 6) | `/comercial/contratos/{id}`, `/comercial/contratos?assinado=nao`, `/` | `screens/finance/contract-signed-copies.md` |
+| Vias assinadas do contrato (section of the contract, mark and filter of the list, "Resumo" page with the counter, menu entry Resumo in group Geral; #68 slice 6) | `/comercial/contratos/{id}`, `/comercial/contratos?assinado=nao`, `/` | `screens/finance/contract-signed-copies.md` |
 | Lousa (with the dialog to post a price) | `/comercial/lousa` | `screens/finance/board-prices.md` |
 | Compras de grão (the first tab of Compras, with the tab "Pedidos de compra") | `/comercial/compras` | `screens/finance/purchases.md` |
 | Registrar compra (also a fixação of a purchase contract) | `/comercial/compras/nova` | `screens/finance/purchase-form.md` |

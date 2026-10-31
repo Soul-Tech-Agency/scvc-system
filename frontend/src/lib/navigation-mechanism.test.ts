@@ -48,6 +48,7 @@ function labels(sections: ReturnType<typeof visibleNavigation>) {
 describe("the groups of the sidebar (4)", () => {
   it("keeps the order of the design system", () => {
     expect(NAV_GROUPS.map((group) => group.label)).toEqual([
+      "Geral",
       "Meu trabalho",
       "Lavoura",
       "Balança",

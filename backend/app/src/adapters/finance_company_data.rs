@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use data_export::{CompanyDataSource, ExportBatch, FIRST_PAGE};
+use data_export::{CompanyDataSource, ExportBatch};
 use shared_kernel::UseCaseError;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -21,17 +21,16 @@ impl CompanyDataSource for FinanceCompanyData {
     }
 
     async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
-        if page != FIRST_PAGE {
-            return Ok(ExportBatch::last(Vec::new()));
-        }
-        Ok(ExportBatch::last(
-            finance::export_company(&self.pool, company_id).await?,
-        ))
+        let (entries, has_more) =
+            finance::export_company_page(&self.pool, company_id, page).await?;
+        Ok(ExportBatch { entries, has_more })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use data_export::FIRST_PAGE;
+
     use super::*;
     use crate::adapters::testing::{paths_of, text_of};
 

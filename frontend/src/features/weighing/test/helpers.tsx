@@ -9,6 +9,7 @@ import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
 
 import { ME_ID } from "./factories";
+import type { ScaleProgram } from "../api/scale-program";
 
 type ScaleData = components["schemas"]["ScaleData"];
 type TicketData = components["schemas"]["TicketData"];
@@ -35,8 +36,20 @@ export function serveMe(id = ME_ID) {
   server.use(http.get("/me", ({ response }) => response(200).json({ data: aUser({ id, name: "Luan Dias" }) })));
 }
 
+export function serveScaleProgram(program: ScaleProgram = { status: "not_configured" }): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/scale-program", ({ request, response }) => {
+      served.queries.push(new URL(request.url).searchParams);
+      return response(200).json({ data: program });
+    }),
+  );
+  return served;
+}
+
 export function serveScales(rows: ScaleData[], total?: number): Served {
   const served: Served = { queries: [] };
+  serveScaleProgram();
   server.use(
     http.get("/scales", ({ request, response }) => {
       const query = new URL(request.url).searchParams;

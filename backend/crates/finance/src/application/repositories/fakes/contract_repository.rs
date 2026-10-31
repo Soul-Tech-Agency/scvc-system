@@ -78,6 +78,11 @@ impl ContractRepository for FakeFinance {
                                 && brokerage.broker_id() == broker_id
                         })
                     })
+                    && filter.signed.is_none_or(|signed| {
+                        state.contract_attachments.iter().any(|attachment| {
+                            attachment.contract_id() == contract.id() && !attachment.is_removed()
+                        }) == signed
+                    })
             })
             .cloned()
             .collect();

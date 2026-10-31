@@ -88,6 +88,11 @@ pub fn label_ids<'a>(views: impl Iterator<Item = &'a ContractView>) -> LabelIds 
                 .as_ref()
                 .map(|brokerage| brokerage.broker_id()),
         );
+        for attachment in &view.attachments {
+            ids.members.push(attachment.uploaded_by());
+            ids.members
+                .extend(attachment.removal().map(|removal| removal.removed_by));
+        }
     }
     ids
 }

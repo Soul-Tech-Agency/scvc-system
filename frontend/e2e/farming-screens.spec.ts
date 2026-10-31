@@ -67,11 +67,11 @@ test.describe("Lavoura screens", () => {
     });
   }
 
-  test("starts a farm owner at Aplicações, with Lavoura first in the menu", async ({ page }) => {
+  test("starts a farm owner at the Resumo, with Lavoura right after Geral in the menu", async ({ page }) => {
     await enter(page, "/");
-    await expect(page).toHaveURL(/\/lavoura\/aplicacoes$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
     const menu = await openMenu(page);
-    const group = menu.locator("ul[aria-labelledby]").first();
+    const group = menu.locator("ul[aria-labelledby]").nth(1);
     await expect(menu.getByText("Lavoura", { exact: true })).toBeVisible();
     await expect(group.getByRole("link")).toHaveText(["Aplicações", "Colheitas", "Comparação da safra", "Talhões"]);
   });

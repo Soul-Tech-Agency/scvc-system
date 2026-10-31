@@ -9,7 +9,7 @@ use futures_util::stream::BoxStream;
 
 use crate::error::{RepositoryError, UseCaseError};
 
-pub use media::{MediaKind, MediaType};
+pub use media::{DOCUMENT_LIMIT, MediaKind, MediaPolicy, MediaType, PHOTO_OR_VIDEO_REFUSED};
 pub use memory::InMemoryFileStorage;
 
 pub type ByteStream = BoxStream<'static, Result<Bytes, UseCaseError>>;
