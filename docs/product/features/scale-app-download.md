@@ -53,6 +53,8 @@ None that depend on the user. The defaults above are the Maestro's proposals and
 
 ## Notes for the team
 
+- Architecture: ADR 0010 (accepted) — the web reads `GET /scale-program`, not the host. Mapping: AC-4 = answer `not_configured` (the host is not called); AC-5 = 502 or a network error; AC-13 = `not_published`; AC-7 = 403 without `scale:read`; AC-11 holds because the API sends no company data to the host.
+
 - Product Designer: place the area on `scales.md` (and the empty state, AC-10), 360 px included. Required texts are above.
 - Software Architect / frontend: the web needs a way to know the version and the SHA-256 without anything company-specific (AC-4, AC-5, AC-11, AC-12). Whether the browser reads the host directly (cross-origin permission on the bucket) or another way is a technical decision. `latest.json` today has the version and the updater signature; the SHA-256 is in `SHA256SUMS`: the team decides how both reach the screen. Any change this needs in what the release publishes belongs to the scale-app release owner.
 - QA: AC-4 and AC-5 are the cases most likely to be missed (no address; host down); AC-7 per permission.
