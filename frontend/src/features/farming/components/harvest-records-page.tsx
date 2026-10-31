@@ -29,8 +29,8 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { useHarvestRecords, type HarvestRecord } from "../api/harvest-records";
 import type { HarvestRecordListParams } from "../api/keys";
 import { harvestRecordCountText } from "../lib/labels";
-import { FARMING_PATHS, harvestRecordPath, historyPath, plantingPath } from "../lib/paths";
-import { ALL_HARVESTS, PropertyFilter, useDefaultHarvest } from "./applications-page";
+import { harvestRecordPath, historyPath, newHarvestRecordInHarvestPath, plantingPath } from "../lib/paths";
+import { ALL_HARVESTS, PropertyFilter, useDefaultHarvest } from "./farm-filters";
 import { FieldCombobox } from "./field-combobox";
 import {
   HARVEST_RECORD_TEXTS,
@@ -158,7 +158,7 @@ function HarvestRecordsList() {
 
   const createLink = canCreate ? (
     <Button asChild className="max-sm:h-11 max-sm:w-full">
-      <Link href={FARMING_PATHS.newHarvestRecord}>{HARVEST_RECORDS_TEXTS.create}</Link>
+      <Link href={newHarvestRecordInHarvestPath(harvestId)}>{HARVEST_RECORDS_TEXTS.create}</Link>
     </Button>
   ) : null;
 

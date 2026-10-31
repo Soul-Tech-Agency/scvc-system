@@ -6,6 +6,7 @@ import { horizontalOverflow, mockApi, storeActiveCompany, type Handlers } from "
 import {
   APPLICATION_ID,
   FIELD_ID,
+  HARVEST_RECORD_ID,
   PLANTING_ID,
   farmOwner,
   farming,
@@ -47,6 +48,10 @@ const screens = [
   { path: `/lavoura/talhoes/${FIELD_ID}`, heading: "Talhão A" },
   { path: `/lavoura/plantios/${PLANTING_ID}`, heading: "Talhão A · Soja 2025/26" },
   { path: "/lavoura/propriedades", heading: "Propriedades" },
+  { path: "/lavoura/colheitas", heading: "Colheitas" },
+  { path: "/lavoura/colheitas/nova", heading: "Registrar colheita" },
+  { path: `/lavoura/colheitas/${HARVEST_RECORD_ID}`, heading: "Colheita de 02/04/2026" },
+  { path: "/lavoura/comparacao", heading: "Comparação da safra" },
 ];
 
 test.describe("Lavoura screens", () => {
@@ -66,7 +71,7 @@ test.describe("Lavoura screens", () => {
     const menu = await openMenu(page);
     const group = menu.locator("ul[aria-labelledby]").first();
     await expect(menu.getByText("Lavoura", { exact: true })).toBeVisible();
-    await expect(group.getByRole("link")).toHaveText(["Aplicações", "Talhões"]);
+    await expect(group.getByRole("link")).toHaveText(["Aplicações", "Colheitas", "Comparação da safra", "Talhões"]);
   });
 
   test("hides Lavoura from a grain merchant and refuses its addresses", async ({ page }) => {

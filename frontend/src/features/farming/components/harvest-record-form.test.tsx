@@ -9,10 +9,14 @@ import { server } from "@/test/msw/server";
 import { router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
+import { aHarvest } from "@/test/factories";
+
 import {
+  HARVEST_ID,
   HARVEST_RECORD_ID,
   PLANTING_ID,
   aHarvestRecord,
+  aPlanting,
   renderPage,
   serveFarmFilters,
   serveHarvests,
@@ -153,6 +157,48 @@ describe("HarvestRecordCreatePage", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  it("offers the talhões of the chosen safra and clears the talhão when the safra changes", async () => {
+    const corn = aHarvest({ id: "h2", name: "Milho 2026", crop: "corn", starts_on: "2026-02-01", ends_on: "2026-08-30" });
+    serveHarvests([aHarvest({ id: HARVEST_ID, name: "Soja 2025/26" }), corn]);
+    servePlantings([aPlanting(), aPlanting({ id: "p2", harvest_id: "h2", harvest_name: "Milho 2026", crop: "corn" })]);
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?safra=${HARVEST_ID}` });
+
+    expect(await screen.findByRole("heading", { name: "De onde e para onde" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    await userEvent.click(screen.getByRole("combobox", { name: "Talhão" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Talhão A/ }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Talhão" })).toHaveTextContent("Talhão A"));
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Safra" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Milho 2026/ }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Milho 2026"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Talhão" })).not.toHaveTextContent("Talhão A"));
+  });
+
+  it("starts on the safra of ?safra=, and ?plantio wins over it", async () => {
+    const corn = aHarvest({ id: "h2", name: "Milho 2026", crop: "corn", starts_on: "2026-02-01", ends_on: "2026-08-30" });
+    serveHarvests([aHarvest({ id: HARVEST_ID, name: "Soja 2025/26" }), corn]);
+    servePlantings([aPlanting(), aPlanting({ id: "p2", harvest_id: "h2", harvest_name: "Milho 2026", crop: "corn" })]);
+    const view = renderPage(<HarvestRecordCreatePage />, { searchParams: "?safra=h2" });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Milho 2026"));
+    view.unmount();
+
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?safra=h2&plantio=${PLANTING_ID}` });
+    expect(await screen.findByRole("heading", { name: "A carga" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/^Talhão A · Soja 2025\/26 · /)).toBeInTheDocument());
+  });
+
+  it("offers to refresh the lists when the plantio is not found (404 without a field)", async () => {
+    serveRegister(() => Response.json(errorBody("not_found", "Plantio não encontrado."), { status: 404 }));
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "A carga" });
+    await typeWeights("1000", "900");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar colheita" }));
+    expect(await screen.findByText("Plantio não encontrado.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Atualizar listas" })).toBeInTheDocument();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("says that the stock does not change on the first step", async () => {
     renderPage(<HarvestRecordCreatePage />);
     expect(await screen.findByRole("heading", { name: "De onde e para onde" })).toBeInTheDocument();
@@ -181,6 +227,45 @@ describe("HarvestRecordPage", () => {
     await waitFor(() => expect(patches).toEqual([{ ticket_code: "48214" }]));
     expect(success).toHaveBeenCalledWith("Alterações salvas.");
     expect(router.push).toHaveBeenCalledWith("/lavoura/colheitas");
+  });
+
+  it("sends null to clear the destination and the ticket", async () => {
+    const patches = serveRecord();
+    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
+    await screen.findByText(/O talhão e a safra não podem ser trocados/);
+    await userEvent.click(await screen.findByRole("button", { name: "Sem destino" }));
+    await userEvent.clear(screen.getByRole("textbox", { name: "Código do ticket (opcional)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patches).toEqual([{ destination_id: null, ticket_code: null }]));
+  });
+
+  it("saves a record whose safra is missing, since the safra is not editable", async () => {
+    const patches = serveRecord(aHarvestRecord({ harvest_id: null, harvest_name: null }));
+    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
+    await screen.findByText(/O talhão e a safra não podem ser trocados/);
+    const ticket = screen.getByRole("textbox", { name: "Código do ticket (opcional)" });
+    await userEvent.clear(ticket);
+    await userEvent.type(ticket, "9");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patches).toEqual([{ ticket_code: "9" }]));
+  });
+
+  it("offers Atualizar when the record changed meanwhile (409)", async () => {
+    serveRecord();
+    server.use(
+      http.patch("/harvest-records/{id}", ({ response }) =>
+        response(409).json(errorBody("conflict", "A colheita foi alterada por outra pessoa.")),
+      ),
+    );
+    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
+    await screen.findByText(/O talhão e a safra não podem ser trocados/);
+    const ticket = screen.getByRole("textbox", { name: "Código do ticket (opcional)" });
+    await userEvent.clear(ticket);
+    await userEvent.type(ticket, "7");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("A colheita foi alterada por outra pessoa.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("is read-only without field_harvest:update, and removes with field_harvest:delete", async () => {

@@ -102,6 +102,23 @@ describe("HarvestRecordsPage", () => {
     expect(screen.queryByRole("link", { name: "Registrar colheita" })).not.toBeInTheDocument();
   });
 
+  it("carries the filtered safra to the registration form", async () => {
+    serveHarvestRecords(() => [aHarvestRecord()]);
+    renderPage(<HarvestRecordsPage />, { searchParams: `?safra=${HARVEST_ID}` });
+    await screen.findByRole("table", { name: "Lista de colheitas" });
+    expect(screen.getAllByRole("link", { name: "Registrar colheita" })[0]).toHaveAttribute(
+      "href",
+      `/lavoura/colheitas/nova?safra=${HARVEST_ID}`,
+    );
+  });
+
+  it("links to the plain form when all safras are shown", async () => {
+    serveHarvestRecords(() => [aHarvestRecord()]);
+    renderPage(<HarvestRecordsPage />, { searchParams: "?safra=todas" });
+    await screen.findByRole("table", { name: "Lista de colheitas" });
+    expect(screen.getAllByRole("link", { name: "Registrar colheita" })[0]).toHaveAttribute("href", "/lavoura/colheitas/nova");
+  });
+
   it("shows the empty state with the way to register, and the filtered one with the way out", async () => {
     serveHarvestRecords(() => []);
     const view = renderPage(<HarvestRecordsPage />);

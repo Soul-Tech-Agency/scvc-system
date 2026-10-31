@@ -114,9 +114,9 @@ const API_ERRORS: ApiErrorOptions<HarvestRecordFormInput> = {
   },
 };
 
-function defaultsOf(today: string, preset: Planting | null): HarvestRecordFormInput {
+function defaultsOf(today: string, preset: Planting | null, safra: string | null): HarvestRecordFormInput {
   return {
-    harvest: preset?.harvest_id ?? null,
+    harvest: preset?.harvest_id ?? safra,
     planting: preset?.id ?? null,
     harvestedOn: today,
     destination: null,
@@ -273,15 +273,16 @@ function PartnerPicker({
 function CreateBody({ preset, presetLoading = false }: { preset: Planting | null; presetLoading?: boolean }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [plantio] = useQueryState("plantio", parseAsString);
+  const [safra] = useQueryState("safra", parseAsString);
   const [today] = useState(() => todayInBrasilia());
   const schema = useMemo(() => harvestRecordFormSchema(today), [today]);
   const form = useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
-    defaultValues: defaultsOf(today, preset),
+    defaultValues: defaultsOf(today, preset, safra),
   });
   const register = useRegisterHarvestRecord();
-  const [plantio] = useQueryState("plantio", parseAsString);
   const [missing, setMissing] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [addingTo, setAddingTo] = useState<Harvest | null>(null);
@@ -540,7 +541,7 @@ function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): Upd
 function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () => void }) {
   const router = useRouter();
   const [today] = useState(() => todayInBrasilia());
-  const schema = useMemo(() => harvestRecordFormSchema(today), [today]);
+  const schema = useMemo(() => harvestRecordFormSchema(today, { editing: true }), [today]);
   const form = useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",

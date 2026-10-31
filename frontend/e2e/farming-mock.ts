@@ -8,6 +8,8 @@ type FieldData = components["schemas"]["FieldData"];
 type PlantingData = components["schemas"]["PlantingData"];
 type ApplicationData = components["schemas"]["ApplicationData"];
 type PlantingCostsData = components["schemas"]["PlantingCostsData"];
+type HarvestComparisonData = components["schemas"]["HarvestComparisonData"];
+type PlantingFiguresData = components["schemas"]["PlantingFiguresData"];
 
 export const farmOwner = aCompany({ id: "f1", name: "Fazenda Paraúna", kind: "farm", document: "52998224725" });
 export const merchantOwner = aCompany({ id: "g1", name: "Cerealista Dona", kind: "grain_merchant" });
@@ -146,8 +148,10 @@ const costs: PlantingCostsData = {
   sacks_per_alqueire_mineiro: null,
 };
 
+export const HARVEST_RECORD_ID = "01960000-0000-7000-8000-000000000f01";
+
 const harvestRecord = {
-  id: "01960000-0000-7000-8000-000000000f01",
+  id: HARVEST_RECORD_ID,
   planting_id: planting.id,
   field_id: planting.field_id,
   field_name: "Talhão A",
@@ -163,6 +167,38 @@ const harvestRecord = {
   notes: null,
   created_at: "2026-04-02T21:42:00Z",
   deleted_at: null,
+};
+
+const figures: PlantingFiguresData = {
+  total: 1_250_000,
+  cost_per_hectare: 5_165,
+  cost_per_alqueire_paulista: 12_500,
+  cost_per_alqueire_mineiro: 25_000,
+  cost_per_sack: 4_295,
+  final_grams: 17_460_000,
+  net_grams: 18_000_000,
+  planted_area_m2: 2_420_000,
+  sacks: 291,
+  sacks_per_hectare: 1.2,
+  sacks_per_alqueire_paulista: 2.91,
+  sacks_per_alqueire_mineiro: 5.82,
+};
+
+const comparison: HarvestComparisonData = {
+  harvest_id: HARVEST_ID,
+  harvest_name: "Soja 2025/26",
+  crop: "soybean",
+  season: null,
+  rows: [
+    {
+      ...figures,
+      planting_id: PLANTING_ID,
+      field_id: FIELD_ID,
+      field_name: "Talhão A",
+      property_name: "Paraúna",
+    },
+  ],
+  totals: figures,
 };
 
 const notFound = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
@@ -191,6 +227,7 @@ export function farming(
     "GET /field-applications/*": (_, [id]) => one(applications, id),
     "GET /harvest-records": () => ({ status: 200, body: pageOf([harvestRecord], 20) }),
     "GET /harvest-records/*": (_, [id]) => one([harvestRecord], id),
+    "GET /farming/reports/harvest": () => ({ status: 200, body: { data: comparison } }),
     "GET /harvests": () => ({ status: 200, body: pageOf([soy], 20) }),
     "GET /harvests/*": (_, [id]) => one([soy], id),
     "GET /products": () => ({ status: 200, body: pageOf([disperse], 20) }),

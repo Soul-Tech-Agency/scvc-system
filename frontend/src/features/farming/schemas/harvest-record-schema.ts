@@ -61,7 +61,7 @@ export function discountText(net: NumberFieldValue, final: NumberFieldValue): nu
   return net - final;
 }
 
-export function harvestRecordFormSchema(today: string) {
+export function harvestRecordFormSchema(today: string, { editing = false }: { editing?: boolean } = {}) {
   return z
     .object({
       harvest: z.string().nullable(),
@@ -81,8 +81,10 @@ export function harvestRecordFormSchema(today: string) {
         failed = true;
         context.addIssue({ code: "custom", message, path: [path], input: values });
       };
-      if (values.harvest === null) add("harvest", HARVEST_RECORD_MESSAGES.harvest);
-      if (values.planting === null) add("planting", HARVEST_RECORD_MESSAGES.planting);
+      if (!editing) {
+        if (values.harvest === null) add("harvest", HARVEST_RECORD_MESSAGES.harvest);
+        if (values.planting === null) add("planting", HARVEST_RECORD_MESSAGES.planting);
+      }
       const date = dateRule.safeParse(values.harvestedOn);
       if (!date.success) add("harvestedOn", date.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
       else if (date.data > today) add("harvestedOn", HARVEST_RECORD_MESSAGES.future);

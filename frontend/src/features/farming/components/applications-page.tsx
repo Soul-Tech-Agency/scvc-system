@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { SearchX, SprayCan } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import Link from "next/link";
@@ -14,10 +13,9 @@ import { FilterBar } from "@/components/shared/filter-bar";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Money } from "@/components/shared/formatted-values";
-import { HARVEST_PAGE_SIZE, HarvestSelect } from "@/components/shared/harvest-select";
+import { HarvestSelect } from "@/components/shared/harvest-select";
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
-import { pickHarvestInProgress } from "@/components/shared/planting-picker";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
@@ -27,11 +25,9 @@ import { isApiError } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
-import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useApplications, useRejectedCount, type Application } from "../api/applications";
-import { usePropertyOptions } from "../api/fields";
 import type { ApplicationListParams } from "../api/keys";
 import {
   APPLICATION_STATUSES,
@@ -43,6 +39,7 @@ import {
   statusOf,
   type ApplicationListStatus,
 } from "../lib/labels";
+import { ALL_HARVESTS, PropertyFilter, useDefaultHarvest } from "./farm-filters";
 import { FieldCombobox } from "./field-combobox";
 import { FARMING_PATHS, applicationPath, historyPath, plantingPath } from "../lib/paths";
 import {
@@ -75,8 +72,6 @@ export const APPLICATIONS_TEXTS = {
   allHarvests: "Todas as safras",
 };
 
-export const ALL_HARVESTS = "todas";
-
 const STATUS_OPTIONS = APPLICATION_STATUSES.map((value) => ({ value, label: APPLICATION_STATUS_LABELS[value] }));
 
 const applicationFilters = {
@@ -97,31 +92,6 @@ type FilterValues = {
   produto: string | null;
   situacao: ApplicationListStatus | null;
 };
-
-export function PropertyFilter({ value, onChange }: { value: string | null; onChange: (value: string | null) => void }) {
-  const canRead = useCan("field:read");
-  const properties = usePropertyOptions(canRead);
-  const options = (properties.data?.data ?? []).map((property) => ({ value: property.id, label: property.name }));
-  if (options.length === 0) return null;
-  return (
-    <FilterSelect
-      label="Propriedade"
-      allLabel="Todas"
-      allOptionLabel="Todas as propriedades"
-      options={options}
-      value={value}
-      onChange={onChange}
-    />
-  );
-}
-
-export function useDefaultHarvest(today: string) {
-  const canRead = useCan("harvest:read");
-  const harvests = useQuery({ ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE }), enabled: canRead });
-  if (!canRead) return { ready: true, id: null };
-  if (!harvests.isSuccess) return { ready: harvests.isError, id: null };
-  return { ready: true, id: pickHarvestInProgress(harvests.data.data, today)?.id ?? null };
-}
 
 function useApplicationActions(onCancel: (application: Application) => void, onResend: (id: string) => void) {
   const canCreate = useCan("field_application:create");

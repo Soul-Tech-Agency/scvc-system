@@ -36,6 +36,12 @@ export function newApplicationPath(plantingId: string): string {
   return `${FARMING_PATHS.newApplication}?plantio=${encodeURIComponent(plantingId)}`;
 }
 
+export function newHarvestRecordInHarvestPath(harvestId: string | null): string {
+  return harvestId
+    ? `${FARMING_PATHS.newHarvestRecord}?${new URLSearchParams({ safra: harvestId })}`
+    : FARMING_PATHS.newHarvestRecord;
+}
+
 export function plantingPath(id: string): string {
   return `/lavoura/plantios/${id}`;
 }
