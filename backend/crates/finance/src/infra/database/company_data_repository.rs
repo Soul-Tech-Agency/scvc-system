@@ -9,7 +9,7 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyFinanceCounts,
 };
 
-const PURGE_ORDER: [&str; 30] = [
+const PURGE_ORDER: [&str; 31] = [
     "DELETE FROM finance.harvest_closing_tickets t USING finance.harvest_closings c
      WHERE t.closing_id = c.id AND c.company_id = $1",
     "DELETE FROM finance.harvest_closing_owners o USING finance.harvest_closings c
@@ -32,6 +32,7 @@ const PURGE_ORDER: [&str; 30] = [
     "DELETE FROM finance.fixations WHERE company_id = $1",
     "DELETE FROM finance.contract_links WHERE company_id = $1",
     "DELETE FROM finance.contract_quality_items WHERE company_id = $1",
+    "DELETE FROM finance.contract_attachments WHERE company_id = $1",
     "DELETE FROM finance.contracts WHERE company_id = $1",
     "DELETE FROM finance.withdrawals WHERE company_id = $1",
     "DELETE FROM finance.input_purchases WHERE company_id = $1",
@@ -106,13 +107,14 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let quality: (i64, i64, i64, i64, i64) = sqlx::query_as(
+        let quality: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.quality_standard_items WHERE company_id = $1),
                (SELECT count(*) FROM finance.contract_quality_items WHERE company_id = $1),
                (SELECT count(*) FROM finance.employee_payments WHERE company_id = $1),
                (SELECT count(*) FROM finance.offsets WHERE company_id = $1),
-               (SELECT count(*) FROM finance.barter_purchases WHERE company_id = $1)",
+               (SELECT count(*) FROM finance.barter_purchases WHERE company_id = $1),
+               (SELECT count(*) FROM finance.contract_attachments WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -128,6 +130,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             employee_payments: quality.2,
             offsets: quality.3,
             barter_purchases: quality.4,
+            contract_attachments: quality.5,
             accounts: row.0,
             transactions: row.1,
             categories: row.2,

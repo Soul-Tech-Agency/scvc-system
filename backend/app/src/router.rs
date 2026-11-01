@@ -274,6 +274,7 @@ fn api_routes(
                 products.clone(),
                 harvests.clone(),
                 memberships.clone(),
+                config.awaiting_alert_mode,
                 gateways.scale_program.clone(),
             ),
             weighing::COMPANY_KINDS,
@@ -288,6 +289,7 @@ fn api_routes(
                 Arc::new(InventoryStockDirectory::new(pool.clone())),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
             ),
             finance::COMPANY_KINDS,
         ))
@@ -445,7 +447,9 @@ mod tests {
             },
             notification: notification::Settings {
                 app_name: "Safra".to_string(),
+                app_url: None,
             },
+            awaiting_alert_mode: weighing::AwaitingAlertMode::Hourly,
             messaging: crate::config::Messaging::Log,
             certificate_key: [7; 32],
             file_storage: crate::config::FileStorageSettings::Local,

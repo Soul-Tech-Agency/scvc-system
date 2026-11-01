@@ -88,7 +88,8 @@ describe("visibleNavigation", () => {
 
   it("shows every item to an owner, in group order, with the scale only for a cerealista", () => {
     expect(labels(visibleNavigation("farm", owner))).toEqual([
-      ["Lavoura", ["Aplicações", "Talhões"]],
+      ["Geral", ["Resumo"]],
+      ["Lavoura", ["Aplicações", "Colheitas", "Comparação da safra", "Talhões"]],
       STOCK,
       COMMERCIAL,
       FARM_FINANCE,
@@ -96,6 +97,7 @@ describe("visibleNavigation", () => {
       ...REST,
     ]);
     expect(labels(visibleNavigation("grain_merchant", owner))).toEqual([
+      ["Geral", ["Resumo"]],
       ["Balança", ["Tickets", "Códigos da balança", "Balanças"]],
       ["Secagem", ["Turnos", "Custo da secagem", "Secadores e silos"]],
       STOCK,
@@ -112,6 +114,7 @@ describe("visibleNavigation", () => {
       .map((item) => [item.href, item.requires ?? null]);
 
     expect(routes).toEqual([
+      ["/", "contract:read"],
       ["/balanca/tickets", "ticket:read"],
       ["/balanca/codigos", ["participant_alias:read", "product_alias:read", "discount_alias:read"]],
       ["/balanca/balancas", "scale:read"],

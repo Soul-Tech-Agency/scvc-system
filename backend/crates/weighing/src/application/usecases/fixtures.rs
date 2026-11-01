@@ -120,6 +120,7 @@ pub fn request(scale_id: Uuid) -> RegisterTicketRequest {
         }],
         third_party: false,
         event_id: None,
+        catch_up_id: None,
     }
 }
 

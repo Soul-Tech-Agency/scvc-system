@@ -22,6 +22,7 @@ export type SearchInputProps = {
   label: string;
   placeholder: string;
   searchOn?: "typing" | "enter";
+  describedBy?: string;
   className?: string;
 };
 
@@ -31,6 +32,7 @@ export function SearchInput({
   label,
   placeholder,
   searchOn = "typing",
+  describedBy,
   className,
 }: SearchInputProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -75,6 +77,7 @@ export function SearchInput({
           autoComplete="off"
           maxLength={SEARCH_MAX_LENGTH}
           aria-label={label}
+          aria-describedby={describedBy}
           placeholder={placeholder}
           value={text}
           onChange={(event) => {

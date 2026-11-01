@@ -143,7 +143,9 @@ mod tests {
             },
             notification: notification::Settings {
                 app_name: "Safra".to_string(),
+                app_url: None,
             },
+            awaiting_alert_mode: weighing::AwaitingAlertMode::Hourly,
             messaging: crate::config::Messaging::Log,
             certificate_key: [7; 32],
             file_storage: crate::config::FileStorageSettings::Local,

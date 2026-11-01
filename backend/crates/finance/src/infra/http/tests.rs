@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use shared_kernel::events::{
     BalanceChange, CompanyPurged, EventEnvelope, MovementRegistered, PurchaseRejected,
 };
+use shared_kernel::storage::InMemoryFileStorage;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{Actor, Caller, CallerKind};
 use tower::ServiceExt;
@@ -49,6 +50,7 @@ struct Api {
     corn_harvest: Uuid,
     ticket: Uuid,
     partners: Arc<FakePartnerDirectory>,
+    storage: Arc<InMemoryFileStorage>,
     stock: Arc<FakeStockDirectory>,
     tickets: Arc<FakeTicketDirectory>,
     members: Arc<FakeMemberDirectory>,
@@ -143,6 +145,7 @@ async fn api(pool: &PgPool) -> Api {
     let stock = Arc::new(FakeStockDirectory::default());
     let members = Arc::new(FakeMemberDirectory::default());
     let plantings = Arc::new(FakePlantingDirectory::default());
+    let storage = Arc::new(InMemoryFileStorage::default());
     Api {
         pool: pool.clone(),
         router: router(
@@ -154,6 +157,7 @@ async fn api(pool: &PgPool) -> Api {
             stock.clone(),
             members.clone(),
             plantings.clone(),
+            storage.clone(),
         ),
         events: subscribers(
             pool.clone(),
@@ -164,7 +168,9 @@ async fn api(pool: &PgPool) -> Api {
             stock.clone(),
             members.clone(),
             plantings.clone(),
+            storage.clone(),
         ),
+        storage,
         company_id,
         user_id: Uuid::now_v7(),
         producer,
@@ -1683,6 +1689,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/reopen")
             {
                 "201"
+            } else if method == "delete" && path.ends_with("/attachments/{attachment_id}") {
+                "204"
             } else {
                 "200"
             };
@@ -1702,14 +1710,20 @@ fn every_operation_documents_the_responses_it_can_give() {
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
-            if method == "patch" || (method == "delete" && path != "/contract-links/{id}") {
+            if method == "patch"
+                || (method == "delete"
+                    && path != "/contract-links/{id}"
+                    && !path.ends_with("/attachments/{attachment_id}"))
+            {
                 assert!(statuses.contains(&"409"), "{context} lacks 409");
             }
             if method == "patch" {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
             for (status, response) in operation["responses"].as_object().unwrap() {
-                if status != success {
+                let same_bytes = path == "/contracts/{id}/attachments" && status == "200";
+                let revalidated = path.contains("/attachments/{attachment_id}") && status == "304";
+                if status != success && !same_bytes && !revalidated {
                     assert_eq!(
                         response["content"]["application/json"]["schema"]["$ref"],
                         "#/components/schemas/ErrorBody",
@@ -1731,7 +1745,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 94);
+    assert_eq!(total, 98);
 }
 
 impl Api {
@@ -1752,6 +1766,7 @@ impl Api {
             corn_harvest: self.corn_harvest,
             ticket: self.ticket,
             partners: self.partners.clone(),
+            storage: self.storage.clone(),
             stock: self.stock.clone(),
             tickets: self.tickets.clone(),
             members: self.members.clone(),
@@ -5476,4 +5491,359 @@ async fn every_other_typed_money_field_refuses_one_cent_above_the_cap_on_its_fie
         )
         .await;
     assert_eq!(freight["informed_value"], cap);
+}
+
+mod contract_attachments {
+    use axum::http::HeaderMap;
+
+    use super::*;
+
+    const BOUNDARY: &str = "XyZBoundary";
+    const PDF: &[u8] = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj << >> endobj\n";
+
+    fn form(parts: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut body = Vec::new();
+        for (name, bytes) in parts {
+            body.extend_from_slice(
+                format!(
+                    "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"Meu contrato.pdf\"\r\nContent-Type: image/png\r\n\r\n"
+                )
+                .as_bytes(),
+            );
+            body.extend_from_slice(bytes);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{BOUNDARY}--\r\n").as_bytes());
+        body
+    }
+
+    async fn raw(
+        api: &Api,
+        granted: Option<&[&str]>,
+        request: Request<Body>,
+    ) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let mut request = request;
+        let extensions = request.extensions_mut();
+        extensions.insert(Caller::new(None, CallerKind::User(api.user_id)));
+        extensions.insert(Actor::user(
+            None,
+            api.user_id,
+            api.company_id,
+            granted.is_none(),
+            granted
+                .unwrap_or_default()
+                .iter()
+                .map(|permission| permission.to_string())
+                .collect::<BTreeSet<_>>(),
+        ));
+        let response = api.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, headers, bytes.to_vec())
+    }
+
+    async fn upload(
+        api: &Api,
+        granted: Option<&[&str]>,
+        contract_id: &str,
+        parts: &[(&str, &[u8])],
+    ) -> (StatusCode, Value) {
+        let request = Request::post(format!("/contracts/{contract_id}/attachments"))
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(form(parts)))
+            .unwrap();
+        let (status, _, bytes) = raw(api, granted, request).await;
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn contract(api: &Api) -> String {
+        id(&api
+            .contract(
+                "purchase",
+                100,
+                json!({ "pricing": "fixed", "price_per_sack": 6_000, "payment_modality": "on_delivery" }),
+            )
+            .await)
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_pdf_is_sent_listed_on_the_contract_and_downloaded_as_an_attachment(pool: PgPool) {
+        let api = api(&pool).await;
+        let contract_id = contract(&api).await;
+        api.members.set(api.company_id, api.user_id, "Ana");
+
+        let (status, sent) = upload(&api, None, &contract_id, &[("file", PDF)]).await;
+        let (again, same) = upload(&api, None, &contract_id, &[("file", PDF)]).await;
+        let attachment_id = id(&sent["data"]);
+        let contract = api
+            .ok(Method::GET, &format!("/contracts/{contract_id}"), None)
+            .await;
+        let (file_status, headers, bytes) = raw(
+            &api,
+            Some(&["contract:read"]),
+            Request::get(format!(
+                "/contracts/{contract_id}/attachments/{attachment_id}"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+        let (preview, _, _) = raw(
+            &api,
+            None,
+            Request::get(format!(
+                "/contracts/{contract_id}/attachments/{attachment_id}/preview"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{sent}");
+        assert_eq!(sent["data"]["kind"], "document");
+        assert_eq!(sent["data"]["content_type"], "application/pdf");
+        assert_eq!(sent["data"]["uploaded_by"]["name"], "Ana");
+        assert!(sent["data"]["removed_by"].is_null());
+        let name = sent["data"]["file_name"].as_str().unwrap().to_string();
+        assert!(
+            name.starts_with("contrato-") && name.ends_with("-1.pdf"),
+            "{name}"
+        );
+        assert!(!sent.to_string().contains("Meu contrato"));
+        assert_eq!(again, StatusCode::OK);
+        assert_eq!(same["data"]["id"], sent["data"]["id"]);
+        assert_eq!(contract["data"]["signed"], true);
+        assert_eq!(contract["data"]["attachments"][0]["id"], sent["data"]["id"]);
+        assert_eq!(
+            contract["data"]["attachments"][0]["file_name"],
+            name.as_str()
+        );
+        assert_eq!(file_status, StatusCode::OK);
+        assert_eq!(bytes, PDF);
+        assert_eq!(headers["content-type"], "application/pdf");
+        assert_eq!(
+            headers["content-disposition"],
+            format!("attachment; filename=\"{name}\"").as_str()
+        );
+        assert_eq!(headers["content-security-policy"], "sandbox");
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(headers["cache-control"], "private, no-cache");
+        let etag = format!("\"{}\"", sha256_hex(PDF));
+        assert_eq!(headers["etag"], etag.as_str());
+        assert_eq!(preview, StatusCode::NOT_FOUND);
+        let (revalidated, revalidated_headers, body) = raw(
+            &api,
+            Some(&["contract:read"]),
+            Request::get(format!(
+                "/contracts/{contract_id}/attachments/{attachment_id}"
+            ))
+            .header("if-none-match", format!("W/\"other\", {etag}"))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(revalidated, StatusCode::NOT_MODIFIED);
+        assert_eq!(revalidated_headers["etag"], etag.as_str());
+        assert!(body.is_empty());
+        let (stale, _, body) = raw(
+            &api,
+            Some(&["contract:read"]),
+            Request::get(format!(
+                "/contracts/{contract_id}/attachments/{attachment_id}"
+            ))
+            .header("if-none-match", "\"other\"")
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(stale, StatusCode::OK);
+        assert_eq!(body, PDF);
+    }
+
+    fn sha256_hex(bytes: &[u8]) -> String {
+        use sha2::Digest;
+        hex::encode(sha2::Sha256::digest(bytes))
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_photo_is_inline_with_its_preview(pool: PgPool) {
+        let api = api(&pool).await;
+        let contract_id = contract(&api).await;
+        let png = crate::application::usecases::contract_attachment::preview::tests::photo(
+            64,
+            48,
+            image::ImageFormat::Png,
+        );
+
+        let (_, sent) = upload(&api, None, &contract_id, &[("file", &png)]).await;
+        let attachment_id = id(&sent["data"]);
+        let (_, headers, _) = raw(
+            &api,
+            None,
+            Request::get(format!(
+                "/contracts/{contract_id}/attachments/{attachment_id}"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+        let (status, preview, _) = raw(
+            &api,
+            None,
+            Request::get(format!(
+                "/contracts/{contract_id}/attachments/{attachment_id}/preview"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+
+        assert_eq!(sent["data"]["kind"], "photo");
+        assert_eq!(headers["content-type"], "image/png");
+        assert!(
+            headers["content-disposition"]
+                .to_str()
+                .unwrap()
+                .starts_with("inline; filename=\"contrato-")
+        );
+        assert!(headers.get("content-security-policy").is_none());
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(preview["content-type"], "image/jpeg");
+        assert_eq!(preview["cache-control"], "private, no-cache");
+        assert_eq!(
+            preview["etag"],
+            format!("\"{}-preview\"", sha256_hex(&png)).as_str()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_unknown_part_or_a_body_that_is_not_multipart_is_a_bad_request(pool: PgPool) {
+        let api = api(&pool).await;
+        let contract_id = contract(&api).await;
+
+        let (other, _) = upload(&api, None, &contract_id, &[("other", PDF)]).await;
+        let (extra, _) = upload(&api, None, &contract_id, &[("file", PDF), ("x", b"1")]).await;
+        let (json_status, _) = api
+            .owner(
+                Method::POST,
+                &format!("/contracts/{contract_id}/attachments"),
+                Some(json!({})),
+            )
+            .await;
+        let (video, refused) = upload(
+            &api,
+            None,
+            &contract_id,
+            &[("file", b"\0\0\0\x18ftypisom\0\0\0\0isomavc1 video")],
+        )
+        .await;
+
+        assert_eq!(other, StatusCode::BAD_REQUEST);
+        assert_eq!(extra, StatusCode::BAD_REQUEST);
+        assert_eq!(json_status, StatusCode::BAD_REQUEST);
+        assert_eq!(video, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            refused["error"]["message"],
+            "Envie o contrato assinado em PDF ou foto (JPG, PNG ou WEBP)."
+        );
+        assert!(api.storage.keys().is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn permissions_and_another_company(pool: PgPool) {
+        let api = api(&pool).await;
+        let contract_id = contract(&api).await;
+        let (_, sent) = upload(&api, None, &contract_id, &[("file", PDF)]).await;
+        let attachment_id = id(&sent["data"]);
+        let elsewhere = api.another_company();
+
+        let (reader_send, _) = upload(
+            &api,
+            Some(&["contract:read"]),
+            &contract_id,
+            &[("file", PDF)],
+        )
+        .await;
+        let (other_send, _) = upload(&elsewhere, None, &contract_id, &[("file", PDF)]).await;
+        let (other_get, _, _) = raw(
+            &elsewhere,
+            None,
+            Request::get(format!(
+                "/contracts/{contract_id}/attachments/{attachment_id}"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+        let (no_read, _, _) = raw(
+            &api,
+            Some(&[]),
+            Request::get(format!(
+                "/contracts/{contract_id}/attachments/{attachment_id}"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+
+        assert_eq!(reader_send, StatusCode::FORBIDDEN);
+        assert_eq!(other_send, StatusCode::NOT_FOUND);
+        assert_eq!(other_get, StatusCode::NOT_FOUND);
+        assert_eq!(no_read, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn removing_answers_204_keeps_the_history_and_the_list_filters_by_signed(pool: PgPool) {
+        let api = api(&pool).await;
+        let signed = contract(&api).await;
+        let removed = contract(&api).await;
+        upload(&api, None, &signed, &[("file", PDF)]).await;
+        let (_, sent) = upload(&api, None, &removed, &[("file", PDF)]).await;
+        let attachment_id = id(&sent["data"]);
+
+        let (status, _, _) = raw(
+            &api,
+            None,
+            Request::delete(format!("/contracts/{removed}/attachments/{attachment_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        let (again, _) = api
+            .error(
+                Method::DELETE,
+                &format!("/contracts/{removed}/attachments/{attachment_id}"),
+                None,
+            )
+            .await;
+        let contract = api
+            .ok(Method::GET, &format!("/contracts/{removed}"), None)
+            .await;
+        let unsigned = api
+            .ok(Method::GET, "/contracts?signed=false&per_page=1", None)
+            .await;
+        let with = api.ok(Method::GET, "/contracts?signed=true", None).await;
+        let (invalid, code) = api.error(Method::GET, "/contracts?signed=sim", None).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(again, StatusCode::NOT_FOUND);
+        assert_eq!(contract["data"]["signed"], false);
+        assert!(!contract["data"]["attachments"][0]["removed_at"].is_null());
+        assert_eq!(unsigned["meta"]["total"], 1);
+        assert_eq!(unsigned["data"][0]["id"], removed.as_str());
+        assert!(unsigned["data"][0].get("attachments").is_none());
+        assert_eq!(unsigned["data"][0]["signed"], false);
+        assert_eq!(with["data"][0]["id"], signed.as_str());
+        assert_eq!(
+            (invalid, code.as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
+        );
+    }
 }

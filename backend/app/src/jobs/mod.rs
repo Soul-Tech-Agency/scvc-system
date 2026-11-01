@@ -1,5 +1,6 @@
 mod audit_partitions;
 mod auth_clean_up;
+mod awaiting_alerts;
 mod certificate_expiry;
 mod company_exports;
 mod expired_exports;
@@ -77,13 +78,16 @@ const fn lock_key(name: &str) -> i64 {
     hash as i64
 }
 
-pub fn all(gateways: &Gateways) -> Vec<Job> {
+pub fn all(gateways: &Gateways, awaiting_alert_mode: weighing::AwaitingAlertMode) -> Vec<Job> {
     let mut jobs = vec![
         audit_partitions::job(),
         unconfirmed_users::job(),
         auth_clean_up::job(),
         ticket_stock::job(),
-        ticket_alerts::job(),
+        match awaiting_alert_mode {
+            weighing::AwaitingAlertMode::Hourly => ticket_alerts::job(),
+            weighing::AwaitingAlertMode::Immediate => awaiting_alerts::job(),
+        },
         certificate_expiry::job(chrono::Utc::now()),
         scheduled_company_purges::job(),
         company_exports::job(gateways.file_storage.clone()),
@@ -205,6 +209,9 @@ mod tests {
 
     static PANICS: AtomicUsize = AtomicUsize::new(0);
 
+    const HOURLY: weighing::AwaitingAlertMode = weighing::AwaitingAlertMode::Hourly;
+    const IMMEDIATE: weighing::AwaitingAlertMode = weighing::AwaitingAlertMode::Immediate;
+
     fn gateways() -> Gateways {
         Gateways {
             file_storage: Arc::new(crate::gateways::LocalFileStorage::new(
@@ -218,7 +225,7 @@ mod tests {
 
     #[test]
     fn every_job_has_its_own_lock_key() {
-        let jobs = all(&gateways());
+        let jobs = all(&gateways(), HOURLY);
         let keys: std::collections::HashSet<i64> = jobs.iter().map(Job::lock_key).collect();
 
         assert_eq!(keys.len(), jobs.len());
@@ -228,7 +235,7 @@ mod tests {
 
     #[test]
     fn each_job_runs_on_its_own_schedule() {
-        let schedule: Vec<(&str, Duration)> = all(&gateways())
+        let schedule: Vec<(&str, Duration)> = all(&gateways(), HOURLY)
             .iter()
             .map(|job| (job.name, job.every))
             .collect();
@@ -250,9 +257,21 @@ mod tests {
     }
 
     #[test]
+    fn the_immediate_mode_dispatches_the_awaiting_alerts_every_minute_instead_of_the_hourly_job() {
+        let schedule: Vec<(&str, Duration)> = all(&gateways(), IMMEDIATE)
+            .iter()
+            .filter(|job| job.name.contains("alerts"))
+            .map(|job| (job.name, job.every))
+            .collect();
+
+        assert_eq!(schedule, [("awaiting_alerts", MINUTE)]);
+        assert_ne!(lock_key("awaiting_alerts"), lock_key("ticket_alerts"));
+    }
+
+    #[test]
     fn the_audit_partitions_run_at_startup_and_the_others_one_minute_after_except_the_certificates()
     {
-        for job in all(&gateways()) {
+        for job in all(&gateways(), HOURLY) {
             match job.name {
                 "audit_partitions" => assert_eq!(job.first_run_after, Duration::ZERO),
                 "certificate_expiry" => assert!(job.first_run_after <= DAY),
@@ -264,7 +283,7 @@ mod tests {
     #[test]
     fn the_notes_in_processing_are_not_checked_without_the_fiscal_gateway() {
         assert!(
-            all(&gateways())
+            all(&gateways(), HOURLY)
                 .iter()
                 .all(|job| job.name != "notes_in_processing")
         );
@@ -282,7 +301,9 @@ mod tests {
         fiscal::migrate(&pool).await.unwrap();
         data_export::migrate(&pool).await.unwrap();
 
-        for job in all(&gateways()) {
+        let mut jobs = all(&gateways(), HOURLY);
+        jobs.push(awaiting_alerts::job());
+        for job in jobs {
             let expected = if job.name == "audit_partitions" {
                 Outcome::Ran(6)
             } else {

@@ -48,6 +48,7 @@ use crate::application::usecases::ticket::remove::RemoveTicketUseCase;
 use crate::application::usecases::ticket::repost::RepostTicketUseCase;
 use crate::application::usecases::ticket::revert::RevertTicketUseCase;
 use crate::application::usecases::ticket::update::UpdateTicketUseCase;
+use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::infra::database::discount_alias_repository::PgDiscountAliasRepository;
 use crate::infra::database::participant_alias_repository::PgParticipantAliasRepository;
 use crate::infra::database::product_alias_repository::PgProductAliasRepository;
@@ -98,6 +99,7 @@ pub fn router(
     products: Arc<dyn ProductCatalog>,
     harvests: Arc<dyn HarvestCatalog>,
     memberships: Arc<dyn MembershipDirectory>,
+    alert_mode: AwaitingAlertMode,
     scale_program: Arc<dyn ScaleProgramSource>,
 ) -> Router {
     let sources = ticket_sources(
@@ -124,7 +126,8 @@ pub fn router(
         remove_scale: RemoveScaleUseCase::new(scales.clone(), memberships.clone()),
         purge_scale: PurgeScaleUseCase::new(scales.clone(), memberships),
         get_scale_program: GetScaleProgramUseCase::new(scale_program),
-        register_ticket: RegisterTicketUseCase::new(tickets.clone(), sources.clone()),
+        register_ticket: RegisterTicketUseCase::new(tickets.clone(), sources.clone())
+            .with_alert_mode(alert_mode),
         list_tickets: ListTicketsUseCase::new(tickets.clone(), sources.clone()),
         get_ticket: GetTicketUseCase::new(tickets.clone(), sources.clone()),
         update_ticket: UpdateTicketUseCase::new(tickets.clone(), sources.clone()),
@@ -346,6 +349,7 @@ mod tests {
                 Arc::new(world.products()),
                 Arc::new(world.harvests()),
                 Arc::new(world.memberships()),
+                AwaitingAlertMode::Hourly,
                 Arc::new(FakeScaleProgramSource::answering(
                     ScaleProgramManifest::NotConfigured,
                 )),
@@ -368,6 +372,7 @@ mod tests {
                 Arc::new(products(&world)),
                 Arc::new(world.harvests()),
                 Arc::new(world.memberships()),
+                AwaitingAlertMode::Hourly,
                 Arc::new(FakeScaleProgramSource::answering(
                     ScaleProgramManifest::NotConfigured,
                 )),
@@ -395,10 +400,25 @@ mod tests {
             uri: &str,
             body: Option<Value>,
         ) -> (StatusCode, Value) {
-            let mut request = Request::builder()
+            self.call_with(who, method, uri, body, &[]).await
+        }
+
+        async fn call_with(
+            &self,
+            who: As,
+            method: Method,
+            uri: &str,
+            body: Option<Value>,
+            headers: &[(&str, &str)],
+        ) -> (StatusCode, Value) {
+            let mut builder = Request::builder()
                 .method(method)
                 .uri(uri)
-                .header("content-type", "application/json")
+                .header("content-type", "application/json");
+            for (name, value) in headers {
+                builder = builder.header(*name, *value);
+            }
+            let mut request = builder
                 .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
                 .unwrap();
             let granted = |values: &[&str]| -> BTreeSet<String> {
@@ -562,6 +582,7 @@ mod tests {
             Arc::new(world.products()),
             Arc::new(world.harvests()),
             Arc::new(world.memberships()),
+            AwaitingAlertMode::Hourly,
             source,
         );
         let mut request = Request::builder()
@@ -2514,5 +2535,57 @@ mod tests {
                 assert!(!security.is_empty(), "{method} {path} has no security");
             }
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_catch_up_header_is_checked_for_an_integration_key_and_never_echoed(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut ticket = api.ticket();
+        ticket["scale_id"] = scale["id"].clone();
+
+        let send = |headers: &'static [(&'static str, &'static str)], who: As| {
+            let api = &api;
+            let ticket = ticket.clone();
+            async move {
+                api.call_with(who, Method::POST, "/tickets", Some(ticket), headers)
+                    .await
+            }
+        };
+        let (bad, body) = send(
+            &[("x-scale-catch-up", "not valid!")],
+            As::Key(&["ticket:create"]),
+        )
+        .await;
+        let (empty, _) = send(&[("x-scale-catch-up", "")], As::Key(&["ticket:create"])).await;
+        let (long, _) = send(
+            &[(
+                "x-scale-catch-up",
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            )],
+            As::Key(&["ticket:create"]),
+        )
+        .await;
+        let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM weighing.tickets")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let (by_user, _) = send(&[("x-scale-catch-up", "not valid!")], As::Owner).await;
+        let (good, body_ok) = send(
+            &[("x-scale-catch-up", "0192f4a8-7c1d-7b52-a3e0-5f1d2c9b8a47")],
+            As::Key(&["ticket:create"]),
+        )
+        .await;
+
+        assert_eq!(bad, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["code"], "bad_request");
+        assert_eq!(
+            (empty, long),
+            (StatusCode::BAD_REQUEST, StatusCode::BAD_REQUEST)
+        );
+        assert_eq!(stored, 0);
+        assert_eq!(by_user, StatusCode::CREATED);
+        assert_eq!(good, StatusCode::OK);
+        assert!(!body_ok.to_string().contains("0192f4a8"));
     }
 }

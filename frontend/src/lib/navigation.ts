@@ -18,7 +18,9 @@ import {
   Cylinder,
   FileSignature,
   FileText,
+  LayoutDashboard,
   Gauge,
+  GitCompareArrows,
   Grid3x3,
   HandCoins,
   HardHat,
@@ -51,6 +53,7 @@ import {
   UserRoundCog,
   Users,
   WalletCards,
+  Wheat,
   type LucideIcon,
 } from "lucide-react";
 
@@ -66,7 +69,10 @@ export const FARMING_KINDS: readonly CompanyKind[] = ["farm"];
 export const OWNER_ONLY = "owner";
 export const EMPLOYEE_ONLY = "employee";
 
+export const SUMMARY_HREF = "/";
+
 export const NAV_GROUPS = [
+  { id: "summary", label: "Geral", kinds: EVERY_KIND },
   { id: "my_work", label: "Meu trabalho", kinds: EVERY_KIND },
   { id: "farming", label: "Lavoura", kinds: FARMING_KINDS },
   { id: "weighing", label: "Balança", kinds: WEIGHING_KINDS },
@@ -106,6 +112,14 @@ export type NavOptions = {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   {
+    group: "summary",
+    label: "Resumo",
+    href: SUMMARY_HREF,
+    icon: LayoutDashboard,
+    kinds: EVERY_KIND,
+    requires: "contract:read",
+  },
+  {
     group: "my_work",
     label: "Início",
     href: "/inicio",
@@ -128,6 +142,22 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: SprayCan,
     kinds: FARMING_KINDS,
     requires: "field_application:read",
+  },
+  {
+    group: "farming",
+    label: "Colheitas",
+    href: "/lavoura/colheitas",
+    icon: Wheat,
+    kinds: FARMING_KINDS,
+    requires: "field_harvest:read",
+  },
+  {
+    group: "farming",
+    label: "Comparação da safra",
+    href: "/lavoura/comparacao",
+    icon: GitCompareArrows,
+    kinds: FARMING_KINDS,
+    requires: "field_cost:read",
   },
   {
     group: "farming",
@@ -584,9 +614,9 @@ export function homeHref(
   items: readonly NavItem[] = NAV_ITEMS,
   options: NavOptions = {},
 ): string | null {
-  const visible = visibleNavigation(kind, membership, items, options).flatMap(
-    (section) => section.items,
-  );
+  const visible = visibleNavigation(kind, membership, items, options)
+    .flatMap((section) => section.items)
+    .filter((item) => item.href !== SUMMARY_HREF);
   const ownWork = visible.filter((item) => item.group === "my_work");
   const work = visible.filter((item) => item.group !== "my_work" && !isEveryMemberEntry(item));
   if (options.isEmployee && work.length === 0 && ownWork.length > 0) return ownWork[0].href;

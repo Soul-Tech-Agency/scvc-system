@@ -34,6 +34,8 @@ Tickets are sent by a local automation running next to each scale, through this 
 - Dates and times come in ISO 8601 with the UTC offset (e.g., `2026-10-13T14:20:00-03:00`) and are stored as `TIMESTAMPTZ`.
 - **Retroactive import:** tickets weighed before the company started using the system come through the same route. The automation sends them oldest first, and they move the stock like any other ticket (see `docs/stock.md`).
 
+- **`X-Scale-Catch-Up` header** (ADR 0009): the scale app marks the sends of a catch-up on old tickets with `X-Scale-Catch-Up: <episode id>` (1 to 64 characters of `[A-Za-z0-9-]`; the app sends a lowercase hyphenated UUID). It is read only when the caller is an integration key (from a user's session it is ignored), any other value answers 400 `bad_request` and saves nothing, and it is never stored, never in the audit, and never in the answer. It is only a grouping hint for the alert of a ticket this request puts in `AwaitingLinks` (see `docs/stock.md`, Alerts): it never decides authorization, never changes or skips ticket data, and never lifts the ceiling of 20 messages per hour.
+
 ## Usecases
 
 ### Scale

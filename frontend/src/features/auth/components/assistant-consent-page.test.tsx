@@ -274,7 +274,7 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
       }),
     );
     renderPage();
-    expect(await screen.findByText("Substitui a conexão atual deste assistente.")).toBeInTheDocument();
+    expect(await screen.findByText("Substitui a conexão atual deste assistente. Marcamos as mesmas companhias; confira.")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Cerealista Boa Safra/ })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Fazenda Três Marias/ })).not.toBeChecked();
     expect(within(scopeGroup("Cerealista Boa Safra")).getByRole("radio", { name: "Somente consultar" })).toBeChecked();
@@ -283,6 +283,20 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
     await userEvent.click(screen.getByRole("button", { name: "Permitir" }));
     await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(REDIRECT));
     expect(consents).toEqual([{ companies: [{ company_id: MERCHANT, scope: "read" }] }]);
+  });
+
+  it("keeps the short replaces text when the ticked company was not in the replaced connection", async () => {
+    serve(
+      anAuthorization({
+        multi_company: false,
+        replaces_connection: {
+          companies: [{ company_id: FARM, company_name: "Fazenda Três Marias", scope: "read" }],
+        },
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("Substitui a conexão atual deste assistente.")).toBeInTheDocument();
+    expect(screen.queryByText(/Marcamos as mesmas companhias/)).not.toBeInTheDocument();
   });
 
   it("ticks nothing from a replaced connection when the client asks only full", async () => {

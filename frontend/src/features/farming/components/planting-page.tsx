@@ -10,7 +10,7 @@ import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { DateTime, Money } from "@/components/shared/formatted-values";
+import { DateTime, EmptyValue, Money, Quantity, SACA_TITLE } from "@/components/shared/formatted-values";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
@@ -33,23 +33,28 @@ import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import { cropLabel } from "@/lib/product-categories";
 import { plantingName, plantingQueryOptions, type Planting } from "@/lib/records/plantings";
-import { formatArea, formatAreaAll } from "@/lib/units";
+import { formatArea, formatAreaAll, formatHundredths } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import type { Application } from "../api/applications";
 import { plantingCostsQueryOptions, type PlantingCosts, type PlantingExpense } from "../api/plantings";
 import { fieldQueryOptions } from "../api/fields";
+import { useHarvestRecords } from "../api/harvest-records";
 import { OPERATION_LABELS, REMOVED_FIELD_LABEL, seasonLabel, REMOVED_HARVEST_LABEL, REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import {
   FARMING_PATHS,
   applicationPath,
   fieldPath,
+  harvestRecordPath,
   historyPath,
   newApplicationPath,
+  newHarvestRecordPath,
   payablePath,
   plantingApplicationsPath,
+  plantingHarvestRecordsPath,
 } from "../lib/paths";
 import { whenText } from "./application-parts";
+import { HARVEST_RECORD_TEXTS } from "./harvest-record-parts";
 import { PlantingDialog, PlantingRemoveDialog } from "./planting-dialog";
 import { ItemCost, ItemQuantity, doseText } from "./item-parts";
 
@@ -78,6 +83,12 @@ export const PLANTING_PAGE_TEXTS = {
   outgoing: "Lançamento de saída",
   noCostPermission: "Você pode ver o plantio, mas não os custos.",
   seeApplications: "Ver a lista de aplicações",
+  harvest: "A colheita",
+  harvestEmpty: "Nenhuma colheita registrada.",
+  registerHarvest: "Registrar colheita",
+  harvestRecords: "Colheitas",
+  seeHarvestRecords: "Ver todas as colheitas",
+  costPerSack: "Custo por saca",
 };
 
 export function plantingLine(planting: Planting): string {
@@ -144,6 +155,185 @@ function CostSummary({ costs }: { costs: PlantingCosts }) {
           ))}
         </div>
       </dl>
+    </section>
+  );
+}
+
+function SacksPerArea({ hundredths, unit }: { hundredths: number | null; unit: string }) {
+  if (hundredths === null) return <EmptyValue hiddenText="sem colheita" />;
+  return <>{`${formatHundredths(hundredths)} sc/${unit}`}</>;
+}
+
+function HarvestFigures({ costs, planting }: { costs: PlantingCosts; planting: Planting }) {
+  const canCreate = useCan("field_harvest:create");
+  const hasRecords = costs.sacks !== null;
+  const rows = [
+    { label: "Por hectare", value: <SacksPerArea hundredths={costs.sacks_per_hectare} unit="ha" /> },
+    {
+      label: (
+        <>
+          Por <abbr title="alqueire paulista">alq.</abbr> paulista
+        </>
+      ),
+      value: <SacksPerArea hundredths={costs.sacks_per_alqueire_paulista} unit="alq. paulista" />,
+    },
+    {
+      label: (
+        <>
+          Por <abbr title="alqueire mineiro">alq.</abbr> mineiro
+        </>
+      ),
+      value: <SacksPerArea hundredths={costs.sacks_per_alqueire_mineiro} unit="alq. mineiro" />,
+    },
+    {
+      label: PLANTING_PAGE_TEXTS.costPerSack,
+      value: costs.cost_per_sack === null ? <EmptyValue hiddenText="sem colheita" /> : <Money value={costs.cost_per_sack} per="sc" />,
+    },
+  ];
+  return (
+    <section aria-labelledby="colheita" className="flex flex-col gap-3">
+      <h2 id="colheita" className="text-lg font-semibold">
+        {PLANTING_PAGE_TEXTS.harvest}
+      </h2>
+      {hasRecords ? null : (
+        <div className="flex flex-col items-start gap-3">
+          <p className="text-sm">{PLANTING_PAGE_TEXTS.harvestEmpty}</p>
+          {canCreate ? (
+            <Button asChild variant="outline" className="max-md:h-11">
+              <Link href={newHarvestRecordPath(planting.id)}>{PLANTING_PAGE_TEXTS.registerHarvest}</Link>
+            </Button>
+          ) : null}
+        </div>
+      )}
+      <dl className="flex flex-col gap-2">
+        <dt className="sr-only">Colhido</dt>
+        <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="text-2xl font-semibold tabular-nums">
+            {costs.sacks === null ? (
+              <EmptyValue hiddenText="sem colheita" />
+            ) : (
+              <>
+                {`${formatHundredths(costs.sacks)} `}
+                <abbr title={SACA_TITLE}>sc</abbr>
+              </>
+            )}
+          </span>
+          {hasRecords ? (
+            <span className="text-sm text-muted-foreground tabular-nums">
+              <Quantity value={costs.final_grams} unit="kg" layout="inline" />
+              {" de peso final · "}
+              <Quantity value={costs.net_grams} unit="kg" />
+              {" líquidos"}
+            </span>
+          ) : null}
+        </dd>
+        <div className="grid max-w-md grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+          {rows.map((row, index) => (
+            <Fragment key={index}>
+              <dt className="text-muted-foreground">{row.label}</dt>
+              <dd className="text-right tabular-nums">{row.value}</dd>
+            </Fragment>
+          ))}
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+function HarvestRecordsSection({ planting }: { planting: Planting }) {
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const records = useHarvestRecords({ planting_id: planting.id, per_page: 10 });
+  if (records.isPending) return <Skeleton className="h-32" aria-busy="true" />;
+  if (!records.data) {
+    return <ErrorAlert message={errorMessage(records.error)} onRetry={() => void records.refetch()} />;
+  }
+  const rows = records.data.data;
+  const destination = (record: (typeof rows)[number]) =>
+    record.destination_id === null ? "—" : (record.destination_name ?? HARVEST_RECORD_TEXTS.removedDestination);
+  let body;
+  if (rows.length === 0) {
+    body = <p className="text-sm">{PLANTING_PAGE_TEXTS.harvestEmpty}</p>;
+  } else if (isDesktop) {
+    body = (
+      <div className="rounded-lg border">
+        <Table>
+          <caption className="sr-only">Colheitas deste talhão</caption>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col" className="bg-muted px-3">
+                Data
+              </TableHead>
+              <TableHead scope="col" className="bg-muted px-3">
+                Ticket
+              </TableHead>
+              <TableHead scope="col" className="bg-muted px-3">
+                Destino
+              </TableHead>
+              <TableHead scope="col" className="bg-muted px-3 text-right">
+                Peso líquido
+              </TableHead>
+              <TableHead scope="col" className="bg-muted px-3 text-right">
+                Peso final
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((record) => (
+              <TableRow key={record.id} className="hover:bg-transparent">
+                <TableCell className="px-3 tabular-nums">
+                  <TextLink href={harvestRecordPath(record.id)}>{formatCalendarDate(record.harvested_on)}</TextLink>
+                </TableCell>
+                <TableCell className="px-3 whitespace-normal wrap-anywhere">{record.ticket_code ?? "—"}</TableCell>
+                <TableCell className="px-3 whitespace-normal wrap-anywhere">{destination(record)}</TableCell>
+                <TableCell className="px-3 text-right">
+                  <Quantity value={record.net_grams} unit="kg" />
+                </TableCell>
+                <TableCell className="px-3 text-right">
+                  <Quantity value={record.final_grams} unit="kg" />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    );
+  } else {
+    body = (
+      <ul aria-label={PLANTING_PAGE_TEXTS.harvestRecords} className="flex flex-col gap-3">
+        {rows.map((record) => (
+          <li key={record.id} className="flex flex-col gap-1 rounded-lg border p-3 text-sm">
+            <TextLink href={harvestRecordPath(record.id)} className="min-h-11">
+              {[formatCalendarDate(record.harvested_on), record.ticket_code ? `ticket ${record.ticket_code}` : null]
+                .filter(Boolean)
+                .join(" · ")}
+            </TextLink>
+            <span>{destination(record)}</span>
+            <span>
+              {"Final "}
+              <Quantity value={record.final_grams} unit="kg" />
+            </span>
+            <span>
+              {"Líquido "}
+              <Quantity value={record.net_grams} unit="kg" />
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <section aria-labelledby="colheitas" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="colheitas" className="text-lg font-semibold">
+          {rows.length > 0 ? `${PLANTING_PAGE_TEXTS.harvestRecords} (últimas ${rows.length})` : PLANTING_PAGE_TEXTS.harvestRecords}
+        </h2>
+        {rows.length > 0 ? (
+          <TextLink href={plantingHarvestRecordsPath(planting.harvest_id, planting.field_id)}>
+            {PLANTING_PAGE_TEXTS.seeHarvestRecords}
+          </TextLink>
+        ) : null}
+      </div>
+      {body}
     </section>
   );
 }
@@ -390,14 +580,18 @@ function ExpensesSection({ costs }: { costs: PlantingCosts }) {
 
 function CostsArea({ planting }: { planting: Planting }) {
   const canSeeCosts = useCan("field_cost:read");
+  const canSeeHarvests = useCan("field_harvest:read");
   const costs = useQuery({ ...plantingCostsQueryOptions(planting.id), enabled: canSeeCosts });
   const forbidden = isApiError(costs.error) && costs.error.status === 403;
   if (!canSeeCosts || forbidden) {
     return (
-      <Alert variant="info" role="status">
-        <Info aria-hidden="true" />
-        <AlertDescription>{PLANTING_PAGE_TEXTS.noCostPermission}</AlertDescription>
-      </Alert>
+      <>
+        <Alert variant="info" role="status">
+          <Info aria-hidden="true" />
+          <AlertDescription>{PLANTING_PAGE_TEXTS.noCostPermission}</AlertDescription>
+        </Alert>
+        {canSeeHarvests ? <HarvestRecordsSection planting={planting} /> : null}
+      </>
     );
   }
   if (costs.isPending) {
@@ -414,8 +608,10 @@ function CostsArea({ planting }: { planting: Planting }) {
   return (
     <>
       <CostSummary costs={costs.data} />
+      <HarvestFigures costs={costs.data} planting={planting} />
       <ApplicationsSection costs={costs.data} planting={planting} />
       <ExpensesSection costs={costs.data} />
+      {canSeeHarvests ? <HarvestRecordsSection planting={planting} /> : null}
     </>
   );
 }
@@ -438,6 +634,7 @@ function Breadcrumb({ planting }: { planting: Planting | null }) {
 function PlantingView({ planting, onChanged }: { planting: Planting; onChanged: () => void }) {
   const router = useRouter();
   const canCreate = useCan("field_application:create");
+  const canCreateHarvest = useCan("field_harvest:create");
   const canUpdate = useCan("field:update");
   const canDelete = useCan("field:delete");
   const canSeeHistory = useCan("change_record:read");
@@ -463,10 +660,19 @@ function PlantingView({ planting, onChanged }: { planting: Planting; onChanged: 
         description={plantingLine(planting)}
         breadcrumb={<Breadcrumb planting={planting} />}
         primaryAction={
-          canCreate ? (
-            <Button asChild className="max-sm:h-11 max-sm:w-full">
-              <Link href={newApplicationPath(planting.id)}>{PLANTING_PAGE_TEXTS.register}</Link>
-            </Button>
+          canCreate || canCreateHarvest ? (
+            <div className="flex gap-2 max-sm:flex-col">
+              {canCreate ? (
+                <Button asChild className="max-sm:h-11 max-sm:w-full">
+                  <Link href={newApplicationPath(planting.id)}>{PLANTING_PAGE_TEXTS.register}</Link>
+                </Button>
+              ) : null}
+              {canCreateHarvest ? (
+                <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+                  <Link href={newHarvestRecordPath(planting.id)}>{PLANTING_PAGE_TEXTS.registerHarvest}</Link>
+                </Button>
+              ) : null}
+            </div>
           ) : null
         }
         actions={<ActionsMenu label={PLANTING_PAGE_TEXTS.more} entries={menu} />}

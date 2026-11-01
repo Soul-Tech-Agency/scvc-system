@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, RateBody, RateData, present};
+use super::contract_attachment::ContractAttachmentData;
 use super::quality_standard::{QualityItemBody, QualityItemData, item_inputs};
 use crate::application::usecases::Labels;
 use crate::application::usecases::brokerage::{BrokerageInput, BrokeragePatch};
@@ -286,6 +287,9 @@ pub struct ContractData {
     quality_items: Vec<QualityItemData>,
     #[schema(required = true)]
     barter: Option<BarterData>,
+    signed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachments: Option<Vec<ContractAttachmentData>>,
 }
 
 impl ContractData {
@@ -338,6 +342,15 @@ impl ContractData {
             deleted_at: contract.deleted_at(),
             quality_items: QualityItemData::list(&view.quality_items),
             barter: BarterData::of(view),
+            signed: view.signed(),
+            attachments: Some(ContractAttachmentData::all(view, labels)),
+        }
+    }
+
+    fn listed(view: &ContractView, labels: &Labels) -> Self {
+        Self {
+            attachments: None,
+            ..Self::new(view, labels)
         }
     }
 }
@@ -372,6 +385,8 @@ pub struct ContractListQuery {
     #[param(example = "004/2026")]
     number: Option<String>,
     broker_id: Option<Uuid>,
+    #[param(example = "false")]
+    signed: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -489,6 +504,7 @@ pub async fn list(
                 status: query.status,
                 number: query.number,
                 broker_id: query.broker_id,
+                signed: query.signed,
             },
         )
         .await?;
@@ -496,7 +512,7 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|view| ContractData::new(view, &response.labels))
+            .map(|view| ContractData::listed(view, &response.labels))
             .collect(),
         meta: response.meta,
     }))
@@ -676,9 +692,13 @@ pub async fn remove(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<ContractBody>, UseCaseError> {
-    let response = RemoveContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
-        .handle(&actor, RemoveContractRequest { id })
-        .await?;
+    let response = RemoveContractUseCase::new(
+        finance.repositories.clone(),
+        finance.ports.clone(),
+        finance.file_storage.clone(),
+    )
+    .handle(&actor, RemoveContractRequest { id })
+    .await?;
     Ok(Json(ContractBody {
         data: ContractData::new(&response.data, &response.labels),
     }))

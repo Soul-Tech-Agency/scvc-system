@@ -1,7 +1,10 @@
+use std::fmt;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::Event;
 use crate::value_objects::TicketStockKind;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,16 +36,118 @@ pub struct TicketsAwaitingStockDetected {
     pub ticket_count: i64,
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketAwaitingLinkDetected {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub ticket_id: Uuid,
+    pub scale_code: String,
+    pub second_weighing_at: DateTime<Utc>,
+    pub producer_name: Option<String>,
+    pub missing_product: Option<MissingProduct>,
+    pub missing_producer: Option<MissingProducer>,
+    pub held: bool,
+}
+
+impl fmt::Debug for TicketAwaitingLinkDetected {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TicketAwaitingLinkDetected")
+            .field("company_id", &self.company_id)
+            .field("scale_id", &self.scale_id)
+            .field("responsible_user_id", &self.responsible_user_id)
+            .field("ticket_id", &self.ticket_id)
+            .field("second_weighing_at", &self.second_weighing_at)
+            .field("held", &self.held)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Event for TicketAwaitingLinkDetected {
+    const TYPE: &'static str = "TicketAwaitingLinkDetected";
+    const SENSITIVE: bool = true;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingProduct {
+    pub code: String,
+    pub name: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingProducer {
+    pub code: Option<String>,
+}
+
+impl fmt::Debug for MissingProducer {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("MissingProducer")
+            .field("has_code", &self.code.is_some())
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AwaitingSummaryReason {
+    CatchUp,
+    Night,
+    Ceiling,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketsAwaitingLinkSummarized {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub reason: AwaitingSummaryReason,
+    pub ticket_count: i64,
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+    pub product_codes: Vec<MissingProduct>,
+    pub product_code_count: i64,
+    pub producer_code_count: i64,
+    #[serde(default)]
+    pub ceiling_window_start: Option<DateTime<Utc>>,
+}
+
 impl_event!(
     TicketStockRequested,
     TicketStockReversalRequested,
     TicketsAwaitingStockDetected,
+    TicketsAwaitingLinkSummarized,
 );
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::events::assert_round_trip;
+    use crate::actor::Caller;
+    use crate::events::{EventEnvelope, assert_round_trip};
+
+    fn ticket_awaiting_link_detected() -> TicketAwaitingLinkDetected {
+        TicketAwaitingLinkDetected {
+            company_id: Uuid::now_v7(),
+            scale_id: Uuid::now_v7(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: Uuid::now_v7(),
+            ticket_id: Uuid::now_v7(),
+            scale_code: "4512".to_string(),
+            second_weighing_at: Utc::now(),
+            producer_name: Some("João da Silva".to_string()),
+            missing_product: Some(MissingProduct {
+                code: "SOJA01".to_string(),
+                name: Some("Soja".to_string()),
+            }),
+            missing_producer: Some(MissingProducer {
+                code: Some("12345678909".to_string()),
+            }),
+            held: false,
+        }
+    }
 
     #[test]
     fn every_weighing_event_round_trips_through_an_envelope() {
@@ -71,5 +176,95 @@ mod tests {
             responsible_user_id: id(),
             ticket_count: 3,
         });
+        assert_round_trip(ticket_awaiting_link_detected());
+        assert_round_trip(TicketAwaitingLinkDetected {
+            producer_name: None,
+            missing_product: None,
+            missing_producer: Some(MissingProducer { code: None }),
+            held: true,
+            ..ticket_awaiting_link_detected()
+        });
+        assert_round_trip(TicketsAwaitingLinkSummarized {
+            company_id: id(),
+            scale_id: id(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: id(),
+            reason: AwaitingSummaryReason::CatchUp,
+            ticket_count: 12,
+            from: Utc::now(),
+            to: Utc::now(),
+            product_codes: vec![MissingProduct {
+                code: "MILHO".to_string(),
+                name: None,
+            }],
+            product_code_count: 1,
+            producer_code_count: 4,
+            ceiling_window_start: None,
+        });
+        assert_round_trip(TicketsAwaitingLinkSummarized {
+            company_id: id(),
+            scale_id: id(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: id(),
+            reason: AwaitingSummaryReason::Ceiling,
+            ticket_count: 3,
+            from: Utc::now(),
+            to: Utc::now(),
+            product_codes: Vec::new(),
+            product_code_count: 0,
+            producer_code_count: 1,
+            ceiling_window_start: Some(Utc::now()),
+        });
+    }
+
+    #[test]
+    fn ticket_awaiting_link_detected_is_sensitive_and_its_debug_hides_personal_data() {
+        let event = ticket_awaiting_link_detected();
+        let envelope = EventEnvelope::new(&Caller::system(None), &event);
+        let debug = format!("{event:?}");
+
+        assert!(envelope.sensitive);
+        assert!(!debug.contains("João"));
+        assert!(!debug.contains("12345678909"));
+    }
+
+    #[test]
+    fn a_summary_stored_without_the_ceiling_window_decodes_without_it() {
+        let mut payload = serde_json::to_value(TicketsAwaitingLinkSummarized {
+            company_id: Uuid::now_v7(),
+            scale_id: Uuid::now_v7(),
+            scale_name: "Balança 1".to_string(),
+            responsible_user_id: Uuid::now_v7(),
+            reason: AwaitingSummaryReason::Night,
+            ticket_count: 4,
+            from: Utc::now(),
+            to: Utc::now(),
+            product_codes: Vec::new(),
+            product_code_count: 0,
+            producer_code_count: 0,
+            ceiling_window_start: None,
+        })
+        .unwrap();
+        payload
+            .as_object_mut()
+            .unwrap()
+            .remove("ceiling_window_start");
+
+        let decoded: TicketsAwaitingLinkSummarized = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(decoded.ceiling_window_start, None);
+    }
+
+    #[test]
+    fn awaiting_summary_reasons_serialize_in_snake_case() {
+        assert_eq!(
+            serde_json::to_value([
+                AwaitingSummaryReason::CatchUp,
+                AwaitingSummaryReason::Night,
+                AwaitingSummaryReason::Ceiling,
+            ])
+            .unwrap(),
+            serde_json::json!(["catch_up", "night", "ceiling"])
+        );
     }
 }

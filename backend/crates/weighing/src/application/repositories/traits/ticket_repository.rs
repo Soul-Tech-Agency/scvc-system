@@ -1,6 +1,8 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::events::{
+    ActionPerformed, EventEnvelope, InboxEntry, MissingProducer, MissingProduct,
+};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -9,6 +11,7 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::awaiting_alert::AlertReason;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
@@ -54,11 +57,64 @@ pub struct ScaleEvent {
     pub fingerprint: String,
 }
 
+pub struct AlertRequest {
+    pub ticket_id: Uuid,
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub catch_up_id: Option<String>,
+    pub now: DateTime<Utc>,
+    pub event: EventEnvelope,
+}
+
 pub struct Admission {
     pub ticket: Ticket,
     pub action: ActionPerformed,
     pub events: Vec<EventEnvelope>,
     pub scale_event: Option<ScaleEvent>,
+    pub alert: Option<AlertRequest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueAlert {
+    pub ticket_id: Uuid,
+    pub scale_code: String,
+    pub second_weighing_at: DateTime<Utc>,
+    pub producer_name: Option<String>,
+    pub reason: AlertReason,
+    pub catch_up_id: Option<String>,
+    pub due_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+    pub awaiting: bool,
+    pub missing_product: Option<MissingProduct>,
+    pub missing_producer: Option<MissingProducer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueScale {
+    pub company_id: Uuid,
+    pub scale_id: Uuid,
+    pub scale_name: String,
+    pub responsible_user_id: Uuid,
+    pub alerts: Vec<DueAlert>,
+    pub last_catch_up_summary_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Default)]
+pub struct AlertSettlement {
+    pub dropped: Vec<Uuid>,
+    pub postponed: Vec<Uuid>,
+    pub postponed_to: Option<DateTime<Utc>>,
+    pub sent: Vec<Uuid>,
+    pub at: Option<DateTime<Utc>>,
+    pub actions: Vec<ActionPerformed>,
+    pub events: Vec<EventEnvelope>,
+}
+
+#[async_trait]
+pub trait AlertBatch: Send {
+    fn scale(&self) -> &DueScale;
+
+    async fn settle(self: Box<Self>, settlement: AlertSettlement) -> Result<(), RepositoryError>;
 }
 
 pub type Admit<'a> = dyn Fn(&TicketAliases) -> Result<Admission, DomainError> + Send + Sync + 'a;
@@ -207,6 +263,12 @@ pub trait TicketRepository: Send + Sync {
         &self,
         arrived_before: DateTime<Utc>,
     ) -> Result<Vec<AwaitingScale>, RepositoryError>;
+
+    async fn begin_alert_dispatch(
+        &self,
+        now: DateTime<Utc>,
+        skip_scales: &[Uuid],
+    ) -> Result<Option<Box<dyn AlertBatch>>, RepositoryError>;
 
     async fn mark_alerted(
         &self,

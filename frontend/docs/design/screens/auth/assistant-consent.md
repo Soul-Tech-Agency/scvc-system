@@ -28,7 +28,7 @@ The login is the normal one (`screens/auth/sign-in.md`), reached with `retorno` 
 
 ## Layout
 
-Several eligible companies, nothing ticked yet (MC-1), desktop and phone alike:
+Several eligible companies, nothing ticked yet (MC-1; a reconnect that replaces a connection comes with the same companies ticked, see "Replaced connection"), desktop and phone alike:
 
 ```
 +------------------------------------------+
@@ -106,7 +106,7 @@ Order: "Somente consultar" first and chosen, "Acesso completo" second and unchos
 
 **"Fica de fora"** shows only when **every** ticked company is "Somente consultar" (or none is ticked) and lists: "Funcionários e ponto", "Chaves de integração, arquivos, contas de pagamento e sessões", "Auditoria", "Ações só do dono", and "Cadastrar, alterar, remover ou dar baixa". As soon as one company is "Acesso completo", it is replaced by the consent below (which has its own "fica de fora" line).
 
-**Replaced connection.** When the member already has an active connection from this same client, redirect and resource (the answer of the request says so: `replaces_connection`, to be added by backend), one line under the companies, `text-muted-foreground`: "Substitui a conexão atual deste assistente." Per ADR 0005 Decision 3, no company is preselected from it (the PO's AC-49 says "already ticked"; the ADR, accepted, prevails and the question is open below). The line is not an option and nothing is asked: the old connection ends when the new one is created.
+**Replaced connection.** When the member already has an active connection from this same client, redirect and resource (the answer of the request says so: `replaces_connection`, to be added by backend), one line under the companies, `text-muted-foreground`: "Substitui a conexão atual deste assistente." Decided by the user (2026-10-30, F5; AC-49 over the ADR's MC-1): the companies of the replaced connection that are still eligible come **already ticked, each with "Somente consultar" and never "Acesso completo"**, so the member sees what the new connection replaces and confirms. **Exception: a request that asks only `full`** has no "Somente consultar" to put there, so nothing is ticked; the member ticks each company and presses the explicit `Dar acesso completo` (the warning and the button are the whole confirmation; nothing is ever pre-confirmed). A company of the old connection that is no longer eligible (left the company, assistant disabled) is simply not ticked. The line under the companies is "Substitui a conexão atual deste assistente." and, when companies came ticked, adds " Marcamos as mesmas companhias; confira." (recommended; the code of `a600d57` shows only the first sentence: see the "Delta to the code" point in the open points). The line is not an option and nothing is asked: the old connection ends when the new one is created.
 
 **More than one company ticked.** One more sentence joins the data notice (AC-54 in the member's words): "Com mais de uma companhia, o que o assistente lê de cada uma vai ao mesmo provedor de IA, na mesma conversa." The notice is `Alert` `info`; the fixed text approved on 2026-10-27 stays whole and first, the new sentence follows it.
 
@@ -192,7 +192,8 @@ AC-1 (companies chosen, scope default "Somente consultar"), AC-1a (a company not
 ## Open points
 
 - **Authorization answer.** `multi_company` and `owner` per company are in ADR 0005; `replaces_connection` is not defined there. Backend: add it, or say the screen must infer it (it can not: the connection list is of the active company).
-- **Prefill when replacing.** AC-49 (PO) says the companies of the replaced connection come already ticked; ADR 0005 Decision 3 says none is preselected from it (MC-1). Specified as the ADR (none ticked). If the PO prefers the AC, ticked companies come with "Somente consultar" and never "Acesso completo", and the line becomes "Substitui a conexão atual deste assistente. Marcamos as mesmas companhias; confira."
+- **Prefill when replacing: decided** (user, 2026-10-30, F5). The companies of the replaced connection come ticked with "Somente consultar" only; "Acesso completo" is never pre-chosen, and a request that asks only `full` ticks nothing. The ADR 0005 Decision 3 / MC-1 ("none preselected") yields to the user's decision for this case; the ADR's text is for the PO/Architect to update.
+- **Delta to the code (`a600d57`, not changed here).** (a) Code shows only "Substitui a conexão atual deste assistente." when companies come ticked: the spec asks for the added " Marcamos as mesmas companhias; confira." so a pre-ticked box is explained (low; text in `assistant-scopes.ts`, `REPLACES_TEXT`, plus a variant when something is ticked). (b) Everything else in this block matches the code: `full`-only returns `{}`, and a ticked company whose scope is no longer offered is treated as unticked.
 - **Requested scopes.** The screen offers "Acesso completo" only when the request asks `full` (the connector's `scopes_supported` lists `read` and `full`, Maestro); to be verified with the real Claude connector after release.
 - **Q-19 is provisional (Maestro).** "fica registrado, mas não volta para as telas" holds while no module restores records; if a restore ships, the removal sentence changes.
 - The consent API and the request lifetime (recommendation: 10 minutes) stay as agreed with S2; "Não é você?" keeps the request for its lifetime.
