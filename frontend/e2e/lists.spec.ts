@@ -685,6 +685,7 @@ test.describe("list: the calendar inside the period", () => {
   });
 
   test("applies a custom period typed in the sheet of a phone and keeps it in the URL", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-10-15T15:00:00Z") });
     await page.setViewportSize({ width: 360, height: 800 });
     await open(page);
     await loaded(page);

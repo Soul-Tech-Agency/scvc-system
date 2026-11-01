@@ -165,6 +165,23 @@ describe("PurchaseRequestsPage", () => {
     await waitFor(() => expect(recorded.bodies[0]).toEqual({ reason: "Feito pela equipe", version: 3 }));
   });
 
+  it("keeps Situação in the sheet draft on a phone until Aplicar", async () => {
+    setViewportWidth(360);
+    serveSettings(false);
+    const recorded = serveList(ROWS);
+    renderPage(<PurchaseRequestsPage />, { membership: BUYER });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Filtros" }));
+    const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    await userEvent.click(within(sheet).getByRole("combobox", { name: /^Situação/ }));
+    await userEvent.click(await screen.findByRole("option", { name: "Todas" }));
+
+    expect(recorded.queries.every((query) => query.get("status") === OPEN)).toBe(true);
+    await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
+
+    await waitFor(() => expect(recorded.queries.at(-1)?.get("status")).toBeNull());
+  });
+
   it("shows the phone item with its money line", async () => {
     setViewportWidth(360);
     serveSettings(false);

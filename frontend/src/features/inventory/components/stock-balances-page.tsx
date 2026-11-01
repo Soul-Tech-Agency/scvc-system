@@ -9,13 +9,14 @@ import {
 } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan } from "@/lib/account/active-company-context";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { isGrain, productCategoryText } from "@/lib/product-categories";
+import { isGrain, productCategoryText, subcategoryLabel } from "@/lib/product-categories";
 import type { StockBalance, StockBalanceListParams } from "@/lib/records/stock-balances";
 import { productUnitSymbol } from "@/lib/units";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,7 @@ import { isForbidden } from "../lib/page-errors";
 import { balanceQuery, harvestApiParams, ownerApiParams } from "../lib/stock-params";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { RowActions, type RowAction } from "./row-actions";
+import { stockChip, useOwnerName } from "./stock-filter-chips";
 import {
   CategoryFilter,
   HarvestFilter,
@@ -156,6 +158,7 @@ function BalancesList() {
   };
   const balances = useStockBalances(params);
   const actionsFor = useBalanceActions();
+  const ownerName = useOwnerName(filters.dono);
 
   if (isForbidden(balances.error)) return <ForbiddenState />;
 
@@ -264,24 +267,52 @@ function BalancesList() {
           }
           renderFilters={(values, change) => (
             <>
-              <ProductFilter value={values.produto} onChange={(produto) => change({ produto })} />
-              <OwnerFilter value={values.dono} onChange={(dono) => change({ dono })} />
-              <HarvestFilter value={values.safra} onChange={(safra) => change({ safra })} />
-              <CategoryFilter
-                value={values.categoria}
-                onChange={(categoria) => change({ categoria, tipo: null })}
-              />
-              <SubcategoryFilter
-                category={values.categoria}
-                value={values.tipo}
-                onChange={(tipo) => change({ tipo })}
-              />
-              <ZeroBalancesSwitch
-                checked={values.zerados}
-                onChange={(zerados) => change({ zerados })}
-              />
+              <FilterField kind="combobox">
+                <ProductFilter value={values.produto} onChange={(produto) => change({ produto })} />
+              </FilterField>
+              <FilterField kind="select">
+                <HarvestFilter value={values.safra} onChange={(safra) => change({ safra })} />
+              </FilterField>
+              <FilterField kind="combobox">
+                <CategoryFilter
+                  value={values.categoria}
+                  onChange={(categoria) => change({ categoria, tipo: null })}
+                />
+              </FilterField>
             </>
           )}
+          renderMore={(values, change) => (
+            <>
+              <FilterField kind="combobox">
+                <OwnerFilter value={values.dono} onChange={(dono) => change({ dono })} />
+              </FilterField>
+              <FilterField kind="combobox">
+                <SubcategoryFilter
+                  category={values.categoria}
+                  value={values.tipo}
+                  onChange={(tipo) => change({ tipo })}
+                />
+              </FilterField>
+              <FilterField kind="switch">
+                <ZeroBalancesSwitch
+                  checked={values.zerados}
+                  onChange={(zerados) => change({ zerados })}
+                />
+              </FilterField>
+            </>
+          )}
+          moreActiveCount={[filters.dono, filters.tipo, filters.zerados].filter(Boolean).length}
+          chips={[
+            ...stockChip("dono", "Dono", filters.dono && ownerName, setFilters, { dono: null }),
+            ...stockChip(
+              "tipo",
+              "Tipo",
+              filters.tipo && filters.categoria ? subcategoryLabel(filters.categoria, filters.tipo) : filters.tipo,
+              setFilters,
+              { tipo: null },
+            ),
+            ...stockChip("zerados", "Saldos zerados", filters.zerados ? "mostrar" : null, setFilters, { zerados: null }),
+          ]}
           filterCount={6}
           activeCount={activeKeys.length}
           isFiltered={isFiltered}
