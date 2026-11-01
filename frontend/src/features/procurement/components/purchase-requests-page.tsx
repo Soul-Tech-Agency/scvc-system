@@ -84,7 +84,7 @@ const requestFilters = {
 };
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
-type SheetValues = { solicitante: string | null; produto: string | null };
+type SheetValues = { situacao: string | null; solicitante: string | null; produto: string | null };
 
 export function awaitingLine(count: number): string {
   return count === 1 ? "1 pedido espera a sua aprovação." : `${count} pedidos esperam a sua aprovação.`;
@@ -403,7 +403,7 @@ function RequestsList() {
     );
   }
 
-  const sheetValues: SheetValues = { solicitante: filters.solicitante, produto: filters.produto };
+  const sheetValues: SheetValues = { situacao: filters.situacao, solicitante: filters.solicitante, produto: filters.produto };
   const loading = !stripReady || (requests.isPending && !requests.data) || (isDefault && total === 0 && anyRequest.isPending);
 
   return (
@@ -443,8 +443,8 @@ function RequestsList() {
                   label="Situação"
                   allLabel="Em andamento"
                   options={situationOptions}
-                  value={situation === DEFAULT_SITUATION ? null : situation}
-                  onChange={(next) => setFilters({ situacao: next })}
+                  value={draft.situacao === null || draft.situacao === DEFAULT_SITUATION ? null : draft.situacao}
+                  onChange={(situacao) => change({ situacao })}
                 />
               </FilterField>
               <FilterField kind="period">

@@ -9,6 +9,7 @@ import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
 import { COMPANY_OWNER, WITHOUT_HARVEST } from "../lib/stock-params";
 
 export const UNKNOWN_FILTER_VALUE = "não encontrado";
+export const LOADING_FILTER_VALUE = "…";
 
 type Setter = (patch: Record<string, null>) => void;
 
@@ -18,7 +19,8 @@ export function useOwnerName(owner: string | null): string | null {
   const partner = useQuery({ ...partnerQueryOptions(isPartner ? owner : ""), enabled: isPartner && canRead });
   if (owner === null) return null;
   if (owner === COMPANY_OWNER) return COMPANY_STOCK_LABEL;
-  return partner.data?.name ?? UNKNOWN_FILTER_VALUE;
+  if (partner.data) return partner.data.name;
+  return partner.isPending && canRead ? LOADING_FILTER_VALUE : UNKNOWN_FILTER_VALUE;
 }
 
 export function useHarvestName(harvest: string | null): string | null {
@@ -27,7 +29,8 @@ export function useHarvestName(harvest: string | null): string | null {
   const record = useQuery({ ...harvestQueryOptions(isHarvest ? harvest : ""), enabled: isHarvest && canRead });
   if (harvest === null) return null;
   if (harvest === WITHOUT_HARVEST) return WITHOUT_HARVEST_LABEL;
-  return record.data?.name ?? UNKNOWN_FILTER_VALUE;
+  if (record.data) return record.data.name;
+  return record.isPending && canRead ? LOADING_FILTER_VALUE : UNKNOWN_FILTER_VALUE;
 }
 
 export function stockChip(

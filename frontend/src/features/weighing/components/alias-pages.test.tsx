@@ -258,6 +258,24 @@ describe("ProductAliasesPage", () => {
     expect(screen.queryByRole("combobox", { name: "Produto: Todos" })).not.toBeInTheDocument();
   });
 
+  it("keeps Vínculo in the sheet draft on a phone until Aplicar", async () => {
+    setViewportWidth(360);
+    serveScales([aScale()]);
+    const served = serveProductAliases([aProductAlias()]);
+    renderPage(<ProductAliasesPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Filtros" }));
+    const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    await userEvent.click(within(sheet).getByRole("combobox", { name: "Vínculo: Sem vínculo" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Todos" }));
+
+    expect(within(sheet).getByRole("combobox", { name: "Vínculo: Todos" })).toBeInTheDocument();
+    expect(served.queries.every((query) => query.get("linked") === "false")).toBe(true);
+    await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
+
+    await waitFor(() => expect(served.queries.at(-1)?.has("linked")).toBe(false));
+  });
+
   it("explains a scale with no product codes yet", async () => {
     serveProductAliases([]);
     renderPage(<ProductAliasesPage />, { searchParams: "?vinculado=todos" });

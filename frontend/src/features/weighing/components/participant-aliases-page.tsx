@@ -42,6 +42,7 @@ import {
   InlineLinkButton,
   LINK_FILTER_VALUES,
   LinkFilterSelect,
+  type LinkFilter,
   NameOnScale,
   ScaleFilter,
   codeMenuLabel,
@@ -75,6 +76,7 @@ const participantFilters = {
 const ROLE_OPTIONS = ROLE_FILTER_ORDER.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));
 
 type FilterValues = {
+  vinculado: LinkFilter;
   papel: (typeof PARTNER_TYPES)[number] | null;
   balanca: string | null;
   parceiro: string | null;
@@ -261,11 +263,11 @@ function ParticipantsList() {
               placeholder="Buscar pelo nome ou código na balança"
             />
           }
-          values={{ papel: filters.papel, balanca: filters.balanca, parceiro: filters.parceiro }}
+          values={{ vinculado: filters.vinculado, papel: filters.papel, balanca: filters.balanca, parceiro: filters.parceiro }}
           onChange={(next) =>
             setFilters({
               ...next,
-              ...(next.parceiro && next.parceiro !== filters.parceiro && filters.vinculado === "false"
+              ...(next.parceiro && next.parceiro !== filters.parceiro && next.vinculado === "false"
                 ? { vinculado: "true" as const }
                 : {}),
             })
@@ -273,7 +275,7 @@ function ParticipantsList() {
           renderFilters={(draft, change) => (
             <>
               <FilterField kind="select">
-                <LinkFilterSelect value={filters.vinculado} onChange={(vinculado) => setFilters({ vinculado })} />
+                <LinkFilterSelect value={draft.vinculado} onChange={(vinculado) => change({ vinculado })} />
               </FilterField>
               <FilterField kind="select">
                 <FilterSelect

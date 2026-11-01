@@ -26,6 +26,7 @@ import {
   InlineLinkButton,
   LINK_FILTER_VALUES,
   LinkFilterSelect,
+  type LinkFilter,
   NameOnScale,
   ScaleFilter,
   codeMenuLabel,
@@ -53,7 +54,7 @@ const productFilters = {
   produto: parseAsString,
 };
 
-type FilterValues = { balanca: string | null; produto: string | null };
+type FilterValues = { vinculado: LinkFilter; balanca: string | null; produto: string | null };
 
 function LinkState({ alias }: { alias: ProductAlias }) {
   const canOpen = useCan("product:read");
@@ -225,11 +226,11 @@ function ProductsList() {
               placeholder="Buscar pelo nome ou código na balança"
             />
           }
-          values={{ balanca: filters.balanca, produto: filters.produto }}
+          values={{ vinculado: filters.vinculado, balanca: filters.balanca, produto: filters.produto }}
           onChange={(next) =>
             setFilters({
               ...next,
-              ...(next.produto && next.produto !== filters.produto && filters.vinculado === "false"
+              ...(next.produto && next.produto !== filters.produto && next.vinculado === "false"
                 ? { vinculado: "true" as const }
                 : {}),
             })
@@ -237,7 +238,7 @@ function ProductsList() {
           renderFilters={(draft, change) => (
             <>
               <FilterField kind="select">
-                <LinkFilterSelect value={filters.vinculado} onChange={(vinculado) => setFilters({ vinculado })} />
+                <LinkFilterSelect value={draft.vinculado} onChange={(vinculado) => change({ vinculado })} />
               </FilterField>
               {scales.show ? (
                 <FilterField kind="select">

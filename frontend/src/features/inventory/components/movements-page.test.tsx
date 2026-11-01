@@ -1,9 +1,10 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
+import { delay } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aCompany, aMovement, aMovementLine, errorBody } from "@/test/factories";
+import { aCompany, aMovement, aMovementLine, aPartner, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -113,6 +114,21 @@ describe("MovementsPage", () => {
     expect(query.get("used_in_harvest_id")).toBe("h1");
     expect(query.has("owner_id")).toBe(false);
     expect(query.has("harvest_id")).toBe(false);
+  });
+
+  it("shows a loading text in the owner chip until the name arrives, then the name", async () => {
+    server.use(
+      http.get("/partners/{id}", async ({ response }) => {
+        await delay(300);
+        return response(200).json({ data: aPartner({ id: "p9", name: "Maria Souza" }) });
+      }),
+    );
+    serveMovements(() => [ticketEntry]);
+    renderPage(<MovementsPage />, { searchParams: "?dono=p9" });
+
+    expect(await screen.findByRole("button", { name: "Dono: … (remover filtro)" })).toBeInTheDocument();
+    expect(screen.queryByText(/não encontrado/)).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Dono: Maria Souza (remover filtro)" })).toBeInTheDocument();
   });
 
   it("opens a record's movements with no period and a removable origin chip", async () => {
