@@ -343,7 +343,7 @@ describe("Contract number on the list (AC-10)", () => {
     serveContracts(() => [aSaleContract({ number: "004/2026" })]);
     renderPage(<ContractsPage />);
     expect(await screen.findByRole("textbox", { name: "Buscar contratos pelo número" })).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: /^Filtros/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByRole("combobox", { name: /^Corretor/ })).toBeInTheDocument();
     expect(within(sheet).queryByRole("textbox", { name: "Buscar contratos pelo número" })).not.toBeInTheDocument();

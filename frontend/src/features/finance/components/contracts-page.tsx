@@ -10,6 +10,7 @@ import { DataTable, createDataTableColumnHelper } from "@/components/shared/data
 import { EmptyState } from "@/components/shared/empty-state";
 import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
 import { Button } from "@/components/ui/button";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { HarvestSelect } from "@/components/shared/harvest-select";
@@ -24,7 +25,6 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
-import { useMediaQuery } from "@/lib/use-media-query";
 
 import { contractListQueryOptions, useContracts, type Contract } from "../api/contracts";
 import type { ContractListParams } from "../api/keys";
@@ -47,7 +47,9 @@ import {
   useMissingPartner,
   useMissingProduct,
 } from "../lib/missing-records";
+import { useHarvestChipName, usePartnerChipName, useProductChipName } from "../lib/filter-names";
 import { isForbidden } from "../lib/page-errors";
+import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import {
   COMMERCIAL_PATHS,
   contractEditPath,
@@ -318,7 +320,6 @@ type Dialog =
 function ContractsList() {
   const router = useRouter();
   const canCreate = useCan("contract:create");
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const pagination = usePaginationParams();
   const isFarm = useActiveCompany()?.company.kind === "farm";
   const listFilters = useListFilters(contractFilters);
@@ -346,6 +347,10 @@ function ContractsList() {
   useEffect(() => {
     if (harvestMissing) setFilters({ safra: null });
   }, [harvestMissing, setFilters]);
+  const partnerChipName = usePartnerChipName(filters.parceiro);
+  const brokerChipName = usePartnerChipName(filters.corretor);
+  const productChipName = useProductChipName(filters.produto);
+  const harvestChipName = useHarvestChipName(filters.safra);
   const otherFilters = activeKeys.filter((key) => key !== "situacao");
   const defaultView = activeKeys.length === 0;
   const emptyDefault = defaultView && contracts.data?.meta.total === 0;
@@ -514,75 +519,34 @@ function ContractsList() {
     pagamento: filters.pagamento,
   };
 
-  const situationControl = (value: FilterValues["situacao"], change: (next: FilterValues["situacao"]) => void) => (
-    <FilterSelect
-      label="Situação"
-      allLabel="Abertos"
-      options={SITUATION_OPTIONS}
-      value={value}
-      onChange={(next) => change(SITUATIONS.find((each) => each === next) ?? null)}
-    />
-  );
-  const signedControl = (value: FilterValues["assinado"], change: (next: FilterValues["assinado"]) => void) => (
-    <FilterSelect
-      label="Via assinada"
-      options={SIGNED_OPTIONS}
-      value={value}
-      onChange={(next) => change(SIGNED_FILTERS.find((each) => each === next) ?? null)}
-    />
-  );
-  const otherControls = (draft: FilterValues, change: (patch: Partial<FilterValues>) => void) => (
-    <>
-      {isFarm ? null : (
-        <FilterSelect
-          label="Tipo"
-          options={KIND_OPTIONS}
-          value={draft.tipo}
-          onChange={(next) => change({ tipo: KINDS.find((each) => each === next) ?? null })}
-        />
-      )}
-      <HarvestSelect
-        variant="filter"
-        label="Safra"
-        allLabel="Todas"
-        allOptionLabel="Todas as safras"
-        value={draft.safra}
-        onChange={(safra) => change({ safra })}
-      />
-      <ProductCombobox
-        variant="filter"
-        label="Produto"
-        allLabel={productMissing && draft.produto === filters.produto ? MISSING_PRODUCT_LABEL : undefined}
-        allOptionLabel="Todos os produtos"
-        category={GRAIN_CATEGORY}
-        value={draft.produto}
-        onChange={(produto) => change({ produto })}
-      />
-      <PartnerCombobox
-        variant="filter"
-        label="Parceiro"
-        allLabel={partnerMissing && draft.parceiro === filters.parceiro ? MISSING_PARTNER_LABEL : undefined}
-        allOptionLabel="Todos os parceiros"
-        value={draft.parceiro}
-        onChange={(parceiro) => change({ parceiro })}
-      />
-      <PartnerCombobox
-        variant="filter"
-        label={CONTRACTS_TEXTS.broker}
-        typeFirst="broker"
-        allLabel={brokerMissing && draft.corretor === filters.corretor ? MISSING_PARTNER_LABEL : undefined}
-        allOptionLabel="Todos os corretores"
-        value={draft.corretor}
-        onChange={(corretor) => change({ corretor })}
-      />
-      <FilterSelect
-        label="Pagamento"
-        options={MODALITY_OPTIONS}
-        value={draft.pagamento}
-        onChange={(next) => change({ pagamento: PAYMENT_MODALITIES.find((each) => each === next) ?? null })}
-      />
-    </>
-  );
+  const kindLabel = KIND_OPTIONS.find((option) => option.value === filters.tipo)?.label ?? null;
+  const modalityLabel = MODALITY_OPTIONS.find((option) => option.value === filters.pagamento)?.label ?? null;
+  const filterChips = [
+    ...phoneChips([
+      {
+        key: "safra",
+        label: "Safra",
+        value: harvestChipName,
+        onRemove: () => setFilters({ safra: null }),
+      },
+    ]),
+    ...hiddenChips([
+      { key: "tipo", label: "Tipo", value: kindLabel, onRemove: () => setFilters({ tipo: null }) },
+      { key: "produto", label: "Produto", value: productChipName, onRemove: () => setFilters({ produto: null }) },
+      { key: "parceiro", label: "Parceiro", value: partnerChipName, onRemove: () => setFilters({ parceiro: null }) },
+      {
+        key: "corretor",
+        label: CONTRACTS_TEXTS.broker,
+        value: brokerChipName,
+        onRemove: () => setFilters({ corretor: null }),
+      },
+      { key: "pagamento", label: "Pagamento", value: modalityLabel, onRemove: () => setFilters({ pagamento: null }) },
+    ]),
+  ];
+  const moreActiveCount = (["tipo", "produto", "parceiro", "corretor", "pagamento"] as const).filter((key) =>
+    activeKeys.includes(key),
+  ).length;
+  const sheetActiveCount = moreActiveCount + (activeKeys.includes("safra") ? 1 : 0);
 
   const search = (
     <NumberSearch
@@ -594,7 +558,7 @@ function ContractsList() {
       }
     />
   );
-  const filterArea = isDesktop ? (
+  const filterArea = (
     <div className="flex flex-col gap-3">
       {search}
       <FilterBar<FilterValues>
@@ -602,30 +566,96 @@ function ContractsList() {
         onChange={setFilters}
         renderFilters={(draft, change) => (
           <>
-            {situationControl(draft.situacao, (situacao) => change({ situacao }))}
-            {signedControl(draft.assinado, (assinado) => change({ assinado }))}
-            {otherControls(draft, change)}
+            <FilterField kind="select" phone="inline">
+              <FilterSelect
+                label="Situação"
+                allLabel="Abertos"
+                options={SITUATION_OPTIONS}
+                value={draft.situacao}
+                onChange={(next) => change({ situacao: SITUATIONS.find((each) => each === next) ?? null })}
+              />
+            </FilterField>
+            <FilterField kind="select" phone="inline">
+              <FilterSelect
+                label="Via assinada"
+                options={SIGNED_OPTIONS}
+                value={draft.assinado}
+                onChange={(next) => change({ assinado: SIGNED_FILTERS.find((each) => each === next) ?? null })}
+              />
+            </FilterField>
+            <FilterField kind="combobox">
+              <HarvestSelect
+                variant="filter"
+                label="Safra"
+                allLabel="Todas"
+                allOptionLabel="Todas as safras"
+                value={draft.safra}
+                onChange={(safra) => change({ safra })}
+              />
+            </FilterField>
           </>
         )}
+        renderMore={(draft, change) => (
+          <>
+            {isFarm ? null : (
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Tipo"
+                  options={KIND_OPTIONS}
+                  value={draft.tipo}
+                  onChange={(next) => change({ tipo: KINDS.find((each) => each === next) ?? null })}
+                />
+              </FilterField>
+            )}
+            <FilterField kind="combobox">
+              <ProductCombobox
+                variant="filter"
+                label="Produto"
+                allLabel={productMissing && draft.produto === filters.produto ? MISSING_PRODUCT_LABEL : undefined}
+                allOptionLabel="Todos os produtos"
+                category={GRAIN_CATEGORY}
+                value={draft.produto}
+                onChange={(produto) => change({ produto })}
+              />
+            </FilterField>
+            <FilterField kind="combobox">
+              <PartnerCombobox
+                variant="filter"
+                label="Parceiro"
+                allLabel={partnerMissing && draft.parceiro === filters.parceiro ? MISSING_PARTNER_LABEL : undefined}
+                allOptionLabel="Todos os parceiros"
+                value={draft.parceiro}
+                onChange={(parceiro) => change({ parceiro })}
+              />
+            </FilterField>
+            <FilterField kind="combobox">
+              <PartnerCombobox
+                variant="filter"
+                label={CONTRACTS_TEXTS.broker}
+                typeFirst="broker"
+                allLabel={brokerMissing && draft.corretor === filters.corretor ? MISSING_PARTNER_LABEL : undefined}
+                allOptionLabel="Todos os corretores"
+                value={draft.corretor}
+                onChange={(corretor) => change({ corretor })}
+              />
+            </FilterField>
+            <FilterField kind="select">
+              <FilterSelect
+                label="Pagamento"
+                options={MODALITY_OPTIONS}
+                value={draft.pagamento}
+                onChange={(next) =>
+                  change({ pagamento: PAYMENT_MODALITIES.find((each) => each === next) ?? null })
+                }
+              />
+            </FilterField>
+          </>
+        )}
+        moreActiveCount={moreActiveCount}
+        chips={filterChips}
         filterCount={isFarm ? 7 : 8}
         activeCount={activeKeys.filter((key) => key !== "numero").length}
-        isFiltered={isFiltered}
-        onClear={clearFilters}
-      />
-    </div>
-  ) : (
-    <div className="flex flex-col gap-3">
-      {search}
-      <div className="flex gap-2 [&>*]:min-w-0 [&>*]:flex-1">
-        {situationControl(filters.situacao, (situacao) => setFilters({ situacao }))}
-        {signedControl(filters.assinado, (assinado) => setFilters({ assinado }))}
-      </div>
-      <FilterBar<FilterValues>
-        values={values}
-        onChange={setFilters}
-        renderFilters={otherControls}
-        filterCount={isFarm ? 6 : 7}
-        activeCount={otherFilters.filter((key) => key !== "numero" && key !== "assinado").length}
+        sheetActiveCount={sheetActiveCount}
         isFiltered={isFiltered}
         onClear={clearFilters}
       />

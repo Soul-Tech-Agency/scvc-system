@@ -146,7 +146,7 @@ for (const dataset of DATASETS) {
       await expect(page.getByRole("heading", { name: "Nada encontrado" })).toBeVisible();
       await expectAccessible(page);
       if (onPhone(page)) {
-        await page.getByRole("button", { name: /^Filtros/ }).click();
+        await page.getByRole("button", { name: /^Mais filtros/ }).click();
         const sheet = page.getByRole("dialog");
         await expect(sheet).toBeVisible();
         await expectReachable(page, sheet);
