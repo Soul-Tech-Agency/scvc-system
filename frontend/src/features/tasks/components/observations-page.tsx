@@ -39,6 +39,7 @@ const SITUATION_FILTERS = ["problem", "ok", "done", "minor", "moderate", "severe
 const RECORD_KINDS = ["inspection", "task"] as const;
 const SHEET_KEYS = ["area", "setor", "situacao", "autor", "tipo"] as const;
 const LOADING_NAME = "…";
+const NOT_FOUND_NAME = "não encontrado";
 
 type SituationFilter = (typeof SITUATION_FILTERS)[number];
 
@@ -64,6 +65,7 @@ const RECORD_OPTIONS: { value: RecordKind; label: string }[] = [
 ];
 
 type FilterValues = {
+  period: PeriodValue;
   area: string | null;
   setor: string | null;
   situacao: SituationFilter | null;
@@ -128,7 +130,7 @@ function useObservationChips(
     chips.push({
       key: "area",
       label: "Área",
-      value: name ?? (areas.isPending ? LOADING_NAME : filters.area),
+      value: name ?? (areas.isPending ? LOADING_NAME : NOT_FOUND_NAME),
       onRemove: () => setFilters({ area: null, setor: null }),
     });
   }
@@ -137,7 +139,7 @@ function useObservationChips(
     chips.push({
       key: "setor",
       label: "Setor",
-      value: name ?? (sectors.isPending ? LOADING_NAME : filters.setor),
+      value: name ?? (sectors.isPending ? LOADING_NAME : NOT_FOUND_NAME),
       onRemove: () => setFilters({ setor: null }),
     });
   }
@@ -236,6 +238,7 @@ function ObservationsList() {
   );
 
   const values: FilterValues = {
+    period: period.value,
     area: filters.area,
     setor: filters.setor,
     situacao: filters.situacao,
@@ -252,11 +255,14 @@ function ObservationsList() {
       <div className="mb-4 flex flex-col gap-3">
         <FilterBar<FilterValues>
           values={values}
-          onChange={(next) => setFilters(next)}
+          onChange={({ period: nextPeriod, ...rest }) => {
+            setFilters(rest);
+            if (nextPeriod !== period.value) period.setValue(nextPeriod);
+          }}
           renderFilters={(draft, change) => (
             <>
               <FilterField kind="period">
-                <PeriodFilter value={period.value} allowAll onChange={(next: PeriodValue) => period.setValue(next)} />
+                <PeriodFilter value={draft.period} allowAll onChange={(next: PeriodValue) => change({ period: next })} />
               </FilterField>
               <FilterField kind="select">
                 <FilterSelect

@@ -1,4 +1,5 @@
-import { configure, screen, waitFor } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
 import { seriousAxeViolations } from "@/test/axe";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -86,6 +88,49 @@ describe("ObservationsPage", () => {
     expect(query.get("author_id")).toBe("u1");
     expect(query.get("record_of")).toBe("task");
     expect(query.get("area_id")).toBe("a1");
+  });
+
+  it("keeps Período, Situação, Registrada em and Quem registrou in the bar and Área and Setor in Mais filtros", async () => {
+    setViewportWidth(1280);
+    serveObservations([finding]);
+    renderPage(<ObservationsPage />);
+    await screen.findByRole("link", { name: "Observação de 17/10/2026, Média, Moega" });
+
+    expect(screen.getByRole("button", { name: /Período: Últimos 7 dias/ })).toBeInTheDocument();
+    for (const name of ["Situação: Todas", "Registrada em: Todas", "Quem registrou: Todos"]) {
+      expect(screen.getByRole("combobox", { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("combobox", { name: /^Área/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
+    expect(await screen.findByRole("combobox", { name: /^Área/ })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Setor/ })).toBeInTheDocument();
+  });
+
+  it("does not apply the period on a phone before Aplicar: closing the sheet leaves the list as it was", async () => {
+    setViewportWidth(360);
+    const served = serveObservations([finding]);
+    renderPage(<ObservationsPage />);
+    await screen.findAllByText("Moega · telhado");
+    const before = served.queries.length;
+    const from = lastQuery(served).get("from");
+
+    await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    await userEvent.click(within(sheet).getByRole("button", { name: /Período: Últimos 7 dias/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Hoje" }));
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filtros" })).not.toBeInTheDocument());
+    expect(served.queries.length).toBe(before);
+    expect(lastQuery(served).get("from")).toBe(from);
+    expect(screen.getByRole("button", { name: "Filtros" })).toBeInTheDocument();
+  });
+
+  it("shows the area chip as loading, then não encontrado for an id that does not exist, never the id", async () => {
+    serveObservations([finding]);
+    renderPage(<ObservationsPage />, { searchParams: "?area=gone-id" });
+    expect(await screen.findByRole("button", { name: "Área: não encontrado (remover filtro)" })).toBeInTheDocument();
+    expect(screen.queryByText(/gone-id/)).not.toBeInTheDocument();
   });
 
   it("opens a task's history with no period and its chip", async () => {
