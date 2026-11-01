@@ -254,7 +254,7 @@ describe("ProductAliasesPage", () => {
     renderPage(<ProductAliasesPage />);
 
     expect(await screen.findByRole("button", { name: "Filtros" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Vínculo: Sem vínculo" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Vínculo: Sem vínculo" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Produto: Todos" })).not.toBeInTheDocument();
   });
 

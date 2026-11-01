@@ -10,6 +10,7 @@ import { AttentionButton, AttentionStrip, type AttentionLine } from "@/component
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { EmptyValue, Money } from "@/components/shared/formatted-values";
@@ -219,7 +220,6 @@ function PersonFilter({ value, onChange, me }: { value: string | null; onChange:
       isLoading={names.isPending}
       isError={names.isError}
       onRetry={() => void names.refetch()}
-      className="md:w-56"
     />
   );
 }
@@ -427,47 +427,54 @@ function RequestsList() {
       <div className="mb-4">
         <FilterBar<SheetValues>
           search={
-            <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
-              <SearchInput
-                value={filters.busca ?? ""}
-                onSearch={(busca) => setFilters({ busca: busca || null })}
-                label="Buscar pedidos"
-                placeholder="Buscar por item ou número (12/2026)"
-                className="md:w-80"
-              />
-              <FilterSelect
-                label="Situação"
-                allLabel="Em andamento"
-                options={situationOptions}
-                value={situation === DEFAULT_SITUATION ? null : situation}
-                onChange={(next) => setFilters({ situacao: next })}
-              />
-              <PeriodFilter value={period.value} allowAll onChange={(next) => period.setValue(next)} />
-            </div>
+            <SearchInput
+              value={filters.busca ?? ""}
+              onSearch={(busca) => setFilters({ busca: busca || null })}
+              label="Buscar pedidos"
+              placeholder="Buscar por item ou número (12/2026)"
+            />
           }
           values={sheetValues}
           onChange={(next) => setFilters(next)}
           renderFilters={(draft, change) => (
             <>
-              <PersonFilter value={draft.solicitante} onChange={(solicitante) => change({ solicitante })} me={me} />
-              {canProduct ? (
-                <ProductCombobox
-                  variant="filter"
-                  label="Produto"
-                  allLabel="Todos"
-                  allOptionLabel="Todos os produtos"
-                  value={draft.produto}
-                  onChange={(produto) => change({ produto })}
-                  className="md:w-56"
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Situação"
+                  allLabel="Em andamento"
+                  options={situationOptions}
+                  value={situation === DEFAULT_SITUATION ? null : situation}
+                  onChange={(next) => setFilters({ situacao: next })}
                 />
+              </FilterField>
+              <FilterField kind="period">
+                <PeriodFilter value={period.value} allowAll onChange={(next) => period.setValue(next)} />
+              </FilterField>
+              <FilterField kind="combobox">
+                <PersonFilter value={draft.solicitante} onChange={(solicitante) => change({ solicitante })} me={me} />
+              </FilterField>
+              {canProduct ? (
+                <FilterField kind="combobox">
+                  <ProductCombobox
+                    variant="filter"
+                    label="Produto"
+                    allLabel="Todos"
+                    allOptionLabel="Todos os produtos"
+                    value={draft.produto}
+                    onChange={(produto) => change({ produto })}
+                  />
+                </FilterField>
               ) : (
                 <p className="text-sm text-muted-foreground">{PRODUCTS_NO_PERMISSION}</p>
               )}
             </>
           )}
-          filterCount={2}
-          sheetFrom={2}
-          activeCount={[filters.solicitante, filters.produto].filter(Boolean).length}
+          filterCount={4}
+          activeCount={
+            [filters.solicitante, filters.produto].filter(Boolean).length +
+            (situation === DEFAULT_SITUATION ? 0 : 1) +
+            (period.value.preset === "todos" ? 0 : 1)
+          }
           isFiltered={isFiltered}
           onClear={clearAll}
         />

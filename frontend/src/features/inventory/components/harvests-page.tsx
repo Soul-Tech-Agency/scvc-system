@@ -11,6 +11,7 @@ import {
 import { DateInput } from "@/components/shared/date-input";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { EmptyValue } from "@/components/shared/formatted-values";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FieldErrorMessage } from "@/components/shared/form-field";
@@ -247,11 +248,12 @@ function HarvestsList() {
           onChange={(values) => setFilters(values)}
           renderFilters={(values, change) => (
             <>
-              <CropFilter value={values.cultura} onChange={(cultura) => change({ cultura })} />
-              <DateFilter
-                value={values.vigente_em}
-                onChange={(vigente_em) => change({ vigente_em })}
-              />
+              <FilterField kind="combobox">
+                <CropFilter value={values.cultura} onChange={(cultura) => change({ cultura })} />
+              </FilterField>
+              <FilterField kind="period">
+                <DateFilter value={values.vigente_em} onChange={(vigente_em) => change({ vigente_em })} />
+              </FilterField>
             </>
           )}
           filterCount={2}

@@ -565,13 +565,13 @@ describe("ParticipantAliasesPage states", () => {
       expect(within(item).getByRole("button", { name: "Ações de Marco (código 15)" })).toBeInTheDocument();
     });
 
-    it("keeps the search and the link view inline and the rest in the sheet", async () => {
+    it("keeps only the search inline and the filters in the sheet", async () => {
       serveParticipantAliases([marco]);
       renderPage(<ParticipantAliasesPage />, { searchParams: "?papel=driver" });
 
       await screen.findByRole("list", { name: "Códigos de participantes da balança" });
       expect(screen.getByRole("textbox", { name: "Buscar participantes" })).toBeInTheDocument();
-      expect(screen.getByRole("combobox", { name: "Vínculo: Sem vínculo" })).toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: "Vínculo: Sem vínculo" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Filtros (1)" })).toBeInTheDocument();
       expect(screen.queryByRole("combobox", { name: "Papel: Motorista" })).not.toBeInTheDocument();
     });

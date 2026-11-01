@@ -126,6 +126,7 @@ describe("TicketsPage", () => {
     await screen.findByRole("table");
     expect(lastQuery(served).get("partner_id")).toBe("p1");
     expect(lastQuery(served).get("partner_type")).toBe("carrier");
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
     expect(screen.getByRole("combobox", { name: "Papel: Transportadora" })).toBeInTheDocument();
   });
 
