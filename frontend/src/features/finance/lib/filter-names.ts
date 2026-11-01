@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import { useCan } from "@/lib/account/active-company-context";
 import { harvestQueryOptions } from "@/lib/records/harvests";
@@ -7,7 +7,28 @@ import { plantingName, plantingQueryOptions } from "@/lib/records/plantings";
 import { productQueryOptions } from "@/lib/records/products";
 
 import { useCategory } from "../api/categories";
-import { MISSING_PARTNER_LABEL, MISSING_PRODUCT_LABEL, useMissingPartner, useMissingProduct } from "./missing-records";
+import { useMissingHarvest, useMissingPartner, useMissingProduct } from "./missing-records";
+
+export const CHIP_NAME_LOADING = "…";
+export const CHIP_NAME_UNKNOWN = "não encontrado";
+export const CHIP_NAME_HIDDEN = "selecionado";
+
+type NamedQuery = Pick<UseQueryResult<{ name: string }>, "data" | "isPending">;
+
+// Never the raw id: loading shows "…", a settled lookup without data says it was not found,
+// and a member who cannot read the record sees a neutral word.
+export function chipNameOf(
+  id: string | null,
+  canRead: boolean,
+  missing: boolean,
+  query: NamedQuery,
+): string | null {
+  if (id === null) return null;
+  if (!canRead) return CHIP_NAME_HIDDEN;
+  if (missing) return CHIP_NAME_UNKNOWN;
+  if (query.data) return query.data.name;
+  return query.isPending ? CHIP_NAME_LOADING : CHIP_NAME_UNKNOWN;
+}
 
 export function usePartnerChipName(id: string | null): string | null {
   const canRead = useCan("partner:read");
@@ -17,8 +38,7 @@ export function usePartnerChipName(id: string | null): string | null {
     enabled: canRead && id !== null && !missing,
     retry: false,
   });
-  if (id === null) return null;
-  return missing ? MISSING_PARTNER_LABEL : (query.data?.name ?? id);
+  return chipNameOf(id, canRead, missing, query);
 }
 
 export function useProductChipName(id: string | null): string | null {
@@ -29,25 +49,23 @@ export function useProductChipName(id: string | null): string | null {
     enabled: canRead && id !== null && !missing,
     retry: false,
   });
-  if (id === null) return null;
-  return missing ? MISSING_PRODUCT_LABEL : (query.data?.name ?? id);
+  return chipNameOf(id, canRead, missing, query);
 }
 
 export function useHarvestChipName(id: string | null): string | null {
   const canRead = useCan("harvest:read");
+  const missing = useMissingHarvest(id);
   const query = useQuery({
     ...harvestQueryOptions(id ?? ""),
-    enabled: canRead && id !== null,
+    enabled: canRead && id !== null && !missing,
     retry: false,
   });
-  if (id === null) return null;
-  return query.data?.name ?? id;
+  return chipNameOf(id, canRead, missing, query);
 }
 
 export function useCategoryChipName(id: string | null): string | null {
   const query = useCategory(id, { enabled: id !== null });
-  if (id === null) return null;
-  return query.data?.name ?? id;
+  return chipNameOf(id, true, query.isError, query);
 }
 
 export function usePlantingChipName(id: string | null): string | null {
@@ -57,8 +75,6 @@ export function usePlantingChipName(id: string | null): string | null {
     enabled: canRead && id !== null,
     retry: false,
   });
-  if (id === null) return null;
-  return query.data ? plantingName(query.data) : PLANTING_FALLBACK;
+  const named = query.data ? { data: { name: plantingName(query.data) }, isPending: false } : query;
+  return chipNameOf(id, canRead, query.isError, named);
 }
-
-const PLANTING_FALLBACK = "Talhão selecionado";

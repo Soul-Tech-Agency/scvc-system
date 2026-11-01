@@ -18,14 +18,12 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams, type PaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
-import { harvestQueryOptions } from "@/lib/records/harvests";
-import { partnerQueryOptions } from "@/lib/records/partners";
-import { productQueryOptions } from "@/lib/records/products";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
 import { contractQueryOptions } from "../api/contracts";
 import { ticketQueryOptions } from "../api/stock";
 import { COMMERCIAL_STATUSES, contractShortName, type CommercialStatus } from "../lib/contracts";
+import { useHarvestChipName, usePartnerChipName, useProductChipName } from "../lib/filter-names";
 import {
   MISSING_PARTNER_LABEL,
   MISSING_PRODUCT_LABEL,
@@ -249,24 +247,9 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     if (nextPeriod !== periodValue) period.setValue(nextPeriod);
   };
 
-  const canReadProducts = useCan("product:read");
-  const canReadHarvests = useCan("harvest:read");
-  const canReadPartners = useCan("partner:read");
-  const productName = useQuery({
-    ...productQueryOptions(filters.produto ?? ""),
-    enabled: canReadProducts && filters.produto !== null && !productMissing,
-    retry: false,
-  });
-  const harvestName = useQuery({
-    ...harvestQueryOptions(filters.safra ?? ""),
-    enabled: canReadHarvests && filters.safra !== null && !harvestMissing,
-    retry: false,
-  });
-  const partnerName = useQuery({
-    ...partnerQueryOptions(partner ?? ""),
-    enabled: canReadPartners && partner !== null && !partnerMissing,
-    retry: false,
-  });
+  const partnerChipName = usePartnerChipName(partner);
+  const productChipName = useProductChipName(filters.produto);
+  const harvestChipName = useHarvestChipName(filters.safra);
 
   const otherCount = known.filter((key) => key !== "situacao" && !isChip(key)).length;
   const moreActiveCount = (filters.produto ? 1 : 0) + (filters.safra ? 1 : 0);
@@ -287,7 +270,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   addChip(
     "partner",
     config.partnerLabel,
-    partner === null ? null : partnerMissing ? MISSING_PARTNER_LABEL : (partnerName.data?.name ?? partner),
+    partnerChipName,
     { partner: null },
     "phone",
   );
@@ -303,13 +286,13 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   addChip(
     "produto",
     "Produto",
-    filters.produto === null ? null : productMissing ? MISSING_PRODUCT_LABEL : (productName.data?.name ?? filters.produto),
+    productChipName,
     { produto: null },
   );
   addChip(
     "safra",
     "Safra",
-    filters.safra === null ? null : (harvestName.data?.name ?? filters.safra),
+    harvestChipName,
     { safra: null },
   );
 
