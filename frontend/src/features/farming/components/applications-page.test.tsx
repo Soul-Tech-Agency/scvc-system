@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
@@ -83,6 +84,22 @@ describe("ApplicationsPage", () => {
     expect(within(table).getByText("Aguardando o estoque")).toBeInTheDocument();
     expect(within(table).getAllByText("ainda sem custo").length).toBe(2);
     expect(screen.getByText("4 aplicações")).toBeInTheDocument();
+  });
+
+  it("keeps Período, Safra and Situação in the bar and Talhão, Propriedade and Produto in Mais filtros", async () => {
+    setViewportWidth(1280);
+    serveApplications(() => [posted]);
+    renderPage(<ApplicationsPage />);
+    await screen.findByRole("table");
+
+    expect(screen.getByRole("button", { name: /^Período/ })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Safra/ })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Situação/ })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Talhão/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Produto/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
+    expect(await screen.findByRole("combobox", { name: /^Talhão/ })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Produto/ })).toBeInTheDocument();
   });
 
   it("counts the refused ones and filters them across every safra", async () => {

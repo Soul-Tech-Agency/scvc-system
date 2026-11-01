@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Area } from "@/components/shared/formatted-values";
@@ -221,17 +222,19 @@ function FieldsList() {
           onChange={(next) => setFilters({ propriedade: next.propriedade })}
           renderFilters={(draft, change) =>
             properties.length > 0 ? (
-              <FilterSelect
-                label="Propriedade"
-                allLabel="Todas"
-                allOptionLabel="Todas as propriedades"
-                options={[
-                  { value: WITHOUT_PROPERTY, label: FIELDS_TEXTS.noProperty },
-                  ...properties.map((property) => ({ value: property.id, label: property.name })),
-                ]}
-                value={draft.propriedade}
-                onChange={(propriedade) => change({ propriedade })}
-              />
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Propriedade"
+                  allLabel="Todas"
+                  allOptionLabel="Todas as propriedades"
+                  options={[
+                    { value: WITHOUT_PROPERTY, label: FIELDS_TEXTS.noProperty },
+                    ...properties.map((property) => ({ value: property.id, label: property.name })),
+                  ]}
+                  value={draft.propriedade}
+                  onChange={(propriedade) => change({ propriedade })}
+                />
+              </FilterField>
             ) : null
           }
           filterCount={properties.length > 0 ? 2 : 1}

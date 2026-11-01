@@ -4,13 +4,15 @@ import { useQuery } from "@tanstack/react-query";
 import { SearchX, SprayCan } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { AttentionButton, AttentionStrip } from "@/components/shared/attention-strip";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import type { FilterChip } from "@/components/shared/filter-chips";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Money } from "@/components/shared/formatted-values";
@@ -28,10 +30,10 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { harvestListQueryOptions } from "@/lib/records/harvests";
-import { useMediaQuery } from "@/lib/use-media-query";
+import { productQueryOptions } from "@/lib/records/products";
 
 import { useApplications, useRejectedCount, type Application } from "../api/applications";
-import { usePropertyOptions } from "../api/fields";
+import { useFieldOptions, usePropertyOptions } from "../api/fields";
 import type { ApplicationListParams } from "../api/keys";
 import {
   APPLICATION_STATUSES,
@@ -76,6 +78,12 @@ export const APPLICATIONS_TEXTS = {
 };
 
 const ALL_HARVESTS = "todas";
+const LOADING_NAME = "…";
+const NOT_FOUND_NAME = "não encontrado";
+
+function nameOf(name: string | undefined, pending: boolean): string {
+  return name ?? (pending ? LOADING_NAME : NOT_FOUND_NAME);
+}
 
 const STATUS_OPTIONS = APPLICATION_STATUSES.map((value) => ({ value, label: APPLICATION_STATUS_LABELS[value] }));
 
@@ -104,15 +112,54 @@ function PropertyFilter({ value, onChange }: { value: string | null; onChange: (
   const options = (properties.data?.data ?? []).map((property) => ({ value: property.id, label: property.name }));
   if (options.length === 0) return null;
   return (
-    <FilterSelect
-      label="Propriedade"
-      allLabel="Todas"
-      allOptionLabel="Todas as propriedades"
-      options={options}
-      value={value}
-      onChange={onChange}
-    />
+    <FilterField kind="select">
+      <FilterSelect
+        label="Propriedade"
+        allLabel="Todas"
+        allOptionLabel="Todas as propriedades"
+        options={options}
+        value={value}
+        onChange={onChange}
+      />
+    </FilterField>
   );
+}
+
+function useMoreChips(
+  filters: { talhao: string | null; propriedade: string | null; produto: string | null },
+  clear: (patch: { talhao?: null; propriedade?: null; produto?: null }) => void,
+): FilterChip[] {
+  const canReadFields = useCan("field:read");
+  const canReadProducts = useCan("product:read");
+  const fields = useFieldOptions(canReadFields && filters.talhao !== null);
+  const properties = usePropertyOptions(canReadFields && filters.propriedade !== null);
+  const product = useQuery({
+    ...productQueryOptions(filters.produto ?? ""),
+    enabled: filters.produto !== null && canReadProducts,
+  });
+  const chips: FilterChip[] = [];
+  if (filters.talhao) {
+    const name = fields.data?.data.find((field) => field.id === filters.talhao)?.name;
+    chips.push({ key: "talhao", label: "Talhão", value: nameOf(name, fields.isPending && canReadFields), onRemove: () => clear({ talhao: null }) });
+  }
+  if (filters.propriedade) {
+    const name = properties.data?.data.find((property) => property.id === filters.propriedade)?.name;
+    chips.push({
+      key: "propriedade",
+      label: "Propriedade",
+      value: nameOf(name, properties.isPending && canReadFields),
+      onRemove: () => clear({ propriedade: null }),
+    });
+  }
+  if (filters.produto) {
+    chips.push({
+      key: "produto",
+      label: "Produto",
+      value: nameOf(product.data?.name, product.isPending && canReadProducts),
+      onRemove: () => clear({ produto: null }),
+    });
+  }
+  return chips;
 }
 
 function useDefaultHarvest(today: string) {
@@ -189,7 +236,6 @@ function ApplicationCost({ application }: { application: Application }) {
 
 function ApplicationsList() {
   const canCreate = useCan("field_application:create");
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(applicationFilters);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
@@ -210,6 +256,7 @@ function ApplicationsList() {
     ...(filters.situacao ? { stock_status: filters.situacao } : {}),
   };
   const applications = useApplications(params, defaultHarvest.ready);
+  const moreChips = useMoreChips(filters, (patch) => setFilters(patch));
   const rejected = useRejectedCount();
   const resend = useResend(() => void applications.refetch());
   const actionsFor = useApplicationActions(setCanceling, (id) => void resend.run(id));
@@ -329,72 +376,64 @@ function ApplicationsList() {
     if (nextPeriod !== period.value) period.setValue(nextPeriod);
   };
 
-  const harvestControl = (value: string | null, change: (next: string | null) => void) => (
-    <HarvestSelect
-      variant="filter"
-      label="Safra"
-      allOptionLabel={APPLICATIONS_TEXTS.allHarvests}
-      allLabel={APPLICATIONS_TEXTS.allHarvests}
-      value={value === ALL_HARVESTS ? null : (value ?? defaultHarvest.id)}
-      onChange={(next) => change(next === null ? ALL_HARVESTS : next === defaultHarvest.id ? null : next)}
+  const moreActive = [filters.talhao, filters.propriedade, filters.produto].filter(Boolean).length;
+  const filterArea = (
+    <FilterBar<FilterValues>
+      values={values}
+      onChange={apply}
+      renderFilters={(draft, change) => (
+        <>
+          <FilterField kind="period">
+            <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
+          </FilterField>
+          <FilterField kind="select">
+            <HarvestSelect
+              variant="filter"
+              label="Safra"
+              allOptionLabel={APPLICATIONS_TEXTS.allHarvests}
+              allLabel={APPLICATIONS_TEXTS.allHarvests}
+              value={draft.safra === ALL_HARVESTS ? null : (draft.safra ?? defaultHarvest.id)}
+              onChange={(next) =>
+                change({ safra: next === null ? ALL_HARVESTS : next === defaultHarvest.id ? null : next })
+              }
+            />
+          </FilterField>
+          <FilterField kind="select">
+            <FilterSelect
+              label="Situação"
+              allLabel="Todas"
+              options={STATUS_OPTIONS}
+              value={draft.situacao}
+              onChange={(next) => change({ situacao: APPLICATION_STATUSES.find((each) => each === next) ?? null })}
+            />
+          </FilterField>
+        </>
+      )}
+      renderMore={(draft, change) => (
+        <>
+          <FilterField kind="combobox">
+            <FieldCombobox variant="filter" value={draft.talhao} onChange={(talhao) => change({ talhao })} />
+          </FilterField>
+          <PropertyFilter value={draft.propriedade} onChange={(propriedade) => change({ propriedade })} />
+          <FilterField kind="combobox">
+            <ProductCombobox
+              variant="filter"
+              label="Produto"
+              allOptionLabel="Todos os produtos"
+              value={draft.produto}
+              onChange={(produto) => change({ produto })}
+            />
+          </FilterField>
+        </>
+      )}
+      moreActiveCount={moreActive}
+      chips={moreChips}
+      filterCount={6}
+      activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
+      isFiltered={isFiltered}
+      onClear={clearAll}
     />
   );
-  const otherControls = (draft: FilterValues, change: (patch: Partial<FilterValues>) => void) => (
-    <>
-      <FieldCombobox variant="filter" value={draft.talhao} onChange={(talhao) => change({ talhao })} />
-      <PropertyFilter value={draft.propriedade} onChange={(propriedade) => change({ propriedade })} />
-      <ProductCombobox
-        variant="filter"
-        label="Produto"
-        allOptionLabel="Todos os produtos"
-        value={draft.produto}
-        onChange={(produto) => change({ produto })}
-      />
-      <FilterSelect
-        label="Situação"
-        allLabel="Todas"
-        options={STATUS_OPTIONS}
-        value={draft.situacao}
-        onChange={(next) => change({ situacao: APPLICATION_STATUSES.find((each) => each === next) ?? null })}
-      />
-      <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
-    </>
-  );
-
-  let filterArea: ReactNode;
-  if (isDesktop) {
-    filterArea = (
-      <FilterBar<FilterValues>
-        values={values}
-        onChange={apply}
-        renderFilters={(draft, change) => (
-          <>
-            {harvestControl(draft.safra, (safra) => change({ safra }))}
-            {otherControls(draft, change)}
-          </>
-        )}
-        filterCount={6}
-        activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
-        isFiltered={isFiltered}
-        onClear={clearAll}
-      />
-    );
-  } else {
-    filterArea = (
-      <div className="flex flex-col gap-3">
-        {harvestControl(filters.safra, (safra) => setFilters({ safra }))}
-        <FilterBar<FilterValues>
-          values={values}
-          onChange={apply}
-          renderFilters={otherControls}
-          filterCount={6}
-          activeCount={activeKeys.filter((key) => key !== "safra").length + (periodChanged ? 1 : 0)}
-          isFiltered={isFiltered}
-          onClear={clearAll}
-        />
-      </div>
-    );
-  }
 
   return (
     <div className="flex flex-col">
