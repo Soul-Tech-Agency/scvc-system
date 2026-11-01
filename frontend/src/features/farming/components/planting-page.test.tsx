@@ -1,6 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -15,8 +15,12 @@ import {
   aPlanting,
   anApplication,
   anItem,
+  HARVEST_RECORD_ID,
   aField,
+  aHarvestRecord,
+  harvestedCosts,
   renderPage,
+  serveHarvestRecords,
   serveFields,
   servePlantings,
   somePlantingCosts,
@@ -32,7 +36,83 @@ function serveCosts(costs = somePlantingCosts()) {
   server.use(http.get("/plantings/{id}/costs", ({ response }) => response(200).json({ data: costs })));
 }
 
+beforeEach(() => {
+  serveHarvestRecords();
+});
+
 describe("PlantingPage", () => {
+  it("shows the colheita figures and the loads of the plantio (AC-24, AC-25)", async () => {
+    servePlantings();
+    serveCosts(harvestedCosts());
+    const loads = serveHarvestRecords(() => [aHarvestRecord()]);
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+
+    const harvest = (await screen.findByRole("heading", { name: "A colheita" })).closest("section");
+    if (!harvest) throw new Error("No colheita section");
+    expect(harvest).toHaveTextContent(/14\.520,00\ssc/);
+    expect(harvest).toHaveTextContent(/871\.200\skg de peso final/);
+    expect(harvest).toHaveTextContent(/880\.000\skg líquidos/);
+    expect(within(harvest).getByText("60,00 sc/ha")).toBeInTheDocument();
+    expect(within(harvest).getByText("145,20 sc/alq. paulista")).toBeInTheDocument();
+    expect(within(harvest).getByText("290,40 sc/alq. mineiro")).toBeInTheDocument();
+    expect(within(harvest).getByText("R$ 45,00 / sc")).toBeInTheDocument();
+    expect(screen.getByText("R$ 2.700,00 / ha")).toBeInTheDocument();
+
+    const table = await screen.findByRole("table", { name: "Colheitas deste talhão" });
+    expect(within(table).getByRole("link", { name: "02/04/2026" })).toHaveAttribute(
+      "href",
+      `/lavoura/colheitas/${HARVEST_RECORD_ID}`,
+    );
+    expect(within(table).getByText("48213")).toBeInTheDocument();
+    expect(within(table).getByText("Cerealista Boa Safra")).toBeInTheDocument();
+    expect(loads.queries[0]?.get("planting_id")).toBe(PLANTING_ID);
+    expect(loads.queries[0]?.get("per_page")).toBe("10");
+    expect(screen.getByRole("link", { name: "Ver todas as colheitas" })).toHaveAttribute(
+      "href",
+      `/lavoura/colheitas?safra=${HARVEST_ID}&talhao=${FIELD_ID}`,
+    );
+    expect(screen.getByRole("link", { name: "Registrar colheita" })).toHaveAttribute(
+      "href",
+      `/lavoura/colheitas/nova?plantio=${PLANTING_ID}`,
+    );
+  });
+
+  it("shows no colheita yet with dashes and the way to register one", async () => {
+    servePlantings();
+    serveCosts();
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+    const harvest = (await screen.findByRole("heading", { name: "A colheita" })).closest("section");
+    if (!harvest) throw new Error("No colheita section");
+    expect(within(harvest).getByText("Nenhuma colheita registrada.")).toBeInTheDocument();
+    expect(within(harvest).getAllByText("—").length).toBeGreaterThan(0);
+    expect(within(harvest).getByRole("link", { name: "Registrar colheita" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText("Nenhuma colheita registrada.")).toHaveLength(2));
+  });
+
+  it("shows the API's message when the cost passes the supported limit", async () => {
+    servePlantings();
+    server.use(
+      http.get("/plantings/{id}/costs", () =>
+        Response.json(
+          { error: { code: "planting_cost_overflow", message: "O custo do plantio passa do limite suportado.", field: null } },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+    expect(await screen.findByText("O custo do plantio passa do limite suportado.")).toBeInTheDocument();
+  });
+
+  it("lists the loads without the costs for a member with field_harvest:read only", async () => {
+    servePlantings();
+    serveHarvestRecords(() => [aHarvestRecord()]);
+    renderPage(<PlantingPage id={PLANTING_ID} />, { membership: restrictedTo("field:read", "field_harvest:read") });
+    expect(await screen.findByText("Você pode ver o plantio, mas não os custos.")).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "Colheitas deste talhão" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "A colheita" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar colheita" })).not.toBeInTheDocument();
+  });
+
   it("answers how much the talhão spent in the safra, with each application and expense", async () => {
     servePlantings();
     serveCosts();

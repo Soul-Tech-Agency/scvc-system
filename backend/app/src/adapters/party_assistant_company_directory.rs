@@ -30,4 +30,18 @@ impl auth::AssistantCompanyDirectory for PartyAssistantCompanyDirectory {
             })
             .collect())
     }
+
+    async fn company_names(
+        &self,
+        company_ids: &[Uuid],
+    ) -> Result<Vec<auth::AssistantCompanyName>, UseCaseError> {
+        Ok(party::find_companies(&self.pool, company_ids)
+            .await?
+            .into_iter()
+            .map(|company| auth::AssistantCompanyName {
+                company_id: company.id,
+                name: company.name,
+            })
+            .collect())
+    }
 }

@@ -53,6 +53,16 @@ export async function revokeAssistantConnection(id: string): Promise<AssistantCo
   return dataOf(result).data;
 }
 
+export async function removeAssistantConnectionCompany(target: {
+  id: string;
+  rowId: string;
+}): Promise<AssistantConnection> {
+  const result = await api.DELETE("/assistant-connections/{id}/companies/{row_id}", {
+    params: { path: { id: target.id, row_id: target.rowId } },
+  });
+  return dataOf(result).data;
+}
+
 export async function fetchMemberNames(signal?: AbortSignal): Promise<Map<string, string>> {
   const result = await api.GET("/members", {
     params: { query: { per_page: MEMBERS_PAGE_SIZE } },
@@ -98,6 +108,18 @@ export function useRevokeAssistantConnection() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: assistantConnectionKeys.all });
   return useMutation({
     mutationFn: revokeAssistantConnection,
+    onSuccess: refresh,
+    onError: (error) => {
+      if (isApiError(error) && (error.status === 404 || error.status === 409)) void refresh();
+    },
+  });
+}
+
+export function useRemoveAssistantConnectionCompany() {
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: assistantConnectionKeys.all });
+  return useMutation({
+    mutationFn: removeAssistantConnectionCompany,
     onSuccess: refresh,
     onError: (error) => {
       if (isApiError(error) && (error.status === 404 || error.status === 409)) void refresh();

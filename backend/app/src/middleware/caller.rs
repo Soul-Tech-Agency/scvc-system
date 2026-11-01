@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use axum::extract::{MatchedPath, Request, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use shared_kernel::http::{ActorUse, CompanyRejection};
+use shared_kernel::http::{ActorUse, CompanyRejection, error_response};
 use shared_kernel::value_objects::CompanyKind;
 use shared_kernel::{Actor, Caller, CallerKind, RepositoryError, UseCaseError};
 use sqlx::PgPool;
@@ -12,22 +12,33 @@ use uuid::Uuid;
 
 use crate::assistant_gate::{self, Scope};
 use crate::assistant_operations::{Operation, Operations, Parameters};
+use crate::middleware::assistant_rate_limit::{self, MinuteBudget};
 use crate::middleware::audit::{RecordSlot, RecordedCompany};
-use crate::middleware::authentication::Identity;
+use crate::middleware::authentication::{AssistantCompany, Identity};
 use crate::middleware::client_ip;
 use crate::middleware::company_kind::ActiveCompanyKind;
 use crate::middleware::request_id::RequestId;
 
 const COMPANY_HEADER: &str = "x-company-id";
+pub const COMPANY_LIST: &str = "app_assistant_company_list";
+const COMPANY_REQUIRED_MESSAGE: &str = "Informe a empresa desta solicitação.";
+
 #[derive(Clone)]
 pub struct Identify {
     pool: PgPool,
     operations: Arc<Operations>,
+    refusals: MinuteBudget,
+    company_lists: MinuteBudget,
 }
 
 impl Identify {
     pub fn new(pool: PgPool, operations: Arc<Operations>) -> Self {
-        Self { pool, operations }
+        Self {
+            pool,
+            operations,
+            refusals: MinuteBudget::new(),
+            company_lists: MinuteBudget::new(),
+        }
     }
 }
 
@@ -38,13 +49,17 @@ pub struct AssistantCall {
     pub parameters: Parameters,
 }
 
-fn assistant_call(
+#[derive(Debug, Clone)]
+pub struct ConnectionCompanies {
+    pub user_id: Uuid,
+    pub companies: Vec<(Uuid, String)>,
+}
+
+fn operation_of(
     operations: &Operations,
-    scope: &str,
     request: &Request,
-) -> Result<AssistantCall, assistant_gate::Refusal> {
-    let scope = Scope::of(scope);
-    let found = request
+) -> Option<(Arc<Operation>, Parameters)> {
+    request
         .extensions()
         .get::<MatchedPath>()
         .and_then(|template| {
@@ -53,7 +68,13 @@ fn assistant_call(
                 template.as_str(),
                 request.uri().path(),
             )
-        });
+        })
+}
+
+fn assistant_call(
+    scope: Scope,
+    found: Option<(Arc<Operation>, Parameters)>,
+) -> Result<AssistantCall, assistant_gate::Refusal> {
     assistant_gate::admits(scope, found.as_ref().map(|(operation, _)| &**operation))?;
     let (operation, parameters) = found.ok_or(assistant_gate::Refusal::Closed)?;
     Ok(AssistantCall {
@@ -61,6 +82,72 @@ fn assistant_call(
         operation,
         parameters,
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CompanyRefusal {
+    Malformed,
+    Required,
+    Outside,
+}
+
+impl IntoResponse for CompanyRefusal {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Malformed => error_response(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "Requisição inválida.",
+            ),
+            Self::Required => error_response(
+                StatusCode::BAD_REQUEST,
+                "assistant_company_required",
+                COMPANY_REQUIRED_MESSAGE,
+            ),
+            Self::Outside => UseCaseError::NotFound("company").into_response(),
+        }
+    }
+}
+
+fn assistant_company_header(headers: &HeaderMap) -> Result<Option<Uuid>, CompanyRefusal> {
+    let mut values = headers.get_all(COMPANY_HEADER).iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    if values.next().is_some() {
+        return Err(CompanyRefusal::Malformed);
+    }
+    value
+        .to_str()
+        .ok()
+        .and_then(|value| Uuid::try_parse(value.trim()).ok())
+        .map(Some)
+        .ok_or(CompanyRefusal::Malformed)
+}
+
+fn pick<'a>(
+    headers: &HeaderMap,
+    write: bool,
+    ever_multi_company: bool,
+    companies: &'a [AssistantCompany],
+) -> Result<&'a AssistantCompany, CompanyRefusal> {
+    match assistant_company_header(headers)? {
+        Some(company_id) => companies
+            .iter()
+            .find(|company| company.company_id == company_id)
+            .ok_or(CompanyRefusal::Outside),
+        None if write && ever_multi_company => Err(CompanyRefusal::Required),
+        None => match companies {
+            [only] => Ok(only),
+            _ => Err(CompanyRefusal::Required),
+        },
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lost {
+    Membership,
+    Enablement,
 }
 
 enum ActiveCompany {
@@ -71,7 +158,6 @@ enum ActiveCompany {
 
 enum Rejection {
     KeyWithoutCompany,
-    AssistantRevoked,
     Repository(RepositoryError),
 }
 
@@ -84,12 +170,15 @@ impl From<RepositoryError> for Rejection {
 impl IntoResponse for Rejection {
     fn into_response(self) -> Response {
         match self {
-            Rejection::KeyWithoutCompany | Rejection::AssistantRevoked => {
-                UseCaseError::Unauthenticated.into_response()
-            }
+            Rejection::KeyWithoutCompany => UseCaseError::Unauthenticated.into_response(),
             Rejection::Repository(error) => UseCaseError::Repository(error).into_response(),
         }
     }
+}
+
+fn with_caller(mut response: Response, caller: &Caller) -> Response {
+    response.extensions_mut().insert(caller.clone());
+    response
 }
 
 pub async fn identify(State(state): State<Identify>, mut request: Request, next: Next) -> Response {
@@ -112,28 +201,33 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
             slot.fill(&caller, company);
         }
     };
-    if let Identity::Integration { company_id, .. } | Identity::Assistant { company_id, .. } =
-        &identity
-    {
+    if let Identity::Integration { company_id, .. } = &identity {
         record(RecordedCompany::Always(*company_id));
-    }
-
-    if let Identity::Assistant { scope, .. } = &identity {
-        match assistant_call(&state.operations, scope, &request) {
-            Ok(call) => {
-                request.extensions_mut().insert(call);
-            }
-            Err(refusal) => {
-                let mut response = refusal.into_response();
-                response.extensions_mut().insert(caller);
-                return response;
-            }
-        }
     }
 
     if let Some(ip) = client_ip::of(&request) {
         request.extensions_mut().insert(auth::ClientIp(ip));
     }
+
+    if let Identity::Assistant {
+        user_id,
+        connection_id,
+        ever_multi_company,
+        companies,
+    } = identity
+    {
+        let assistant = Assistant {
+            request_id,
+            user_id,
+            connection_id,
+            ever_multi_company,
+            companies,
+        };
+        return assistant
+            .identify(&state, request, next, caller.clone(), record)
+            .await;
+    }
+
     if let Identity::User { session_id, .. } = identity {
         request
             .extensions_mut()
@@ -144,9 +238,7 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
         Ok(actor) => actor,
         Err(rejection) => {
             record(RecordedCompany::None);
-            let mut response = rejection.into_response();
-            response.extensions_mut().insert(caller);
-            return response;
+            return with_caller(rejection.into_response(), &caller);
         }
     };
 
@@ -174,6 +266,15 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
         }
     };
 
+    run(next, request, caller, actor).await
+}
+
+async fn run(
+    next: Next,
+    request: Request,
+    caller: Caller,
+    actor: Option<(Actor, ActorUse)>,
+) -> Response {
     let mut response = next.run(request).await;
     response.extensions_mut().insert(caller);
     if let Some((actor, actor_use)) = actor
@@ -182,6 +283,163 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
         response.extensions_mut().insert(actor);
     }
     response
+}
+
+struct Assistant {
+    request_id: Option<Uuid>,
+    user_id: Uuid,
+    connection_id: Uuid,
+    ever_multi_company: bool,
+    companies: Vec<AssistantCompany>,
+}
+
+impl Assistant {
+    async fn identify(
+        self,
+        state: &Identify,
+        mut request: Request,
+        next: Next,
+        caller: Caller,
+        record: impl Fn(RecordedCompany),
+    ) -> Response {
+        let found = operation_of(&state.operations, &request);
+        if found
+            .as_ref()
+            .is_some_and(|(operation, _)| operation.id == COMPANY_LIST)
+        {
+            record(RecordedCompany::None);
+            if !state.company_lists.allow(self.connection_id) {
+                return with_caller(assistant_rate_limit::too_many(), &caller);
+            }
+            request.extensions_mut().insert(caller.clone());
+            request.extensions_mut().insert(ConnectionCompanies {
+                user_id: self.user_id,
+                companies: self
+                    .companies
+                    .iter()
+                    .map(|company| (company.company_id, company.scope.clone()))
+                    .collect(),
+            });
+            return run(next, request, caller, None).await;
+        }
+
+        let write = !matches!(*request.method(), Method::GET | Method::HEAD);
+        let company = match pick(
+            request.headers(),
+            write,
+            self.ever_multi_company,
+            &self.companies,
+        ) {
+            Ok(company) => company,
+            Err(refusal) => {
+                record(RecordedCompany::None);
+                if !state.refusals.allow(self.user_id) {
+                    return with_caller(assistant_rate_limit::too_many(), &caller);
+                }
+                return with_caller(refusal.into_response(), &caller);
+            }
+        };
+        let scope = Scope::of(&company.scope);
+        let call = match assistant_call(scope, found) {
+            Ok(call) => call,
+            Err(refusal) => {
+                record(RecordedCompany::Always(company.company_id));
+                return with_caller(refusal.into_response(), &caller);
+            }
+        };
+
+        let (actor, kind) = match self.actor(&state.pool, company, scope).await {
+            Ok(Ok(resolved)) => resolved,
+            Ok(Err(lost)) => {
+                record(RecordedCompany::None);
+                let response = self.remove(&state.pool, company, lost).await;
+                return with_caller(response, &caller);
+            }
+            Err(error) => {
+                record(RecordedCompany::Always(company.company_id));
+                return with_caller(UseCaseError::Repository(error).into_response(), &caller);
+            }
+        };
+        record(RecordedCompany::Always(company.company_id));
+        if let Err(error) = auth::record_assistant_company_use(&state.pool, company.row_id).await {
+            tracing::error!(connection_id = %self.connection_id, %error, "assistant company use not recorded");
+        }
+
+        request.extensions_mut().insert(call);
+        request.extensions_mut().insert(caller.clone());
+        let actor_use = ActorUse::default();
+        request.extensions_mut().insert(actor.clone());
+        request.extensions_mut().insert(actor_use.clone());
+        request.extensions_mut().insert(ActiveCompanyKind(kind));
+        run(next, request, caller, Some((actor, actor_use))).await
+    }
+
+    async fn actor(
+        &self,
+        pool: &PgPool,
+        company: &AssistantCompany,
+        scope: Scope,
+    ) -> Result<Result<(Actor, CompanyKind), Lost>, RepositoryError> {
+        let Some(membership) =
+            party::find_membership(pool, company.company_id, self.user_id).await?
+        else {
+            return Ok(Err(Lost::Membership));
+        };
+        let enabled = party::find_assistant_companies(pool, self.user_id)
+            .await?
+            .iter()
+            .any(|found| found.company_id == company.company_id && found.assistant_enabled);
+        if !enabled {
+            return Ok(Err(Lost::Enablement));
+        }
+        let follows_the_member = scope.follows_the_member();
+        let permissions = if follows_the_member {
+            membership.permissions
+        } else if membership.owner {
+            company.permissions.clone()
+        } else {
+            membership
+                .permissions
+                .intersection(&company.permissions)
+                .cloned()
+                .collect()
+        };
+        Ok(Ok((
+            Actor::user(
+                self.request_id,
+                self.user_id,
+                company.company_id,
+                follows_the_member && membership.owner,
+                permissions,
+            )
+            .with_assistant_connection(self.connection_id),
+            membership.company_kind,
+        )))
+    }
+
+    async fn remove(&self, pool: &PgPool, company: &AssistantCompany, lost: Lost) -> Response {
+        let reason = match lost {
+            Lost::Membership => auth::AssistantCompanyRemovalReason::MembershipLost,
+            Lost::Enablement => auth::AssistantCompanyRemovalReason::CompanyDisabled,
+        };
+        match auth::remove_assistant_connection_company(
+            pool.clone(),
+            self.request_id,
+            self.connection_id,
+            company.row_id,
+            reason,
+        )
+        .await
+        {
+            Ok(auth::AssistantCompanyRemoval::ConnectionRevoked) => {
+                UseCaseError::Unauthenticated.into_response()
+            }
+            Ok(
+                auth::AssistantCompanyRemoval::Removed | auth::AssistantCompanyRemoval::NotActive,
+            ) => CompanyRefusal::Outside.into_response(),
+            Err(error) => error.into_response(),
+        }
+    }
 }
 
 fn caller_kind(identity: &Identity) -> CallerKind {
@@ -201,7 +459,7 @@ async fn active_company(
     headers: &HeaderMap,
 ) -> Result<ActiveCompany, Rejection> {
     match identity {
-        Identity::Anonymous => Ok(ActiveCompany::None),
+        Identity::Anonymous | Identity::Assistant { .. } => Ok(ActiveCompany::None),
         Identity::User { user_id, .. } => {
             let company_id = match company_header(headers) {
                 Ok(Some(company_id)) => company_id,
@@ -239,57 +497,6 @@ async fn active_company(
                 company.kind,
             ))
         }
-        Identity::Assistant {
-            user_id,
-            company_id,
-            connection_id,
-            scope,
-            permissions,
-        } => {
-            let Some(membership) = party::find_membership(pool, *company_id, *user_id).await?
-            else {
-                revoke(pool, request_id, *company_id, *connection_id).await;
-                return Err(Rejection::AssistantRevoked);
-            };
-            let enabled = party::find_assistant_companies(pool, *user_id)
-                .await?
-                .iter()
-                .any(|company| company.company_id == *company_id && company.assistant_enabled);
-            if !enabled {
-                return Err(Rejection::AssistantRevoked);
-            }
-            let follows_the_member = auth::assistant_scope_follows_the_member(scope);
-            let permissions = if follows_the_member {
-                membership.permissions
-            } else if membership.owner {
-                permissions.clone()
-            } else {
-                membership
-                    .permissions
-                    .intersection(permissions)
-                    .cloned()
-                    .collect()
-            };
-            Ok(ActiveCompany::Resolved(
-                Actor::user(
-                    request_id,
-                    *user_id,
-                    *company_id,
-                    follows_the_member && membership.owner,
-                    permissions,
-                )
-                .with_assistant_connection(*connection_id),
-                membership.company_kind,
-            ))
-        }
-    }
-}
-
-async fn revoke(pool: &PgPool, request_id: Option<Uuid>, company_id: Uuid, connection_id: Uuid) {
-    if let Err(error) =
-        auth::revoke_assistant_connection(pool.clone(), request_id, company_id, connection_id).await
-    {
-        tracing::error!(%connection_id, %error, "assistant connection not revoked");
     }
 }
 
@@ -342,6 +549,131 @@ mod tests {
                 "{value}"
             );
         }
+    }
+
+    fn company(scope: &str) -> AssistantCompany {
+        AssistantCompany {
+            row_id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            scope: scope.to_string(),
+            permissions: Default::default(),
+        }
+    }
+
+    #[test]
+    fn the_assistant_names_its_company_once_and_as_a_uuid() {
+        let id = Uuid::now_v7();
+        let mut twice = headers(Some(&id.to_string()));
+        twice.append(
+            COMPANY_HEADER,
+            HeaderValue::from_str(&id.to_string()).unwrap(),
+        );
+
+        assert_eq!(assistant_company_header(&headers(None)), Ok(None));
+        assert_eq!(
+            assistant_company_header(&headers(Some(&id.to_string()))),
+            Ok(Some(id))
+        );
+        assert_eq!(
+            assistant_company_header(&headers(Some(&id.to_string().to_uppercase()))),
+            Ok(Some(id))
+        );
+        assert_eq!(
+            assistant_company_header(&twice),
+            Err(CompanyRefusal::Malformed)
+        );
+        for value in [
+            "",
+            "42",
+            "not-a-uuid",
+            &format!("{id},{id}"),
+            &format!("{id}, {}", Uuid::now_v7()),
+        ] {
+            assert_eq!(
+                assistant_company_header(&headers(Some(value))),
+                Err(CompanyRefusal::Malformed),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_named_company_is_picked_only_among_the_active_ones() {
+        let (a, b) = (company("full"), company("read"));
+        let companies = [a.clone(), b.clone()];
+        let named = |id: Uuid| headers(Some(&id.to_string()));
+
+        for write in [false, true] {
+            assert_eq!(pick(&named(a.company_id), write, true, &companies), Ok(&a));
+            assert_eq!(pick(&named(b.company_id), write, true, &companies), Ok(&b));
+            assert_eq!(
+                pick(&named(Uuid::now_v7()), write, true, &companies),
+                Err(CompanyRefusal::Outside)
+            );
+        }
+        assert_eq!(
+            pick(&headers(Some("x")), false, false, std::slice::from_ref(&a)),
+            Err(CompanyRefusal::Malformed)
+        );
+    }
+
+    #[test]
+    fn without_the_header_only_a_connection_that_never_had_several_companies_gets_its_one() {
+        let only = company("full");
+        let one = [only.clone()];
+        let several = [company("full"), company("read")];
+        let none = headers(None);
+
+        assert_eq!(pick(&none, false, false, &one), Ok(&only));
+        assert_eq!(pick(&none, true, false, &one), Ok(&only));
+        assert_eq!(pick(&none, false, true, &one), Ok(&only));
+        assert_eq!(pick(&none, true, true, &one), Err(CompanyRefusal::Required));
+        for write in [false, true] {
+            assert_eq!(
+                pick(&none, write, true, &several),
+                Err(CompanyRefusal::Required)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn refusals_without_a_company_answer_their_own_bodies() {
+        let body = |refusal: CompanyRefusal| async move {
+            let response = refusal.into_response();
+            let status = response.status();
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (status, String::from_utf8(bytes.to_vec()).unwrap())
+        };
+
+        assert_eq!(
+            body(CompanyRefusal::Malformed).await,
+            (
+                StatusCode::BAD_REQUEST,
+                r#"{"error":{"code":"bad_request","message":"Requisição inválida."}}"#.to_string()
+            )
+        );
+        assert_eq!(
+            body(CompanyRefusal::Required).await,
+            (
+                StatusCode::BAD_REQUEST,
+                r#"{"error":{"code":"assistant_company_required","message":"Informe a empresa desta solicitação."}}"#.to_string()
+            )
+        );
+        assert_eq!(
+            body(CompanyRefusal::Outside).await,
+            body_of_unknown_record().await
+        );
+    }
+
+    async fn body_of_unknown_record() -> (StatusCode, String) {
+        let response = UseCaseError::NotFound("partner").into_response();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, String::from_utf8(bytes.to_vec()).unwrap())
     }
 
     #[test]

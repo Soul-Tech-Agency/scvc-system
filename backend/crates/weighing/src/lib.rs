@@ -9,16 +9,20 @@ pub use application::ports::harvest_catalog::HarvestCatalog;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
+pub use application::ports::scale_program_source::{
+    MAX_MANIFEST_BYTES, SCALE_PROGRAM_SERVICE, ScaleProgramManifest, ScaleProgramSource,
+};
 pub use application::queries::ticket::InboundTotal;
 pub use application::queries::ticket::RefusedExitSummary;
 pub use application::queries::ticket::TicketSummary;
+pub use enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_inbound_totals, find_refused_own_stock_exits, find_tickets,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
-pub use infra::jobs::{alert_awaiting_tickets, request_ticket_stock};
+pub use infra::jobs::{alert_awaiting_tickets, dispatch_awaiting_alerts, request_ticket_stock};
 
 pub const PERMISSIONS: &[&str] = &[
     "scale:create",

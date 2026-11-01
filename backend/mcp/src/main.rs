@@ -23,7 +23,7 @@ use tracing_subscriber::EnvFilter;
 use crate::api::Api;
 use crate::catalog::Catalog;
 use crate::config::Config;
-use crate::limits::{CALLS_PER_MINUTE, Limiter, Rejected};
+use crate::limits::{CALLS_PER_MINUTE, Directory, Limiter, Rejected};
 use crate::tools::State;
 
 #[tokio::main]
@@ -53,6 +53,7 @@ pub fn state(config: &Config) -> Result<State, Box<dyn std::error::Error + Send 
         limiter: Limiter::new(CALLS_PER_MINUTE, Duration::from_secs(60)),
         writes: Limiter::new(writes::WRITES_PER_HOUR, Duration::from_secs(3600)),
         rejected: Rejected::default(),
+        directory: Directory::default(),
     })
 }
 

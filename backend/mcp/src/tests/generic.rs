@@ -810,3 +810,108 @@ async fn the_preview_takes_exactly_one_hundred_billion_reais_and_refuses_one_cen
     }
     assert_eq!(ledger.lock().unwrap().previews.len(), 2);
 }
+
+#[tokio::test]
+async fn a_preview_names_the_company_on_line_one_and_in_every_item_and_binds_apply_to_it() {
+    let (server, _) = full().await;
+    let (error, answer) = preview(&server, FULL, json!([settlement(100)])).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["summary"][0], "Empresa: Fazenda Boa");
+    assert_eq!(answer["items"][0]["lines"][0], "Empresa: Fazenda Boa");
+    assert_eq!(answer["company"]["name"], "Fazenda Boa");
+    assert_eq!(answer["apply"]["company_id"], super::COMPANY);
+}
+
+#[tokio::test]
+async fn every_write_tool_needs_company_id_even_with_one_company() {
+    let (server, ledger) = full().await;
+    for (tool, arguments) in [
+        ("preview_write", json!({ "items": [settlement(100)] })),
+        ("party_preview_partners", json!({ "items": [] })),
+        ("finance_preview_titles", json!({ "items": [] })),
+        (
+            "apply_confirmed",
+            json!({ "confirmation": "scc_test", "items": [] }),
+        ),
+    ] {
+        let (error, text) = server.call_raw_as(FULL, tool, arguments).await;
+        assert!(error, "{tool}");
+        assert!(
+            text.starts_with("Pergunte ao membro em qual empresa"),
+            "{tool}: {text}"
+        );
+    }
+    let ledger = ledger.lock().unwrap();
+    assert!(ledger.previews.is_empty() && ledger.runs == 0);
+}
+
+const RECOVERY_WARNING: &str = "Este registro não poderá ser recuperado.";
+
+async fn lines_of(operation_id: &str, path_param: &str, body: Value) -> Vec<String> {
+    let (server, _) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": operation_id, "path_params": { path_param: QUOTE }, "body": body }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    answer["items"][0]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn setting_a_partner_tax_profile_does_not_warn_about_recovery() {
+    let lines = lines_of(
+        "fiscal_partner_tax_profile_update",
+        "partner_id",
+        json!({ "profile_id": LINK }),
+    )
+    .await;
+    assert!(
+        !lines.iter().any(|line| line == RECOVERY_WARNING),
+        "{lines:?}"
+    );
+}
+
+#[tokio::test]
+async fn clearing_a_partner_tax_profile_warns_about_recovery() {
+    let lines = lines_of(
+        "fiscal_partner_tax_profile_update",
+        "partner_id",
+        json!({ "profile_id": null }),
+    )
+    .await;
+    assert!(
+        lines.iter().any(|line| line == RECOVERY_WARNING),
+        "{lines:?}"
+    );
+}
+
+#[tokio::test]
+async fn undoing_a_purchase_step_shows_its_note_and_not_the_removal_warning() {
+    for (operation, note) in [
+        (
+            "procurement_purchase_request_undo_buy",
+            "O pedido não é apagado: a compra sai dele e o pedido volta a uma etapa anterior. Você pode marcar a compra de novo.",
+        ),
+        (
+            "procurement_purchase_request_undo_choice",
+            "O pedido não é apagado: a escolha da loja sai dele e o pedido volta a uma etapa anterior. Você pode escolher a loja de novo.",
+        ),
+    ] {
+        let lines = lines_of(operation, "id", json!({})).await;
+        assert!(
+            lines.iter().any(|line| line == note),
+            "{operation}: {lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|line| line == RECOVERY_WARNING),
+            "{operation}: {lines:?}"
+        );
+    }
+}

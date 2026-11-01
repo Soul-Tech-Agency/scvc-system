@@ -65,8 +65,8 @@ describe("connected counts", () => {
     expect(connectedCountText(0)).toBe("Nenhum assistente conectado.");
     expect(connectedCountText(1)).toBe("1 assistente conectado.");
     expect(connectedCountText(2)).toBe("2 assistentes conectados.");
-    expect(disableDescription(0)).toBe("Ninguém poderá conectar o assistente até você ativar de novo.");
-    expect(disableDescription(2)).toMatch(/^2 assistentes conectados perdem o acesso na hora/);
+    expect(disableDescription(0, "Fazenda")).toBe("Ninguém poderá conectar o assistente até você ativar de novo.");
+    expect(disableDescription(2, "Fazenda")).toMatch(/^2 assistentes conectados perdem o acesso a Fazenda na hora/);
   });
 });
 
@@ -79,6 +79,12 @@ describe("CompanyAssistantSection", { timeout: 20_000 }, () => {
     await userEvent.click(screen.getByRole("button", { name: "Ativar o assistente" }));
     const dialog = screen.getByRole("dialog", { name: "Ativar o assistente de IA?" });
     expect(dialog).toHaveTextContent("Os dados de funcionários e o ponto nunca são lidos pelo assistente.");
+    expect(dialog).toHaveTextContent(
+      "Um membro que trabalha em várias companhias pode conectar um só assistente a todas.",
+    );
+    expect(dialog).toHaveTextContent(
+      `Você não pode impedir uma conexão com várias companhias, mas pode remover a ${aCompany().name} de qualquer conexão ou desativar o assistente.`,
+    );
     const checkbox = within(dialog).getByRole("checkbox", { name: ACKNOWLEDGE_LABEL });
     await waitFor(() => expect(checkbox).toHaveFocus());
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
@@ -124,7 +130,7 @@ describe("CompanyAssistantSection", { timeout: 20_000 }, () => {
     expect(await seriousAxeViolations()).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Desativar o assistente" }));
     const dialog = screen.getByRole("alertdialog", { name: "Desativar o assistente?" });
-    expect(dialog).toHaveTextContent(disableDescription(2));
+    expect(dialog).toHaveTextContent(disableDescription(2, aCompany().name));
     await userEvent.click(within(dialog).getByRole("button", { name: "Desativar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Assistente desativado."));
     expect(bodies).toEqual([{ enabled: false }]);

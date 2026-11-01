@@ -418,7 +418,10 @@ impl Assistant {
             let mut lines = Vec::new();
             match operation.delete {
                 Delete::Soft => lines.push(SOFT_REMOVED.to_owned()),
-                Delete::Physical => lines.push(PHYSICAL_REMOVED.to_owned()),
+                Delete::Physical if enrichers::removes(&operation.id, &item.body) => {
+                    lines.push(PHYSICAL_REMOVED.to_owned());
+                }
+                Delete::Physical => {}
                 Delete::No => {}
             }
             lines.extend(enrichers::note(&operation.id).map(str::to_owned));
@@ -557,6 +560,7 @@ mod tests {
                 limiter: crate::limits::Limiter::new(1, std::time::Duration::from_secs(60)),
                 writes: crate::limits::Limiter::new(1, std::time::Duration::from_secs(60)),
                 rejected: crate::limits::Rejected::default(),
+                directory: crate::limits::Directory::default(),
             }),
         }
     }
@@ -568,6 +572,7 @@ mod tests {
             company_id: uuid::Uuid::now_v7(),
             connection_id: uuid::Uuid::now_v7(),
             scope: "full".to_owned(),
+            companies: Default::default(),
         }
     }
 

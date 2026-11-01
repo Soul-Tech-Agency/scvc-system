@@ -1,0 +1,160 @@
+# Scale app: build, release, and update host (GitHub Releases)
+
+**Owner:** DevOps (slice D4) · **Status:** skeleton; completed after D3 · **Decision:** [ADR 0006](../../../docs/adr/0006-scale-desktop-app.md) Decisions 11 and 12, [ADR 0010](../../../docs/adr/0010-scale-program-download.md) Decision 1 (`download.json`) and Amendment 1 (host: public GitHub repository) · **Workflow:** `.github/workflows/scale-app.yml`
+
+User decisions this follows: Tauri 2 with a Rust core; automatic daily signed updates from the public GitHub repository `LvDias/scvc-balanca-releases` (binaries only; decision 2026-10-31, replacing the bucket and `downloads.<domain>`); installer unsigned (no Authenticode) for now. Items marked **ASSUMPTION** wait for D1, D2, D3, or the scale computer's facts; nothing below was verified against a real workspace yet.
+
+## What the workflow does
+
+| Job | Runs on | When | What |
+|---|---|---|---|
+| `linux-tests` | `ubuntu-24.04` + SQL Server service container | every push/PR touching `desktop/scale-app/**`, `backend/openapi.json`, the workflow, or the release script | the release script's tests (`.github/scripts/test_scale_release.py`), `cargo fmt --check`, `clippy -D warnings`, `cargo test` of every crate except the Tauri one, then the UI's lint/typecheck/test when `app/ui` has a `pnpm-lock.yaml` |
+| `windows-build` | `windows-2022` | same | `cargo test --workspace`, then `cargo tauri build --bundles nsis` **without** the updater signature; uploads the unsigned installer and its SHA-256 (14 days) |
+| `windows-install-smoke` | `windows-2022` (fresh runner) | after `windows-build` | installs the unsigned installer with `/S` per user, checks files, version, HKCU uninstall and `Run` entries, nothing machine-wide, the `--pending-count` / `--forget-credentials` exit codes, runs the app hidden for about 20 s (no outbound connection before setup), a second launch (one process), uninstalls with the app running, checks the data folder is kept and a reinstall finds it; the job summary names the QA-plan cases covered and not covered (`.github/scripts/windows-install-smoke.ps1`). `release` needs it |
+| `release` | `windows-2022`, environment `scale-release` | tag `scale-app-vX.Y.Z` only | checks the tag equals `tauri.conf.json`'s version, builds with `createUpdaterArtifacts`, signs with the updater key, writes `SHA256SUMS`, `download.json`, and `latest.json` next to the installer and its `.sig` in `scale-app-vX.Y.Z/` and checks them (`.github/scripts/scale_release.py`, steps 4 and 5 below), uploads them as a CI artifact (90 days) |
+| `publish` | `ubuntu-24.04`, environment `scale-release` | after `release`, tag only | publishes the five files to `LvDias/scvc-balanca-releases` with `SCALE_RELEASES_TOKEN`: draft release, upload (installer, `.sig`, `SHA256SUMS`, `download.json`, `latest.json` last), read-back check, then publish and mark latest (`.github/scripts/publish-scale-release.sh`, step 6 below) |
+
+Until `desktop/scale-app/Cargo.toml` (and, for Windows, `app/src-tauri/tauri.conf.json`) exists, each job passes with a notice and does nothing, so the workflow can land before D1 and D3.
+
+Only `publish` writes outside the CI run, only on a `scale-app-v*` tag, and only after the environment's reviewer approved the run. Nothing is published by a push to a branch or a pull request.
+
+## Pins and assumptions
+
+| Item | Value | Note |
+|---|---|---|
+| Rust | `1.94.0` | the backend's `rust-version`; **ASSUMPTION** D1 aligns the scale workspace (`rust-toolchain.toml` or `rust-version`) |
+| Tauri CLI | `2.12.4` (`cargo install --locked`) | latest stable 2.x when written; bump with the Tauri crates D3 pins |
+| Node / pnpm | Node 24; pnpm from the UI's `packageManager` field | Node matches `frontend/Dockerfile`; **ASSUMPTION** the UI lives in `app/ui` with a committed `pnpm-lock.yaml` |
+| Actions | full-SHA pins with the tag in a comment | `actions/checkout`, `upload-artifact`, `Swatinem/rust-cache`, `pnpm/action-setup`, `actions/setup-node`; the repository's update bot (when one exists) bumps them |
+| Tauri package name | `scale-app` (`TAURI_PACKAGE`) | **ASSUMPTION**: the `src-tauri` crate, excluded from the Linux job (WebKit/GTK not installed); D3 confirms the name |
+| SQL Server image | `mcr.microsoft.com/mssql/server:2022-latest`, overridable with the repository variable `SCALE_MSSQL_IMAGE` | **ASSUMPTION**: the scale's SQL Server version is not known yet (facts item 2); set the variable to the closest tag and pin it by digest once chosen |
+| Test database access for D2 | `SCALE_TEST_MSSQL_HOST`, `_PORT`, `_USER`, `_PASSWORD` | **ASSUMPTION**: names proposed here for D2's Docker tests to read; the password is a throwaway for a container that lives only for the job |
+| Tauri build paths | `desktop/scale-app/app/src-tauri`, installer in `target/release/bundle/nsis/*-setup.exe` | from the ADR layout; D3 confirms |
+
+Contract tests read `backend/openapi.json` from the checked-out repository, so the workflow checks out the whole repo and also triggers on that file. The integration test against a real API (the backend's docker compose: create, repeat, edit, back to the first version, `ticket_in_stock`) is **not** in the workflow yet: it needs D1's client and D3's wiring, and is added as an `integration` job after D3.
+
+## Secrets and variables
+
+Nothing secret is committed. The release job runs only in the GitHub environment `scale-release`, which the repository admin creates with **required reviewers** and a deployment-branch rule that allows `scale-app-v*` tags. Pull-request jobs have no secrets (`permissions: contents: read`, no `pull_request_target`).
+
+| Name | Kind | Where | Purpose |
+|---|---|---|---|
+| `TAURI_SIGNING_PRIVATE_KEY` | secret | environment `scale-release` | the updater's private key (minisign, produced by `cargo tauri signer generate`) |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secret | environment `scale-release` | the key's password (empty only if the key was generated without one; not recommended) |
+| `SCALE_UPDATER_PUBKEY` | variable | environment `scale-release` | the updater's public key (contents of the `.pub` file; not a secret); the release injects it into the app with `--config`, replacing the `SET_BY_RELEASE_PIPELINE` placeholder of `tauri.conf.json` |
+| `SCALE_RELEASES_TOKEN` | secret | environment `scale-release` | read only by the `publish` job (the Windows `release` job never sees it); fine-grained personal access token, owner `LvDias`, **only** the repository `LvDias/scvc-balanca-releases`, **Contents: Read and write**, with an expiry; used only by `publish`. Never in repository secrets |
+| `SCALE_UPDATE_BASE_URL` | variable | environment `scale-release` | `https://github.com/LvDias/scvc-balanca-releases/releases` (no trailing slash). The job derives the updater endpoint `<value>/latest/download/latest.json` and each asset URL `<value>/download/scale-app-vX.Y.Z/<file>`; it fails if unset, not `https://github.com/<owner>/<repo>/releases`, or ending in `/`. The API's `SCALE_APP_DOWNLOAD_BASE_URL` has the same value |
+| `SCALE_MSSQL_IMAGE` | variable | repository | optional SQL Server image for the Linux job |
+
+The public half of the key is not a secret. `tauri.conf.json` keeps the literal `SET_BY_RELEASE_PIPELINE` in `plugins.updater.pubkey` and `endpoints`; only the `release` job replaces both (`--config` with `SCALE_UPDATER_PUBKEY` and `<SCALE_UPDATE_BASE_URL>/latest/download/latest.json`) and fails if the placeholder is still in the settings or in the built `scvc-balanca.exe`. The installer of `windows-build` (CI artifact) keeps the placeholder on purpose: it never updates itself and ships a `NOT-FOR-INSTALLATION.txt`.
+
+### Creating the updater key (once, by the user or the owner, on a trusted machine)
+
+1. `cargo tauri signer generate -w scale-app-updater.key` and choose a password.
+2. Put the private key file's contents and the password in the two environment secrets; give the public key to D3 for `tauri.conf.json`.
+3. Store the private key and password in the team's password manager as a backup, then delete the local file. Never commit it, paste it in a chat, or add it to the repository's regular secrets.
+
+**Rotation and loss.** The public key is baked into every installed app. Rotating requires publishing one update signed with the **old** key that carries the new public key; if the old key is lost, installed apps cannot be updated and must be reinstalled by hand (a visit or a remote session). So the backup is mandatory, and the key is never regenerated "to try".
+
+## Releasing a version
+
+1. D3's owner bumps the version in `tauri.conf.json` (and the crate versions) in a PR; CI is green.
+2. After merge, tag the merge commit: `git tag scale-app-vX.Y.Z && git push origin scale-app-vX.Y.Z` (push needs the user's authorization, as for any push).
+3. The `release` job waits for the environment's reviewer, then builds. It stops if the tag and `tauri.conf.json` disagree or the key or the base URL is missing or malformed (the token is checked only by `publish`). The `publish` job runs in the same environment, so the same approval covers it.
+4. The `scale-app-release-X.Y.Z` artifact (90 days) holds one folder, `scale-app-vX.Y.Z/`: `*-setup.exe`, `*-setup.exe.sig`, `SHA256SUMS`, `download.json`, `latest.json`. These are exactly the assets of the GitHub release. NSIS names the installer after `productName` (`SCVC Balança_X.Y.Z_x64-setup.exe`, with a space and a `ç`); `write` copies it, and its `.sig`, to the fixed ASCII name `scvc-balanca_X.Y.Z_x64-setup.exe`, because GitHub rewrites such names and the read-back would fail. The `.sig` signs the content, not the name, so it stays valid; `download.json`, `latest.json`, and `SHA256SUMS` use the new name. The check requires `^[A-Za-z0-9._-]+-setup\.exe$`.
+5. The job checks the files before publishing and `publish` checks them again; to check the artifact by hand (any machine with Python 3): `python .github/scripts/scale_release.py check --dist <artifact folder> --version X.Y.Z --base-url https://github.com/LvDias/scvc-balanca-releases/releases`. It must print `ok`. It checks:
+   - the folder holds exactly those five files;
+   - `SHA256SUMS` has one line, for the installer, equal to the file's SHA-256;
+   - `download.json` is `{schema: 1, version, file, url, sha256}` and nothing else: `sha256` equals the `SHA256SUMS` line and the file (lowercase hex), `version` equals the tag, `file` ends in `-setup.exe`, `url` is `<base URL>/download/scale-app-vX.Y.Z/<file>` (by tag, never `latest`);
+   - `latest.json` has the tag's `version`, the same `url`, and a non-empty `signature` equal to the `.sig` file's contents.
+6. `publish` (`.github/scripts/publish-scale-release.sh`, `GH_TOKEN` = `SCALE_RELEASES_TOKEN`, `--repo LvDias/scvc-balanca-releases`), in this order:
+   1. stops if the tag `scale-app-vX.Y.Z` or any release for it (even a draft) already exists in the public repository: assets are never replaced, a fix is a higher version (a draft left by a failed run is deleted by hand, never by the job);
+   2. creates the release as a **draft** (target: the default branch; the repository needs a first commit, see "Passo a passo");
+   3. uploads the installer, then its `.sig`, `SHA256SUMS`, `download.json`, and `latest.json` **last**;
+   4. downloads the draft's assets with the token, compares them byte by byte with the build's files, and runs the check above on them;
+   5. only then `gh release edit scale-app-vX.Y.Z --draft=false --latest`: nothing is visible before this, so no reader sees a manifest without its installer;
+   6. without the token, reads `<base>/latest/download/download.json` and checks its `version` (retries for about a minute). A mismatch fails the job; the release stays published and the owner investigates.
+   The releases are never marked prerelease, so `latest` resolves to them. Recommended: turn on the repository's release immutability setting if the repository has it, so a published release's assets cannot change even with the token.
+7. QA [Desktop Applications] installs N-1 and confirms it updates to N, and that a tampered package is refused (ADR 0006 Decision 12, desktop QA).
+
+The first installer for a new computer is the `*-setup.exe` of the latest release, downloaded from the host with its SHA-256 shown next to it (ADR Decision 11).
+
+## Update host: the public GitHub repository (ADR 0010 Amendment 1)
+
+User decision 2026-10-31: the host is the public, binaries-only repository `LvDias/scvc-balanca-releases` (GitHub Releases); the code stays in the private repository. The bucket `scvc-downloads` and `downloads.<domain>` are discarded (this replaces the earlier proposal Q-3, which had rejected GitHub Releases only because the repository was private).
+
+| What | URL (`<B>` = `https://github.com/LvDias/scvc-balanca-releases/releases`) |
+|---|---|
+| a version's assets | `<B>/download/scale-app-vX.Y.Z/<file>` (immutable per tag) |
+| `download.json`, read by the API | `<B>/latest/download/download.json` |
+| `latest.json`, the updater endpoint (`plugins.updater.endpoints`) | `<B>/latest/download/latest.json` |
+| `url` in `download.json` and in `latest.json` | `<B>/download/scale-app-vX.Y.Z/<installer>` (by tag, so the file always matches its hash and signature) |
+
+- The public tag equals the private tag, `scale-app-vX.Y.Z`. GitHub decides the cache headers; the CDN serves only the per-tag files.
+- GitHub answers an asset with a `302` to its CDN. The updater (reqwest's default policy) and the browser follow it; the API follows it under the host allowlist of the ADR. Step 7 above (N-1 updates to N) is the check against GitHub.
+- The token can publish a release that a person downloads for a first install; updates stay protected by the updater signature (a compromised repository can withhold updates but cannot push one). The token lives only in the environment with required reviewers, is limited to one repository, and expires: renew it before then (an expired token fails `publish` at its first call, with nothing half-published).
+
+## Passo a passo para o dono (pt-BR)
+
+Decidido pelo usuário em 2026-10-31: o programa e os arquivos de atualização ficam no repositório público `LvDias/scvc-balanca-releases` (só binários). Não há bucket, domínio nem DNS. Nada daqui vai para o repositório de código. ✅ = já feito pelo usuário.
+
+### 1. ✅ Chave de assinatura das atualizações (feito)
+
+A chave foi gerada, e a chave privada e a senha foram cadastradas no environment (passo 3). **Confirme apenas o backup:** o arquivo da chave privada e a senha no gerenciador de senhas e, de preferência, uma segunda cópia offline. Se a chave se perder, os computadores já instalados não recebem mais atualizações e precisam ser reinstalados à mão. Depois do backup, apague `scale-app-updater.key` do computador. Nunca coloque a chave no repositório, em conversa ou e-mail.
+
+### 2. Repositório público `LvDias/scvc-balanca-releases`
+
+1. ✅ O repositório existe e é público.
+2. **Falta:** o repositório está vazio e a primeira release precisa de um commit. No repositório, **Add a README** (botão na página inicial) com um `README.md` dizendo que ele só guarda os instaladores e arquivos de atualização do programa da balança, sem código. Faça o commit na branch `main`.
+3. Se a opção existir em **Settings → General**, ligue a **imutabilidade de releases** (release immutability), para que os arquivos de uma release publicada não possam mudar nem com o token.
+4. Não crie releases à mão: o job cria o rascunho e publica.
+
+### 3. Token de publicação `SCALE_RELEASES_TOKEN`
+
+1. ✅ O secret `SCALE_RELEASES_TOKEN` já está no environment `scale-release`. Confira que o token é do tipo **fine-grained**, com dono `LvDias`, **somente** o repositório `LvDias/scvc-balanca-releases` e a permissão **Contents: Read and write** (Metadata: read vem junto), com data de validade.
+2. **Anote a data de validade** (agenda) e renove o token antes dela: crie um novo token igual, troque o valor do secret no environment e apague o antigo. Com o token vencido, o job de publicação falha logo na primeira chamada, sem publicar nada pela metade.
+
+### 4. ✅ Environment `scale-release` no GitHub (feito)
+
+O environment foi criado com os secrets `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` e `SCALE_RELEASES_TOKEN` e as variáveis `SCALE_UPDATER_PUBKEY` e `SCALE_UPDATE_BASE_URL` (`https://github.com/LvDias/scvc-balanca-releases/releases`, sem barra no final). **Confira só:**
+
+1. **Required reviewers** marcado (pelo menos você), que aprova cada release.
+2. Em **Deployment branches and tags**, **Selected branches and tags** com a regra de tag `scale-app-v*`.
+3. O valor de `SCALE_UPDATE_BASE_URL` sem barra no final. Com outro valor, o job de release falha logo no começo, dizendo o motivo.
+
+### 5. Endereço do programa da balança na API (EasyPanel)
+
+A tela de balanças do sistema mostra o botão de baixar o programa da balança, com a versão e o SHA-256. Quem lê o `download.json` no GitHub é a API, então só a API precisa saber o endereço (ADR 0010). **Falta fazer:**
+
+1. No EasyPanel, abra o serviço da **API** (não o do frontend) e vá em **Environment**.
+2. Acrescente `SCALE_APP_DOWNLOAD_BASE_URL` com **o mesmo valor** de `SCALE_UPDATE_BASE_URL`: `https://github.com/LvDias/scvc-balanca-releases/releases`, com `https://` e sem barra no final.
+3. Salve e faça o deploy da API (depois de a versão da API com este endereço estar no ar). Se o valor não começar com `https://` ou terminar em barra, a API não sobe e o log diz "invalid environment variable". Corrija o valor e faça o deploy de novo.
+4. Sem a variável, o botão de download não aparece na tela de balanças. Com a variável e antes da primeira release publicada, a tela diz que ainda não há programa publicado.
+5. Não há CORS para configurar: o navegador não lê o GitHub, só abre o link do instalador.
+
+### 6. Conferência
+
+- Avise o Maestro quando os passos 2 e 5 estiverem prontos. A primeira release de teste é uma tag `scale-app-vX.Y.Z` depois que o app (D3) existir; o job espera sua aprovação no environment antes de usar a chave e o token, e publica sozinho no repositório público (não há envio manual).
+- Depois da primeira release, abra `https://github.com/LvDias/scvc-balanca-releases/releases/latest/download/download.json` no navegador: deve mostrar a versão e o SHA-256 do instalador.
+
+## Rollback and recovery
+
+- **Bad release (app still starts):** publish a new higher version with the fix; the app only moves forward. Quick brake: mark the previous release as latest, `gh release edit scale-app-vN-1 --repo LvDias/scvc-balanca-releases --latest`; the API (scales screen) and the updater see N-1 again, so computers that have not updated yet stay on the old version. Never delete or edit a published release's assets. Computers already on the bad version stay on it (no downgrade); they need the fixed higher version.
+- **Bad release (app does not start):** the installer is per-user and unsigned; reinstall the previous `*-setup.exe` by hand over it. Because the local queue is in `%LOCALAPPDATA%\SCVC\Balanca\balanca.db`, a reinstall keeps it.
+- **Lost key:** see Rotation and loss above.
+- **Failed `publish` / draft stuck:** before step 5 nothing is visible to readers, but a **draft** release `scale-app-vX.Y.Z` may remain in the public repository, and it blocks the next run (step 1 refuses a tag that already has a release). The job never deletes it. To clear it:
+  1. Open `https://github.com/LvDias/scvc-balanca-releases/releases` (drafts show only to people with write access, marked "Draft"); read the failed run's log for the cause.
+  2. Delete the draft (**Delete** on its page) and, if a tag `scale-app-vX.Y.Z` was left, delete it too (**Tags**, or `git push --delete`); a draft normally creates no tag. Never delete a release that is not a draft.
+  3. Fix the cause (usual ones: the token expired or lacks Contents write; the repository has no first commit; an asset name GitHub rewrote), then **Re-run** the `publish` job of the same workflow run (the artifact lives 90 days), or tag a higher version if the build itself was wrong.
+  After step 5, a failure in step 6 leaves the release published: check `latest/download/download.json` and, if wrong, mark the previous release as latest (above).
+- The CI run, tag, and artifact name record the source commit and artifact identity of every release; keep `SHA256SUMS` with the published files.
+- **A wrong `download.json`:** an invalid one makes the API answer `502`, and the scales screen shows its error state with "Tentar de novo". Installed apps are not affected (they read `latest.json`). Publish a higher version, or mark the previous release as latest.
+
+## Open questions
+
+1. Resolved by the user (2026-10-31): the host is the public GitHub repository; the environment `scale-release` and its secrets and variables exist. Pending, by the user: the first commit (README) in `LvDias/scvc-balanca-releases`, the API variable `SCALE_APP_DOWNLOAD_BASE_URL`, and the updater key backup (steps in "Passo a passo para o dono").
+2. Resolved: see 1.
+3. D3: confirm the `src-tauri` package name, the config path, and the `app/ui` layout the workflow assumes.
+4. D2/D0: the SQL Server version to use in CI (facts item 2) and the environment variable names for the test database.
+5. A repository update bot for the SHA-pinned actions and the Tauri CLI version: none exists in the repo today (`.github/` is new); asking whether to add Dependabot or Renovate config.
+6. Authenticode (Q-13) changes the `windows-build` and `release` jobs (a signing step and its secrets) before a second customer installs the app.

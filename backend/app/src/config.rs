@@ -111,9 +111,11 @@ pub struct Config {
     pub cloudflare_ranges: Vec<IpRange>,
     pub auth: auth::Settings,
     pub notification: notification::Settings,
+    pub awaiting_alert_mode: weighing::AwaitingAlertMode,
     pub messaging: Messaging,
     pub certificate_key: [u8; 32],
     pub file_storage: FileStorageSettings,
+    pub scale_app_download_base_url: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -132,9 +134,12 @@ impl Config {
         Self::from_lookup(|name| std::env::var(name).ok())
     }
 
-    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+    pub(crate) fn from_lookup(
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, ConfigError> {
         let environment = environment(&lookup)?;
         let client_ip_header = client_ip_header(&lookup)?;
+        let awaiting_alert_mode = awaiting_alert_mode(&lookup)?;
         Ok(Self {
             assistant: assistant(&lookup, environment)?,
             database_url: required(&lookup, "DATABASE_URL")?,
@@ -151,10 +156,13 @@ impl Config {
             },
             notification: notification::Settings {
                 app_name: required(&lookup, "APP_NAME")?,
+                app_url: app_url(&lookup, environment, awaiting_alert_mode)?,
             },
+            awaiting_alert_mode,
             messaging: messaging(&lookup, environment)?,
             certificate_key: certificate_key(&lookup)?,
             file_storage: file_storage(&lookup, environment)?,
+            scale_app_download_base_url: scale_app_download_base_url(&lookup, environment)?,
         })
     }
 
@@ -349,6 +357,7 @@ fn assistant(
 ) -> Result<Option<auth::AssistantSettings>, ConfigError> {
     if ASSISTANT_VARIABLES
         .iter()
+        .filter(|variable| **variable != "APP_URL")
         .all(|variable| optional(lookup, variable).is_none())
     {
         return Ok(None);
@@ -383,7 +392,19 @@ fn assistant(
             .map(str::to_string)
             .collect(),
         introspection_secret,
+        multi_company: multi_company(lookup)?,
     }))
+}
+
+fn multi_company(lookup: &impl Fn(&str) -> Option<String>) -> Result<bool, ConfigError> {
+    match optional(lookup, "ASSISTANT_MULTI_COMPANY")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(invalid("ASSISTANT_MULTI_COMPANY", "expected true or false")),
+    }
 }
 
 fn is_https(url: &str) -> bool {
@@ -452,6 +473,56 @@ fn s3_endpoint(
     Ok(endpoint)
 }
 
+fn scale_app_download_base_url(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+) -> Result<Option<String>, ConfigError> {
+    const VARIABLE: &str = "SCALE_APP_DOWNLOAD_BASE_URL";
+    let Some(value) = optional(lookup, VARIABLE) else {
+        return Ok(None);
+    };
+    let url = reqwest::Url::parse(&value).map_err(|_| {
+        invalid(
+            VARIABLE,
+            "expected the URL of the scale app's releases on the downloads host, such as https://github.com/LvDias/scvc-balanca-releases/releases",
+        )
+    })?;
+    let scheme_allowed = match environment {
+        Environment::Production => url.scheme() == "https",
+        Environment::Development => matches!(url.scheme(), "https" | "http"),
+    };
+    if !scheme_allowed {
+        return Err(invalid(
+            VARIABLE,
+            "expected an https:// URL (http:// only in development), so the version and the SHA-256 shown to users come from the downloads host unchanged",
+        ));
+    }
+    let plain = url
+        .as_str()
+        .strip_suffix('/')
+        .filter(|_| url.path() == "/")
+        .unwrap_or(url.as_str());
+    let safe_path = url.path().bytes().all(|byte| {
+        byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'_' | b'-' | b'~')
+    });
+    if plain != value
+        || !safe_path
+        || url.path().contains("//")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || (url.path().ends_with('/') && url.path() != "/")
+    {
+        return Err(invalid(
+            VARIABLE,
+            "expected a plain URL without a user, query, fragment, or trailing slash, with a lowercase host and a path of letters, digits, '.', '_', '-', and '/', such as https://github.com/LvDias/scvc-balanca-releases/releases",
+        ));
+    }
+    Ok(Some(value))
+}
+
 fn server_side_encryption(lookup: &impl Fn(&str) -> Option<String>) -> Result<bool, ConfigError> {
     match optional(lookup, "S3_SERVER_SIDE_ENCRYPTION")
         .map(|value| value.to_ascii_lowercase())
@@ -480,6 +551,39 @@ fn client_ip_header(
             "expected x-forwarded-for or cf-connecting-ip",
         )),
     }
+}
+
+fn awaiting_alert_mode(
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<weighing::AwaitingAlertMode, ConfigError> {
+    match optional(lookup, "AWAITING_ALERT_MODE")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("hourly") => Ok(weighing::AwaitingAlertMode::Hourly),
+        Some("immediate") => Ok(weighing::AwaitingAlertMode::Immediate),
+        Some(_) => Err(invalid(
+            "AWAITING_ALERT_MODE",
+            "expected hourly or immediate",
+        )),
+    }
+}
+
+fn app_url(
+    lookup: &impl Fn(&str) -> Option<String>,
+    environment: Environment,
+    awaiting_alert_mode: weighing::AwaitingAlertMode,
+) -> Result<Option<String>, ConfigError> {
+    let Some(value) = optional(lookup, "APP_URL") else {
+        return match awaiting_alert_mode {
+            weighing::AwaitingAlertMode::Hourly => Ok(None),
+            weighing::AwaitingAlertMode::Immediate => Err(ConfigError::Missing("APP_URL")),
+        };
+    };
+    if environment == Environment::Production && !is_https(&value) {
+        return Err(invalid("APP_URL", "expected an https:// URL in production"));
+    }
+    Ok(Some(value.trim().trim_end_matches('/').to_string()))
 }
 
 fn allowed_origins(
@@ -1299,6 +1403,109 @@ mod tests {
     }
 
     #[test]
+    fn the_scale_app_download_address_is_optional() {
+        assert_eq!(
+            load(variables(&[])).unwrap().scale_app_download_base_url,
+            None
+        );
+        assert_eq!(
+            load(variables(&[("SCALE_APP_DOWNLOAD_BASE_URL", "  ")]))
+                .unwrap()
+                .scale_app_download_base_url,
+            None
+        );
+    }
+
+    #[test]
+    fn reads_a_plain_https_scale_app_download_address() {
+        for value in [
+            "https://downloads.example.com/scale-app",
+            "https://downloads.example.com",
+            "https://downloads.example.com:8443/scvc/scale-app",
+        ] {
+            assert_eq!(
+                load(variables(&[("SCALE_APP_DOWNLOAD_BASE_URL", value)]))
+                    .unwrap()
+                    .scale_app_download_base_url
+                    .as_deref(),
+                Some(value)
+            );
+        }
+        assert_eq!(
+            load(variables(&[(
+                "SCALE_APP_DOWNLOAD_BASE_URL",
+                " https://downloads.example.com/scale-app "
+            )]))
+            .unwrap()
+            .scale_app_download_base_url
+            .as_deref(),
+            Some("https://downloads.example.com/scale-app")
+        );
+    }
+
+    #[test]
+    fn an_invalid_scale_app_download_address_stops_the_startup() {
+        for value in [
+            "downloads.example.com/scale-app",
+            "http://downloads.example.com/scale-app",
+            "ftp://downloads.example.com/scale-app",
+            "file:///srv/scale-app",
+            "https://downloads.example.com/scale-app/",
+            "https://downloads.example.com/",
+            "https://downloads.example.com/scale-app?token=1",
+            "https://downloads.example.com/scale-app?",
+            "https://downloads.example.com/scale-app#latest",
+            "https://user:secret@downloads.example.com/scale-app",
+            "https://user@downloads.example.com/scale-app",
+            "https://Downloads.Example.com/scale-app",
+            "https://downloads.example.com:443/scale-app",
+            "https://downloads.example.com/a/../scale-app",
+            "https://downloads.example.com/scale%20app",
+            "https://downloads.example.com/scale app",
+            "https://downloads.example.com//scale-app",
+        ] {
+            assert_eq!(
+                invalid_variable(&[("SCALE_APP_DOWNLOAD_BASE_URL", value)]),
+                Some("SCALE_APP_DOWNLOAD_BASE_URL"),
+                "{value}"
+            );
+        }
+        let error = load(variables(&[(
+            "SCALE_APP_DOWNLOAD_BASE_URL",
+            "https://user:secret@downloads.example.com/scale-app",
+        )]))
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(error.starts_with("invalid environment variable SCALE_APP_DOWNLOAD_BASE_URL"));
+        assert!(!error.contains("secret"));
+    }
+
+    #[test]
+    fn development_accepts_an_http_scale_app_download_address() {
+        assert_eq!(
+            load(variables(&[
+                ("APP_ENV", "development"),
+                (
+                    "SCALE_APP_DOWNLOAD_BASE_URL",
+                    "http://localhost:9000/scale-app"
+                ),
+            ]))
+            .unwrap()
+            .scale_app_download_base_url
+            .as_deref(),
+            Some("http://localhost:9000/scale-app")
+        );
+        assert_eq!(
+            invalid_variable(&[
+                ("APP_ENV", "development"),
+                ("SCALE_APP_DOWNLOAD_BASE_URL", "ftp://localhost/scale-app"),
+            ]),
+            Some("SCALE_APP_DOWNLOAD_BASE_URL")
+        );
+    }
+
+    #[test]
     fn rejects_an_invalid_bind_address() {
         assert_eq!(
             invalid_variable(&[("BIND_ADDRESS", "localhost")]),
@@ -1670,6 +1877,24 @@ mod tests {
     }
 
     #[test]
+    fn several_companies_per_connection_are_off_unless_turned_on() {
+        let multi_company = |value: Option<&str>| {
+            let overrides: Vec<(&str, &str)> = value
+                .map(|value| vec![("ASSISTANT_MULTI_COMPANY", value)])
+                .unwrap_or_default();
+            load(assistant_variables(&overrides))
+                .map(|config| config.assistant.unwrap().multi_company)
+        };
+
+        assert_eq!(multi_company(None).ok(), Some(false));
+        assert_eq!(multi_company(Some("false")).ok(), Some(false));
+        assert_eq!(multi_company(Some(" TRUE ")).ok(), Some(true));
+        for value in ["yes", "1"] {
+            assert!(multi_company(Some(value)).is_err(), "{value}");
+        }
+    }
+
+    #[test]
     fn the_mcp_url_is_normalized_as_the_mcp_server_does() {
         let resource = |value| {
             load(assistant_variables(&[("MCP_PUBLIC_URL", value)]))
@@ -1686,6 +1911,98 @@ mod tests {
         assert_eq!(
             resource("https://mcp.example.com"),
             "https://mcp.example.com/"
+        );
+    }
+
+    #[test]
+    fn the_awaiting_alerts_are_hourly_by_default_and_need_no_app_url() {
+        let config = load(variables(&[])).unwrap();
+
+        assert_eq!(
+            config.awaiting_alert_mode,
+            weighing::AwaitingAlertMode::Hourly
+        );
+        assert_eq!(config.notification.app_url, None);
+        assert_eq!(
+            load(variables(&[("AWAITING_ALERT_MODE", "hourly")]))
+                .unwrap()
+                .awaiting_alert_mode,
+            weighing::AwaitingAlertMode::Hourly
+        );
+    }
+
+    #[test]
+    fn the_immediate_awaiting_alerts_need_the_app_url() {
+        let config = load(variables(&[
+            ("AWAITING_ALERT_MODE", "Immediate"),
+            ("APP_URL", " https://app.example.com/ "),
+        ]))
+        .unwrap();
+
+        assert_eq!(
+            config.awaiting_alert_mode,
+            weighing::AwaitingAlertMode::Immediate
+        );
+        assert_eq!(
+            config.notification.app_url.as_deref(),
+            Some("https://app.example.com")
+        );
+        assert_eq!(
+            load(variables(&[("AWAITING_ALERT_MODE", "immediate")])).err(),
+            Some(ConfigError::Missing("APP_URL"))
+        );
+    }
+
+    #[test]
+    fn an_unknown_awaiting_alert_mode_stops_the_startup() {
+        assert!(matches!(
+            load(variables(&[("AWAITING_ALERT_MODE", "daily")])).err(),
+            Some(ConfigError::Invalid {
+                variable: "AWAITING_ALERT_MODE",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_app_url_must_be_https_in_production() {
+        assert!(matches!(
+            load(variables(&[
+                ("AWAITING_ALERT_MODE", "immediate"),
+                ("APP_URL", "http://app.example.com"),
+            ]))
+            .err(),
+            Some(ConfigError::Invalid {
+                variable: "APP_URL",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_app_url_alone_does_not_turn_the_assistant_on() {
+        let config = load(variables(&[
+            ("AWAITING_ALERT_MODE", "immediate"),
+            ("APP_URL", "https://app.example.com"),
+        ]))
+        .unwrap();
+
+        assert!(config.assistant.is_none());
+        assert_eq!(
+            config.notification.app_url.as_deref(),
+            Some("https://app.example.com")
+        );
+    }
+
+    #[test]
+    fn the_assistant_hands_its_app_url_to_the_notifications() {
+        assert_eq!(
+            load(assistant_variables(&[]))
+                .unwrap()
+                .notification
+                .app_url
+                .as_deref(),
+            Some("https://app.example.com")
         );
     }
 

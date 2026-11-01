@@ -148,6 +148,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant-connections/{id}/companies/{row_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["auth_assistant_connection_company_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assistant/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["app_assistant_company_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assistant/confirmations": {
         parameters: {
             query?: never;
@@ -706,6 +738,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["finance_contract_update"];
+        trace?: never;
+    };
+    "/contracts/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_attachment_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contracts/{id}/attachments/{attachment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_contract_attachment_file"];
+        put?: never;
+        post?: never;
+        delete: operations["finance_contract_attachment_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contracts/{id}/attachments/{attachment_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_contract_attachment_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/contracts/{id}/close": {
@@ -2932,6 +3012,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scale-program": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_scale_program_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scales": {
         parameters: {
             query?: never;
@@ -3835,6 +3931,19 @@ export interface components {
         };
         /** @enum {string} */
         AreaUnitData: "hectare" | "alqueire_paulista" | "alqueire_mineiro";
+        AssistantCompaniesBody: {
+            data: components["schemas"]["AssistantCompanyEntry"][];
+        };
+        AssistantCompanyEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @example farm */
+            kind: string;
+            name: string;
+            owner: boolean;
+            /** @example read */
+            scope: string;
+        };
         AssistantEmployee: {
             document: string;
             /** Format: uuid */
@@ -3889,6 +3998,12 @@ export interface components {
         };
         /** @enum {string} */
         AttachmentKindData: "photo" | "video";
+        AttachmentMemberData: {
+            /** @example Ana */
+            name: string | null;
+            /** Format: uuid */
+            user_id: string;
+        };
         AuthorizationBody: {
             data: components["schemas"]["AuthorizationData"];
         };
@@ -3915,6 +4030,8 @@ export interface components {
             expires_at: string;
             /** Format: uuid */
             id: string;
+            multi_company: boolean;
+            replaces_connection: components["schemas"]["ReplacedConnection"] | null;
             /**
              * @example [
              *       "read"
@@ -4681,19 +4798,42 @@ export interface components {
         ConnectionBody: {
             data: components["schemas"]["ConnectionData"];
         };
+        ConnectionCompanyData: {
+            /** Format: date-time */
+            added_at: string;
+            /** Format: uuid */
+            company_id: string;
+            /** @example Cerealista Boa Safra */
+            company_name: string | null;
+            /** Format: date-time */
+            last_used_at: string | null;
+            /** Format: date-time */
+            removed_at: string | null;
+            /** @example owner */
+            removed_reason: string | null;
+            /** Format: uuid */
+            row_id: string;
+            /** @example read */
+            scope: string;
+        };
         ConnectionData: {
             /** @example Claude */
             client_name: string;
+            companies?: components["schemas"]["ConnectionCompanyData"][] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: uuid */
             id: string;
             /** Format: date-time */
             last_used_at: string | null;
+            /** Format: int64 */
+            other_companies?: number | null;
             /** Format: date-time */
             revoked_at: string | null;
+            /** Format: uuid */
+            row_id?: string | null;
             /** @example read */
-            scope: string;
+            scope?: string | null;
             /** Format: uuid */
             user_id: string;
         };
@@ -4701,7 +4841,11 @@ export interface components {
             data: components["schemas"]["ConnectionData"][];
             meta: components["schemas"]["PageMeta"];
         };
-        ConsentBody: {
+        ConsentBody: components["schemas"]["ConsentCompanies"] | components["schemas"]["ConsentCompany"];
+        ConsentCompanies: {
+            companies: components["schemas"]["ConsentCompany"][];
+        };
+        ConsentCompany: {
             /** Format: uuid */
             company_id: string;
             /** @example read */
@@ -4718,6 +4862,30 @@ export interface components {
             destination: string;
             /** Format: uuid */
             id: string;
+        };
+        ContractAttachmentBody: {
+            data: components["schemas"]["ContractAttachmentData"];
+        };
+        ContractAttachmentData: {
+            /** @example application/pdf */
+            content_type: string;
+            /** @example contrato-004-2026-1.pdf */
+            file_name: string;
+            /** Format: uuid */
+            id: string;
+            /** @example document */
+            kind: string;
+            /** Format: date-time */
+            removed_at: string | null;
+            removed_by: components["schemas"]["AttachmentMemberData"] | null;
+            /**
+             * Format: int64
+             * @example 482113
+             */
+            size_bytes: number;
+            /** Format: date-time */
+            uploaded_at: string;
+            uploaded_by: components["schemas"]["AttachmentMemberData"];
         };
         ContractBody: {
             data: components["schemas"]["ContractData"];
@@ -4752,6 +4920,7 @@ export interface components {
             title_status: string | null;
         };
         ContractData: {
+            attachments?: components["schemas"]["ContractAttachmentData"][] | null;
             /** Format: int64 */
             average_linked_price: number | null;
             barter: components["schemas"]["BarterData"] | null;
@@ -4828,6 +4997,7 @@ export interface components {
             quality_items: components["schemas"]["QualityItemData"][];
             /** Format: int64 */
             quantity: number;
+            signed: boolean;
             /** @example open */
             status: string;
             /** Format: int64 */
@@ -5753,6 +5923,7 @@ export interface components {
             /** @example https://mcp.example.com/mcp */
             aud?: string | null;
             client_id?: string | null;
+            companies?: components["schemas"]["IntrospectionCompany"][] | null;
             /** Format: uuid */
             company_id?: string | null;
             /** Format: uuid */
@@ -5768,6 +5939,12 @@ export interface components {
             sub?: string | null;
             /** @example Bearer */
             token_type?: string | null;
+        };
+        IntrospectionCompany: {
+            /** Format: uuid */
+            company_id: string;
+            /** @example read */
+            scope: string;
         };
         InvoiceBody: {
             data: components["schemas"]["InvoiceData"];
@@ -7838,6 +8015,17 @@ export interface components {
             /** @example Faltou a saída do dia 16 */
             reason?: string | null;
         };
+        ReplacedCompany: {
+            /** Format: uuid */
+            company_id: string;
+            /** @example Cerealista Boa Safra */
+            company_name?: string | null;
+            /** @example read */
+            scope: string;
+        };
+        ReplacedConnection: {
+            companies: components["schemas"]["ReplacedCompany"][];
+        };
         ReportAreaData: {
             /** Format: uuid */
             id: string;
@@ -8105,6 +8293,22 @@ export interface components {
             data: components["schemas"]["ScaleData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        ScaleProgramBody: {
+            data: components["schemas"]["ScaleProgramData"];
+        };
+        ScaleProgramData: {
+            /** @example scvc-balanca_1.2.0_x64-setup.exe */
+            file?: string | null;
+            /** @example 2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881 */
+            sha256?: string | null;
+            status: components["schemas"]["ScaleProgramStatusData"];
+            /** @example https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe */
+            url?: string | null;
+            /** @example 1.2.0 */
+            version?: string | null;
+        };
+        /** @enum {string} */
+        ScaleProgramStatusData: "not_configured" | "not_published" | "available";
         SectorBody: {
             data: components["schemas"]["SectorData"];
         };
@@ -8142,6 +8346,10 @@ export interface components {
             step: string;
         };
         SendAttachmentForm: {
+            /** Format: binary */
+            file: string;
+        };
+        SendContractAttachmentForm: {
             /** Format: binary */
             file: string;
         };
@@ -8874,7 +9082,7 @@ export interface components {
             expires_in: number;
             /** @example scr_c2VjcmV0LW9mLTMyLWJ5dGVz */
             refresh_token: string;
-            /** @example read */
+            /** @example read full */
             scope: string;
             /** @example Bearer */
             token_type: string;
@@ -10663,7 +10871,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The active company's connections not revoked, last used first and never used last: the member's own (`view=own`, the default) or every member's (`view=company`, owner only) */
+            /** @description Connections not revoked, last used first and never used last. `view=own` (the default): every connection of the member, in any company, each with `companies` (every row, removed ones included, with `company_name`, null when the company no longer exists, and `removed_reason`), and the top `scope` only when every active company shares it. `view=company` (owner only): the connections with an active row in the active company, each with only that row's `row_id`, `scope`, and `last_used_at`, and `other_companies`, the count of the connection's other active companies */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10744,7 +10952,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The connection, revoked: its tokens stop working at once */
+            /** @description The connection's member (or the assistant on its own connection) revokes it in every company: its tokens stop working at once (the `view=own` shape). The owner of the active company who is not its member removes only his company's row (the `view=company` shape) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10780,7 +10988,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such connection in the company, or it was already revoked (`not_found`) */
+            /** @description No such connection, revoked, not in the active company for an owner, or another connection for the assistant (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10789,8 +10997,145 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It was revoked at the same time (`conflict`) */
+            /** @description It was revoked or removed at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    auth_assistant_connection_company_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The connection's id */
+                id: string;
+                /** @description The id of the connection's company row (`companies[].row_id` or `row_id`) */
+                row_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The row removed: the connection's member may remove any active company of his connection (the `view=own` shape); the owner of the active company only that company's row (the `view=company` shape). Removing the last active company revokes the connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another member's connection without being the owner, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such connection or active row, a row of another company for an owner, or an assistant caller (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It was removed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    app_assistant_company_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The MCP server's internal list of the connection's active companies, in the connection's order, with each one's consented scope (`read`, `partners_titles`, `full`) and the member's owner flag there; only those that still have the member and the assistant enabled. The one route an assistant token reaches without `X-Company-Id` (the header is ignored); not counted in the assistant's member and company limits but in its own budget of 60 per minute per connection; only for an assistant token with the MCP secret, and mounted only when the assistant is on */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantCompaniesBody"];
+                };
+            };
+            /** @description Not authenticated (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an assistant caller, or the assistant is off (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description More than 60 lists a minute for this connection (`too_many_requests`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10962,7 +11307,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The pending request: the client, the member's companies with whether the owner enabled the assistant, and the scopes asked */
+            /** @description The pending request: the client, the member's companies with whether the owner enabled the assistant, the scopes asked, whether several companies may be chosen (`multi_company`), and the active companies of the member's connection this consent would replace (same client, redirect, and resource), or null */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11038,6 +11383,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description `{ companies: [{ company_id, scope }] }` (1 to 50 distinct companies, each with its own scope; more than one only while `multi_company` is on), or the previous `{ company_id, scope }` as a one-company list */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ConsentBody"];
@@ -11073,7 +11419,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a member of that company, or not a user (`forbidden`) */
+            /** @description Not a member of one of the companies, or not a user (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11091,7 +11437,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The owner has not enabled the assistant in that company (`assistant_disabled`), or the request was decided at the same time (`conflict`) */
+            /** @description The owner has not enabled the assistant in one of the companies (`assistant_disabled`), or the request was decided at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11100,7 +11446,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A scope the request did not ask (`invalid`, field `scope`) */
+            /** @description A scope the request did not ask (`invalid`, field `scope`), or no company, more than 50, a repeated one, or more than one while `multi_company` is off (`invalid`, field `companies`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -14573,6 +14919,8 @@ export interface operations {
                 /** @example 004/2026 */
                 number?: string;
                 broker_id?: string;
+                /** @example false */
+                signed?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -15051,6 +15399,362 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_attachment_send: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name and type are ignored and never kept. One file per request */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["SendContractAttachmentForm"];
+            };
+        };
+        responses: {
+            /** @description The same bytes are already attached to the contract and not removed: that attachment, and nothing new is stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractAttachmentBody"];
+                };
+            };
+            /** @description The attachment, stored (a photo with its preview); the contract is now `signed` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractAttachmentBody"];
+                };
+            };
+            /** @description Not a multipart form, an unknown part, a body cut midway, or a malformed id (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `contract:update` (`forbidden`), or an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["TimeoutOrBusy"];
+        };
+    };
+    finance_contract_attachment_file: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+                /** @description The attachment's id */
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file as stored, with the `Content-Type` read from its bytes when it was sent, `Content-Disposition` `attachment` for a PDF (with `Content-Security-Policy: sandbox`) or `inline` for a photo, each with `filename="contrato-<número>-<n>.<ext>"`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag` (the file's SHA-256) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description `If-None-Match` holds the file's `ETag`: no body */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `contract:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract or attachment in the company, the contract or the attachment was removed, or the attachment is another contract's (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_attachment_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+                /** @description The attachment's id */
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed for good: its file and preview are deleted; it stays in the contract's `attachments` with who removed it and when */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `contract:update` (`forbidden`), or an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With `contract:update`, no such contract or attachment in the company, or already removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_attachment_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+                /** @description The attachment's id */
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A photo's preview: a JPEG of 320 px on the long side, with `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `If-None-Match` holds the preview's `ETag`: no body */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `contract:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract or attachment, removed, another contract's, or a PDF, which has no preview (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -25668,7 +26372,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description RFC 7662: `active` with the member (`sub`), company, connection, scope, and audience (`aud`, the MCP server's URL) of a live access token; only `active: false` otherwise. Each call counts as the connection's last use (written at most once a minute) */
+            /** @description RFC 7662: `active` with the member (`sub`), the connection, its active companies with the scope of each (`companies`), and the audience (`aud`, the MCP server's URL) of a live access token; `company_id` and `scope` at the top only when the connection has exactly one active company; only `active: false` otherwise, also for a connection with no active company. Each call counts as the connection's last use (written at most once a minute) */
             200: {
                 headers: {
                     /** @description `no-store` */
@@ -25792,7 +26496,15 @@ export interface operations {
                     "application/json": components["schemas"]["OAuthError"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            /** @description OAuth `temporarily_unavailable`: the database aborted the transaction (deadlock or serialization failure); nothing was written and the same request may be retried; or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
         };
     };
     tasks_observation_list: {
@@ -32994,6 +33706,77 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    weighing_scale_program_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest scale program the downloads host publishes, the same for every company: `not_configured` (no download address; the host was not called; no other field), `not_published` (the host has no `download.json` yet; no other field), or `available` with `version`, `file`, `url` (the installer's asset of its version, `<base>/download/scale-app-v<version>/<file>`, to link to; the web never fetches it), and `sha256` (the installer's, lowercase hex) */
+            200: {
+                headers: {
+                    /** @description `no-store`: a new version shows on the next open */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScaleProgramBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `scale:read`, or not a user: an integration key never reads it, even with `scale:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The downloads host failed, timed out (5 s for the whole chain), redirected more than 3 times or to a target other than `https` on the default port of `github.com`, `release-assets.githubusercontent.com`, or `objects.githubusercontent.com`, gave a final answer other than 200 or 404, or published an invalid `download.json` (`gateway_error`); the reason is only logged */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     weighing_scale_list: {
         parameters: {
             query?: {
@@ -36311,6 +37094,8 @@ export interface operations {
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Integration keys only (ignored for a user's session): marks the send as part of the scale app's catch-up on old tickets, so a ticket this request puts in `awaiting_links` is announced in a summary instead of one message. 1 to 64 characters of letters, digits, and hyphens (the app sends a lowercase hyphenated UUID); any other value answers 400 `bad_request` and saves nothing. Never stored, never in the audit, never in the answer */
+                "X-Scale-Catch-Up"?: string | null;
             };
             path?: never;
             cookie?: never;

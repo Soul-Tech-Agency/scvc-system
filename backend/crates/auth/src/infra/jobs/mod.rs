@@ -7,10 +7,11 @@ use uuid::Uuid;
 use crate::application::usecases::assistant::clean_up::{
     CleanUpAssistantRequest, CleanUpAssistantUseCase,
 };
-use crate::application::usecases::assistant::revoke_of::{
-    RevokeConnectionRequest, RevokeConnectionUseCase,
+use crate::application::usecases::assistant::remove_company::{
+    RemoveLostCompanyRequest, RemoveLostCompanyUseCase,
 };
 use crate::application::usecases::clean_up::{CleanUpRequest, CleanUpUseCase};
+use crate::enterprise::entities::assistant_connection::{CompanyRemoval, CompanyRemovalReason};
 use crate::infra::database::assistant_repository::PgAssistantRepository;
 use crate::infra::database::credential_repository::PgCredentialRepository;
 
@@ -29,18 +30,20 @@ pub async fn clean_up(pool: PgPool, request_id: Option<Uuid>) -> Result<usize, U
     Ok(usize::try_from(deleted).unwrap_or(usize::MAX))
 }
 
-pub async fn revoke_assistant_connection(
+pub async fn remove_assistant_connection_company(
     pool: PgPool,
     request_id: Option<Uuid>,
-    company_id: Uuid,
     connection_id: Uuid,
-) -> Result<bool, UseCaseError> {
-    let response = RevokeConnectionUseCase::new(Arc::new(PgAssistantRepository::new(pool)))
+    row_id: Uuid,
+    reason: CompanyRemovalReason,
+) -> Result<CompanyRemoval, UseCaseError> {
+    let response = RemoveLostCompanyUseCase::new(Arc::new(PgAssistantRepository::new(pool)))
         .handle(
             &Caller::system(request_id),
-            RevokeConnectionRequest {
+            RemoveLostCompanyRequest {
                 connection_id,
-                company_id,
+                row_id,
+                reason,
             },
         )
         .await?;

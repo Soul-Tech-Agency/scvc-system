@@ -47,7 +47,10 @@ async function groupsOf(page: Page): Promise<Group[]> {
 
 async function enter(page: Page, company: ReturnType<typeof aCompany>, path: string) {
   await storeActiveCompany(page, company.id);
-  await mockApi(page, signedIn({ companies: [company] }));
+  await mockApi(page, {
+    ...signedIn({ companies: [company] }),
+    "GET /contracts": () => ({ status: 200, body: pageOf([], 20) }),
+  });
   await page.goto(path);
   await waitForHydration(page);
 }
@@ -57,15 +60,17 @@ const texts = (groups: Group[], name: string) =>
   groups.find((group) => group.name === name)?.links.map((link) => link.text) ?? [];
 
 test.describe("Menu and home by kind of company and permission", () => {
-  test("gives a grain merchant owner every group, with Balança first, and starts at the tickets", async ({
+  test("gives a grain merchant owner every group, with Geral and Balança first, and starts at the Resumo", async ({
     page,
   }) => {
     await enter(page, merchantOwner, "/");
-    await expect(page).toHaveURL(/\/balanca\/tickets$/);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
 
     await openMenu(page);
     const groups = await groupsOf(page);
     expect(names(groups)).toEqual([
+      "Geral",
       "Balança",
       "Secagem",
       "Estoque",
@@ -78,6 +83,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Companhia",
       "Auditoria",
     ]);
+    expect(texts(groups, "Geral")).toEqual(["Resumo"]);
     expect(texts(groups, "Balança")).toEqual(["Tickets", "Códigos da balança", "Balanças"]);
     expect(texts(groups, "Fiscal")).toContain("Perfil fiscal");
     expect(texts(groups, "Financeiro")).toEqual([
@@ -97,15 +103,17 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("hides the weighing group from a farm, starts at the applications, and keeps the other modules", async ({
+  test("hides the weighing group from a farm, starts at the Resumo, and keeps the other modules", async ({
     page,
   }) => {
     await enter(page, farmOwner, "/");
-    await expect(page).toHaveURL(/\/lavoura\/aplicacoes$/);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
 
     await openMenu(page);
     const groups = await groupsOf(page);
     expect(names(groups)).toEqual([
+      "Geral",
       "Lavoura",
       "Estoque",
       "Comercial",
@@ -117,7 +125,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Companhia",
       "Auditoria",
     ]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Lousa", "Compras", "Vendas", "Retiradas", "Posição da safra", "Padrões de classificação"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Posição da safra", "Padrões de classificação"]);
   });
 
   test("tells a farm that the weighing pages are not available, by the address too, and leads it home", async ({
@@ -137,7 +145,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     await expect(page.getByRole("button", { name: "Cadastrar balança" })).toHaveCount(0);
 
     await page.getByRole("link", { name: "Voltar ao início" }).click();
-    await expect(page).toHaveURL(/\/lavoura\/aplicacoes$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
   });
 
   test("changes the menu and the page when the person switches from a grain merchant to a farm", async ({
@@ -163,18 +171,18 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("shows a restricted person only the groups the permissions open, and starts at the first one", async ({
+  test("shows a restricted person only the groups the permissions open, and starts at the Resumo when they read contracts", async ({
     page,
   }) => {
     const company = restricted("k3", "farm", ["contract:read", "sale:read"]);
     await enter(page, company, "/");
-    await expect(page).toHaveURL(/\/comercial\/contratos$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
 
     await openMenu(page);
     const groups = await groupsOf(page);
-    expect(names(groups)).toEqual(["Comercial", "Financeiro", "Tarefas", "Companhia"]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Vendas"]);
-    expect(texts(groups, "Financeiro")).toEqual(["Configurações"]);
+    expect(names(groups)).toEqual(["Geral", "Comercial", "Tarefas", "Companhia"]);
+    expect(texts(groups, "Geral")).toEqual(["Resumo"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Vendas", "Posição da safra"]);
     expect(texts(groups, "Companhia")).toEqual(["Dados da companhia", "Assistentes conectados"]);
   });
 

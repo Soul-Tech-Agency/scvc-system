@@ -42,7 +42,10 @@ macro_rules! filter_contracts {
             AND ($9::uuid IS NULL OR EXISTS (
               SELECT 1 FROM finance.brokerages b
               WHERE b.contract_id = finance.contracts.id AND b.ended_at IS NULL
-                AND b.broker_id = $9))"
+                AND b.broker_id = $9))
+            AND ($10::boolean IS NULL OR EXISTS (
+              SELECT 1 FROM finance.contract_attachments a
+              WHERE a.contract_id = finance.contracts.id AND a.removed_at IS NULL) = $10)"
     };
 }
 
@@ -181,7 +184,7 @@ impl ContractRepository for PgContractRepository {
         let items = sqlx::query_as::<_, ContractRow>(concat!(
             select_contracts!(),
             filter_contracts!(),
-            " ORDER BY created_at DESC, id DESC LIMIT $10 OFFSET $11"
+            " ORDER BY created_at DESC, id DESC LIMIT $11 OFFSET $12"
         ))
         .bind(company_id)
         .bind(kind)
@@ -192,6 +195,7 @@ impl ContractRepository for PgContractRepository {
         .bind(filter.open)
         .bind(filter.number.as_deref())
         .bind(filter.broker_id)
+        .bind(filter.signed)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -212,6 +216,7 @@ impl ContractRepository for PgContractRepository {
         .bind(filter.open)
         .bind(filter.number.as_deref())
         .bind(filter.broker_id)
+        .bind(filter.signed)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })

@@ -7,6 +7,7 @@ pub mod commercial;
 pub mod commission;
 pub mod company;
 pub mod contract;
+pub mod contract_attachment;
 pub mod contract_link;
 pub mod employee_payment;
 pub mod fixation;
@@ -51,6 +52,7 @@ use crate::application::repositories::traits::board_price_repository::BoardPrice
 use crate::application::repositories::traits::brokerage_repository::BrokerageRepository;
 use crate::application::repositories::traits::category_repository::CategoryRepository;
 use crate::application::repositories::traits::commission_repository::CommissionRepository;
+use crate::application::repositories::traits::contract_attachment_repository::ContractAttachmentRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
 use crate::application::repositories::traits::contract_repository::ContractRepository;
 use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentRepository;
@@ -92,6 +94,7 @@ pub struct Repositories {
     pub board_prices: Arc<dyn BoardPriceRepository>,
     pub settings: Arc<dyn SettingsRepository>,
     pub contracts: Arc<dyn ContractRepository>,
+    pub contract_attachments: Arc<dyn ContractAttachmentRepository>,
     pub fixations: Arc<dyn FixationRepository>,
     pub links: Arc<dyn ContractLinkRepository>,
     pub purchases: Arc<dyn PurchaseRepository>,
@@ -344,6 +347,7 @@ pub struct Labels {
     commissions: HashMap<Uuid, Commission>,
     plantings: HashMap<Uuid, PlantingInfo>,
     offsets: HashMap<Uuid, Offset>,
+    members: HashMap<Uuid, String>,
 }
 
 impl Labels {
@@ -404,6 +408,10 @@ impl Labels {
     pub fn offset(&self, id: Uuid) -> Option<&Offset> {
         self.offsets.get(&id)
     }
+
+    pub fn member(&self, id: Uuid) -> Option<&str> {
+        self.members.get(&id).map(String::as_str)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -422,6 +430,7 @@ pub struct LabelIds {
     pub commissions: Vec<Uuid>,
     pub plantings: Vec<Uuid>,
     pub offsets: Vec<Uuid>,
+    pub members: Vec<Uuid>,
 }
 
 fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
@@ -581,6 +590,10 @@ pub async fn load_labels(
         {
             labels.offsets.insert(offset.id(), offset);
         }
+    }
+    let member_ids = unique(ids.members);
+    if !member_ids.is_empty() {
+        labels.members = ports.members.names(company_id, &member_ids).await?;
     }
     Ok(labels)
 }
