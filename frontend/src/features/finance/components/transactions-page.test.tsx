@@ -314,7 +314,7 @@ describe("TransactionsPage", () => {
     expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
-  it("writes the sign of each amount on a phone and keeps two filters inline", async () => {
+  it("writes the sign of each amount on a phone and moves the filters to the sheet", async () => {
     setViewportWidth(360);
     setup([fee, deposit]);
     renderPage(<TransactionsPage />, { searchParams: `?conta=${ACCOUNT_ID}` });
@@ -323,8 +323,9 @@ describe("TransactionsPage", () => {
     expect(within(items[0]).getByText("−R$ 38,00")).toBeInTheDocument();
     expect(within(items[1]).getByText("+R$ 2.300,00")).toBeInTheDocument();
     expect(within(items[0]).getByText(/^Saldo/)).toHaveTextContent("Saldo R$ 119.962,00");
-    expect(screen.getByRole("combobox", { name: /^Conta: Sicredi Principal/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Filtros" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Conta:/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filtros (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Conta: .* \(remover filtro\)$/ })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Sentido: Todos" })).not.toBeInTheDocument();
   });
 });
@@ -348,6 +349,7 @@ describe("TransactionsPage talhão", () => {
     const table = await screen.findByRole("table", { name: "Lançamentos das contas" });
     expect(within(table).getByText("Manual · Outras despesas · Talhão A · Soja 2025/26")).toBeInTheDocument();
 
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     expect(await screen.findByRole("combobox", { name: "Safra: Soja 2025/26" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("combobox", { name: "Talhão: Todos" }));
     expect(await screen.findByRole("option", { name: "Todos" })).toBeInTheDocument();

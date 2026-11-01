@@ -14,6 +14,7 @@ import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
+import { FilterField } from "@/components/shared/filter-field";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
@@ -385,17 +386,19 @@ function BoardPricesView() {
               onChange={apply}
               renderFilters={(draft, change) => (
                 <>
-                  <ProductCombobox
-                    variant="filter"
-                    label="Produto"
-                    allOptionLabel="Todos os produtos"
-                    category={GRAIN_CATEGORY}
-                    value={draft.produto}
-                    onChange={(produto) => change({ produto })}
-                  />
-                  <div className="max-md:w-full">
+                  <FilterField kind="combobox">
+                    <ProductCombobox
+                      variant="filter"
+                      label="Produto"
+                      allOptionLabel="Todos os produtos"
+                      category={GRAIN_CATEGORY}
+                      value={draft.produto}
+                      onChange={(produto) => change({ produto })}
+                    />
+                  </FilterField>
+                  <FilterField kind="period">
                     <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
-                  </div>
+                  </FilterField>
                 </>
               )}
               filterCount={2}

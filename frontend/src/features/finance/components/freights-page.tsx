@@ -8,6 +8,8 @@ import { useRef, useState, type ReactNode } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import type { FilterChip } from "@/components/shared/filter-chips";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
@@ -18,13 +20,14 @@ import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { periodDateParams, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
-import { useMediaQuery } from "@/lib/use-media-query";
+import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
 
 import { useFreights, type Freight } from "../api/freights";
 import type { FreightListParams } from "../api/keys";
 import { ticketQueryOptions } from "../api/stock";
 import { NOT_APPLICABLE_TEXT, REMOVED_CARRIER_LABEL, freightCountText } from "../lib/labels";
+import { usePartnerChipName } from "../lib/filter-names";
+import { openPeriodControl } from "../lib/open-period";
 import { isForbidden } from "../lib/page-errors";
 import { OPERATION_PATHS, freightPath, historyPath, ticketPath, titleHref } from "../lib/paths";
 import { FreightTermsBadge } from "./finance-badges";
@@ -76,12 +79,6 @@ type FilterValues = {
 
 export function payerText(companyPays: boolean): string {
   return companyPays ? FREIGHTS_TEXTS.companyPays : FREIGHTS_TEXTS.otherPays;
-}
-
-function openPeriod(container: HTMLElement | null): void {
-  const button = container?.querySelector("button");
-  button?.focus();
-  button?.click();
 }
 
 function carrierName(freight: Freight): string {
@@ -150,8 +147,9 @@ function useFreightActions(canOpenTickets: boolean) {
 function FreightsList() {
   const canCreate = useCan("freight:create");
   const canOpenTickets = useTicketLinks();
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const periodRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
+
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(freightFilters);
   const [rawPeriod, setPeriodKeys] = useQueryStates(periodKeys);
@@ -174,6 +172,7 @@ function FreightsList() {
     retry: false,
   });
   const actionsFor = useFreightActions(canOpenTickets);
+  const carrierChipName = usePartnerChipName(filters.transportadora);
   const [removing, setRemoving] = useState<Freight | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
@@ -273,7 +272,7 @@ function FreightsList() {
       description={FREIGHTS_TEXTS.emptyText}
       action={
         <div className="flex flex-wrap justify-center gap-2">
-          <Button type="button" variant="outline" onClick={() => openPeriod(periodRef.current)}>
+          <Button type="button" variant="outline" onClick={() => openPeriodControl(periodRef.current, areaRef.current)}>
             Mudar o período
           </Button>
           {createLink}
@@ -293,29 +292,41 @@ function FreightsList() {
     if (nextPeriod !== periodValue) period.setValue(nextPeriod);
   };
 
-  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
-    <div ref={periodRef} className="max-md:w-full">
-      <PeriodFilter value={value} allowAll onChange={change} />
-    </div>
-  );
-  const carrierControl = (value: string | null, change: (next: string | null) => void) => (
-    <PartnerCombobox
-      variant="filter"
-      label="Transportadora"
-      allLabel="Todas"
-      allOptionLabel="Todas as transportadoras"
-      value={value}
-      onChange={(next) => change(next)}
-    />
-  );
-  const payerControl = (value: PayerFilter | null, change: (next: PayerFilter | null) => void) => (
-    <FilterSelect
-      label="Quem paga"
-      options={PAYER_OPTIONS}
-      value={value}
-      onChange={(next) => change(PAYER_VALUES.find((each) => each === next) ?? null)}
-    />
-  );
+  const filterChips: FilterChip[] = [
+    ...(carrierChipName === null
+      ? []
+      : [
+          {
+            key: "transportadora",
+            label: "Transportadora",
+            value: carrierChipName,
+            show: "phone" as const,
+            onRemove: () => setFilters({ transportadora: null }),
+          },
+        ]),
+    ...(filters.paga
+      ? [
+          {
+            key: "paga",
+            label: "Quem paga",
+            value: PAYER_OPTIONS.find((option) => option.value === filters.paga)?.label ?? filters.paga,
+            show: "phone" as const,
+            onRemove: () => setFilters({ paga: null }),
+          },
+        ]
+      : []),
+    ...(periodChanged
+      ? [
+          {
+            key: "periodo",
+            label: "Período",
+            value: periodLabel(periodValue, "Período"),
+            show: "phone" as const,
+            onRemove: () => period.setValue({ preset: DEFAULT_FREIGHT_PERIOD, from: null, to: null }),
+          },
+        ]
+      : []),
+  ];
 
   const chip = filters.ticket ? (
     <div className="flex">
@@ -333,44 +344,46 @@ function FreightsList() {
     </div>
   ) : null;
 
-  let filterArea: ReactNode;
-  if (isDesktop) {
-    filterArea = (
+  const filterArea: ReactNode = (
+    <div ref={areaRef}>
       <FilterBar<FilterValues>
         values={values}
         onChange={apply}
         renderFilters={(draft, change) => (
           <>
-            {periodControl(draft.period, (next) => change({ period: next }))}
-            {carrierControl(draft.transportadora, (transportadora) => change({ transportadora }))}
-            {payerControl(draft.paga, (paga) => change({ paga }))}
+            <FilterField kind="period">
+              <div ref={periodRef}>
+                <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
+              </div>
+            </FilterField>
+            <FilterField kind="combobox">
+              <PartnerCombobox
+                variant="filter"
+                label="Transportadora"
+                allLabel="Todas"
+                allOptionLabel="Todas as transportadoras"
+                value={draft.transportadora}
+                onChange={(transportadora) => change({ transportadora })}
+              />
+            </FilterField>
+            <FilterField kind="select">
+              <FilterSelect
+                label="Quem paga"
+                options={PAYER_OPTIONS}
+                value={draft.paga}
+                onChange={(paga) => change({ paga: PAYER_VALUES.find((each) => each === paga) ?? null })}
+              />
+            </FilterField>
           </>
         )}
+        chips={filterChips}
         filterCount={3}
         activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
       />
-    );
-  } else {
-    filterArea = (
-      <div className="flex flex-col gap-3">
-        {periodControl(periodValue, (next) => period.setValue(next))}
-        {payerControl(filters.paga, (paga) => setFilters({ paga }))}
-        <FilterBar<FilterValues>
-          values={values}
-          onChange={apply}
-          renderFilters={(draft, change) => (
-            <>{carrierControl(draft.transportadora, (transportadora) => change({ transportadora }))}</>
-          )}
-          filterCount={3}
-          activeCount={filters.transportadora ? 1 : 0}
-          isFiltered={isFiltered}
-          onClear={clearAll}
-        />
-      </div>
-    );
-  }
+    </div>
+  );
 
   return (
     <div className="flex flex-col">

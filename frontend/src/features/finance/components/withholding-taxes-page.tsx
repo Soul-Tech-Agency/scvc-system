@@ -11,6 +11,7 @@ import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { FilterField } from "@/components/shared/filter-field";
 import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters } from "@/lib/list-params";
@@ -206,12 +207,14 @@ function WithholdingTaxesList() {
           values={{ ativo: filters.ativo }}
           onChange={(values) => setFilters(values)}
           renderFilters={(values, change) => (
-            <FilterSelect
-              label="Situação"
-              options={STATUS_OPTIONS}
-              value={values.ativo}
-              onChange={(next) => change({ ativo: STATUSES.find((status) => status === next) ?? null })}
-            />
+            <FilterField kind="select">
+              <FilterSelect
+                label="Situação"
+                options={STATUS_OPTIONS}
+                value={values.ativo}
+                onChange={(next) => change({ ativo: STATUSES.find((status) => status === next) ?? null })}
+              />
+            </FilterField>
           )}
           filterCount={1}
           activeCount={activeKeys.length}

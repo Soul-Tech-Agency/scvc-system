@@ -52,15 +52,17 @@ function isPhone(page: Page): boolean {
 }
 
 test.describe("Filters of the finance lists", () => {
-  test("keeps three filters in the sheet on a phone and all five inline otherwise (contas)", async ({ page }) => {
+  test("keeps the main filters in the bar and the rest in Mais filtros, or all in the sheet on a phone (contas)", async ({
+    page,
+  }) => {
     await open(page, "/financeiro/contas-a-pagar");
 
     await expect(page.getByRole("link", { name: "Conta 1-1", exact: true })).toBeVisible();
     if (isPhone(page)) {
-      await expect(page.getByRole("combobox", { name: "Situação: Em aberto" })).toBeVisible();
-      await expect(page.getByRole("combobox", { name: "Origem: Todas" })).toHaveCount(0);
+      await expect(page.getByRole("combobox", { name: "Situação: Em aberto" })).toHaveCount(0);
       await page.getByRole("button", { name: /^Filtros/ }).click();
       const sheet = page.getByRole("dialog", { name: "Filtros" });
+      await expect(sheet.getByRole("combobox", { name: "Situação: Em aberto" })).toBeVisible();
       await expect(sheet.getByRole("combobox", { name: "Parceiro: Todos" })).toBeVisible();
       await expect(sheet.getByRole("combobox", { name: "Categoria: Todas" })).toBeVisible();
       await expect(sheet.getByRole("combobox", { name: "Origem: Todas" })).toBeVisible();
@@ -75,43 +77,61 @@ test.describe("Filters of the finance lists", () => {
       await page.getByRole("button", { name: /Limpar filtros/ }).click();
       await expect(page).not.toHaveURL(/origem=/);
     } else {
-      await expect(page.getByRole("button", { name: /Período:|Todo o período/ })).toBeVisible();
-      await expect(page.getByRole("combobox", { name: "Situação: Em aberto" })).toBeVisible();
-      await expect(page.getByRole("combobox", { name: "Parceiro: Todos" })).toBeVisible();
-      await expect(page.getByRole("combobox", { name: "Categoria: Todas" })).toBeVisible();
-      await expect(page.getByRole("combobox", { name: "Origem: Todas" })).toBeVisible();
+      const bar = page.getByRole("group", { name: "Filtros da lista" });
+      await expect(bar.getByRole("button", { name: /Período:|Todo o período|Vencimento/ })).toBeVisible();
+      await expect(bar.getByRole("combobox", { name: "Situação: Em aberto" })).toBeVisible();
+      await expect(bar.getByRole("combobox", { name: "Parceiro: Todos" })).toBeVisible();
+      await expect(bar.getByRole("combobox", { name: "Categoria: Todas" })).toHaveCount(0);
+      await expect(bar.getByRole("combobox", { name: "Origem: Todas" })).toHaveCount(0);
+      const trigger = bar.getByRole("button", { name: /^Mais filtros/ });
+      await trigger.click();
+      const panel = page.getByRole("dialog", { name: "Mais filtros" });
+      await expect(panel.getByRole("combobox", { name: "Categoria: Todas" })).toBeVisible();
+      await panel.getByRole("combobox", { name: "Origem: Todas" }).click();
+      await page.getByRole("option", { name: "Frete" }).click();
+      await expect(page).toHaveURL(/origem=freight/);
+      await panel.getByRole("button", { name: "Fechar" }).click();
+      await expect(trigger).toHaveAccessibleName(/Mais filtros 1 filtro ativo/);
+      const chip = page.getByRole("button", { name: /^Origem: .* \(remover filtro\)$/ });
+      await expect(chip).toBeVisible();
+      await chip.click();
+      await expect(page).not.toHaveURL(/origem=/);
     }
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
-  test("keeps the supplier and the product in the sheet of the compras de insumos on a phone", async ({ page }) => {
+  test("keeps every filter of the compras de insumos in the bar, or in the sheet on a phone", async ({ page }) => {
     await open(page, "/financeiro/compras-de-insumos");
 
-    await expect(page.getByRole("combobox", { name: "Situação: Todas" })).toBeVisible();
     if (isPhone(page)) {
+      await expect(page.getByRole("combobox", { name: "Situação: Todas" })).toHaveCount(0);
       await expect(page.getByRole("combobox", { name: "Fornecedor: Todos" })).toHaveCount(0);
       await page.getByRole("button", { name: /^Filtros/ }).click();
       const sheet = page.getByRole("dialog", { name: "Filtros" });
+      await expect(sheet.getByRole("combobox", { name: "Situação: Todas" })).toBeVisible();
       await expect(sheet.getByRole("combobox", { name: "Fornecedor: Todos" })).toBeVisible();
       await expect(sheet.getByRole("combobox", { name: "Produto: Todos" })).toBeVisible();
       await waitForAnimations(page);
       expect(await wcagViolations(page)).toEqual([]);
     } else {
+      await expect(page.getByRole("combobox", { name: "Situação: Todas" })).toBeVisible();
       await expect(page.getByRole("combobox", { name: "Fornecedor: Todos" })).toBeVisible();
       await expect(page.getByRole("combobox", { name: "Produto: Todos" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Mais filtros/ })).toHaveCount(0);
     }
   });
 
-  test("keeps the carrier in the sheet of the fretes on a phone", async ({ page }) => {
+  test("keeps the carrier and who pays in the sheet of the fretes on a phone", async ({ page }) => {
     await open(page, "/financeiro/fretes");
 
-    await expect(page.getByRole("combobox", { name: "Quem paga: Todos" })).toBeVisible();
     if (isPhone(page)) {
       await expect(page.getByRole("combobox", { name: "Transportadora: Todas" })).toHaveCount(0);
       await page.getByRole("button", { name: /^Filtros/ }).click();
-      await expect(
-        page.getByRole("dialog", { name: "Filtros" }).getByRole("combobox", { name: "Transportadora: Todas" }),
-      ).toBeVisible();
+      const sheet = page.getByRole("dialog", { name: "Filtros" });
+      await expect(sheet.getByRole("combobox", { name: "Transportadora: Todas" })).toBeVisible();
+      await expect(sheet.getByRole("combobox", { name: "Quem paga: Todos" })).toBeVisible();
     } else {
+      await expect(page.getByRole("combobox", { name: "Quem paga: Todos" })).toBeVisible();
       await expect(page.getByRole("combobox", { name: "Transportadora: Todas" })).toBeVisible();
     }
   });
@@ -119,6 +139,7 @@ test.describe("Filters of the finance lists", () => {
   test("asks for a valid range in the custom period and keeps the popover accessible", async ({ page }) => {
     page.setDefaultTimeout(8_000);
     await open(page, "/financeiro/fretes");
+    if (isPhone(page)) await page.getByRole("button", { name: /^Filtros/ }).click();
 
     await page.getByRole("button", { name: /Últimos 30 dias/ }).click();
     await page.getByRole("radio", { name: "Personalizado" }).click();
@@ -127,15 +148,21 @@ test.describe("Filters of the finance lists", () => {
     await expect(from).toBeFocused();
     await from.fill("10/10/2026");
     await to.fill("01/10/2026");
-    await page.getByRole("button", { name: "Aplicar", exact: true }).click();
+    await page.getByRole("button", { name: "Aplicar", exact: true }).last().click();
     await expect(page.getByText("A data final não pode ser antes da inicial.")).toBeVisible();
     await waitForAnimations(page);
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
 
     await to.fill("20/10/2026");
     await to.press("Enter");
+    if (isPhone(page)) {
+      await expect(page.getByRole("button", { name: "10/10/2026 a 20/10/2026" })).toBeVisible();
+      await page.getByRole("dialog", { name: "Filtros" }).getByRole("button", { name: "Aplicar" }).click();
+    }
     await expect(page).toHaveURL(/periodo=personalizado&de=2026-10-10&ate=2026-10-20/);
-    await expect(page.getByRole("button", { name: "10/10/2026 a 20/10/2026" })).toBeVisible();
+    if (!isPhone(page)) {
+      await expect(page.getByRole("button", { name: "10/10/2026 a 20/10/2026" })).toBeVisible();
+    }
   });
 
   test("pages through the list and keeps the page in the address", async ({ page }) => {

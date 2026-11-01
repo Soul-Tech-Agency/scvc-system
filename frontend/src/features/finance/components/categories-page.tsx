@@ -14,6 +14,7 @@ import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { FilterField } from "@/components/shared/filter-field";
 import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
@@ -181,14 +182,16 @@ function CategoriesList() {
           values={{ tipo: filters.tipo }}
           onChange={(values) => setFilters(values)}
           renderFilters={(values, change) => (
-            <FilterSelect
-              label="Tipo"
-              options={KIND_OPTIONS}
-              value={values.tipo}
-              onChange={(next) =>
-                change({ tipo: KIND_OPTIONS.find((option) => option.value === next)?.value ?? null })
-              }
-            />
+            <FilterField kind="select">
+              <FilterSelect
+                label="Tipo"
+                options={KIND_OPTIONS}
+                value={values.tipo}
+                onChange={(next) =>
+                  change({ tipo: KIND_OPTIONS.find((option) => option.value === next)?.value ?? null })
+                }
+              />
+            </FilterField>
           )}
           filterCount={1}
           activeCount={activeKeys.length}

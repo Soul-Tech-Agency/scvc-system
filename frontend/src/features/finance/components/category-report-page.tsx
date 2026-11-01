@@ -10,6 +10,8 @@ import { Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -284,8 +286,20 @@ function CategoryReport() {
       <p role="status" className="sr-only">
         {status}
       </p>
-      <div ref={periodRef} className="mb-6 max-md:w-full">
-        <PeriodFilter value={period.value} onChange={changePeriod} />
+      <div ref={periodRef} className="mb-6">
+        <FilterBar<{ period: PeriodValue }>
+          values={{ period: period.value }}
+          onChange={(next) => changePeriod(next.period)}
+          renderFilters={(draft, change) => (
+            <FilterField kind="period">
+              <PeriodFilter value={draft.period} onChange={(next) => change({ period: next })} />
+            </FilterField>
+          )}
+          filterCount={1}
+          activeCount={0}
+          isFiltered={false}
+          onClear={() => undefined}
+        />
       </div>
       {content}
     </div>

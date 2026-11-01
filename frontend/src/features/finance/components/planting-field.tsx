@@ -129,8 +129,14 @@ export function PlantingFilter({
   const plantingFieldId = useId();
   const { harvestId, changeHarvest, status } = usePlantingHarvest(value, onChange);
   return (
-    <div className="flex flex-col gap-2 md:flex-row">
-      <HarvestSelect variant="filter" label={PLANTING_TEXTS.harvest} value={harvestId} onChange={changeHarvest} />
+    <div className="flex flex-col gap-2">
+      <HarvestSelect
+        variant="filter"
+        label={PLANTING_TEXTS.harvest}
+        value={harvestId}
+        onChange={changeHarvest}
+        className="md:w-full"
+      />
       <Label htmlFor={plantingFieldId} className="sr-only">
         {PLANTING_TEXTS.filter}
       </Label>
@@ -141,7 +147,7 @@ export function PlantingFilter({
         variant="filter"
         allLabel={PLANTING_TEXTS.all}
         onChange={(next) => onChange(next)}
-        className="md:w-56"
+        className="md:w-full"
       />
       <p aria-live="polite" className="sr-only">
         {status}

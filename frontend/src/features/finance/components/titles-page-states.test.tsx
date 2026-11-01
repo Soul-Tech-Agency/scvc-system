@@ -122,6 +122,7 @@ describe("TitlesPage: the filters", () => {
     renderPage(<TitlesPage kind="receivable" />);
     await screen.findByRole("table");
 
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
     await userEvent.click(screen.getByRole("combobox", { name: "Origem: Todas" }));
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
       "Todas",
@@ -139,6 +140,7 @@ describe("TitlesPage: the filters", () => {
     renderPage(<TitlesPage kind="payable" />);
     await screen.findByRole("table");
 
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
     await userEvent.click(screen.getByRole("combobox", { name: "Origem: Todas" }));
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
       "Todas",
@@ -310,8 +312,9 @@ describe("TitlesPage: states", () => {
     await screen.findByRole("table");
 
     expect(screen.getByText("Você não tem permissão para ver os parceiros.")).toBeInTheDocument();
-    expect(screen.getByText("Você não tem permissão para ver as categorias.")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Situação: Em aberto" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
+    expect(screen.getByText("Você não tem permissão para ver as categorias.")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Origem: Todas" })).toBeInTheDocument();
   });
 
@@ -400,17 +403,18 @@ describe("TitlesPage: the baixa from a row", () => {
 });
 
 describe("TitlesPage: on a phone", () => {
-  it("keeps the period and the situation inline and the other three filters in a sheet", async () => {
+  it("keeps every filter in the sheet", async () => {
     setViewportWidth(360);
     setup();
     renderPage(<TitlesPage kind="payable" />);
     await screen.findByRole("link", { name: "Energia de setembro" });
 
-    expect(screen.getByRole("button", { name: /Todo o período/ })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Situação: Em aberto" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Situação: Em aberto" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Origem: Todas" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
     const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    expect(within(sheet).getByRole("button", { name: /Todo o período/ })).toBeInTheDocument();
+    expect(within(sheet).getByRole("combobox", { name: "Situação: Em aberto" })).toBeInTheDocument();
     expect(within(sheet).getByRole("combobox", { name: "Origem: Todas" })).toBeInTheDocument();
     expect(within(sheet).getByRole("combobox", { name: "Categoria: Todas" })).toBeInTheDocument();
     expect(within(sheet).getByRole("combobox", { name: "Parceiro: Todos" })).toBeInTheDocument();
