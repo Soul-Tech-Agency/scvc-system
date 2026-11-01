@@ -893,14 +893,24 @@ async fn clearing_a_partner_tax_profile_warns_about_recovery() {
 }
 
 #[tokio::test]
-async fn undoing_a_purchase_step_always_warns_about_recovery() {
-    for operation in [
-        "procurement_purchase_request_undo_buy",
-        "procurement_purchase_request_undo_choice",
+async fn undoing_a_purchase_step_shows_its_note_and_not_the_removal_warning() {
+    for (operation, note) in [
+        (
+            "procurement_purchase_request_undo_buy",
+            "O pedido não é apagado: a compra sai dele e o pedido volta a uma etapa anterior. Você pode marcar a compra de novo.",
+        ),
+        (
+            "procurement_purchase_request_undo_choice",
+            "O pedido não é apagado: a escolha da loja sai dele e o pedido volta a uma etapa anterior. Você pode escolher a loja de novo.",
+        ),
     ] {
         let lines = lines_of(operation, "id", json!({})).await;
         assert!(
-            lines.iter().any(|line| line == RECOVERY_WARNING),
+            lines.iter().any(|line| line == note),
+            "{operation}: {lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|line| line == RECOVERY_WARNING),
             "{operation}: {lines:?}"
         );
     }

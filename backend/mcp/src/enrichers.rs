@@ -52,6 +52,10 @@ pub fn batches(operation_id: &str) -> bool {
 pub fn removes(operation_id: &str, body: &Value) -> bool {
     match operation_id {
         "fiscal_partner_tax_profile_update" => body.get("profile_id").is_some_and(Value::is_null),
+        // Undoing a step goes back a stage; it deletes nothing (see `note`).
+        "procurement_purchase_request_undo_buy" | "procurement_purchase_request_undo_choice" => {
+            false
+        }
         _ => true,
     }
 }
@@ -59,6 +63,12 @@ pub fn removes(operation_id: &str, body: &Value) -> bool {
 pub fn note(operation_id: &str) -> Option<&'static str> {
     match operation_id {
         "inventory_movement_reverse" => Some("Desfaz a entrada no estoque"),
+        "procurement_purchase_request_undo_buy" => Some(
+            "O pedido não é apagado: a compra sai dele e o pedido volta a uma etapa anterior. Você pode marcar a compra de novo.",
+        ),
+        "procurement_purchase_request_undo_choice" => Some(
+            "O pedido não é apagado: a escolha da loja sai dele e o pedido volta a uma etapa anterior. Você pode escolher a loja de novo.",
+        ),
         _ => None,
     }
 }

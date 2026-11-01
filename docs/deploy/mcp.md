@@ -32,7 +32,6 @@ All four required variables together, or none (none: the assistant is off). With
 | `MCP_PUBLIC_URL` | the MCP server's URL exactly as Claude will be given it, e.g. `https://mcp.<domain>/mcp`; every token is bound to it. Write it in lowercase and with a path (`/mcp`): both the API and the MCP normalize it as a URL (lowercased host, a bare host gets a trailing `/`), so a value with capitals or no path still works, but Claude is then given a different spelling than the one you typed |
 | `MCP_INTROSPECTION_SECRET` | the secret of step 1 (at least 32 characters) |
 | `ASSISTANT_REDIRECT_URIS` | optional; leave empty. The default allows Claude (`https://claude.ai/api/mcp/auth_callback`) and Claude Code (`http://localhost/callback`, `http://127.0.0.1/callback`, any port) |
-
 | `ASSISTANT_MULTI_COMPANY` | optional, `false` by default (`deploy/docker-compose.yml` passes it to the api, as `${ASSISTANT_MULTI_COMPANY:-false}`). `true` lets one connection cover several companies, each with its own scope; with `false` the consent API refuses more than one company (422 `invalid` on `companies`). Turn it on only after the MCP server of this version is deployed |
 
 In production the three URLs must be `https://`.
