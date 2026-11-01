@@ -238,7 +238,8 @@ test.describe("Contas a pagar: the list", () => {
       await page.getByRole("button", { name: /^Filtros/ }).click();
       await page.getByRole("dialog", { name: "Filtros" }).getByRole("combobox", { name: "Origem: Todas" }).click();
     } else {
-      await page.getByRole("combobox", { name: "Origem: Todas" }).click();
+      await page.getByRole("button", { name: /^Mais filtros/ }).click();
+      await page.getByRole("dialog", { name: "Mais filtros" }).getByRole("combobox", { name: "Origem: Todas" }).click();
     }
     await expect(page.getByRole("option")).toHaveText(["Todas", "Manual", "Venda", "Fixação", "Retirada"]);
     await page.keyboard.press("Escape");

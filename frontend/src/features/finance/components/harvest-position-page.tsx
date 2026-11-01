@@ -22,6 +22,7 @@ import { HARVEST_PAGE_SIZE, HarvestSelect } from "@/components/shared/harvest-se
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { FilterField } from "@/components/shared/filter-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -618,16 +619,18 @@ function HarvestPosition() {
         {status}
       </p>
       <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <HarvestSelect
-          variant="filter"
-          label="Safra"
-          required
-          value={harvestId}
-          onChange={(next) => {
-            setAnnounce(true);
-            void setHarvestId(next);
-          }}
-        />
+        <FilterField kind="combobox">
+          <HarvestSelect
+            variant="filter"
+            label="Safra"
+            required
+            value={harvestId}
+            onChange={(next) => {
+              setAnnounce(true);
+              void setHarvestId(next);
+            }}
+          />
+        </FilterField>
         {data ? (
           <div className="flex items-center gap-3">
             <span className="text-sm text-muted-foreground">{`Atualizado às ${formatTime(new Date(position.dataUpdatedAt).toISOString())}`}</span>

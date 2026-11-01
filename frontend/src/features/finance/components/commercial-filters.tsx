@@ -6,6 +6,8 @@ import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { FilterBar } from "@/components/shared/filter-bar";
+import type { FilterChip } from "@/components/shared/filter-chips";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { HarvestSelect } from "@/components/shared/harvest-select";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
@@ -15,9 +17,11 @@ import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams, type PaginationParams } from "@/lib/list-params";
-import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { harvestQueryOptions } from "@/lib/records/harvests";
+import { partnerQueryOptions } from "@/lib/records/partners";
+import { productQueryOptions } from "@/lib/records/products";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
-import { useMediaQuery } from "@/lib/use-media-query";
 
 import { contractQueryOptions } from "../api/contracts";
 import { ticketQueryOptions } from "../api/stock";
@@ -137,8 +141,13 @@ export type CommercialFilters = {
   chipIds: { contract: string | null; ticket: string | null };
 };
 
-function openPeriodIn(container: RefObject<HTMLDivElement | null>): void {
-  const button = container.current?.querySelector("button");
+function openPeriodIn(
+  container: RefObject<HTMLDivElement | null>,
+  area: RefObject<HTMLDivElement | null>,
+): void {
+  const button =
+    container.current?.querySelector("button") ??
+    area.current?.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
   button?.focus();
   button?.click();
 }
@@ -176,8 +185,8 @@ export function useTicketLinks(): boolean {
 
 export function useCommercialFilters(record: CommercialRecord): CommercialFilters {
   const config = CONFIG[record];
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const periodRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(filterParsers);
   const [rawPeriod, setPeriodKeys] = useQueryStates(periodKeys);
@@ -240,78 +249,134 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     if (nextPeriod !== periodValue) period.setValue(nextPeriod);
   };
 
-  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
-    <div ref={periodRef} className="max-md:w-full">
-      <PeriodFilter value={value} allowAll onChange={change} />
-    </div>
-  );
-  const statusControl = (value: CommercialStatus | null, change: (next: CommercialStatus | null) => void) => (
-    <FilterSelect
-      label="Situação"
-      allLabel="Todas"
-      options={config.statuses}
-      value={value}
-      onChange={(next) => change(COMMERCIAL_STATUSES.find((each) => each === next) ?? null)}
-    />
-  );
-  const otherControls = (draft: FilterValues, change: (patch: Partial<FilterValues>) => void) => (
-    <>
-      <PartnerCombobox
-        variant="filter"
-        label={config.partnerLabel}
-        allLabel={partnerMissing && draft.partner === partner ? MISSING_PARTNER_LABEL : undefined}
-        allOptionLabel={config.partnerAll}
-        value={draft.partner}
-        onChange={(next) => change({ partner: next })}
-      />
-      <ProductCombobox
-        variant="filter"
-        label="Produto"
-        allLabel={productMissing && draft.produto === filters.produto ? MISSING_PRODUCT_LABEL : undefined}
-        allOptionLabel="Todos os produtos"
-        category={GRAIN_CATEGORY}
-        value={draft.produto}
-        onChange={(next) => change({ produto: next })}
-      />
-      <HarvestSelect
-        variant="filter"
-        label="Safra"
-        allLabel="Todas"
-        allOptionLabel="Todas as safras"
-        value={draft.safra}
-        onChange={(next) => change({ safra: next })}
-      />
-    </>
-  );
+  const canReadProducts = useCan("product:read");
+  const canReadHarvests = useCan("harvest:read");
+  const canReadPartners = useCan("partner:read");
+  const productName = useQuery({
+    ...productQueryOptions(filters.produto ?? ""),
+    enabled: canReadProducts && filters.produto !== null && !productMissing,
+    retry: false,
+  });
+  const harvestName = useQuery({
+    ...harvestQueryOptions(filters.safra ?? ""),
+    enabled: canReadHarvests && filters.safra !== null && !harvestMissing,
+    retry: false,
+  });
+  const partnerName = useQuery({
+    ...partnerQueryOptions(partner ?? ""),
+    enabled: canReadPartners && partner !== null && !partnerMissing,
+    retry: false,
+  });
 
   const otherCount = known.filter((key) => key !== "situacao" && !isChip(key)).length;
+  const moreActiveCount = (filters.produto ? 1 : 0) + (filters.safra ? 1 : 0);
+  const statusLabel = config.statuses.find((status) => status.value === filters.situacao)?.label ?? null;
 
-  const filterArea = isDesktop ? (
-    <FilterBar<FilterValues>
-      values={values}
-      onChange={apply}
-      renderFilters={(draft, change) => (
-        <>
-          {periodControl(draft.period, (next) => change({ period: next }))}
-          {otherControls(draft, change)}
-          {statusControl(draft.situacao, (situacao) => change({ situacao }))}
-        </>
-      )}
-      filterCount={5}
-      activeCount={otherCount + (filters.situacao ? 1 : 0) + (periodChanged ? 1 : 0)}
-      isFiltered={isFiltered}
-      onClear={clearAll}
-    />
-  ) : (
-    <div className="flex flex-col gap-3">
-      {periodControl(periodValue, (next) => period.setValue(next))}
-      {statusControl(filters.situacao, (situacao) => setFilters({ situacao }))}
+  const filterChips: FilterChip[] = [];
+  const addChip = (
+    key: string,
+    label: string,
+    value: string | null,
+    patch: Partial<FilterValues>,
+    show: FilterChip["show"] = "always",
+  ) => {
+    if (value === null) return;
+    filterChips.push({ key, label, value, show, onRemove: () => apply({ ...values, ...patch }) });
+  };
+  addChip("situacao", "Situação", statusLabel, { situacao: null }, "phone");
+  addChip(
+    "partner",
+    config.partnerLabel,
+    partner === null ? null : partnerMissing ? MISSING_PARTNER_LABEL : (partnerName.data?.name ?? partner),
+    { partner: null },
+    "phone",
+  );
+  if (periodChanged) {
+    filterChips.push({
+      key: "periodo",
+      label: "Período",
+      value: periodLabel(periodValue, "Período"),
+      show: "phone",
+      onRemove: () => period.setValue({ preset: DEFAULT_COMMERCIAL_PERIOD, from: null, to: null }),
+    });
+  }
+  addChip(
+    "produto",
+    "Produto",
+    filters.produto === null ? null : productMissing ? MISSING_PRODUCT_LABEL : (productName.data?.name ?? filters.produto),
+    { produto: null },
+  );
+  addChip(
+    "safra",
+    "Safra",
+    filters.safra === null ? null : (harvestName.data?.name ?? filters.safra),
+    { safra: null },
+  );
+
+  const filterArea = (
+    <div ref={areaRef}>
       <FilterBar<FilterValues>
         values={values}
         onChange={apply}
-        renderFilters={otherControls}
-        filterCount={3}
-        activeCount={otherCount}
+        renderFilters={(draft, change) => (
+          <>
+            <FilterField kind="period">
+              <div ref={periodRef}>
+                <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
+              </div>
+            </FilterField>
+            <FilterField kind="combobox">
+              <PartnerCombobox
+                variant="filter"
+                label={config.partnerLabel}
+                allLabel={partnerMissing && draft.partner === partner ? MISSING_PARTNER_LABEL : undefined}
+                allOptionLabel={config.partnerAll}
+                value={draft.partner}
+                onChange={(next) => change({ partner: next })}
+              />
+            </FilterField>
+            <FilterField kind="select">
+              <FilterSelect
+                label="Situação"
+                allLabel="Todas"
+                options={config.statuses}
+                value={draft.situacao}
+                onChange={(next) =>
+                  change({ situacao: COMMERCIAL_STATUSES.find((each) => each === next) ?? null })
+                }
+              />
+            </FilterField>
+          </>
+        )}
+        renderMore={(draft, change) => (
+          <>
+            <FilterField kind="combobox">
+              <ProductCombobox
+                variant="filter"
+                label="Produto"
+                allLabel={productMissing && draft.produto === filters.produto ? MISSING_PRODUCT_LABEL : undefined}
+                allOptionLabel="Todos os produtos"
+                category={GRAIN_CATEGORY}
+                value={draft.produto}
+                onChange={(next) => change({ produto: next })}
+              />
+            </FilterField>
+            <FilterField kind="combobox">
+              <HarvestSelect
+                variant="filter"
+                label="Safra"
+                allLabel="Todas"
+                allOptionLabel="Todas as safras"
+                value={draft.safra}
+                onChange={(next) => change({ safra: next })}
+              />
+            </FilterField>
+          </>
+        )}
+        moreActiveCount={moreActiveCount}
+        chips={filterChips}
+        filterCount={5}
+        activeCount={otherCount + (filters.situacao ? 1 : 0) + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
       />
@@ -353,7 +418,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     isFiltered,
     clearAll,
     showPending,
-    openPeriod: () => openPeriodIn(periodRef),
+    openPeriod: () => openPeriodIn(periodRef, areaRef),
     filterArea,
     chips,
     chipIds: { contract, ticket },

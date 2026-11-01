@@ -230,11 +230,12 @@ describe("WithholdingsPage: the list of the period", () => {
     serveWithholdingTaxes([aWithholdingTax()]);
     renderPage(<WithholdingsPage />);
     await screen.findByRole("link", { name: "Pedro" });
-    expect(screen.getByRole("button", { name: "Período: Este mês" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Situação: Todas" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Situação: Todas" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Imposto: Todos" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
     const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("button", { name: "Período: Este mês" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("combobox", { name: "Situação: Todas" })).toBeInTheDocument();
     expect(within(sheet).getByRole("combobox", { name: "Imposto: Todos" })).toBeInTheDocument();
     expect(within(sheet).getByRole("combobox", { name: "Produtor: Todos" })).toBeInTheDocument();
     expect(lastQuery(served).has("tax_id")).toBe(false);

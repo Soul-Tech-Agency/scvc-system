@@ -14,13 +14,13 @@ import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-value
 import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
+import { FilterField } from "@/components/shared/filter-field";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCount, formatMoney } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { periodDateParams, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
-import { useMediaQuery } from "@/lib/use-media-query";
+import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
 import { cn } from "@/lib/utils";
 
 import type { TitleListParams } from "../api/keys";
@@ -34,12 +34,14 @@ import {
   titleOriginLabel,
   type TitleKind,
 } from "../lib/labels";
+import { useCategoryChipName, usePartnerChipName, usePlantingChipName } from "../lib/filter-names";
+import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { historyPath, newTitlePath, originPath, titleEditPath, titleHref } from "../lib/paths";
 import { CategorySelect } from "./category-select";
 import { TitleBadges } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
-import { PlantingChip, PlantingFilter, useShowsPlanting } from "./planting-field";
+import { PLANTING_TEXTS, PlantingChip, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { SettlementDialog } from "./settlement-dialog";
@@ -234,7 +236,6 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const texts = TITLES_TEXTS[kind];
   const kindTexts = TITLE_KIND_TEXTS[kind];
   const canCreate = useCan("title:create");
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys: listedKeys } = useListFilters(titleFilters);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
@@ -267,6 +268,9 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     { kind, page: 1, per_page: 1 },
     { enabled: !isFiltered && rows !== undefined && rows.length === 0 },
   );
+  const partnerChipName = usePartnerChipName(filters.parceiro);
+  const categoryChipName = useCategoryChipName(filters.categoria);
+  const plantingChipName = usePlantingChipName(plantingFilter);
   const actionsFor = useTitleActions(kind);
   const [settling, setSettling] = useState<Title | null>(null);
   const [removing, setRemoving] = useState<Title | null>(null);
@@ -413,50 +417,6 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   ];
   const originOptions = ORIGINS[kind].map((origin) => ({ value: origin, label: titleOriginLabel(origin) }));
 
-  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
-    <PeriodFilter
-      value={value}
-      kind="due"
-      label={TITLES_COMMON_TEXTS.periodLabel}
-      description={TITLES_COMMON_TEXTS.periodHelp}
-      onChange={change}
-    />
-  );
-  const statusControl = (value: StatusFilter | null, change: (next: StatusFilter | null) => void) => (
-    <FilterSelect
-      label="Situação"
-      allLabel="Em aberto"
-      options={statusOptions}
-      value={value === "open" ? null : value}
-      onChange={(next) => change(STATUSES.find((each) => each === next) ?? null)}
-    />
-  );
-  const partnerControl = (value: string | null, change: (next: string | null) => void) => (
-    <PartnerCombobox
-      variant="filter"
-      label="Parceiro"
-      allOptionLabel="Todos os parceiros"
-      value={value}
-      onChange={(next) => change(next)}
-    />
-  );
-  const categoryControl = (value: string | null, change: (next: string | null) => void) => (
-    <CategorySelect variant="filter" kind={kindTexts.categoryKind} value={value} onChange={(next) => change(next)} />
-  );
-  const originControl = (value: string | null, change: (next: string | null) => void) => (
-    <FilterSelect
-      label="Origem"
-      allLabel="Todas"
-      options={originOptions}
-      value={value}
-      onChange={(next) => change(next)}
-    />
-  );
-
-  const plantingControl = (value: string | null, change: (next: string | null) => void) =>
-    withPlanting ? <PlantingFilter value={value} onChange={change} /> : null;
-  const filterCount = withPlanting ? 1 : 0;
-
   const chip =
     filters.origem && filters.origem_id ? (
       <div className="flex">
@@ -476,52 +436,121 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const plantingChip =
     linkedPlanting && plantingFilter ? <PlantingChip onRemove={() => setFilters({ plantio: null })} /> : null;
 
-  let filterArea: ReactNode;
-  if (isDesktop) {
-    filterArea = (
-      <FilterBar<FilterValues>
-        values={values}
-        onChange={apply}
-        renderFilters={(draft, change) => (
-          <>
-            {periodControl(draft.period, (next) => change({ period: next }))}
-            {statusControl(draft.situacao, (situacao) => change({ situacao }))}
-            {partnerControl(draft.parceiro, (parceiro) => change({ parceiro }))}
-            {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
-            {originControl(draft.origem, (origem) => change({ origem }))}
-            {plantingControl(draft.plantio, (plantio) => change({ plantio }))}
-          </>
-        )}
-        filterCount={5 + filterCount}
-        activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
-        isFiltered={isFiltered}
-        onClear={clearAll}
-      />
-    );
-  } else {
-    filterArea = (
-      <div className="flex flex-col gap-3">
-        {periodControl(period.value, (next) => period.setValue(next))}
-        {statusControl(shownStatus, (situacao) => setFilters({ situacao }))}
-        <FilterBar<FilterValues>
-          values={values}
-          onChange={apply}
-          renderFilters={(draft, change) => (
-            <>
-              {partnerControl(draft.parceiro, (parceiro) => change({ parceiro }))}
-              {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
-              {originControl(draft.origem, (origem) => change({ origem }))}
-              {plantingControl(draft.plantio, (plantio) => change({ plantio }))}
-            </>
-          )}
-          filterCount={3 + filterCount}
-          activeCount={activeKeys.filter((key) => key !== "situacao" && key !== "origem_id").length}
-          isFiltered={isFiltered}
-          onClear={clearAll}
-        />
-      </div>
-    );
-  }
+  const originChipLabel = filters.origem ? titleOriginLabel(filters.origem) : null;
+  const filterChips = [
+    ...phoneChips([
+    {
+      key: "periodo",
+      label: TITLES_COMMON_TEXTS.periodLabel,
+      value: periodChanged ? periodLabel(period.value, TITLES_COMMON_TEXTS.periodLabel) : null,
+      onRemove: () => period.setValue({ preset: DEFAULT_TITLE_PERIOD, from: null, to: null }),
+    },
+    {
+      key: "situacao",
+      label: "Situação",
+      value: shownStatus === null || shownStatus === "open" ? null : (statusOptions.find((o) => o.value === shownStatus)?.label ?? null),
+      onRemove: () => setFilters({ situacao: null }),
+    },
+    {
+      key: "parceiro",
+      label: "Parceiro",
+      value: partnerChipName,
+      onRemove: () => setFilters({ parceiro: null }),
+    },
+    ]),
+    ...hiddenChips([
+      {
+        key: "categoria",
+        label: "Categoria",
+        value: categoryChipName,
+        onRemove: () => setFilters({ categoria: null }),
+      },
+      {
+        key: "origem",
+        label: "Origem",
+        value: originOnly ? null : originChipLabel,
+        onRemove: () => setFilters({ origem: null, origem_id: null }),
+      },
+      {
+        key: "plantio",
+        label: PLANTING_TEXTS.label,
+        value: linkedPlanting ? null : plantingChipName,
+        onRemove: () => setFilters({ plantio: null }),
+      },
+    ]),
+  ];
+  const moreActiveCount =
+    (filters.categoria ? 1 : 0) + (filters.origem ? 1 : 0) + (plantingFilter ? 1 : 0);
+
+  const filterArea: ReactNode = (
+    <FilterBar<FilterValues>
+      values={values}
+      onChange={apply}
+      renderFilters={(draft, change) => (
+        <>
+          <FilterField kind="period">
+            <PeriodFilter
+              value={draft.period}
+              kind="due"
+              label={TITLES_COMMON_TEXTS.periodLabel}
+              description={TITLES_COMMON_TEXTS.periodHelp}
+              onChange={(next) => change({ period: next })}
+            />
+          </FilterField>
+          <FilterField kind="select">
+            <FilterSelect
+              label="Situação"
+              allLabel="Em aberto"
+              options={statusOptions}
+              value={draft.situacao === "open" ? null : draft.situacao}
+              onChange={(next) => change({ situacao: STATUSES.find((each) => each === next) ?? null })}
+            />
+          </FilterField>
+          <FilterField kind="combobox">
+            <PartnerCombobox
+              variant="filter"
+              label="Parceiro"
+              allOptionLabel="Todos os parceiros"
+              value={draft.parceiro}
+              onChange={(parceiro) => change({ parceiro })}
+            />
+          </FilterField>
+        </>
+      )}
+      renderMore={(draft, change) => (
+        <>
+          <FilterField kind="combobox">
+            <CategorySelect
+              variant="filter"
+              kind={kindTexts.categoryKind}
+              value={draft.categoria}
+              onChange={(categoria) => change({ categoria })}
+            />
+          </FilterField>
+          <FilterField kind="select">
+            <FilterSelect
+              label="Origem"
+              allLabel="Todas"
+              options={originOptions}
+              value={draft.origem}
+              onChange={(origem) => change({ origem })}
+            />
+          </FilterField>
+          {withPlanting ? (
+            <FilterField kind="combobox">
+              <PlantingFilter value={draft.plantio} onChange={(plantio) => change({ plantio })} />
+            </FilterField>
+          ) : null}
+        </>
+      )}
+      moreActiveCount={moreActiveCount}
+      chips={filterChips}
+      filterCount={5 + (withPlanting ? 1 : 0)}
+      activeCount={activeKeys.filter((key) => key !== "origem_id").length + (periodChanged ? 1 : 0)}
+      isFiltered={isFiltered}
+      onClear={clearAll}
+    />
+  );
 
   const stripReady = !overdue.isPending || overdue.isError;
 

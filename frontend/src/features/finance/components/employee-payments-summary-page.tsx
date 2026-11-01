@@ -10,6 +10,8 @@ import { LoadingState } from "@/components/shared/loading-state";
 import { Money } from "@/components/shared/formatted-values";
 import { MonthRangeFilter } from "@/components/shared/month-range-filter";
 import { PageHeader } from "@/components/shared/page-header";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -296,8 +298,20 @@ function SummaryReport() {
       <p role="status" className="sr-only">
         {status}
       </p>
-      <div ref={periodRef} className="mb-6 max-md:w-full">
-        <MonthRangeFilter value={months.value} onChange={changeMonths} />
+      <div ref={periodRef} className="mb-6">
+        <FilterBar<{ months: MonthPeriodValue }>
+          values={{ months: months.value }}
+          onChange={(next) => changeMonths(next.months)}
+          renderFilters={(draft, change) => (
+            <FilterField kind="period">
+              <MonthRangeFilter value={draft.months} onChange={(next) => change({ months: next })} />
+            </FilterField>
+          )}
+          filterCount={1}
+          activeCount={0}
+          isFiltered={false}
+          onClear={() => undefined}
+        />
       </div>
       {content}
     </div>

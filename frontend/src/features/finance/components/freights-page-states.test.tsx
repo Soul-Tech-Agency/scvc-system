@@ -180,7 +180,10 @@ describe("FreightsPage: states", () => {
     expect(await screen.findByRole("link", { name: "Transp. Alfa" })).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByText(/^Vence/)).toHaveTextContent("Vence 20/11/2026");
-    expect(screen.getByRole("button", { name: /^Período:/ })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Quem paga: Todos" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Quem paga: Todos" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    expect(within(sheet).getByRole("button", { name: /^Período:/ })).toBeInTheDocument();
+    expect(within(sheet).getByRole("combobox", { name: "Quem paga: Todos" })).toBeInTheDocument();
   });
 });

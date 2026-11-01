@@ -13,15 +13,16 @@ import { DateTime, Money } from "@/components/shared/formatted-values";
 import { MonthRangeFilter } from "@/components/shared/month-range-filter";
 import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
+import { FilterField } from "@/components/shared/filter-field";
+import { openPeriodControl } from "../lib/open-period";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { currentMonthInBrasilia, formatYearMonth } from "@/lib/month";
-import { useMonthPeriodParams, type MonthPeriodValue } from "@/lib/month-period";
+import { monthPeriodLabel, useMonthPeriodParams, type MonthPeriodValue } from "@/lib/month-period";
 import { todayInBrasilia } from "@/lib/period";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import { useEmployeePayments, type EmployeePayment } from "../api/employee-payments";
@@ -37,6 +38,8 @@ import {
   perDayAmount,
   type EmployeePaymentKind,
 } from "../lib/employee-payments";
+import { usePartnerChipName } from "../lib/filter-names";
+import { phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { OPERATION_PATHS, employeePaymentPath, titleHref } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
@@ -113,12 +116,6 @@ export function employeeLink(employeeId: string): string {
   return `/funcionarios?parceiro=${employeeId}&situacao=all`;
 }
 
-function openPeriod(container: HTMLElement | null): void {
-  const button = container?.querySelector("button");
-  button?.focus();
-  button?.click();
-}
-
 export function PaymentSituation({ payment, today }: { payment: EmployeePayment; today: string }) {
   if (payment.status === "canceled") return <EmployeePaymentStatusBadge status="canceled" />;
   if (!payment.title_status) return null;
@@ -176,10 +173,11 @@ export function useEmployeePaymentActions() {
 function EmployeePaymentsList() {
   const canCreate = useCan("employee_payment:create");
   const canReadPartners = useCan("partner:read");
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const periodRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(paymentFilters);
+  const employeeChipName = usePartnerChipName(filters.funcionario);
   const months = useMonthPeriodParams({ defaultPreset: DEFAULT_PAYMENT_MONTHS, allowAll: true });
   const [currentMonth] = useState(() => currentMonthInBrasilia());
   const [today] = useState(() => todayInBrasilia());
@@ -290,7 +288,7 @@ function EmployeePaymentsList() {
       description={EMPLOYEE_PAYMENTS_TEXTS.emptyText}
       action={
         <div className="flex flex-wrap justify-center gap-2">
-          <Button type="button" variant="outline" onClick={() => openPeriod(periodRef.current)}>
+          <Button type="button" variant="outline" onClick={() => openPeriodControl(periodRef.current, areaRef.current)}>
             {EMPLOYEE_PAYMENTS_TEXTS.changePeriod}
           </Button>
           {createLink}
@@ -311,87 +309,93 @@ function EmployeePaymentsList() {
     if (nextMonths !== months.value) months.setValue(nextMonths);
   };
 
-  const monthsControl = (value: MonthPeriodValue, change: (next: MonthPeriodValue) => void) => (
-    <div ref={periodRef} className="max-md:w-full">
-      <MonthRangeFilter value={value} allowAll onChange={change} />
-    </div>
-  );
-  const employeeControl = (value: string | null, change: (next: string | null) => void) =>
-    canReadPartners ? (
-      <PartnerCombobox
-        variant="filter"
-        type="employee"
-        label="Funcionário"
-        allLabel="Todos"
-        allOptionLabel="Todos os funcionários"
-        value={value}
-        onChange={(next) => change(next)}
-      />
-    ) : (
-      <p className="text-sm text-muted-foreground">Você não tem permissão para ver os parceiros.</p>
-    );
-  const kindControl = (value: EmployeePaymentKind | null, change: (next: EmployeePaymentKind | null) => void) => (
-    <FilterSelect
-      label="Tipo"
-      allLabel="Todos"
-      allOptionLabel="Todos os tipos"
-      options={KIND_OPTIONS}
-      value={value}
-      onChange={(next) => change(EMPLOYEE_PAYMENT_KINDS.find((kind) => kind === next) ?? null)}
-    />
-  );
-  const statusControl = (value: StatusFilter | null, change: (next: StatusFilter | null) => void) => (
-    <FilterSelect
-      label="Situação"
-      allLabel="Todos"
-      options={STATUS_OPTIONS}
-      value={value === "todas" ? null : (value ?? "registered")}
-      onChange={(next) => change(next === null ? "todas" : next === "canceled" ? "canceled" : null)}
-    />
-  );
+  const filterChips = phoneChips([
+    {
+      key: "meses",
+      label: "Meses",
+      value: monthsChanged ? monthPeriodLabel(months.value, "Meses") : null,
+      onRemove: () => months.setValue({ preset: DEFAULT_PAYMENT_MONTHS, from: null, to: null }),
+    },
+    {
+      key: "funcionario",
+      label: "Funcionário",
+      value: canReadPartners ? employeeChipName : null,
+      onRemove: () => setFilters({ funcionario: null }),
+    },
+    {
+      key: "tipo",
+      label: "Tipo",
+      value: KIND_OPTIONS.find((option) => option.value === filters.tipo)?.label ?? null,
+      onRemove: () => setFilters({ tipo: null }),
+    },
+    {
+      key: "situacao",
+      label: "Situação",
+      value: filters.situacao === "todas" ? "Todos" : filters.situacao === "canceled" ? "Cancelados" : null,
+      onRemove: () => setFilters({ situacao: null }),
+    },
+  ]);
 
-  let filterArea: ReactNode;
-  if (isDesktop) {
-    filterArea = (
+  const filterArea: ReactNode = (
+    <div ref={areaRef}>
       <FilterBar<FilterValues>
         values={values}
         onChange={apply}
         renderFilters={(draft, change) => (
           <>
-            {monthsControl(draft.months, (next) => change({ months: next }))}
-            {employeeControl(draft.funcionario, (funcionario) => change({ funcionario }))}
-            {kindControl(draft.tipo, (tipo) => change({ tipo }))}
-            {statusControl(draft.situacao, (situacao) => change({ situacao }))}
+            <FilterField kind="period">
+              <div ref={periodRef}>
+                <MonthRangeFilter value={draft.months} allowAll onChange={(next) => change({ months: next })} />
+              </div>
+            </FilterField>
+            <FilterField kind="combobox">
+              {canReadPartners ? (
+                <PartnerCombobox
+                  variant="filter"
+                  type="employee"
+                  label="Funcionário"
+                  allLabel="Todos"
+                  allOptionLabel="Todos os funcionários"
+                  value={draft.funcionario}
+                  onChange={(funcionario) => change({ funcionario })}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">Você não tem permissão para ver os parceiros.</p>
+              )}
+            </FilterField>
+            <FilterField kind="select">
+              <FilterSelect
+                label="Tipo"
+                allLabel="Todos"
+                allOptionLabel="Todos os tipos"
+                options={KIND_OPTIONS}
+                value={draft.tipo}
+                onChange={(next) =>
+                  change({ tipo: EMPLOYEE_PAYMENT_KINDS.find((kind) => kind === next) ?? null })
+                }
+              />
+            </FilterField>
+            <FilterField kind="select">
+              <FilterSelect
+                label="Situação"
+                allLabel="Todos"
+                options={STATUS_OPTIONS}
+                value={draft.situacao === "todas" ? null : (draft.situacao ?? "registered")}
+                onChange={(next) =>
+                  change({ situacao: next === null ? "todas" : next === "canceled" ? "canceled" : null })
+                }
+              />
+            </FilterField>
           </>
         )}
+        chips={filterChips}
         filterCount={4}
         activeCount={activeKeys.length + (monthsChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
       />
-    );
-  } else {
-    filterArea = (
-      <div className="flex flex-col gap-3">
-        {monthsControl(months.value, (next) => months.setValue(next))}
-        {statusControl(filters.situacao, (situacao) => setFilters({ situacao }))}
-        <FilterBar<FilterValues>
-          values={values}
-          onChange={apply}
-          renderFilters={(draft, change) => (
-            <>
-              {employeeControl(draft.funcionario, (funcionario) => change({ funcionario }))}
-              {kindControl(draft.tipo, (tipo) => change({ tipo }))}
-            </>
-          )}
-          filterCount={4}
-          activeCount={(filters.funcionario ? 1 : 0) + (filters.tipo ? 1 : 0)}
-          isFiltered={isFiltered}
-          onClear={clearAll}
-        />
-      </div>
-    );
-  }
+    </div>
+  );
 
   return (
     <div className="flex flex-col">
