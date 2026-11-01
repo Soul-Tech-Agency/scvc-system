@@ -44,7 +44,7 @@ All in sacas, `Quantity` with `tabular-nums`, right-aligned in the table.
 | Produzido | "Produzido", note "das colheitas" | the sum of `sacks` of the rows of `GET /farming/reports/harvest?harvest_id=`, one row per plantio (hundredths of a saca) | `sacks` |
 | Vendido em contrato | "Vendido em contrato", note "{n} contratos" ("1 contrato") | the sum of `quantity` of the contracts of `GET /contracts?kind=sale&harvest_id=` (removed ones are not listed) | `quantity` |
 | Fixado | "Fixado", note "preço fechado" | the sum, per contract, of `quantity` when `pricing` is `fixed` and of `fixed` when `to_be_fixed` | `pricing`, `quantity`, `fixed` |
-| A vender | "A vender", note "produzido menos vendido" | Produzido − Vendido em contrato; when below 0 the card shows 0 sc and the alert below appears | derived |
+| A vender | "A vender", note "produzido menos vendido" | Produzido − Vendido em contrato; when below 0 the card shows 0 sc and the alert below appears | derived; drawn only with both blocks readable |
 
 - **Excess.** When Vendido em contrato is above Produzido, "A vender" shows "0 sc" and an `Alert` (`warning`, `role="status"`, icon `TriangleAlert`) sits right above the table: "Vendido acima do produzido: {n} sacas" (n = the difference, formatted `1.234,56`). Color is never the only signal: the icon and the words carry it.
 - **No contract yet:** Vendido em contrato and Fixado show "0 sc"; A vender equals Produzido.
@@ -52,7 +52,7 @@ All in sacas, `Quantity` with `tabular-nums`, right-aligned in the table.
 
 ## The table
 
-"Contratos de venda desta safra": one row per contract, newest number first. Columns: "Comprador" (`partner_name`, link to `/comercial/contratos/{id}` with `contract:read`; "Parceiro removido" when `null`), "Contrato" (`number`; "sem número" in `text-muted-foreground` when `null`), "Quantidade" (`quantity`), "Fixado" (`Quantity`, plus the badge "Fixo" when `pricing` is `fixed` and "A fixar" otherwise). The button "Ver contratos" goes to `/comercial/contratos?safra={id}`. The table has no totals row: the cards are the totals.
+"Contratos de venda desta safra": one row per contract, most recent first (the API's order). Columns: "Comprador" (`partner_name`, link to `/comercial/contratos/{id}` with `contract:read`; "Parceiro removido" when `null`), "Contrato" (`number`; "sem número" in `text-muted-foreground` when `null`), "Quantidade" (`quantity`), "Fixado" (`Quantity`, plus the badge "Fixo" when `pricing` is `fixed` and "A fixar" otherwise). The button "Ver contratos" goes to `/comercial/contratos?safra={id}`. The table has no totals row: the cards are the totals.
 
 ## Fields
 
@@ -75,7 +75,8 @@ The two blocks load, fail, and are unavailable **on their own** (below). The pag
 |---|---|---|
 | Loading | first load | four `Skeleton` cards and a `Skeleton` table; the filter bar is already usable |
 | Produced unavailable | the member lacks `field_cost:read` and is not owner | the card Produzido shows "—" and "Você não tem permissão para ver a produção.", A vender and the excess alert are not drawn (they depend on it); the contracts still show (AC-11) |
-| Contracts unavailable | the member lacks `contract:read` and is not owner | the cards Vendido em contrato and Fixado show "—" with "Você não tem permissão para ver os contratos."; the table is not drawn; Produzido shows (AC-11) |
+| Contracts unavailable | the member lacks `contract:read` and is not owner | the cards Vendido em contrato and Fixado show "—" with "Você não tem permissão para ver os contratos."; A vender is not drawn (it depends on the contracts), nor the excess alert; the table is not drawn; Produzido shows (AC-11) |
+| Safras unavailable | the member lacks `harvest:read` and the URL has no `?safra=` | no safra can be picked or defaulted: instead of the cards and the table (no endless `Skeleton`), the page shows `Alert` `info` "Você não tem permissão para ver as safras."; the picker is not drawn. With `?safra=` in the URL the page works normally (the picker still needs `harvest:read`) |
 | Entry hidden | the member has neither permission | the sidebar entry is not drawn; by address, `ForbiddenState` (6.7) |
 | Empty (no safra) | the farm has no safra | `Empty`: "Nenhuma safra cadastrada." with the button "Cadastrar safra" (needs `harvest:create`) |
 | Empty (no contract) | the safra has no sale contract | below the cards: "Nenhum contrato de venda nesta safra." and the button "Novo contrato" (needs `contract:create`, goes to `/comercial/contratos/novo`) |

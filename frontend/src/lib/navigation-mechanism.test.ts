@@ -80,6 +80,7 @@ describe("the groups of the sidebar (4)", () => {
   it("finds the kinds of a row's page, for the not available state", () => {
     expect(kindsForHref("/comercial/capacidade-de-recebimento", [capacity])).toEqual(["grain_merchant"]);
     expect(kindsForHref("/balanca/tickets")).toEqual(["grain_merchant"]);
+    expect(kindsForHref("/comercial/posicao-da-safra")).toEqual(expect.arrayContaining(["grain_merchant", "farm"]));
     expect(kindsForHref("/nada")).toBeNull();
   });
 

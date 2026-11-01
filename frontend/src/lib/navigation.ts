@@ -310,9 +310,17 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Posição da safra",
     href: "/comercial/posicao-da-safra",
     icon: ChartNoAxesCombined,
-    kinds: EVERY_KIND,
+    kinds: ["grain_merchant"],
     requires: "finance_report:read",
     alsoActiveFor: ["/comercial/fechamentos-de-safra"],
+  },
+  {
+    group: "commercial",
+    label: "Posição da safra",
+    href: "/comercial/posicao-da-safra",
+    icon: ChartNoAxesCombined,
+    kinds: FARMING_KINDS,
+    requires: ["field_cost:read", "contract:read"],
   },
   {
     group: "commercial",
@@ -653,6 +661,7 @@ export function kindsForHref(
   href: string,
   items: readonly NavItem[] = NAV_ITEMS,
 ): CompanyKind[] | null {
-  const item = items.find((each) => each.href === href);
-  return item ? navItemKinds(item) : null;
+  const matching = items.filter((each) => each.href === href);
+  if (matching.length === 0) return null;
+  return [...new Set(matching.flatMap(navItemKinds))];
 }
