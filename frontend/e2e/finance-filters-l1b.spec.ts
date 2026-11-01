@@ -109,4 +109,30 @@ test.describe("Contracts filters, lote 1b", () => {
     await expect(page.getByRole("button", { name: /^Mais filtros \(1\)/ })).toBeFocused();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
+
+  test("the number search is the first item of the bar, reachable submit, focus after Limpar filtros", async ({ page }) => {
+    await open(page);
+    const bar = page.getByRole("group", { name: "Filtros da lista" });
+    const search = bar.getByRole("textbox", { name: "Buscar contratos pelo número" });
+    await expect(search).toBeVisible();
+    const searchBox = (await search.boundingBox())!;
+    for (const combobox of await bar.getByRole("combobox").all()) {
+      const box = (await combobox.boundingBox())!;
+      expect(searchBox.y).toBeLessThanOrEqual(box.y + 1);
+    }
+    if (!isPhone(page)) expect(searchBox.width).toBeLessThanOrEqual(321);
+    await search.fill("004/2026");
+    await page.keyboard.press("Tab");
+    await expect(bar.getByRole("button", { name: "Limpar busca" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const submit = bar.getByRole("button", { name: "Buscar contrato" });
+    await expect(submit).toBeFocused();
+    if (isPhone(page)) expect((await submit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/numero=004%2F2026|numero=004\/2026/);
+    await bar.getByRole("button", { name: "Limpar filtros" }).click();
+    await expect(search).toBeFocused();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+  });
 });

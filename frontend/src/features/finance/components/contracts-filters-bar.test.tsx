@@ -99,4 +99,33 @@ describe("contracts list filter bar (6.26)", () => {
     await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
     await waitFor(() => expect(lastQuery(served).has("payment_modality")).toBe(true));
   });
+
+  it("puts the number search first in the bar, with a Tab-reachable submit button and an sr-only description", async () => {
+    const { served, updates } = setup();
+    await screen.findByRole("table");
+    const bar = screen.getByRole("group", { name: "Filtros da lista" });
+    const search = within(bar).getByRole("textbox", { name: "Buscar contratos pelo número" });
+    expect(search).toHaveAccessibleDescription("Digite o número inteiro, como 004/2026, e tecle Enter.");
+    expect(search).toHaveAttribute("placeholder", "Número do contrato, ex.: 004/2026");
+    const first = bar.querySelector("input, button, [role=combobox]");
+    expect(first).toBe(search);
+
+    const submit = within(bar).getByRole("button", { name: "Buscar contrato" });
+    await userEvent.click(search);
+    await userEvent.keyboard("004/2026");
+    await userEvent.tab();
+    expect(within(bar).getByRole("button", { name: "Limpar busca" })).toHaveFocus();
+    await userEvent.tab();
+    expect(submit).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(lastQuery(served).get("number")).toBe("004/2026"));
+    expect(updates.at(-1)?.get("situacao")).toBe("todos");
+  });
+
+  it("returns the focus to the search after Limpar filtros", async () => {
+    setup("?numero=004/2026&situacao=todos");
+    await screen.findByRole("table");
+    await userEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    expect(screen.getByRole("textbox", { name: "Buscar contratos pelo número" })).toHaveFocus();
+  });
 });

@@ -90,8 +90,9 @@ export const CONTRACTS_TEXTS = {
   filteredText:
     "Nenhum contrato corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   searchLabel: "Buscar contratos pelo número",
-  searchPlaceholder: "Buscar pelo número do contrato",
+  searchPlaceholder: "Número do contrato, ex.: 004/2026",
   searchHelp: "Digite o número inteiro, como 004/2026, e tecle Enter.",
+  searchSubmit: "Buscar contrato",
   broker: "Corretor",
 };
 
@@ -144,11 +145,8 @@ function NumberSearch({ value, onSearch }: { value: string; onSearch: (value: st
   };
 
   return (
-    <div role="search" aria-label={CONTRACTS_TEXTS.searchLabel} className="flex w-full flex-col gap-1 md:max-w-sm">
-      <InputGroup>
-        <InputGroupAddon>
-          <Search aria-hidden="true" />
-        </InputGroupAddon>
+    <div role="search" aria-label={CONTRACTS_TEXTS.searchLabel} className="w-full md:w-72 lg:w-80">
+      <InputGroup className="max-md:h-11">
         <InputGroupInput
           ref={input}
           type="text"
@@ -174,8 +172,18 @@ function NumberSearch({ value, onSearch }: { value: string; onSearch: (value: st
             </InputGroupButton>
           </InputGroupAddon>
         ) : null}
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            size="icon-sm"
+            aria-label={CONTRACTS_TEXTS.searchSubmit}
+            onClick={() => onSearch(cleanSearch(text))}
+            className="max-md:size-11"
+          >
+            <Search aria-hidden="true" />
+          </InputGroupButton>
+        </InputGroupAddon>
       </InputGroup>
-      <p id="busca-numero-ajuda" className="text-sm text-muted-foreground">
+      <p id="busca-numero-ajuda" className="sr-only">
         {CONTRACTS_TEXTS.searchHelp}
       </p>
     </div>
@@ -560,8 +568,8 @@ function ContractsList() {
   );
   const filterArea = (
     <div className="flex flex-col gap-3">
-      {search}
       <FilterBar<FilterValues>
+        search={search}
         values={values}
         onChange={setFilters}
         renderFilters={(draft, change) => (
