@@ -844,3 +844,64 @@ async fn every_write_tool_needs_company_id_even_with_one_company() {
     let ledger = ledger.lock().unwrap();
     assert!(ledger.previews.is_empty() && ledger.runs == 0);
 }
+
+const RECOVERY_WARNING: &str = "Este registro não poderá ser recuperado.";
+
+async fn lines_of(operation_id: &str, path_param: &str, body: Value) -> Vec<String> {
+    let (server, _) = full().await;
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        json!([{ "operation_id": operation_id, "path_params": { path_param: QUOTE }, "body": body }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    answer["items"][0]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn setting_a_partner_tax_profile_does_not_warn_about_recovery() {
+    let lines = lines_of(
+        "fiscal_partner_tax_profile_update",
+        "partner_id",
+        json!({ "profile_id": LINK }),
+    )
+    .await;
+    assert!(
+        !lines.iter().any(|line| line == RECOVERY_WARNING),
+        "{lines:?}"
+    );
+}
+
+#[tokio::test]
+async fn clearing_a_partner_tax_profile_warns_about_recovery() {
+    let lines = lines_of(
+        "fiscal_partner_tax_profile_update",
+        "partner_id",
+        json!({ "profile_id": null }),
+    )
+    .await;
+    assert!(
+        lines.iter().any(|line| line == RECOVERY_WARNING),
+        "{lines:?}"
+    );
+}
+
+#[tokio::test]
+async fn undoing_a_purchase_step_always_warns_about_recovery() {
+    for operation in [
+        "procurement_purchase_request_undo_buy",
+        "procurement_purchase_request_undo_choice",
+    ] {
+        let lines = lines_of(operation, "id", json!({})).await;
+        assert!(
+            lines.iter().any(|line| line == RECOVERY_WARNING),
+            "{operation}: {lines:?}"
+        );
+    }
+}

@@ -46,6 +46,16 @@ pub fn batches(operation_id: &str) -> bool {
     BATCHED.contains(&operation_id)
 }
 
+/// Whether a request of a physically-deleting operation actually removes the
+/// record. Most such operations always do; a few (a nullable setter) remove
+/// only when the body clears the field.
+pub fn removes(operation_id: &str, body: &Value) -> bool {
+    match operation_id {
+        "fiscal_partner_tax_profile_update" => body.get("profile_id").is_some_and(Value::is_null),
+        _ => true,
+    }
+}
+
 pub fn note(operation_id: &str) -> Option<&'static str> {
     match operation_id {
         "inventory_movement_reverse" => Some("Desfaz a entrada no estoque"),
