@@ -418,7 +418,10 @@ impl Assistant {
             let mut lines = Vec::new();
             match operation.delete {
                 Delete::Soft => lines.push(SOFT_REMOVED.to_owned()),
-                Delete::Physical => lines.push(PHYSICAL_REMOVED.to_owned()),
+                Delete::Physical if enrichers::removes(&operation.id, &item.body) => {
+                    lines.push(PHYSICAL_REMOVED.to_owned());
+                }
+                Delete::Physical => {}
                 Delete::No => {}
             }
             lines.extend(enrichers::note(&operation.id).map(str::to_owned));

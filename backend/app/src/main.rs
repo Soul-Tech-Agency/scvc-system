@@ -3,6 +3,8 @@ mod assistant_gate;
 mod assistant_operations;
 mod config;
 mod dispatcher;
+#[cfg(test)]
+mod env_contract_tests;
 mod gateways;
 mod jobs;
 mod middleware;
