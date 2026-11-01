@@ -228,17 +228,17 @@ Pending: the QA [Security] read of this ADR; its findings come as a later delta.
 
 ## Amendment 1 (2026-11-01): when the preview says "cannot be recovered"
 
-**Status:** the code rule (a) is approved (code review, `build/mcp-full-followups` @ ca188c0); the PO decision (b) is accepted (PO Bússola), its texts are a PO proposal in `inbox/reports/bussola-mcp-undo-texts.md` until the Maestro relays them to the user. Not built for (b). **Refines:** Decision 3 (Q-A) and Decision 5 (fixed notes). No answer in the table above changes.
+**Operations:** procurement `undo_buy` and `undo_choice` (operation ids as classified in F1). **Status:** the code rule (a) is approved (code review, `build/mcp-full-followups` @ ca188c0); the PO decision (b) is accepted (PO Bússola), its texts are a PO proposal in `inbox/reports/bussola-mcp-undo-texts.md` until the Maestro relays them to the user. Not built for (b). **Refines:** Decision 3 (Q-A) and Decision 5 (fixed notes). No answer in the table above changes.
 
 Q-A's line "Este registro não poderá ser recuperado." belongs to an operation that **removes data for good**. Decision 3 wrote it as "always" for a `physical` delete; two refinements narrow it to what is true:
 
 1. **`fiscal_partner_tax_profile_update` warns only when the body removes the profile** (`profile_id: null`). Any other body (setting or changing the profile) shows the ordinary before → after, with no warning. The operation is classified by route, but whether it destroys data depends on the body, so the enricher decides from the body.
-2. **`procurement_purchase_request_undo_buy` and `procurement_purchase_request_undo_choice` never carry the warning.** They delete nothing: the request stays and its status steps back (module rule "Nothing deleted", AC-8c, AC-12); both are redoable. Their preview replaces the closing sentence with a fixed note per operation (Decision 5's column-free table in `mcp`):
+2. **`undo_buy` and `undo_choice` never carry the warning.** They delete nothing: the request stays and its status steps back (module rule "Nothing deleted", AC-8c, AC-12); both are redoable. Their preview replaces the closing sentence with a fixed note per operation (Decision 5's column-free table in `mcp`):
 
 | Operation | Fixed note (pt-BR) |
 |---|---|
-| `procurement_purchase_request_undo_buy` | "O pedido não é apagado: a compra sai dele e o pedido volta a uma etapa anterior. Você pode marcar a compra de novo." |
-| `procurement_purchase_request_undo_choice` | "O pedido não é apagado: a escolha da loja sai dele e o pedido volta a uma etapa anterior. Você pode escolher a loja de novo." |
+| `undo_buy` | "O pedido não é apagado: a compra sai dele e o pedido volta a uma etapa anterior. Você pode marcar a compra de novo." |
+| `undo_choice` | "O pedido não é apagado: a escolha da loja sai dele e o pedido volta a uma etapa anterior. Você pode escolher a loja de novo." |
 
 The wording is the PO's (final text lives in the PO report, not here). What is lost by each (the approval on `undo_choice` from Approved; amount, date and buyer on `undo_buy`) is listed in the PO report; the note does not claim it is kept.
 
