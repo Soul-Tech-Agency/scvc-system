@@ -91,7 +91,6 @@ function Photo({ item }: { item: MediaViewerItem }) {
   return (
     <div className="relative flex min-h-64 items-center justify-center">
       {shown ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={shown}
           alt={item.alt}
