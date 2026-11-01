@@ -19,6 +19,15 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    files: [
+      "src/components/shared/media-viewer.tsx",
+      "src/features/finance/components/signed-copies-section.tsx",
+    ],
+    rules: {
+      "@next/next/no-img-element": "off",
+    },
+  },
+  {
     files: ["**/*.test.ts", "**/*.test.tsx", "src/test/**", "e2e/**"],
     rules: {
       "@typescript-eslint/no-non-null-assertion": "off",

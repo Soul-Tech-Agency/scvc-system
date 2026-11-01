@@ -106,7 +106,6 @@ function Tile({ contractId, attachment }: { contractId: string; attachment: Cont
       {attachment.kind === "document" ? (
         <FileText aria-hidden="true" className="size-6" />
       ) : url ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt="" className="size-full object-cover" />
       ) : preview.isError ? (
         <button
