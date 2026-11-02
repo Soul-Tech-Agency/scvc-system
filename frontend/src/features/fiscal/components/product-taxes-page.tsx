@@ -8,6 +8,7 @@ import { DataTable, createDataTableColumnHelper } from "@/components/shared/data
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { EmptyValue, Ncm } from "@/components/shared/formatted-values";
@@ -268,15 +269,17 @@ function ProductTaxesList() {
           values={{ fiscal: values.fiscal }}
           onChange={(next) => setFilters({ fiscal: next.fiscal === "true" || next.fiscal === "false" ? next.fiscal : null })}
           renderFilters={(current, change) => (
-            <FilterSelect
-              label={PRODUCT_TAXES_TEXTS.filter}
-              value={current.fiscal}
-              onChange={(fiscal) => change({ fiscal })}
-              options={[
-                { value: "false", label: PRODUCT_TAXES_TEXTS.withoutNcm },
-                { value: "true", label: PRODUCT_TAXES_TEXTS.withNcm },
-              ]}
-            />
+            <FilterField kind="select">
+              <FilterSelect
+                label={PRODUCT_TAXES_TEXTS.filter}
+                value={current.fiscal}
+                onChange={(fiscal) => change({ fiscal })}
+                options={[
+                  { value: "false", label: PRODUCT_TAXES_TEXTS.withoutNcm },
+                  { value: "true", label: PRODUCT_TAXES_TEXTS.withNcm },
+                ]}
+              />
+            </FilterField>
           )}
           filterCount={1}
           activeCount={activeKeys.filter((key) => key !== "busca").length}

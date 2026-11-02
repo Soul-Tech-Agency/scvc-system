@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Document, Phone } from "@/components/shared/formatted-values";
@@ -264,15 +265,17 @@ function PartnersList() {
           values={{ tipo: filters.tipo }}
           onChange={(next) => setFilters({ tipo: next.tipo })}
           renderFilters={(values, change) => (
-            <FilterSelect
-              label="Tipo"
-              value={values.tipo}
-              onChange={(value) =>
-                change({ tipo: TYPE_OPTIONS.find((option) => option.value === value)?.value ?? null })
-              }
-              options={TYPE_OPTIONS}
-              allOptionLabel="Todos os tipos"
-            />
+            <FilterField kind="select">
+              <FilterSelect
+                label="Tipo"
+                value={values.tipo}
+                onChange={(value) =>
+                  change({ tipo: TYPE_OPTIONS.find((option) => option.value === value)?.value ?? null })
+                }
+                options={TYPE_OPTIONS}
+                allOptionLabel="Todos os tipos"
+              />
+            </FilterField>
           )}
           filterCount={1}
           activeCount={activeKeys.length}

@@ -119,7 +119,7 @@ test.describe("Auditoria e assistente", () => {
           },
         }),
       );
-      await expect(page.getByRole("combobox", { name: "Assistente: Ana Souza · Claude" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Assistente: Ana Souza · Claude (remover filtro)" })).toBeVisible();
       expect(queries.at(-1)).toContain(`assistant_connection_id=${CONNECTION_ID}`);
       await expectAccessible(page);
     });
@@ -130,7 +130,7 @@ test.describe("Auditoria e assistente", () => {
         `${path}?assistente=${CONNECTION_ID}`,
         audit({ "GET /assistant-connections": () => ({ status: 200, body: pageOf([], 20) }) }),
       );
-      await expect(page.getByRole("combobox", { name: "Assistente: Conexão encerrada" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Assistente: Conexão encerrada (remover filtro)" })).toBeVisible();
       await expectAccessible(page);
     });
   }

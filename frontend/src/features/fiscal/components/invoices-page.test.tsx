@@ -174,6 +174,8 @@ describe("InvoicesPage", () => {
     const record = serveInvoices(() => [issued]);
     renderPage(<InvoicesPage />);
 
+    await screen.findByRole("table");
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const document = await screen.findByRole("textbox", { name: "CPF ou CNPJ do cliente ou fornecedor" });
     await userEvent.type(document, "529982");
     await userEvent.tab();
@@ -323,7 +325,8 @@ describe("InvoicesPage", () => {
 
     const list = await screen.findByRole("list", { name: "Lista de notas fiscais" });
     expect(within(list).getByRole("link", { name: "Nota 12 · série 1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Filtros" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "CPF ou CNPJ do cliente ou fornecedor" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    expect(within(sheet).getByRole("textbox", { name: "CPF ou CNPJ do cliente ou fornecedor" })).toBeInTheDocument();
   });
 });

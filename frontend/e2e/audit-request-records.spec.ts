@@ -82,7 +82,9 @@ test.describe("Registro de requisições", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Registro de requisições" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Consulta" })).toBeVisible();
     await expect(page.getByText("Recusada 403").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Período: Hoje" })).toBeVisible();
+    if ((page.viewportSize()?.width ?? 1280) >= 768) {
+      await expect(page.getByRole("button", { name: "Período: Hoje" })).toBeVisible();
+    }
     await expectAccessible(page);
   });
 
