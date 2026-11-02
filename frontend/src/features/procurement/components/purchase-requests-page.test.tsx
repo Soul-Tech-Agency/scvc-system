@@ -78,7 +78,7 @@ describe("PurchaseRequestsPage", () => {
     expect(within(table).getByText("a partir de R$ 180,00")).toBeInTheDocument();
     expect(within(table).getByText("2 lojas")).toBeInTheDocument();
     expect(within(table).getByText("Mercado Z, sem cotação")).toBeInTheDocument();
-    expect(within(table).getByText(/2,5\sMetro/)).toBeInTheDocument();
+    expect(within(table).getByText(/2,5\sMetro linear/)).toBeInTheDocument();
     expect(within(table).getByText("Produto do estoque")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Tipos de compra" })).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
