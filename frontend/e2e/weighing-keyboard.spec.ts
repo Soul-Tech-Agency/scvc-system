@@ -365,13 +365,13 @@ test.describe("Balança with the keyboard only", () => {
     expect(await focusIndicatorProblems(page, 40)).toEqual([]);
   });
 
-  test("moves the focus to the heading after a chip is removed", async ({ page }) => {
+  test("moves the focus to Mais filtros after the last chip is removed", async ({ page }) => {
     await openAs(page, "/balanca/tickets?participante=a15&periodo=todos");
 
-    const chip = page.getByRole("button", { name: "Remover o filtro: só este participante" });
+    const chip = page.getByRole("button", { name: /^Só este participante.* \(remover filtro\)$/ });
     await tabTo(page, chip);
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { level: 1, name: "Tickets" })).toBeFocused();
+    await expect(page.getByRole("button", { name: /^(Mais filtros|Filtros)/ })).toBeFocused();
     await expect(chip).toHaveCount(0);
   });
 

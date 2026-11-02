@@ -173,7 +173,7 @@ test.describe("Registro de alterações at every width", () => {
     test.skip(!isPhone(page), "the 44 px targets are for a phone");
     await open(page, "/auditoria/alteracoes?entidade=partner&registro=p1");
 
-    const remove = await page.getByRole("button", { name: "Remover o filtro: só este registro" }).boundingBox();
+    const remove = await page.getByRole("button", { name: "Só este registro (remover filtro)" }).boundingBox();
     expect(remove?.width).toBeGreaterThanOrEqual(44);
     expect(remove?.height).toBeGreaterThanOrEqual(44);
     await expectFits(page);

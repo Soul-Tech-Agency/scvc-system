@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -13,9 +12,7 @@ import { HarvestSelect } from "@/components/shared/harvest-select";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
-import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
-import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams, type PaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
@@ -134,8 +131,7 @@ export type CommercialFilters = {
   clearAll: () => void;
   showPending: () => void;
   openPeriod: () => void;
-  filterArea: ReactNode;
-  chips: (labels: ChipLabels) => ReactNode;
+  filterArea: (labels: ChipLabels) => ReactNode;
   chipIds: { contract: string | null; ticket: string | null };
 };
 
@@ -148,22 +144,6 @@ function openPeriodIn(
     area.current?.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
   button?.focus();
   button?.click();
-}
-
-function ChipButton({ text, onRemove }: { text: string; onRemove: () => void }) {
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      size="sm"
-      onClick={onRemove}
-      aria-label={`${text} (remover filtro)`}
-      className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left wrap-anywhere max-md:min-h-11"
-    >
-      <span className="min-w-0">{text}</span>
-      <X aria-hidden="true" data-icon="inline-end" />
-    </Button>
-  );
 }
 
 function partnerPatch(key: PartnerKey, value: string | null) {
@@ -296,7 +276,31 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     { safra: null },
   );
 
-  const filterArea = (
+  const linkChips = (labels: ChipLabels): FilterChip[] => [
+    ...(contract
+      ? [
+          {
+            key: "contrato",
+            label: `Só deste contrato: ${labels.contract ?? ""}`.trim(),
+            onRemove: () => setFilters(chipPatch("contrato")),
+          },
+        ]
+      : []),
+    ...(ticket
+      ? [
+          {
+            key: "ticket",
+            label: `Só deste ticket: ${labels.ticket ?? ""}`.trim(),
+            onRemove: () => setFilters(chipPatch("ticket")),
+          },
+        ]
+      : []),
+    ...(movement
+      ? [{ key: "movimento", label: "Só deste movimento", onRemove: () => setFilters(chipPatch("movimento")) }]
+      : []),
+  ];
+
+  const filterArea = (labels: ChipLabels): ReactNode => (
     <div ref={areaRef}>
       <FilterBar<FilterValues>
         values={values}
@@ -357,7 +361,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
           </>
         )}
         moreActiveCount={moreActiveCount}
-        chips={filterChips}
+        chips={[...linkChips(labels), ...filterChips]}
         filterCount={5}
         activeCount={otherCount + (filters.situacao ? 1 : 0) + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
@@ -365,34 +369,6 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
       />
     </div>
   );
-
-  const removeChip = (key: CommercialChip) => {
-    setFilters(chipPatch(key));
-    focusPageHeading();
-  };
-
-  const chips = (labels: ChipLabels) => {
-    const items = [
-      ...(contract
-        ? [
-            {
-              key: "contrato" as const,
-              text: `Só deste contrato: ${labels.contract ?? ""}`.trim(),
-            },
-          ]
-        : []),
-      ...(ticket ? [{ key: "ticket" as const, text: `Só deste ticket: ${labels.ticket ?? ""}`.trim() }] : []),
-      ...(movement ? [{ key: "movimento" as const, text: "Só deste movimento" }] : []),
-    ];
-    if (items.length === 0) return null;
-    return (
-      <div className="flex min-w-0 flex-wrap gap-2">
-        {items.map((item) => (
-          <ChipButton key={item.key} text={item.text} onRemove={() => removeChip(item.key)} />
-        ))}
-      </div>
-    );
-  };
 
   return {
     params,
@@ -403,7 +379,6 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     showPending,
     openPeriod: () => openPeriodIn(periodRef, areaRef),
     filterArea,
-    chips,
     chipIds: { contract, ticket },
   };
 }

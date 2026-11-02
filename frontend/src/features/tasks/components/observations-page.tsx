@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { MessageSquareText, X } from "lucide-react";
+import { MessageSquareText } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState } from "react";
 
@@ -15,7 +15,6 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { MemberCombobox } from "@/components/shared/member-combobox";
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
-import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
 import { isApiError } from "@/lib/api/api-error";
@@ -309,27 +308,17 @@ function ObservationsList() {
             </>
           )}
           moreActiveCount={(filters.area ? 1 : 0) + (filters.setor ? 1 : 0)}
-          chips={moreChips}
+          chips={[
+            ...(filters.tarefa
+              ? [{ key: "tarefa", label: "Só desta tarefa", onRemove: () => setFilters({ tarefa: null }) }]
+              : []),
+            ...moreChips,
+          ]}
           filterCount={5}
           activeCount={sheetActive + (periodChanged ? 1 : 0)}
           isFiltered={isFiltered}
           onClear={clearAll}
         />
-        {filters.tarefa ? (
-          <span className="inline-flex h-9 items-center gap-1 self-start rounded-md border pr-1 pl-3 text-sm max-md:h-11">
-            Só desta tarefa
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Remover o filtro: só desta tarefa"
-              onClick={() => setFilters({ tarefa: null })}
-              className="max-md:size-11"
-            >
-              <X aria-hidden="true" />
-            </Button>
-          </span>
-        ) : null}
       </div>
       <DataTable<Observation>
         caption="Lista de observações"

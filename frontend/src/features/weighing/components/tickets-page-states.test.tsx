@@ -497,16 +497,16 @@ describe("TicketsPage states", () => {
       expect(screen.getByRole("combobox", { name: "Sentido: Todos" })).toBeInTheDocument();
     });
 
-    it("shows the product chip with the code's name and removes it, sending the heading focus", async () => {
+    it("shows the product chip with the code's name and removes it, sending the focus to Mais filtros", async () => {
       const served = serveTickets(() => [posted]);
       serveProductAliases([aProductAlias({ id: "pa3" })]);
       renderPage(<TicketsPage />, { searchParams: "?produto_balanca=pa3&periodo=todos" });
 
       expect(await screen.findByText("Só este produto da balança: MILHO EM GRAO")).toBeInTheDocument();
       expect(lastQuery(served).get("product_alias_id")).toBe("pa3");
-      await userEvent.click(screen.getByRole("button", { name: "Remover o filtro: só este produto da balança" }));
+      await userEvent.click(screen.getByRole("button", { name: "Só este produto da balança: MILHO EM GRAO (remover filtro)" }));
       await waitFor(() => expect(lastQuery(served).get("product_alias_id")).toBeNull());
-      expect(screen.getByRole("heading", { level: 1, name: "Tickets" })).toHaveFocus();
+      expect(screen.getByRole("button", { name: /^Mais filtros/ })).toHaveFocus();
     });
 
     it("keeps the chip's words without a name while the code loads or cannot be read", async () => {
@@ -781,6 +781,24 @@ describe("TicketsPage states", () => {
       expect(screen.getByRole("textbox", { name: "Buscar tickets" })).toBeInTheDocument();
       expect(screen.queryByRole("combobox", { name: "Sentido: Saída" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Filtros (2)" })).toBeInTheDocument();
+    });
+
+    it("keeps the Período in the sheet draft: closing without Aplicar sends no new request", async () => {
+      const served = serveTickets(() => [posted]);
+      renderPage(<TicketsPage />);
+
+      await screen.findByRole("list", { name: "Lista de tickets da balança" });
+      await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
+      const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+      const before = served.queries.length;
+      const from = lastQuery(served).get("from");
+      await userEvent.click(within(sheet).getByRole("button", { name: /^Período/ }));
+      await userEvent.click(await screen.findByRole("radio", { name: "Hoje" }));
+      await userEvent.keyboard("{Escape}");
+
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filtros" })).not.toBeInTheDocument());
+      expect(served.queries.length).toBe(before);
+      expect(lastQuery(served).get("from")).toBe(from);
     });
 
     it("lists the seven filters in the sheet and applies them together", async () => {

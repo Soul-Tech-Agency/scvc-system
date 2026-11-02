@@ -174,7 +174,7 @@ describe("ChangeRecordsPage", () => {
     expect(screen.getByRole("button", { name: "Período: Todo o período" })).toBeInTheDocument();
     expect(screen.getByText("Só este registro")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Remover o filtro: só este registro" }));
+    await userEvent.click(screen.getByRole("button", { name: "Só este registro (remover filtro)" }));
 
     await waitFor(() => expect(lastQuery(served).has("entity_id")).toBe(false));
     query = lastQuery(served);
@@ -190,7 +190,7 @@ describe("ChangeRecordsPage", () => {
     await screen.findByRole("table", { name: "Registros de alterações" });
     expect(lastQuery(served).get("request_id")).toBe("rq1");
     expect(lastQuery(served).has("from")).toBe(false);
-    expect(screen.getByRole("button", { name: "Remover o filtro: só esta requisição" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Só esta requisição (remover filtro)" })).toBeInTheDocument();
   });
 
   it("filters by kind of record, keeps only its actions, and goes back to page 1", async () => {

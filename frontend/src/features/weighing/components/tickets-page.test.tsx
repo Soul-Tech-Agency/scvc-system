@@ -199,7 +199,7 @@ describe("TicketsPage", () => {
 
     expect(await screen.findByText("Só este participante: Marco")).toBeInTheDocument();
     expect(lastQuery(served).get("participant_alias_id")).toBe("a15");
-    await userEvent.click(screen.getByRole("button", { name: "Remover o filtro: só este participante" }));
+    await userEvent.click(screen.getByRole("button", { name: "Só este participante: Marco (remover filtro)" }));
     await waitFor(() => expect(lastQuery(served).get("participant_alias_id")).toBeNull());
   });
 
