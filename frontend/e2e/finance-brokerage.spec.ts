@@ -497,19 +497,17 @@ for (const dataset of DATASETS) {
 
 test.describe("A long broker's name stays inside the screen", () => {
   test("keeps an unbroken broker's name inside the screen in the commission sentence of the form", async ({ page }) => {
-    test.fail(true, "DEFECT: the sentence under the broker group (contract-broker-fields.tsx) has no wrap-anywhere");
     const { world } = await openBrokerage(page, "/comercial/contratos/novo", UNBROKEN_BROKER);
     await walkToExtras(page, "Venda", world.harvest.name);
     await page.getByRole("button", { name: "Corretor (opcional)" }).click();
     await page.getByRole("combobox", { name: /^Corretor/ }).click();
     await page.getByRole("option", { name: new RegExp(`^${brokerNameOf(UNBROKEN_BROKER)}`) }).click();
     await page.getByRole("textbox", { name: /Comissão por saca/ }).fill("0,10");
-    await expect(page.getByText(/^O corretor Corretora.* ganha R\$ 0,10 por saca de cada venda\./).first()).toBeVisible();
+    await expect(page.getByText(/^O corretor Corretora.* ganha R\$\s0,10 por saca de cada venda\./).first()).toBeVisible();
     await expectAccessible(page);
   });
 
   test("keeps an unbroken broker's name inside the date dialog", async ({ page }) => {
-    test.fail(true, "DEFECT: the info sentence of the date dialog (broker-due-date-dialog.tsx) has no wrap-anywhere");
     await openBrokerage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, UNBROKEN_BROKER, {
       sale: (world) =>
         brokeredSale(world, {
@@ -536,10 +534,6 @@ test.describe("A long broker's name stays inside the screen", () => {
 
 test.describe("The editor of the standard's items is readable at every width", () => {
   test("keeps the limit of an item wide enough to read what is typed, on the contract and on the standard", async ({ page }) => {
-    test.fail(
-      test.info().project.name !== "mobile",
-      "DEFECT: from 768 px the five-column row leaves about 42 px for the limit (quality-items-field.tsx)",
-    );
     const { world } = await openBrokerage(page, "/comercial/contratos/novo", SHORT);
     await walkToExtras(page, "Venda", world.harvest.name);
     const onContract = page.getByRole("textbox", { name: "Limite do item 1" });

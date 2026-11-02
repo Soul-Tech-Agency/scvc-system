@@ -298,6 +298,7 @@ for (const dataset of DATASETS) {
         page.getByText("Se a data já tiver passado quando a entrega acontecer, a conta vence no dia da entrega."),
       ).toBeVisible();
       await expectAccessible(page);
+      await continueTo(page, "Troca por insumos (opcional)");
       await continueTo(page, "Entrega");
       await page.getByRole("textbox", { name: /Observações/ }).fill(dataset.notes);
       await expectAccessible(page);

@@ -350,7 +350,7 @@ export function QualityItemsField<TFieldValues extends FieldValues, TTransformed
             return (
               <li
                 key={item.id}
-                className="flex flex-col gap-3 rounded-lg border p-3 md:grid md:grid-cols-[1.5rem_minmax(0,1fr)_10rem_minmax(0,1fr)_auto] md:items-start md:gap-3 md:rounded-none md:border-0 md:border-b md:p-0 md:pb-3"
+                className="flex flex-col gap-3 rounded-lg border p-3 md:grid md:grid-cols-[1.5rem_minmax(0,1fr)_10rem_minmax(12rem,1fr)_auto] md:items-start md:gap-3 md:rounded-none md:border-0 md:border-b md:p-0 md:pb-3"
               >
                 <p className="font-medium md:pt-8 md:text-right md:font-normal md:text-muted-foreground md:tabular-nums">
                   <span className="md:hidden">{`${QUALITY_FIELD_TEXTS.item} `}</span>
