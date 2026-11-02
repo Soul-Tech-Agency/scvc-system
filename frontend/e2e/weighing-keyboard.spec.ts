@@ -371,7 +371,8 @@ test.describe("Balança with the keyboard only", () => {
     const chip = page.getByRole("button", { name: /^Só este participante.* \(remover filtro\)$/ });
     await tabTo(page, chip);
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("button", { name: /^(Mais filtros|Filtros)/ })).toBeFocused();
+    const phone = (page.viewportSize()?.width ?? 1280) < 768;
+    await expect(page.getByRole("button", { name: phone ? /^Filtros\b/ : /^Mais filtros\b/ })).toBeFocused();
     await expect(chip).toHaveCount(0);
   });
 
