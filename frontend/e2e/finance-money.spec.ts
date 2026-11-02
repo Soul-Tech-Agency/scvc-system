@@ -216,7 +216,12 @@ test.describe("Contas a pagar: the list", () => {
 
     await page.getByRole("button", { name: "Ver vencidas" }).click();
     await expect(page).toHaveURL(/situacao=overdue/);
-    if (!isPhone(page)) await expect(page.getByRole("combobox", { name: "Situação: Vencidas" })).toBeVisible();
+    if (isPhone(page)) {
+      // On a phone the state is shown as the phone-only chip of the bar.
+      await expect(page.getByRole("button", { name: /Situação: Vencidas/ })).toBeVisible();
+    } else {
+      await expect(page.getByRole("combobox", { name: "Situação: Vencidas" })).toBeVisible();
+    }
     await expect(page.getByText(/estão vencidas/)).toHaveCount(0);
     await expect.poll(() => queries.some((query) => query.includes("status=overdue") && query.includes("per_page=20"))).toBe(true);
 

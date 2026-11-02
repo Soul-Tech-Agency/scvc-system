@@ -145,7 +145,12 @@ test.describe("Compras de insumos: the list", () => {
     await page.getByRole("button", { name: "Ações da compra de insumos de Agro Sul" }).click();
     await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Ver compra", "Ver movimentos", "Ver histórico"]);
     await page.keyboard.press("Escape");
-    if (!isPhone(page)) await expect(page.getByRole("combobox", { name: "Situação: Canceladas" })).toBeVisible();
+    if (isPhone(page)) {
+      // On a phone the state is shown as the phone-only chip of the bar.
+      await expect(page.getByRole("button", { name: /Situação: Canceladas/ })).toBeVisible();
+    } else {
+      await expect(page.getByRole("combobox", { name: "Situação: Canceladas" })).toBeVisible();
+    }
     await expectAccessible(page);
   });
 
