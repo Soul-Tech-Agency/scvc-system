@@ -111,7 +111,7 @@ describe("the lists opened with ids that no longer exist", () => {
     );
     renderPage(<PurchasesPage />, { searchParams: "?safra=gone&produto=gone" });
     await waitFor(() => expect(lastQuery(purchases).has("harvest_id")).toBe(false));
-    expect(await screen.findByText("Produto: Produto não encontrado")).toBeInTheDocument();
+    expect(await screen.findByText("Produto: não encontrado")).toBeInTheDocument();
   });
 });
 

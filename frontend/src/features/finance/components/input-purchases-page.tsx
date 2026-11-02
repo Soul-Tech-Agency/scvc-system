@@ -14,11 +14,12 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
+import { FilterField } from "@/components/shared/filter-field";
+import { openPeriodControl } from "../lib/open-period";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { periodDateParams, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
-import { useMediaQuery } from "@/lib/use-media-query";
+import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
 
 import { useInputPurchases, type InputPurchase } from "../api/input-purchases";
 import type { InputPurchaseListParams } from "../api/keys";
@@ -29,6 +30,8 @@ import {
   inputPurchaseCountText,
   type InputPurchaseStatus,
 } from "../lib/labels";
+import { usePartnerChipName, useProductChipName } from "../lib/filter-names";
+import { phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import {
   OPERATION_PATHS,
@@ -92,12 +95,6 @@ export function itemsText(purchase: Pick<InputPurchase, "items">): string {
   return `${name} e mais ${rest.length} ${rest.length === 1 ? "item" : "itens"}`;
 }
 
-function openPeriod(container: HTMLElement | null): void {
-  const button = container?.querySelector("button");
-  button?.focus();
-  button?.click();
-}
-
 function useInputPurchaseActions() {
   const canSeeTitles = useCan("title:read");
   const canSeeMovements = useCan("movement:read");
@@ -128,10 +125,12 @@ function useInputPurchaseActions() {
 
 function InputPurchasesList() {
   const canCreate = useCan("input_purchase:create");
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const periodRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(purchaseFilters);
+  const supplierChipName = usePartnerChipName(filters.fornecedor);
+  const productChipName = useProductChipName(filters.produto);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
   const period = usePeriodParams({ defaultPreset: DEFAULT_INPUT_PURCHASE_PERIOD, allowAll: true });
   const [today] = useState(() => todayInBrasilia());
@@ -217,7 +216,7 @@ function InputPurchasesList() {
       description={INPUT_PURCHASES_TEXTS.emptyText}
       action={
         <div className="flex flex-wrap justify-center gap-2">
-          <Button type="button" variant="outline" onClick={() => openPeriod(periodRef.current)}>
+          <Button type="button" variant="outline" onClick={() => openPeriodControl(periodRef.current, areaRef.current)}>
             Mudar o período
           </Button>
           {createLink}
@@ -238,84 +237,84 @@ function InputPurchasesList() {
     if (nextPeriod !== period.value) period.setValue(nextPeriod);
   };
 
-  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
-    <div ref={periodRef} className="max-md:w-full">
-      <PeriodFilter value={value} allowAll onChange={change} />
-    </div>
-  );
-  const supplierControl = (value: string | null, change: (next: string | null) => void) => (
-    <PartnerCombobox
-      variant="filter"
-      label="Fornecedor"
-      allOptionLabel="Todos os fornecedores"
-      value={value}
-      onChange={(next) => change(next)}
-    />
-  );
-  const productControl = (value: string | null, change: (next: string | null) => void) => (
-    <ProductCombobox
-      variant="filter"
-      label="Produto"
-      allOptionLabel="Todos os produtos"
-      value={value}
-      onChange={(next) => change(next)}
-    />
-  );
-  const statusControl = (
-    value: InputPurchaseStatus | null,
-    change: (next: InputPurchaseStatus | null) => void,
-  ) => (
-    <FilterSelect
-      label="Situação"
-      allLabel="Todas"
-      options={STATUS_OPTIONS}
-      value={value}
-      onChange={(next) => change(INPUT_PURCHASE_STATUSES.find((each) => each === next) ?? null)}
-    />
-  );
+  const filterChips = phoneChips([
+    {
+      key: "fornecedor",
+      label: "Fornecedor",
+      value: supplierChipName,
+      onRemove: () => setFilters({ fornecedor: null }),
+    },
+    {
+      key: "produto",
+      label: "Produto",
+      value: productChipName,
+      onRemove: () => setFilters({ produto: null }),
+    },
+    {
+      key: "situacao",
+      label: "Situação",
+      value: STATUS_OPTIONS.find((option) => option.value === filters.situacao)?.label ?? null,
+      onRemove: () => setFilters({ situacao: null }),
+    },
+    {
+      key: "periodo",
+      label: "Período",
+      value: periodChanged ? periodLabel(period.value, "Período") : null,
+      onRemove: () => period.setValue({ preset: DEFAULT_INPUT_PURCHASE_PERIOD, from: null, to: null }),
+    },
+  ]);
 
-  let filterArea: ReactNode;
-  if (isDesktop) {
-    filterArea = (
+  const filterArea: ReactNode = (
+    <div ref={areaRef}>
       <FilterBar<FilterValues>
         values={values}
         onChange={apply}
         renderFilters={(draft, change) => (
           <>
-            {periodControl(draft.period, (next) => change({ period: next }))}
-            {supplierControl(draft.fornecedor, (fornecedor) => change({ fornecedor }))}
-            {productControl(draft.produto, (produto) => change({ produto }))}
-            {statusControl(draft.situacao, (situacao) => change({ situacao }))}
+            <FilterField kind="period">
+              <div ref={periodRef}>
+                <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
+              </div>
+            </FilterField>
+            <FilterField kind="combobox">
+              <PartnerCombobox
+                variant="filter"
+                label="Fornecedor"
+                allOptionLabel="Todos os fornecedores"
+                value={draft.fornecedor}
+                onChange={(fornecedor) => change({ fornecedor })}
+              />
+            </FilterField>
+            <FilterField kind="combobox">
+              <ProductCombobox
+                variant="filter"
+                label="Produto"
+                allOptionLabel="Todos os produtos"
+                value={draft.produto}
+                onChange={(produto) => change({ produto })}
+              />
+            </FilterField>
+            <FilterField kind="select">
+              <FilterSelect
+                label="Situação"
+                allLabel="Todas"
+                options={STATUS_OPTIONS}
+                value={draft.situacao}
+                onChange={(next) =>
+                  change({ situacao: INPUT_PURCHASE_STATUSES.find((each) => each === next) ?? null })
+                }
+              />
+            </FilterField>
           </>
         )}
+        chips={filterChips}
         filterCount={4}
         activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
       />
-    );
-  } else {
-    filterArea = (
-      <div className="flex flex-col gap-3">
-        {periodControl(period.value, (next) => period.setValue(next))}
-        {statusControl(filters.situacao, (situacao) => setFilters({ situacao }))}
-        <FilterBar<FilterValues>
-          values={values}
-          onChange={apply}
-          renderFilters={(draft, change) => (
-            <>
-              {supplierControl(draft.fornecedor, (fornecedor) => change({ fornecedor }))}
-              {productControl(draft.produto, (produto) => change({ produto }))}
-            </>
-          )}
-          filterCount={4}
-          activeCount={activeKeys.filter((key) => key !== "situacao").length}
-          isFiltered={isFiltered}
-          onClear={clearAll}
-        />
-      </div>
-    );
-  }
+    </div>
+  );
 
   return (
     <div className="flex flex-col">

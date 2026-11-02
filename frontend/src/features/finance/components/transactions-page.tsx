@@ -16,13 +16,14 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
+import { FilterField } from "@/components/shared/filter-field";
+import { openPeriodControl } from "../lib/open-period";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { MINUS_SIGN, formatMoney, isBeyondSafeInteger } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { periodDateParams, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
-import { useMediaQuery } from "@/lib/use-media-query";
+import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
 
 import { useAccount, useAccounts } from "../api/accounts";
 import type { TransactionListParams } from "../api/keys";
@@ -35,12 +36,14 @@ import {
   transactionCountText,
   type Direction,
 } from "../lib/labels";
+import { useCategoryChipName, usePlantingChipName } from "../lib/filter-names";
+import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, historyPath, titlePath } from "../lib/paths";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
-import { PlantingChip, PlantingFilter, useShowsPlanting } from "./planting-field";
+import { PLANTING_TEXTS, PlantingChip, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTransactionDialog } from "./remove-transaction-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -153,12 +156,6 @@ export function SignedAmount({ transaction }: { transaction: Transaction }) {
   return <span className="tabular-nums">{`${sign}${formatMoney(transaction.amount)}`}</span>;
 }
 
-function openPeriod(container: HTMLElement | null): void {
-  const button = container?.querySelector("button");
-  button?.focus();
-  button?.click();
-}
-
 function AccountLine({ accountId }: { accountId: string }) {
   const canReadAccounts = useCan("account:read");
   const account = useAccount(accountId, { enabled: canReadAccounts });
@@ -223,8 +220,8 @@ function useTransactionActions(selectAccount: (id: string) => void) {
 function TransactionsList() {
   const canCreate = useCan("transaction:create");
   const canReadAccounts = useCan("account:read");
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const periodRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys: listedKeys } = useListFilters(transactionFilters);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
@@ -245,6 +242,8 @@ function TransactionsList() {
     ...(plantingFilter ? { planting_id: plantingFilter } : {}),
   };
   const transactions = useTransactions(params);
+  const categoryChipName = useCategoryChipName(filters.categoria);
+  const plantingChipName = usePlantingChipName(plantingFilter);
   const actionsFor = useTransactionActions((conta) => setFilters({ conta }));
   const [removing, setRemoving] = useState<Transaction | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -352,7 +351,7 @@ function TransactionsList() {
       description={TRANSACTIONS_TEXTS.emptyDescription}
       action={
         <div className="flex flex-wrap justify-center gap-2">
-          <Button type="button" variant="outline" onClick={() => openPeriod(periodRef.current)}>
+          <Button type="button" variant="outline" onClick={() => openPeriodControl(periodRef.current, areaRef.current)}>
             Mudar o período
           </Button>
           {canCreate ? <CreateLink href={newHref}>Novo lançamento</CreateLink> : null}
@@ -374,81 +373,98 @@ function TransactionsList() {
     if (nextPeriod !== period.value) period.setValue(nextPeriod);
   };
 
-  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
-    <div ref={periodRef} className="max-md:w-full">
-      <PeriodFilter value={value} allowAll onChange={change} />
-    </div>
-  );
+  const filterChips = [
+    ...phoneChips([
+      {
+        key: "periodo",
+        label: "Período",
+        value: periodChanged ? periodLabel(period.value, "Período") : null,
+        onRemove: () => period.setValue({ preset: DEFAULT_PERIOD, from: null, to: null }),
+      },
+      {
+        key: "sentido",
+        label: "Sentido",
+        value: DIRECTION_OPTIONS.find((option) => option.value === filters.sentido)?.label ?? null,
+        onRemove: () => setFilters({ sentido: null }),
+      },
+      {
+        key: "conta",
+        label: "Conta",
+        value: filters.conta === null ? null : (accounts.data?.data.find((a) => a.id === filters.conta)?.name ?? filters.conta),
+        onRemove: () => setFilters({ conta: null }),
+      },
+      {
+        key: "categoria",
+        label: "Categoria",
+        value: categoryChipName,
+        onRemove: () => setFilters({ categoria: null }),
+      },
+    ]),
+    ...hiddenChips([
+      {
+        key: "plantio",
+        label: PLANTING_TEXTS.label,
+        value: linkedPlanting ? null : plantingChipName,
+        onRemove: () => setFilters({ plantio: null }),
+      },
+    ]),
+  ];
 
-  const accountControl = (value: string | null, change: (next: string | null) => void) =>
-    showAccount ? (
-      <AccountSelect variant="filter" value={value} onChange={(next) => change(next)} />
-    ) : null;
-
-  const directionControl = (value: Direction | null, change: (next: Direction | null) => void) => (
-    <FilterSelect
-      label="Sentido"
-      allOptionLabel="Todos"
-      options={DIRECTION_OPTIONS}
-      value={value}
-      onChange={(next) =>
-        change(DIRECTION_OPTIONS.find((option) => option.value === next)?.value ?? null)
-      }
-    />
-  );
-
-  const categoryControl = (value: string | null, change: (next: string | null) => void) => (
-    <CategorySelect variant="filter" value={value} onChange={(next) => change(next)} />
-  );
-
-  const plantingControl = (value: string | null, change: (next: string | null) => void) =>
-    withPlanting ? <PlantingFilter value={value} onChange={change} /> : null;
-  const filterCount = 4 + (withPlanting ? 1 : 0);
-
-  let filterArea: ReactNode;
-  if (isDesktop) {
-    filterArea = (
+  const filterArea: ReactNode = (
+    <div ref={areaRef}>
       <FilterBar<FilterValues>
         values={values}
         onChange={apply}
         renderFilters={(draft, change) => (
           <>
-            {accountControl(draft.conta, (conta) => change({ conta }))}
-            {periodControl(draft.period, (next) => change({ period: next }))}
-            {directionControl(draft.sentido, (sentido) => change({ sentido }))}
-            {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
-            {plantingControl(draft.plantio, (plantio) => change({ plantio }))}
+            <FilterField kind="period">
+              <div ref={periodRef}>
+                <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
+              </div>
+            </FilterField>
+            <FilterField kind="select">
+              <FilterSelect
+                label="Sentido"
+                allOptionLabel="Todos"
+                options={DIRECTION_OPTIONS}
+                value={draft.sentido}
+                onChange={(next) =>
+                  change({ sentido: DIRECTION_OPTIONS.find((option) => option.value === next)?.value ?? null })
+                }
+              />
+            </FilterField>
+            {showAccount ? (
+              <FilterField kind="select">
+                <AccountSelect variant="filter" value={draft.conta} onChange={(conta) => change({ conta })} />
+              </FilterField>
+            ) : null}
+            <FilterField kind="combobox">
+              <CategorySelect
+                variant="filter"
+                value={draft.categoria}
+                onChange={(categoria) => change({ categoria })}
+              />
+            </FilterField>
           </>
         )}
-        filterCount={filterCount}
+        renderMore={
+          withPlanting
+            ? (draft, change) => (
+                <FilterField kind="combobox">
+                  <PlantingFilter value={draft.plantio} onChange={(plantio) => change({ plantio })} />
+                </FilterField>
+              )
+            : undefined
+        }
+        moreActiveCount={plantingFilter ? 1 : 0}
+        chips={filterChips}
+        filterCount={4 + (withPlanting ? 1 : 0)}
         activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
       />
-    );
-  } else {
-    filterArea = (
-      <div className="flex flex-col gap-3">
-        {periodControl(period.value, (next) => period.setValue(next))}
-        {accountControl(filters.conta, (conta) => setFilters({ conta }))}
-        <FilterBar<FilterValues>
-          values={values}
-          onChange={apply}
-          renderFilters={(draft, change) => (
-            <>
-              {directionControl(draft.sentido, (sentido) => change({ sentido }))}
-              {categoryControl(draft.categoria, (categoria) => change({ categoria }))}
-              {plantingControl(draft.plantio, (plantio) => change({ plantio }))}
-            </>
-          )}
-          filterCount={filterCount}
-          activeCount={activeKeys.filter((key) => key !== "conta").length}
-          isFiltered={isFiltered}
-          onClear={clearAll}
-        />
-      </div>
-    );
-  }
+    </div>
+  );
 
   return (
     <div className="flex flex-col">

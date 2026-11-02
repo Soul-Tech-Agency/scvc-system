@@ -231,6 +231,7 @@ describe("TitlesPage talhão", () => {
     expect(within(table).getByText(/· Talhão A · Soja 2025\/26$/)).toBeInTheDocument();
     expect(lastQuery(titles).get("planting_id")).toBeNull();
 
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     expect(await screen.findByRole("combobox", { name: "Safra: Soja 2025/26" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("combobox", { name: "Talhão: Todos" }));
     expect(await screen.findByRole("option", { name: "Todos" })).toBeInTheDocument();

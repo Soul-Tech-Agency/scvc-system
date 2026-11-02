@@ -56,6 +56,7 @@ describe("the filters of a member who may only read the list", () => {
     serveContracts(() => [aContract()]);
     renderPage(<ContractsPage />, { membership: restrictedTo("contract:read") });
     await screen.findByRole("table", { name: "Lista de contratos de compra e venda" });
+    await userEvent.click(screen.getByRole("button", { name: /Mais filtros/ }));
     expect(screen.getAllByText("Você não tem permissão para ver os parceiros.").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Você não tem permissão para ver os produtos.").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Você não tem permissão para ver as safras.").length).toBeGreaterThan(0);
@@ -67,6 +68,7 @@ describe("the filters of a member who may only read the list", () => {
     const purchases = renderPage(<PurchasesPage />, { membership: restrictedTo("purchase:read") });
     await screen.findByRole("table", { name: "Lista de compras de grão" });
     expect(screen.getAllByText("Você não tem permissão para ver os parceiros.").length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: /Mais filtros/ }));
     expect(screen.getAllByText("Você não tem permissão para ver os produtos.").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Você não tem permissão para ver as safras.").length).toBeGreaterThan(0);
     expect(screen.getByRole("combobox", { name: /Situação/ })).toBeInTheDocument();
@@ -82,6 +84,7 @@ describe("the filters of a member who may only read the list", () => {
     serveWithdrawals(() => [aWithdrawal()]);
     renderPage(<WithdrawalsPage />, { membership: restrictedTo("withdrawal:read") });
     await screen.findByRole("table", { name: "Lista de retiradas" });
+    await userEvent.click(screen.getByRole("button", { name: /Mais filtros/ }));
     expect(screen.getAllByText("Você não tem permissão para ver os produtos.").length).toBeGreaterThan(0);
   });
 });

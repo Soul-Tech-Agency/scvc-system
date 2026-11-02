@@ -16,17 +16,20 @@ import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
+import { FilterField } from "@/components/shared/filter-field";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { usePurchaseWithholdings, useWithholdingTaxes, type WithheldAmount, type WithheldTotal } from "../api/withholdings";
 import { producerName } from "../lib/commercial";
 import { MISSING_PARTNER_LABEL, useMissingPartner } from "../lib/missing-records";
+import { usePartnerChipName } from "../lib/filter-names";
+import { phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { WITHHOLDING_PATHS, purchasePath, titleHref } from "../lib/paths";
@@ -222,6 +225,7 @@ function WithholdingsList() {
   });
   const taxes = useWithholdingTaxes(undefined, { enabled: canReadTaxes });
   const partnerMissing = useMissingPartner(filters.produtor);
+  const partnerChipName = usePartnerChipName(filters.produtor);
   const taxMissing =
     filters.imposto !== null && taxes.data !== undefined && !taxes.data.data.some((tax) => tax.id === filters.imposto);
 
@@ -254,81 +258,89 @@ function WithholdingsList() {
     if (nextPeriod !== period.value) period.setValue(nextPeriod);
   };
 
-  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
-    <div className="max-md:w-full">
-      <PeriodFilter value={value} onChange={change} />
-    </div>
-  );
-  const statusControl = (value: StatusFilter | null, change: (next: StatusFilter | null) => void) => (
-    <FilterSelect
-      label="Situação"
-      allLabel="Todas"
-      options={STATUS_OPTIONS}
-      value={value}
-      onChange={(next) => change(STATUSES.find((status) => status === next) ?? null)}
-    />
-  );
-  const otherControls = (draft: FilterValues, change: (patch: Partial<FilterValues>) => void) => (
-    <>
-      {canReadTaxes ? (
-        <FilterSelect
-          label="Imposto"
-          allLabel={taxMissing && draft.imposto === filters.imposto ? WITHHOLDINGS_TEXTS.missingTax : "Todos"}
-          allOptionLabel="Todos os impostos"
-          options={taxOptions}
-          value={draft.imposto}
-          onChange={(next) => change({ imposto: next })}
-        />
-      ) : null}
-      <PartnerCombobox
-        variant="filter"
-        label="Produtor"
-        allLabel={partnerMissing && draft.produtor === filters.produtor ? MISSING_PARTNER_LABEL : undefined}
-        allOptionLabel="Todos os produtores"
-        value={draft.produtor}
-        onChange={(next) => change({ produtor: next })}
-      />
-    </>
-  );
-  const otherCount = activeKeys.filter((key) => key !== "situacao").length;
+  const filterChips = phoneChips([
+    {
+      key: "periodo",
+      label: "Período",
+      value: periodChanged ? periodLabel(period.value, "Período") : null,
+      onRemove: () => {
+        setAnnounce(true);
+        period.setValue({ preset: DEFAULT_PERIOD, from: null, to: null });
+      },
+    },
+    {
+      key: "situacao",
+      label: "Situação",
+      value: STATUS_OPTIONS.find((option) => option.value === filters.situacao)?.label ?? null,
+      onRemove: () => apply({ ...values, situacao: null }),
+    },
+    {
+      key: "imposto",
+      label: "Imposto",
+      value:
+        !canReadTaxes || filters.imposto === null
+          ? null
+          : taxMissing
+            ? WITHHOLDINGS_TEXTS.missingTax
+            : (taxOptions.find((option) => option.value === filters.imposto)?.label ?? null),
+      onRemove: () => apply({ ...values, imposto: null }),
+    },
+    {
+      key: "produtor",
+      label: "Produtor",
+      value: partnerMissing ? MISSING_PARTNER_LABEL : partnerChipName,
+      onRemove: () => apply({ ...values, produtor: null }),
+    },
+  ]);
 
-  const filterArea = isDesktop ? (
+  const filterArea = (
     <FilterBar<FilterValues>
       values={values}
       onChange={apply}
       renderFilters={(draft, change) => (
         <>
-          {periodControl(draft.period, (next) => change({ period: next }))}
-          {otherControls(draft, change)}
-          {statusControl(draft.situacao, (situacao) => change({ situacao }))}
+          <FilterField kind="period">
+            <PeriodFilter value={draft.period} onChange={(next) => change({ period: next })} />
+          </FilterField>
+          <FilterField kind="select">
+            <FilterSelect
+              label="Situação"
+              allLabel="Todas"
+              options={STATUS_OPTIONS}
+              value={draft.situacao}
+              onChange={(next) => change({ situacao: STATUSES.find((status) => status === next) ?? null })}
+            />
+          </FilterField>
+          {canReadTaxes ? (
+            <FilterField kind="select">
+              <FilterSelect
+                label="Imposto"
+                allLabel={taxMissing && draft.imposto === filters.imposto ? WITHHOLDINGS_TEXTS.missingTax : "Todos"}
+                allOptionLabel="Todos os impostos"
+                options={taxOptions}
+                value={draft.imposto}
+                onChange={(next) => change({ imposto: next })}
+              />
+            </FilterField>
+          ) : null}
+          <FilterField kind="combobox">
+            <PartnerCombobox
+              variant="filter"
+              label="Produtor"
+              allLabel={partnerMissing && draft.produtor === filters.produtor ? MISSING_PARTNER_LABEL : undefined}
+              allOptionLabel="Todos os produtores"
+              value={draft.produtor}
+              onChange={(next) => change({ produtor: next })}
+            />
+          </FilterField>
         </>
       )}
+      chips={filterChips}
       filterCount={canReadTaxes ? 4 : 3}
       activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
       isFiltered={isFiltered}
       onClear={clearAll}
     />
-  ) : (
-    <div className="flex flex-col gap-3">
-      {periodControl(period.value, (next) => {
-        setAnnounce(true);
-        period.setValue(next);
-      })}
-      {statusControl(filters.situacao, (situacao) => {
-        setAnnounce(true);
-        setFilters({ situacao });
-      })}
-      <FilterBar<FilterValues>
-        values={values}
-        onChange={apply}
-        renderFilters={otherControls}
-        filterCount={canReadTaxes ? 2 : 1}
-        activeCount={otherCount}
-        isFiltered={isFiltered}
-        onClear={clearAll}
-        sheetFrom={1}
-      />
-    </div>
   );
 
   const menuLabel = (row: WithheldAmount) => `Ações do imposto ${row.tax_name} da compra de ${producerName(row)}`;
