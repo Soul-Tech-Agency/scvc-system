@@ -47,9 +47,14 @@ impl ProductAliasRepository for FakeStore {
             .filter(|alias| alias.company_id() == company_id)
             .filter(|alias| filter.scale_id.is_none_or(|id| alias.scale_id() == id))
             .filter(|alias| {
+                filter.linked.is_none_or(|linked| {
+                    (alias.product_id().is_some() || alias.no_stock()) == linked
+                })
+            })
+            .filter(|alias| {
                 filter
-                    .linked
-                    .is_none_or(|linked| alias.product_id().is_some() == linked)
+                    .no_stock
+                    .is_none_or(|no_stock| alias.no_stock() == no_stock)
             })
             .filter(|alias| {
                 filter
@@ -84,6 +89,15 @@ impl ProductAliasRepository for FakeStore {
         };
         aliases[index] = alias.clone();
         drop(aliases);
+        if alias.no_stock() {
+            for ticket in self.tickets.lock().unwrap().iter_mut() {
+                if ticket.company_id() == alias.company_id()
+                    && ticket.product().is_some_and(|p| p.alias_id() == alias.id())
+                {
+                    ticket.skip_awaiting_links();
+                }
+            }
+        }
         self.record(action, &[]);
         Ok(())
     }
@@ -114,7 +128,7 @@ impl ProductAliasRepository for FakeStore {
         }
         for alias in self.product_aliases.lock().unwrap().iter_mut() {
             if alias.company_id() == company_id && alias.product_id() == Some(product_id) {
-                alias.relink(None);
+                alias.relink(None).unwrap();
             }
         }
         self.record(action, &[]);
