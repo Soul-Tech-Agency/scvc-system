@@ -1,5 +1,6 @@
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 
 use crate::application::repositories::traits::company_data_repository::{
@@ -7,6 +8,7 @@ use crate::application::repositories::traits::company_data_repository::{
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
 use crate::application::usecases::require_system;
+use crate::enterprise::entities::contract_attachment::company_folder;
 
 use std::sync::Arc;
 
@@ -21,16 +23,19 @@ pub struct PurgeCompanyFinanceResponse {
 pub struct PurgeCompanyFinanceUseCase {
     company_data: Arc<dyn CompanyDataRepository>,
     unit_of_work: Arc<dyn UnitOfWork>,
+    file_storage: Arc<dyn FileStorage>,
 }
 
 impl PurgeCompanyFinanceUseCase {
     pub fn new(
         company_data: Arc<dyn CompanyDataRepository>,
         unit_of_work: Arc<dyn UnitOfWork>,
+        file_storage: Arc<dyn FileStorage>,
     ) -> Self {
         Self {
             company_data,
             unit_of_work,
+            file_storage,
         }
     }
 
@@ -41,6 +46,9 @@ impl PurgeCompanyFinanceUseCase {
     ) -> Result<PurgeCompanyFinanceResponse, UseCaseError> {
         require_system(actor)?;
 
+        self.file_storage
+            .delete_prefix(&company_folder(actor.company_id()))
+            .await?;
         let counts = self.company_data.count(actor.company_id()).await?;
         if counts.is_empty() {
             self.unit_of_work
@@ -81,6 +89,7 @@ impl PurgeCompanyFinanceUseCase {
             "employee_payments": counts.employee_payments,
             "offsets": counts.offsets,
             "barter_purchases": counts.barter_purchases,
+            "contract_attachments": counts.contract_attachments,
         }));
         let purged = self
             .company_data
@@ -100,7 +109,7 @@ mod tests {
     use crate::enterprise::value_objects::title_kind::TitleKind;
 
     fn usecase(kit: &Kit) -> PurgeCompanyFinanceUseCase {
-        PurgeCompanyFinanceUseCase::new(kit.store.clone(), kit.store.clone())
+        PurgeCompanyFinanceUseCase::new(kit.store.clone(), kit.store.clone(), kit.storage.clone())
     }
 
     #[tokio::test]

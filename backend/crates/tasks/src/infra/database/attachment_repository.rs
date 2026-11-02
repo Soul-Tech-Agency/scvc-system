@@ -274,6 +274,7 @@ mod tests {
             media,
             Uuid::now_v7(),
         )
+        .unwrap()
         .stored(4, SHA.to_string())
         .unwrap()
     }

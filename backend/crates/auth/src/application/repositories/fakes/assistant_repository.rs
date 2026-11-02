@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -8,21 +9,36 @@ use uuid::Uuid;
 
 use super::{Inbox, paginate};
 use crate::application::repositories::traits::assistant_repository::{
-    AssistantRepository, ConnectionOwner,
+    AssistantRepository, CompanyConnection, ConnectionOwner, ConnectionsEnd, RETRY_CONFLICT,
+    RowRemoval,
 };
 use crate::enterprise::entities::assistant_authorization::AssistantAuthorization;
-use crate::enterprise::entities::assistant_connection::{AssistantConnection, AssistantToken};
+use crate::enterprise::entities::assistant_connection::{
+    AssistantConnection, AssistantToken, CompanyRemoval, RevokeReason,
+};
 use crate::enterprise::value_objects::secret::SecretHash;
+
+type LastUse = (Option<DateTime<Utc>>, DateTime<Utc>, Uuid);
 
 fn owned_by(connection: &AssistantConnection, owner: ConnectionOwner) -> bool {
     match owner {
-        ConnectionOwner::Company(id) => connection.company_id == id,
-        ConnectionOwner::User(id) => connection.user_id == id,
+        ConnectionOwner::Company(id) => connection.active_company(id).is_some(),
+        ConnectionOwner::User(id) => connection.user_id == id && !connection.is_revoked(),
     }
 }
 
 fn conflict(table: &str) -> RepositoryError {
     RepositoryError::Conflict(table.to_string())
+}
+
+fn last_used_first<T>(items: &mut [T], key: impl Fn(&T) -> LastUse) {
+    items.sort_by_key(|item| {
+        let (last_used_at, created_at, id) = key(item);
+        (
+            last_used_at.is_none(),
+            std::cmp::Reverse((last_used_at, created_at, id)),
+        )
+    });
 }
 
 #[derive(Default)]
@@ -32,6 +48,7 @@ pub struct FakeAssistantRepository {
     tokens: Mutex<Vec<AssistantToken>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Inbox,
+    abort_next: AtomicBool,
 }
 
 impl FakeAssistantRepository {
@@ -55,6 +72,18 @@ impl FakeAssistantRepository {
             .iter()
             .find(|stored| stored.id() == id)
             .cloned()
+    }
+
+    /// The next `redeem_code` or `rotate` fails as a transaction the database aborted.
+    pub fn abort_next_transaction(&self) {
+        self.abort_next.store(true, Ordering::SeqCst);
+    }
+
+    fn aborted(&self) -> Result<(), RepositoryError> {
+        if self.abort_next.swap(false, Ordering::SeqCst) {
+            return Err(RepositoryError::Conflict(RETRY_CONFLICT.to_string()));
+        }
+        Ok(())
     }
 
     pub fn connections(&self) -> Vec<AssistantConnection> {
@@ -83,21 +112,25 @@ impl FakeAssistantRepository {
         self.actions.lock().unwrap().push(action.clone());
     }
 
+    fn act_all(&self, actions: &[ActionPerformed]) {
+        self.actions.lock().unwrap().extend_from_slice(actions);
+    }
+
     fn replace(&self, authorization: &AssistantAuthorization) {
         let mut stored = self.authorizations.lock().unwrap();
         stored.retain(|other| other.id() != authorization.id());
         stored.push(authorization.clone());
     }
 
-    fn revoke_ids(&self, ids: &[Uuid], revoked_at: DateTime<Utc>) -> usize {
-        let mut changed = 0;
-        for connection in self.connections.lock().unwrap().iter_mut() {
-            if ids.contains(&connection.id) && connection.revoked_at.is_none() {
-                connection.revoked_at = Some(revoked_at);
-                changed += 1;
-            }
-        }
-        changed
+    fn revoke_ids(&self, ids: &[Uuid], reason: RevokeReason, revoked_at: DateTime<Utc>) -> usize {
+        self.connections
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .filter(|connection| ids.contains(&connection.id))
+            .map(|connection| connection.revoke(reason, revoked_at))
+            .filter(|changed| *changed)
+            .count()
     }
 }
 
@@ -143,7 +176,7 @@ impl AssistantRepository for FakeAssistantRepository {
     async fn decide_authorization(
         &self,
         authorization: &AssistantAuthorization,
-        action: &ActionPerformed,
+        actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
         if self
             .authorization(authorization.id())
@@ -152,7 +185,7 @@ impl AssistantRepository for FakeAssistantRepository {
             return Err(conflict("auth.assistant_authorizations"));
         }
         self.replace(authorization);
-        self.act(action);
+        self.act_all(actions);
         Ok(())
     }
 
@@ -161,8 +194,10 @@ impl AssistantRepository for FakeAssistantRepository {
         authorization: &AssistantAuthorization,
         connection: &AssistantConnection,
         tokens: &[AssistantToken],
-        action: &ActionPerformed,
+        replaced: &[Uuid],
+        actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
+        self.aborted()?;
         if self
             .authorization(authorization.id())
             .and_then(|stored| stored.grant().map(|grant| grant.used_at.is_none()))
@@ -170,10 +205,19 @@ impl AssistantRepository for FakeAssistantRepository {
         {
             return Err(conflict("auth.assistant_codes"));
         }
+        let replaceable = self
+            .connections()
+            .into_iter()
+            .filter(|previous| connection.replaces(previous))
+            .all(|previous| replaced.contains(&previous.id));
+        if !replaceable {
+            return Err(conflict("auth.assistant_connections"));
+        }
         self.replace(authorization);
+        self.revoke_ids(replaced, RevokeReason::Replaced, connection.created_at);
         self.connections.lock().unwrap().push(connection.clone());
         self.tokens.lock().unwrap().extend_from_slice(tokens);
-        self.act(action);
+        self.act_all(actions);
         Ok(())
     }
 
@@ -195,8 +239,15 @@ impl AssistantRepository for FakeAssistantRepository {
         &self,
         spent: &AssistantToken,
         tokens: &[AssistantToken],
-        action: &ActionPerformed,
+        actions: &[ActionPerformed],
     ) -> Result<(), RepositoryError> {
+        self.aborted()?;
+        if self
+            .connection(spent.connection_id)
+            .is_none_or(|connection| connection.is_revoked())
+        {
+            return Err(conflict("auth.assistant_connections"));
+        }
         let mut stored = self.tokens.lock().unwrap();
         let Some(old) = stored
             .iter_mut()
@@ -208,47 +259,86 @@ impl AssistantRepository for FakeAssistantRepository {
         stored.extend_from_slice(tokens);
         drop(stored);
         for connection in self.connections.lock().unwrap().iter_mut() {
-            if connection.id == spent.connection_id {
+            if connection.id == spent.connection_id && !connection.is_revoked() {
                 connection.last_refreshed_at = spent.spent_at;
             }
         }
-        self.act(action);
+        self.act_all(actions);
         Ok(())
     }
 
     async fn find_connection(
         &self,
-        company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<AssistantConnection>, RepositoryError> {
-        Ok(self.connection(id).filter(|connection| {
-            connection.company_id == company_id && connection.revoked_at.is_none()
-        }))
+        Ok(self.connection(id))
     }
 
-    async fn list_connections(
+    async fn find_replaceable(
         &self,
-        company_id: Uuid,
-        user_id: Option<Uuid>,
+        user_id: Uuid,
+        client_id: &str,
+        redirect_uri: &str,
+        resource: &str,
+    ) -> Result<Vec<AssistantConnection>, RepositoryError> {
+        Ok(self
+            .connections()
+            .into_iter()
+            .filter(|connection| {
+                !connection.is_revoked()
+                    && connection.user_id == user_id
+                    && connection.client_id == client_id
+                    && connection.redirect_uri.as_deref() == Some(redirect_uri)
+                    && connection.resource == resource
+            })
+            .collect())
+    }
+
+    async fn list_own_connections(
+        &self,
+        user_id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<AssistantConnection>, RepositoryError> {
         let mut connections: Vec<AssistantConnection> = self
             .connections()
             .into_iter()
-            .filter(|connection| {
-                connection.company_id == company_id
-                    && connection.revoked_at.is_none()
-                    && user_id.is_none_or(|user_id| connection.user_id == user_id)
+            .filter(|connection| connection.user_id == user_id && !connection.is_revoked())
+            .collect();
+        last_used_first(&mut connections, |connection| {
+            (
+                connection.last_used_at,
+                connection.created_at,
+                connection.id,
+            )
+        });
+        Ok(paginate(connections, page))
+    }
+
+    async fn list_company_connections(
+        &self,
+        company_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<CompanyConnection>, RepositoryError> {
+        let mut connections: Vec<CompanyConnection> = self
+            .connections()
+            .into_iter()
+            .filter_map(|connection| {
+                let row = connection.active_company(company_id)?.clone();
+                let other_companies = connection.active_companies().count() as i64 - 1;
+                Some(CompanyConnection {
+                    connection: AssistantConnection {
+                        companies: vec![row],
+                        ..connection
+                    },
+                    other_companies,
+                })
             })
             .collect();
-        connections.sort_by_key(|connection| {
+        last_used_first(&mut connections, |found| {
             (
-                connection.last_used_at.is_none(),
-                std::cmp::Reverse((
-                    connection.last_used_at,
-                    connection.created_at,
-                    connection.id,
-                )),
+                found.connection.companies[0].last_used_at,
+                found.connection.created_at,
+                found.connection.id,
             )
         });
         Ok(paginate(connections, page))
@@ -256,15 +346,50 @@ impl AssistantRepository for FakeAssistantRepository {
 
     async fn revoke_connection(
         &self,
-        id: Uuid,
-        revoked_at: DateTime<Utc>,
-        action: &ActionPerformed,
+        connection: &AssistantConnection,
+        actions: &[ActionPerformed],
     ) -> Result<bool, RepositoryError> {
-        let changed = self.revoke_ids(&[id], revoked_at) > 0;
+        let (Some(reason), Some(revoked_at)) = (connection.revoked_reason, connection.revoked_at)
+        else {
+            return Err(conflict("auth.assistant_connections"));
+        };
+        let changed = self.revoke_ids(&[connection.id], reason, revoked_at) > 0;
         if changed {
-            self.act(action);
+            self.act_all(actions);
         }
         Ok(changed)
+    }
+
+    async fn remove_company(
+        &self,
+        removal: &RowRemoval,
+        remove_action: &ActionPerformed,
+        revoke_action: &ActionPerformed,
+    ) -> Result<CompanyRemoval, RepositoryError> {
+        let mut connections = self.connections.lock().unwrap();
+        let Some(connection) = connections
+            .iter_mut()
+            .find(|connection| connection.id == removal.connection_id)
+        else {
+            return Ok(CompanyRemoval::NotActive);
+        };
+        let result = connection.remove_company(
+            removal.row_id,
+            removal.only_company,
+            removal.reason,
+            removal.removed_by,
+            removal.removed_at,
+        );
+        drop(connections);
+        match result {
+            CompanyRemoval::NotActive => {}
+            CompanyRemoval::Removed => self.act(remove_action),
+            CompanyRemoval::ConnectionRevoked => {
+                self.act(remove_action);
+                self.act(revoke_action);
+            }
+        }
+        Ok(result)
     }
 
     async fn active_connection_ids(
@@ -274,7 +399,7 @@ impl AssistantRepository for FakeAssistantRepository {
         let mut ids: Vec<Uuid> = self
             .connections()
             .into_iter()
-            .filter(|connection| owned_by(connection, owner) && connection.revoked_at.is_none())
+            .filter(|connection| owned_by(connection, owner))
             .map(|connection| connection.id)
             .collect();
         ids.sort();
@@ -283,7 +408,7 @@ impl AssistantRepository for FakeAssistantRepository {
 
     async fn revoke_connections(
         &self,
-        owner: ConnectionOwner,
+        end: ConnectionsEnd,
         revoked_at: DateTime<Utc>,
         action: &ActionPerformed,
         inbox: &InboxEntry,
@@ -291,8 +416,25 @@ impl AssistantRepository for FakeAssistantRepository {
         if !self.inbox.record(inbox) {
             return Ok(false);
         }
-        let ids = self.active_connection_ids(owner).await?;
-        if self.revoke_ids(&ids, revoked_at) > 0 {
+        let ids = self.active_connection_ids(end.owner()).await?;
+        let changed = match end {
+            ConnectionsEnd::UserRemoved(_) => {
+                self.revoke_ids(&ids, RevokeReason::UserRemoved, revoked_at)
+            }
+            ConnectionsEnd::CompanyLeft(company_id, company_reason) => self
+                .connections
+                .lock()
+                .unwrap()
+                .iter_mut()
+                .filter(|connection| ids.contains(&connection.id))
+                .filter_map(|connection| {
+                    let row = connection.active_company(company_id)?.id;
+                    Some(connection.remove_company(row, None, company_reason, None, revoked_at))
+                })
+                .filter(|removal| *removal != CompanyRemoval::NotActive)
+                .count(),
+        };
+        if changed > 0 {
             self.act(action);
         }
         Ok(true)
@@ -302,7 +444,13 @@ impl AssistantRepository for FakeAssistantRepository {
         Ok(self
             .connections()
             .iter()
-            .filter(|connection| owned_by(connection, owner))
+            .filter(|connection| match owner {
+                ConnectionOwner::Company(id) => connection
+                    .companies
+                    .iter()
+                    .any(|company| company.company_id == id),
+                ConnectionOwner::User(id) => connection.user_id == id,
+            })
             .count() as i64)
     }
 
@@ -315,21 +463,26 @@ impl AssistantRepository for FakeAssistantRepository {
         if !self.inbox.record(inbox) {
             return Ok(false);
         }
-        let purged: Vec<Uuid> = self
-            .connections()
-            .iter()
-            .filter(|connection| owned_by(connection, owner))
-            .map(|connection| connection.id)
-            .collect();
-        self.connections
-            .lock()
-            .unwrap()
-            .retain(|connection| !purged.contains(&connection.id));
+        let touched = self.count_connections(owner).await?;
+        let mut connections = self.connections.lock().unwrap();
+        match owner {
+            ConnectionOwner::Company(id) => {
+                for connection in connections.iter_mut() {
+                    connection
+                        .companies
+                        .retain(|company| company.company_id != id);
+                }
+                connections.retain(|connection| !connection.companies.is_empty());
+            }
+            ConnectionOwner::User(id) => connections.retain(|connection| connection.user_id != id),
+        }
+        let kept: Vec<Uuid> = connections.iter().map(|connection| connection.id).collect();
+        drop(connections);
         self.tokens
             .lock()
             .unwrap()
-            .retain(|token| !purged.contains(&token.connection_id));
-        if !purged.is_empty() {
+            .retain(|token| kept.contains(&token.connection_id));
+        if touched > 0 {
             self.act(action);
         }
         Ok(true)

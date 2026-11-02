@@ -33,6 +33,7 @@ macro_rules! text_enum {
     };
 }
 
+pub mod awaiting_alert;
 pub mod direction;
 pub mod discount_values;
 pub mod normalized_name;
@@ -40,6 +41,7 @@ pub mod participant_link;
 pub mod period;
 pub mod plate;
 pub mod reason;
+pub mod scale_program;
 pub mod stock_status;
 pub mod text;
 pub mod ticket_import;

@@ -16,10 +16,9 @@ import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Money } from "@/components/shared/formatted-values";
-import { HARVEST_PAGE_SIZE, HarvestSelect } from "@/components/shared/harvest-select";
+import { HarvestSelect } from "@/components/shared/harvest-select";
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
-import { pickHarvestInProgress } from "@/components/shared/planting-picker";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
@@ -29,7 +28,6 @@ import { isApiError } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
-import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { productQueryOptions } from "@/lib/records/products";
 
 import { useApplications, useRejectedCount, type Application } from "../api/applications";
@@ -45,6 +43,7 @@ import {
   statusOf,
   type ApplicationListStatus,
 } from "../lib/labels";
+import { ALL_HARVESTS, PropertyFilter, useDefaultHarvest } from "./farm-filters";
 import { FieldCombobox } from "./field-combobox";
 import { FARMING_PATHS, applicationPath, historyPath, plantingPath } from "../lib/paths";
 import {
@@ -77,7 +76,6 @@ export const APPLICATIONS_TEXTS = {
   allHarvests: "Todas as safras",
 };
 
-const ALL_HARVESTS = "todas";
 const LOADING_NAME = "…";
 const NOT_FOUND_NAME = "não encontrado";
 
@@ -105,25 +103,6 @@ type FilterValues = {
   produto: string | null;
   situacao: ApplicationListStatus | null;
 };
-
-function PropertyFilter({ value, onChange }: { value: string | null; onChange: (value: string | null) => void }) {
-  const canRead = useCan("field:read");
-  const properties = usePropertyOptions(canRead);
-  const options = (properties.data?.data ?? []).map((property) => ({ value: property.id, label: property.name }));
-  if (options.length === 0) return null;
-  return (
-    <FilterField kind="select">
-      <FilterSelect
-        label="Propriedade"
-        allLabel="Todas"
-        allOptionLabel="Todas as propriedades"
-        options={options}
-        value={value}
-        onChange={onChange}
-      />
-    </FilterField>
-  );
-}
 
 function useMoreChips(
   filters: { talhao: string | null; propriedade: string | null; produto: string | null },
@@ -160,14 +139,6 @@ function useMoreChips(
     });
   }
   return chips;
-}
-
-function useDefaultHarvest(today: string) {
-  const canRead = useCan("harvest:read");
-  const harvests = useQuery({ ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE }), enabled: canRead });
-  if (!canRead) return { ready: true, id: null };
-  if (!harvests.isSuccess) return { ready: harvests.isError, id: null };
-  return { ready: true, id: pickHarvestInProgress(harvests.data.data, today)?.id ?? null };
 }
 
 function useApplicationActions(onCancel: (application: Application) => void, onResend: (id: string) => void) {
@@ -414,7 +385,9 @@ function ApplicationsList() {
           <FilterField kind="combobox">
             <FieldCombobox variant="filter" value={draft.talhao} onChange={(talhao) => change({ talhao })} />
           </FilterField>
-          <PropertyFilter value={draft.propriedade} onChange={(propriedade) => change({ propriedade })} />
+          <FilterField kind="select">
+            <PropertyFilter value={draft.propriedade} onChange={(propriedade) => change({ propriedade })} />
+          </FilterField>
           <FilterField kind="combobox">
             <ProductCombobox
               variant="filter"

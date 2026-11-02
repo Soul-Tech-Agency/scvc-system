@@ -552,6 +552,7 @@ mod tests {
             BTreeSet::from([
                 "drying_reading_remove",
                 "finance_board_price_remove",
+                "finance_contract_attachment_remove",
                 "finance_contract_link_remove",
                 "finance_fixation_remove",
                 "fiscal_partner_tax_profile_update",

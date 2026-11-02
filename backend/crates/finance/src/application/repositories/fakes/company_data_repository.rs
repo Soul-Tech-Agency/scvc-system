@@ -62,6 +62,7 @@ impl CompanyDataRepository for FakeFinance {
                 .filter(|contract| contract.company_id() == company_id)
                 .map(|contract| contract.barter_purchase_ids().len() as i64)
                 .sum(),
+            contract_attachments: count!(state.contract_attachments, company_id),
         })
     }
 
@@ -90,6 +91,9 @@ impl CompanyDataRepository for FakeFinance {
             .settlements
             .retain(|item| item.company_id() != company_id);
         state.offsets.retain(|item| item.company_id() != company_id);
+        state
+            .contract_attachments
+            .retain(|item| item.company_id() != company_id);
         state
             .contracts
             .retain(|item| item.company_id() != company_id);

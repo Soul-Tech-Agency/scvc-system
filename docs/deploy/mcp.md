@@ -23,7 +23,7 @@ To turn the assistant off for everyone: stop the `mcp` service. To turn it off i
 
 ## The API's variables (new)
 
-All four together, or none (none: the assistant is off). With only some set, the API doesn't start, and says which one is missing.
+All four required variables together, or none (none: the assistant is off). With only some set, the API doesn't start, and says which one is missing.
 
 | Variable | Value |
 |---|---|
@@ -32,6 +32,7 @@ All four together, or none (none: the assistant is off). With only some set, the
 | `MCP_PUBLIC_URL` | the MCP server's URL exactly as Claude will be given it, e.g. `https://mcp.<domain>/mcp`; every token is bound to it. Write it in lowercase and with a path (`/mcp`): both the API and the MCP normalize it as a URL (lowercased host, a bare host gets a trailing `/`), so a value with capitals or no path still works, but Claude is then given a different spelling than the one you typed |
 | `MCP_INTROSPECTION_SECRET` | the secret of step 1 (at least 32 characters) |
 | `ASSISTANT_REDIRECT_URIS` | optional; leave empty. The default allows Claude (`https://claude.ai/api/mcp/auth_callback`) and Claude Code (`http://localhost/callback`, `http://127.0.0.1/callback`, any port) |
+| `ASSISTANT_MULTI_COMPANY` | optional, `false` by default (`deploy/docker-compose.yml` passes it to the api, as `${ASSISTANT_MULTI_COMPANY:-false}`). `true` lets one connection cover several companies, each with its own scope; with `false` the consent API refuses more than one company (422 `invalid` on `companies`). Turn it on only after the MCP server of this version is deployed |
 
 In production the three URLs must be `https://`.
 
@@ -71,7 +72,11 @@ What a member does, once the owner has enabled the assistant for the company:
 
 1. In Claude (claude.ai or the Claude app): Configurações → Conectores → Adicionar conector personalizado.
 2. Name: the system's name; URL: the value of `MCP_PUBLIC_URL` (e.g. `https://mcp.<domain>/mcp`). Save.
-3. Click Conectar. Claude opens the system's login (the usual code by e-mail or WhatsApp), then the consent page: pick the company and "Somente consultar", and confirm.
+3. Click Conectar. Claude opens the system's login (the usual code by e-mail or WhatsApp), then the consent page: tick the companies and choose, **for each ticked company**, one of two scopes, then confirm:
+   - **"Somente consultar"** (the default for every company): the assistant only reads.
+   - **"Acesso completo"**: the assistant also registers, edits and removes records of that company (always after a preview the member confirms in Claude, and never more than the member can do on the screens). It is an explicit click per company: it is never preselected, not even when reconnecting a connection that had it.
+
+   A connection may mix them (read in one company, full in another). Several companies in one connection need `ASSISTANT_MULTI_COMPANY=true` on the API (see below); with it off, the consent offers one company.
 4. Back in Claude, the connector shows as connected. Ask, e.g., "Quais contas a pagar vencem esta semana?".
 
 In Claude Code: `claude mcp add --transport http <name> https://mcp.<domain>/mcp`, then `/mcp` to connect.

@@ -3,6 +3,7 @@
 # delete: soft, physical or - ; filled for every DELETE and every remove, cancel, revert, reverse operation.
 # label: pt-BR text shown in previews; - for closed, purge and internal lines without one.
 # A sensitive write whose enricher does not exist yet stays closed, with its label and delete kind, until its slice makes it write_s.
+app_assistant_company_list                 internal   -        -
 app_assistant_employee_list                internal   -        -
 app_health_get                             closed     -        -
 app_permission_list                        full_read  -        Listar permissões
@@ -15,6 +16,7 @@ auth_assistant_authorization_deny          closed     -        -
 auth_assistant_authorization_get           closed     -        -
 auth_assistant_authorize                   closed     -        -
 auth_assistant_confirmation_register       internal   -        -
+auth_assistant_connection_company_remove   closed     soft     -
 auth_assistant_connection_list             full_read  -        Listar conexões do assistente
 auth_assistant_connection_remove           write_s    soft     Encerrar conexão do assistente
 auth_assistant_introspect                  closed     -        -
@@ -110,6 +112,10 @@ finance_category_report                    read       -        Relatório por ca
 finance_category_update                    write      -        Atualizar categoria
 finance_commission_get                     read       -        Consultar comissão
 finance_commission_list                    read       -        Listar comissões
+finance_contract_attachment_file           closed     -        -
+finance_contract_attachment_preview        closed     -        -
+finance_contract_attachment_remove         write      physical Remover via assinada do contrato
+finance_contract_attachment_send           closed     -        -
 finance_contract_close                     write      -        Encerrar contrato
 finance_contract_get                       read       -        Consultar contrato
 finance_contract_link_get                  read       -        Consultar vínculo de contrato
@@ -344,6 +350,7 @@ weighing_product_alias_list                read       -        Listar apelidos d
 weighing_product_alias_update              write      -        Atualizar apelido de produto
 weighing_scale_get                         read       -        Consultar balança
 weighing_scale_list                        read       -        Listar balanças
+weighing_scale_program_get                 closed     -        -
 weighing_scale_purge                       purge      physical Excluir balança de vez
 weighing_scale_register                    write      -        Cadastrar balança
 weighing_scale_remove                      write      soft     Remover balança

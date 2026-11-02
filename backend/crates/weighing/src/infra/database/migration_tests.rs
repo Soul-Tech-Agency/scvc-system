@@ -735,6 +735,7 @@ async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_
     let before = (rows(&pool, tickets).await, rows(&pool, corrections).await);
     pg.import(RegisterTicketRequest {
         event_id: Some("e-1".to_string()),
+        catch_up_id: None,
         scale_code: "48299".to_string(),
         ..pg.request()
     })

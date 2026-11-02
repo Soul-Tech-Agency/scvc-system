@@ -217,7 +217,7 @@ impl SendAttachmentUseCase {
         }
         let media = MediaType::sniff(&head)?;
         let upload =
-            AttachmentUpload::new(actor.company_id(), observation.id(), media, uploaded_by);
+            AttachmentUpload::new(actor.company_id(), observation.id(), media, uploaded_by)?;
         if taken(
             self.attachments(),
             actor.company_id(),
@@ -895,7 +895,8 @@ mod tests {
             observation.id(),
             shared_kernel::storage::MediaType::Png,
             world.ana,
-        );
+        )
+        .unwrap();
         world.storage.insert(&upload.key(), b"PK");
 
         drop(Unsaved::new(

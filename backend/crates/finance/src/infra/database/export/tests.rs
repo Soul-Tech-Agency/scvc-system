@@ -1693,8 +1693,9 @@ const HARVEST_CLOSING_TICKETS_HEADER: &str = "Id do fechamento;Id do ticket;Id d
                                               Quantidade (kg);Data da 2ª pesagem;Id do comprador";
 const BARTER_PURCHASES_HEADER: &str = "Id do contrato;Id da compra de insumos;Criada em";
 const OFFSETS_HEADER: &str = "Id;Id do contrato;Id da venda;Valor;Data;Criada em;Estornada em";
+const CONTRACT_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em";
 
-fn headers() -> [(&'static str, &'static str); 34] {
+fn headers() -> [(&'static str, &'static str); 35] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1760,6 +1761,10 @@ fn headers() -> [(&'static str, &'static str); 34] {
         ),
         ("financeiro/trocas.csv", BARTER_PURCHASES_HEADER),
         ("financeiro/compensacoes.csv", OFFSETS_HEADER),
+        (
+            "financeiro/anexos_dos_contratos.csv",
+            CONTRACT_ATTACHMENTS_HEADER,
+        ),
     ]
 }
 
@@ -1770,7 +1775,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 34] = [
+    let rows: [Vec<String>; 35] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2111,6 +2116,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.first_closing, s.other_sobra_ticket, s.soy
             ),
         ],
+        Vec::new(),
         Vec::new(),
         Vec::new(),
     ];

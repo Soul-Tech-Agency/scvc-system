@@ -56,6 +56,8 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "party.company_purge_request.cancel": "Cancelamento do pedido para apagar a companhia",
   "party.company_purge_request.start": "Início do apagamento da companhia",
   "party.company.purge": "Apagamento da companhia",
+  "auth.assistant_connection.remove_company": "Remoção de empresa do assistente",
+  "auth.assistant_connection.revoke": "Revogação do assistente",
   "notification.delivery.register": "Mensagem enviada",
   "audit.records.anonymize": "Anonimização de dados pessoais",
   "weighing.ticket.register": "Recebimento de ticket",

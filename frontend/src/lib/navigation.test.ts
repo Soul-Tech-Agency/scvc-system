@@ -88,7 +88,8 @@ describe("visibleNavigation", () => {
 
   it("shows every item to an owner, in group order, with the scale only for a cerealista", () => {
     expect(labels(visibleNavigation("farm", owner))).toEqual([
-      ["Lavoura", ["Aplicações", "Talhões"]],
+      ["Geral", ["Resumo"]],
+      ["Lavoura", ["Aplicações", "Colheitas", "Comparação da safra", "Talhões"]],
       STOCK,
       COMMERCIAL,
       FARM_FINANCE,
@@ -96,6 +97,7 @@ describe("visibleNavigation", () => {
       ...REST,
     ]);
     expect(labels(visibleNavigation("grain_merchant", owner))).toEqual([
+      ["Geral", ["Resumo"]],
       ["Balança", ["Tickets", "Códigos da balança", "Balanças"]],
       ["Secagem", ["Turnos", "Custo da secagem", "Secadores e silos"]],
       STOCK,
@@ -112,6 +114,7 @@ describe("visibleNavigation", () => {
       .map((item) => [item.href, item.requires ?? null]);
 
     expect(routes).toEqual([
+      ["/", "contract:read"],
       ["/balanca/tickets", "ticket:read"],
       ["/balanca/codigos", ["participant_alias:read", "product_alias:read", "discount_alias:read"]],
       ["/balanca/balancas", "scale:read"],
@@ -161,6 +164,20 @@ describe("visibleNavigation", () => {
       ["/auditoria/alteracoes", "change_record:read"],
       ["/auditoria/requisicoes", "request_record:read"],
     ]);
+  });
+
+  it("shows the farm's Posição da safra to whoever reads the production or the contracts (AC-11)", () => {
+    const commercial = (kind: "farm" | "grain_merchant", ...permissions: string[]) =>
+      visibleNavigation(kind, restricted(...permissions))
+        .find((section) => section.label === "Comercial")
+        ?.items.map((item) => item.label) ?? [];
+
+    expect(commercial("farm", "field_cost:read")).toEqual(["Posição da safra"]);
+    expect(commercial("farm", "contract:read")).toContain("Posição da safra");
+    expect(commercial("farm", "finance_report:read")).not.toContain("Posição da safra");
+    expect(commercial("farm", "sale:read")).not.toContain("Posição da safra");
+    expect(commercial("grain_merchant", "field_cost:read")).not.toContain("Posição da safra");
+    expect(commercial("grain_merchant", "finance_report:read")).toContain("Posição da safra");
   });
 
   it("shows the receiving capacity alone to the person at the scale, and never to a farm", () => {

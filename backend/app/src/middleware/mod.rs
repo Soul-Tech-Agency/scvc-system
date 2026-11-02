@@ -26,6 +26,7 @@ use crate::config::{Config, Environment};
 pub use assistant_confirmation::employee_partner_ids;
 pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
 pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
+pub use caller::ConnectionCompanies;
 pub use timeout::is_upload;
 
 pub fn apply(router: Router, config: &Config, pool: &PgPool) -> Router {
@@ -142,10 +143,13 @@ mod tests {
             },
             notification: notification::Settings {
                 app_name: "Safra".to_string(),
+                app_url: None,
             },
+            awaiting_alert_mode: weighing::AwaitingAlertMode::Hourly,
             messaging: crate::config::Messaging::Log,
             certificate_key: [7; 32],
             file_storage: crate::config::FileStorageSettings::Local,
+            scale_app_download_base_url: None,
         }
     }
 

@@ -15,9 +15,9 @@ This file is the module's index: the rules every task here needs, then the topic
 
 | File | What it covers | Read it when |
 |---|---|---|
-| `docs/scales-and-import.md` | `Scale` and its usecases; the import from the scale automation (`POST /tickets`, resends, `ticket_conflict`, blank fields, retroactive import) | working on scales, on the scale automation's API, or on what a ticket accepts when it arrives |
+| `docs/scales-and-import.md` | `Scale` and its usecases; the scale program download (`GET /scale-program`); the import from the scale automation (`POST /tickets`, resends, `ticket_conflict`, blank fields, retroactive import) | working on scales, on the scale automation's API, or on what a ticket accepts when it arrives |
 | `docs/tickets.md` | `Ticket`, `TicketProduct`, `Participant`, `Discount`, the value objects (`Direction`, `Plate`, `StockStatus`), the Ticket usecases table, the response fields of tickets, scales, and aliases, `GET /tickets` filters and search, ticket tables | reading, listing, showing, or removing tickets, or the API's response shapes |
-| `docs/stock.md` | Stock (`TicketStockRequested`, `stock_status`, `repost`, `revert`, the every-minute job) and Alerts (the every-hour job, `TicketsAwaitingStockDetected`), `weighing.ticket_stock` | anything about a ticket reaching, leaving, or waiting for the stock, harvests, or alerts |
+| `docs/stock.md` | Stock (`TicketStockRequested`, `stock_status`, `repost`, `revert`, the every-minute job) and Alerts (the immediate alerts and their every-minute job, the old every-hour job), `weighing.ticket_stock`, `weighing.ticket_alerts` | anything about a ticket reaching, leaving, or waiting for the stock, harvests, or alerts |
 | `docs/corrections.md` | Correcting a ticket (`UpdateTicketUseCase`, `PATCH /tickets/{id}`, which fields move the stock), `TicketCorrection`, its errors and table | correcting a ticket, the "Corrigido" mark, or marking a pesagem avulsa |
 | `docs/linking.md` | Linking scale codes to the system; `ParticipantAlias`, `ProductAlias`, `DiscountAlias` (and its moisture mark), their usecases, routes, errors, and tables | linking a scale's participant or product code, marking a discount code as moisture, own stock, alias lists and search |
 | `docs/integration.md` | Ports, public queries (`find_tickets`, `export_company`), events published and consumed, Audit (`personal_fields`, `subject_ids`), `weighing.inbox` | another module reads or reacts to `weighing`, an event or port changes, or any usecase that writes an audit record |
@@ -79,7 +79,7 @@ discount_alias:read  discount_alias:update
 
 ## Routes
 
-The standard routes (`/scales`, `/tickets`, `/participant-aliases`, `/product-aliases`, `/discount-aliases`), plus `POST /tickets/{id}/repost` and `POST /tickets/{id}/revert`. Participant, product, and discount aliases have only `GET` (list and one) and `PATCH`.
+The standard routes (`/scales`, `/tickets`, `/participant-aliases`, `/product-aliases`, `/discount-aliases`), plus `POST /tickets/{id}/repost`, `POST /tickets/{id}/revert`, and `GET /scale-program` (the scale app's installer, see `docs/scales-and-import.md`). Participant, product, and discount aliases have only `GET` (list and one) and `PATCH`.
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. An update of a scale or an alias that changes nothing writes nothing.
 - Scale names, codes, names, and searches are trimmed, and `invalid` when they hold a control character or exceed 200 characters. A plate keeps only its letters and digits, uppercase, and is `invalid` only above 200 of them; in a correction too, a plate left empty is absent (a blank `tractor_plate` clears it, a blank entry of `trailer_plates` is dropped). The correction's `reason` may have line breaks.

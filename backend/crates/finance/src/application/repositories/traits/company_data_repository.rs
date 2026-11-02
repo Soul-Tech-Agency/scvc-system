@@ -30,6 +30,7 @@ pub struct CompanyFinanceCounts {
     pub employee_payments: i64,
     pub offsets: i64,
     pub barter_purchases: i64,
+    pub contract_attachments: i64,
 }
 
 impl CompanyFinanceCounts {

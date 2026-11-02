@@ -12,11 +12,17 @@ pub const REQUEST_LIFETIME: TimeDelta = TimeDelta::minutes(10);
 pub const CODE_LIFETIME: TimeDelta = TimeDelta::seconds(60);
 const MAX_TEXT_LENGTH: usize = 500;
 const MAX_NAME_LENGTH: usize = 200;
+pub const MAX_COMPANIES: usize = 50;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GrantCompany {
+    pub company_id: Uuid,
+    pub scope: AssistantScope,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grant {
-    pub company_id: Uuid,
-    pub scope: AssistantScope,
+    pub companies: Vec<GrantCompany>,
     pub code_hash: SecretHash,
     pub expires_at: DateTime<Utc>,
     pub used_at: Option<DateTime<Utc>>,
@@ -164,21 +170,35 @@ impl AssistantAuthorization {
     pub fn allow(
         &mut self,
         user_id: Uuid,
-        company_id: Uuid,
-        scope: AssistantScope,
+        companies: Vec<GrantCompany>,
         code_hash: SecretHash,
         now: DateTime<Utc>,
     ) -> Result<(), DomainError> {
         pending_or_gone(self, now)?;
-        if !self.params.scopes.contains(&scope) {
+        if companies.is_empty() || companies.len() > MAX_COMPANIES {
+            return Err(invalid(
+                "companies",
+                "Escolha de 1 a 50 empresas para o assistente.",
+            ));
+        }
+        if companies.iter().enumerate().any(|(index, company)| {
+            companies[..index]
+                .iter()
+                .any(|other| other.company_id == company.company_id)
+        }) {
+            return Err(invalid("companies", "Cada empresa aparece uma vez só."));
+        }
+        if companies
+            .iter()
+            .any(|company| !self.params.scopes.contains(&company.scope))
+        {
             return Err(invalid("scope", "Escolha o que o assistente pode fazer."));
         }
         self.decision = Some(Decision {
             user_id,
             decided_at: now,
             grant: Some(Grant {
-                company_id,
-                scope,
+                companies,
                 code_hash,
                 expires_at: now + CODE_LIFETIME,
                 used_at: None,
@@ -238,6 +258,72 @@ mod tests {
         AssistantAuthorization::new(params(), now).unwrap()
     }
 
+    fn read(company_id: Uuid) -> Vec<GrantCompany> {
+        vec![GrantCompany {
+            company_id,
+            scope: AssistantScope::Read,
+        }]
+    }
+
+    #[test]
+    fn allowing_takes_one_to_fifty_distinct_companies_each_with_an_asked_scope() {
+        let now = Utc::now();
+        let full = AuthorizationParams {
+            scopes: vec![AssistantScope::Read, AssistantScope::Full],
+            ..params()
+        };
+        let company = |scope| GrantCompany {
+            company_id: Uuid::now_v7(),
+            scope,
+        };
+        let repeated = company(AssistantScope::Read);
+        let refused = [
+            vec![],
+            (0..=MAX_COMPANIES)
+                .map(|_| company(AssistantScope::Read))
+                .collect(),
+            vec![repeated, repeated],
+            vec![
+                company(AssistantScope::Read),
+                company(AssistantScope::PartnersTitles),
+            ],
+        ];
+        for companies in refused {
+            let mut authorization = AssistantAuthorization::new(full.clone(), now).unwrap();
+            assert!(
+                authorization
+                    .allow(Uuid::now_v7(), companies, SecretHash::of("c"), now)
+                    .is_err()
+            );
+            assert!(authorization.is_pending(now));
+        }
+
+        let mut authorization = AssistantAuthorization::new(full, now).unwrap();
+        let chosen = vec![company(AssistantScope::Full), company(AssistantScope::Read)];
+        authorization
+            .allow(Uuid::now_v7(), chosen.clone(), SecretHash::of("c"), now)
+            .unwrap();
+        assert_eq!(authorization.grant().unwrap().companies, chosen);
+    }
+
+    #[test]
+    fn a_scope_the_request_did_not_ask_is_refused_for_any_company() {
+        let now = Utc::now();
+        let mut authorization = authorization(now);
+
+        let result = authorization.allow(
+            Uuid::now_v7(),
+            vec![GrantCompany {
+                company_id: Uuid::now_v7(),
+                scope: AssistantScope::Full,
+            }],
+            SecretHash::of("c"),
+            now,
+        );
+
+        assert!(result.is_err());
+    }
+
     #[test]
     fn a_new_request_is_pending_for_ten_minutes() {
         let now = Utc::now();
@@ -295,29 +381,17 @@ mod tests {
         let (user, company) = (Uuid::now_v7(), Uuid::now_v7());
 
         authorization
-            .allow(
-                user,
-                company,
-                AssistantScope::Read,
-                SecretHash::of("c"),
-                now,
-            )
+            .allow(user, read(company), SecretHash::of("c"), now)
             .unwrap();
 
         let grant = authorization.grant().unwrap();
-        assert_eq!(grant.company_id, company);
+        assert_eq!(grant.companies, read(company));
         assert_eq!(grant.expires_at, now + CODE_LIFETIME);
         assert!(!authorization.is_pending(now));
         assert!(authorization.deny(user, now).is_err());
         assert!(
             authorization
-                .allow(
-                    user,
-                    company,
-                    AssistantScope::Read,
-                    SecretHash::of("c"),
-                    now
-                )
+                .allow(user, read(company), SecretHash::of("c"), now)
                 .is_err()
         );
     }
@@ -333,8 +407,7 @@ mod tests {
             authorization
                 .allow(
                     Uuid::now_v7(),
-                    Uuid::now_v7(),
-                    AssistantScope::Read,
+                    read(Uuid::now_v7()),
                     SecretHash::of("c"),
                     later
                 )
@@ -361,8 +434,7 @@ mod tests {
         authorization
             .allow(
                 Uuid::now_v7(),
-                Uuid::now_v7(),
-                AssistantScope::Read,
+                read(Uuid::now_v7()),
                 SecretHash::of("c"),
                 now,
             )

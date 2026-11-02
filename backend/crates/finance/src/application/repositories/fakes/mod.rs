@@ -4,6 +4,7 @@ pub mod brokerage_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
 pub mod employee_payment_repository;
@@ -37,6 +38,7 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
@@ -67,6 +69,7 @@ pub struct State {
     pub board_prices: Vec<BoardPrice>,
     pub settings: Vec<Settings>,
     pub contracts: Vec<Contract>,
+    pub contract_attachments: Vec<ContractAttachment>,
     pub fixations: Vec<Fixation>,
     pub links: Vec<ContractLink>,
     pub purchases: Vec<Purchase>,

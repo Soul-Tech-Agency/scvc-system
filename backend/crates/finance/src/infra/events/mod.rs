@@ -7,6 +7,7 @@ mod purchase_rejected;
 use std::sync::Arc;
 
 use shared_kernel::events::EventSubscriber;
+use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 
 use crate::application::ports::harvest_catalog::HarvestCatalog;
@@ -39,6 +40,7 @@ pub fn subscribers(
     stock: Arc<dyn StockDirectory>,
     members: Arc<dyn MemberDirectory>,
     plantings: Arc<dyn PlantingDirectory>,
+    file_storage: Arc<dyn FileStorage>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let repositories = repositories(&pool);
     let ports = Ports {
@@ -68,6 +70,7 @@ pub fn subscribers(
             PurgeCompanyFinanceUseCase::new(
                 Arc::new(PgCompanyDataRepository::new(pool)),
                 repositories.unit_of_work,
+                file_storage,
             ),
         )),
     ]
@@ -95,6 +98,7 @@ mod tests {
             Arc::new(FakeStockDirectory::default()),
             Arc::new(FakeMemberDirectory::default()),
             Arc::new(FakePlantingDirectory::default()),
+            Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
         )
     }
 

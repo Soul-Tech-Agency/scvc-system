@@ -104,3 +104,7 @@ const SEASON_LABELS: Readonly<Record<string, string>> = {
 export function seasonLabel(season: string | null): string | null {
   return season && Object.hasOwn(SEASON_LABELS, season) ? (SEASON_LABELS[season] ?? null) : null;
 }
+
+export function harvestRecordCountText(total: number): string {
+  return total === 1 ? "1 carga" : `${formatCount(total)} cargas`;
+}

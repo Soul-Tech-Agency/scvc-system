@@ -377,6 +377,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.deleted_board_prices.is_empty()
             || changes.settings.is_some()
             || !changes.contracts.is_empty()
+            || !changes.removed_attachments.is_empty()
             || !changes.fixations.is_empty()
             || !changes.deleted_fixations.is_empty()
             || !changes.links.is_empty()
@@ -413,6 +414,7 @@ impl UnitOfWork for FakeFinance {
             contracts,
             suggested_numbers: _,
             touched_contracts,
+            removed_attachments,
             fixations,
             deleted_fixations,
             links,
@@ -588,6 +590,15 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|deleted| deleted.id() == stored.id())
         });
+        for removed in removed_attachments {
+            if let Some(stored) = state
+                .contract_attachments
+                .iter_mut()
+                .find(|stored| stored.id() == removed.id())
+            {
+                *stored = removed;
+            }
+        }
         state.actions.extend(actions);
         state.events.extend(events);
         if let Some(inbox) = inbox {
