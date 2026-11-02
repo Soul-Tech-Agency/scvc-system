@@ -71,6 +71,35 @@ New small shared parts in `components/shared/`:
 
 Everything is built from existing shadcn parts (`Popover`, `Sheet`, `Button`, `Badge`, `Select`, `Command` via the pickers). No new dependency.
 
+## Rules of behavior that the code must keep
+
+Two rules that lived only in code comments (removed in the filters integration, review `cr-int-filters-a`, "Recheck 7639db2") and are now written here.
+
+### The name on a chip (`chipNameOf`)
+
+A chip, and a closed picker control, never show the **raw id** of a record. The text comes from the lookup of the record and follows four cases, in this order:
+
+| Case | The chip says |
+|---|---|
+| The lookup is still running | "…" (the value part of "{filtro}: …") |
+| The lookup finished and found the record | its name |
+| The lookup finished and found nothing (removed record, old link, another company's id) | "não encontrado" ("Parceiro: Parceiro não encontrado" as in 6.2 and `contracts.md`; the screen's own wording of Q99/Q106 wins when it has one) |
+| The member may not read that kind of record, so no lookup is made | the neutral word "selecionado" ("Produto: selecionado"); the filter still applies and the chip is still removable |
+
+The accessible name follows the visible text: "{texto} (remover filtro)". An id in the URL that the member cannot resolve is never printed, not even while loading.
+
+### A document filter that applies only when complete (the invoices' CPF/CNPJ)
+
+Applies to any filter whose value is a document typed in the bar (today `screens/fiscal/invoices.md`, "CPF ou CNPJ"):
+
+- **Three states of the typed text:** empty (applies as "no filter"), a **whole** CPF (11 characters) or CNPJ (14), and **incomplete** (anything else that is not empty). Incomplete text never goes to the URL or to the API.
+- **Incomplete in the bar** (desktop, inline): the field shows its error text "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." (`aria-invalid`, linked by `aria-describedby`), the list keeps the applied document.
+- **"Aplicar" in the phone sheet with an incomplete field does not close the sheet.** It stays open, the other drafted filters stay as they are, focus goes to the document field, and the field says why with the same text (an error under the field, `role="alert"` on the first refusal; repeated clicks do not stack messages and each refused click moves focus to the field again). Nothing is applied until the field is empty or whole.
+- **Closing the sheet without "Aplicar"** (Esc, "Fechar", swipe, outside click) **drops the draft**, including the incomplete text, and **keeps the document that was already applied**: the next time the sheet opens, the field shows the applied document, or empty when none was applied.
+- "Limpar" in the sheet and "Limpar filtros" clear the draft and the applied document alike.
+
+Tests (`frontend-qa`): the four chip cases, with the member who cannot read the record; "Aplicar" with 5 digits does not close the sheet and shows the text; closing with 5 digits typed and reopening shows the applied document.
+
 ## Accessibility
 
 - The bar is a `div role="group"` with `aria-label="Filtros da lista"`; the search keeps its own `role="search"`.
