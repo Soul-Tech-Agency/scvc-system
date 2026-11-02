@@ -7,7 +7,7 @@ import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
-const TOO_LARGE = "Valor grande demais. Confira o número.";
+const TOO_LARGE = "Informe um valor de até R$ 100.000.000.000,00.";
 const HUGE = "99999999999999999999";
 
 const diesel = aProduct({ id: "d1", name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" });

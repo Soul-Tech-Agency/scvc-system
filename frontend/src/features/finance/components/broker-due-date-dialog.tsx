@@ -192,7 +192,7 @@ function DateForm({
       {sentence ? (
         <Alert variant="info" role="note">
           <Info aria-hidden="true" />
-          <AlertDescription>{sentence}</AlertDescription>
+          <AlertDescription className="wrap-anywhere">{sentence}</AlertDescription>
         </Alert>
       ) : null}
       <p role="status" className="sr-only">

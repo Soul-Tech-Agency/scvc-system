@@ -277,7 +277,7 @@ export function ContractBrokerFields({
                 />
               )}
               {sentence ? (
-                <p id={sentenceId} className="text-sm text-muted-foreground">
+                <p id={sentenceId} className="text-sm text-muted-foreground wrap-anywhere">
                   {sentence}
                 </p>
               ) : null}
