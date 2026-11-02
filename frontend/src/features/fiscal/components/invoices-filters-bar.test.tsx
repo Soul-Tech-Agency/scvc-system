@@ -1,3 +1,4 @@
+import { DOCUMENT_MESSAGES } from "@/lib/form-schemas";
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -76,5 +77,44 @@ describe("invoices filter bar (6.26)", () => {
     expect(lastQuery(record).has("direction")).toBe(false);
     await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
     await waitFor(() => expect(lastQuery(record).has("direction")).toBe(true));
+  });
+  it("on a phone, Aplicar with an incomplete CPF/CNPJ stays open and shows the error; completing it applies", async () => {
+    setViewportWidth(360);
+    const { record, updates } = setup("?documento=52998224725");
+    await userEvent.click(await screen.findByRole("button", { name: /^Filtros/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    const field = within(sheet).getByRole("textbox", { name: "CPF ou CNPJ do cliente ou fornecedor" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "529982");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
+    expect(screen.getByRole("dialog", { name: "Filtros" })).toBeInTheDocument();
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveFocus();
+    expect(within(sheet).getByText(DOCUMENT_MESSAGES.incomplete)).toBeInTheDocument();
+    expect(lastQuery(record).get("document")).toBe("52998224725");
+    expect(updates.at(-1)?.get("documento") ?? "52998224725").toBe("52998224725");
+
+    await userEvent.clear(field);
+    await userEvent.type(field, "52998224725");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filtros" })).not.toBeInTheDocument());
+  });
+
+  it("on the desktop panel, closing with an incomplete document drops the text and shows the applied one", async () => {
+    setup("?documento=52998224725");
+    await screen.findByRole("table");
+    const open = () => userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
+    await open();
+    let panel = await screen.findByRole("dialog", { name: "Mais filtros" });
+    const field = within(panel).getByRole("textbox", { name: "CPF ou CNPJ do cliente ou fornecedor" });
+    await userEvent.type(field, "{Backspace>5/}");
+    expect(field).toHaveValue("529.982");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mais filtros" })).not.toBeInTheDocument());
+    await open();
+    panel = await screen.findByRole("dialog", { name: "Mais filtros" });
+    expect(within(panel).getByRole("textbox", { name: "CPF ou CNPJ do cliente ou fornecedor" })).toHaveValue(
+      "529.982.247-25",
+    );
   });
 });

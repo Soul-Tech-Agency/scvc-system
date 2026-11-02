@@ -2,12 +2,12 @@
 
 import { FileText, Paperclip, Search, X } from "lucide-react";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from "react";
 
 import { AttentionButton, AttentionStrip, type AttentionLine } from "@/components/shared/attention-strip";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { FilterBar } from "@/components/shared/filter-bar";
+import { APPLY_LABEL, FilterBar } from "@/components/shared/filter-bar";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -99,16 +99,44 @@ export function processingLine(count: number): string {
     : `${count} notas ainda esperam a resposta da SEFAZ.`;
 }
 
-function DocumentFilter({ value, onApply }: { value: string | null; onApply: (document: string | null) => void }) {
+function DocumentFilter({
+  value,
+  onApply,
+  onIncompleteChange,
+  blockedApplies,
+}: {
+  value: string | null;
+  onApply: (document: string | null) => void;
+  /** True while the typed text is neither empty nor a whole CPF/CNPJ. */
+  onIncompleteChange: (incomplete: boolean) => void;
+  /** Grows each time the phone sheet refused "Aplicar" because of this field. */
+  blockedApplies: number;
+}) {
   const errorId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(value ?? "");
   const [shown, setShown] = useState(value);
   const [error, setError] = useState(false);
+  const [seenBlocked, setSeenBlocked] = useState(blockedApplies);
+
+  if (blockedApplies !== seenBlocked) {
+    setSeenBlocked(blockedApplies);
+    setError(true);
+  }
+
+  const mountedAt = useRef(blockedApplies);
+  useEffect(() => {
+    if (blockedApplies !== mountedAt.current) inputRef.current?.focus();
+  }, [blockedApplies]);
+
+  // The text typed here is a draft: leaving (panel closed, sheet closed) drops it and the applied document stays.
+  useEffect(() => () => onIncompleteChange(false), [onIncompleteChange]);
 
   if (value !== shown) {
     setShown(value);
     setText(value ?? "");
     setError(false);
+    onIncompleteChange(false);
   }
 
   const complete = (document: string) => document === "" || DOCUMENT_LENGTHS.includes(document.length);
@@ -116,6 +144,7 @@ function DocumentFilter({ value, onApply }: { value: string | null; onApply: (do
   const change = (raw: string) => {
     const document = normalizeDocument(raw);
     setText(document);
+    onIncompleteChange(!complete(document));
     if (complete(document)) {
       setError(false);
       if ((document || null) !== value) onApply(document || null);
@@ -131,6 +160,7 @@ function DocumentFilter({ value, onApply }: { value: string | null; onApply: (do
           <Search aria-hidden="true" />
         </InputGroupAddon>
         <InputGroupInput
+          ref={inputRef}
           aria-label={INVOICES_TEXTS.documentLabel}
           placeholder={INVOICES_TEXTS.documentPlaceholder}
           value={maskDocument(text)}
@@ -200,6 +230,20 @@ function InvoicesList() {
   const pagination = usePaginationParams();
   const period = usePeriodParams({ defaultPreset: "30d", allowAll: true });
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(invoiceFilters);
+  const documentIncomplete = useRef(false);
+  const [blockedApplies, setBlockedApplies] = useState(0);
+  const handleIncompleteChange = useCallback((incomplete: boolean) => {
+    documentIncomplete.current = incomplete;
+  }, []);
+  // "Aplicar" of the phone sheet would close it with the old document while the field shows something else:
+  // refuse it, say why on the field and keep the sheet open.
+  const handleApplyCapture = (event: MouseEvent<HTMLElement>) => {
+    if (!documentIncomplete.current || !(event.target instanceof Element)) return;
+    const button = event.target.closest("button");
+    if (button?.textContent?.trim() !== APPLY_LABEL || !button.closest('[role="dialog"]')) return;
+    event.stopPropagation();
+    setBlockedApplies((count) => count + 1);
+  };
   const operationTarget = useOperationTarget();
   const [removing, setRemoving] = useState<Invoice | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -350,6 +394,7 @@ function InvoicesList() {
       />
       <AttentionStrip title={INVOICES_TEXTS.strip} lines={attention.lines} className="mb-4" />
       <div className="mb-4 flex flex-col gap-3">
+        <div className="contents" onClickCapture={handleApplyCapture}>
         <FilterBar<FilterValues>
           values={{
             period: period.value,
@@ -409,7 +454,12 @@ function InvoicesList() {
                 />
               </FilterField>
               <FilterField kind="combobox">
-                <DocumentFilter value={values.documento} onApply={(documento) => change({ documento })} />
+                <DocumentFilter
+                  value={values.documento}
+                  onApply={(documento) => change({ documento })}
+                  onIncompleteChange={handleIncompleteChange}
+                  blockedApplies={blockedApplies}
+                />
               </FilterField>
             </>
           )}
@@ -423,6 +473,7 @@ function InvoicesList() {
           isFiltered={isFiltered}
           onClear={clearAll}
         />
+        </div>
         {chip ? (
           <Button
             type="button"
