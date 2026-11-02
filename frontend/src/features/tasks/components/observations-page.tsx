@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { MessageSquareText, X } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState } from "react";
@@ -7,6 +8,8 @@ import { useState } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import type { FilterChip } from "@/components/shared/filter-chips";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { MemberCombobox } from "@/components/shared/member-combobox";
@@ -23,6 +26,7 @@ import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period
 import type { ObservationListParams } from "../api/keys";
 import { useObservations, type Observation, type ObservationSituation, type RecordKind } from "../api/observations";
 import { NEW_OBSERVATION_PATH, OBSERVATION_SITUATION_LABELS, observationHref, personName, taskHref } from "../lib/labels";
+import { AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, areaListQueryOptions, sectorListQueryOptions } from "../api/areas";
 import { AreaSelect, SectorSelect } from "./area-select";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
 import { ObservationSituationBadge } from "./task-badges";
@@ -34,6 +38,8 @@ const DEFAULT_PERIOD = "7d";
 const SITUATION_FILTERS = ["problem", "ok", "done", "minor", "moderate", "severe"] as const;
 const RECORD_KINDS = ["inspection", "task"] as const;
 const SHEET_KEYS = ["area", "setor", "situacao", "autor", "tipo"] as const;
+const LOADING_NAME = "…";
+const NOT_FOUND_NAME = "não encontrado";
 
 type SituationFilter = (typeof SITUATION_FILTERS)[number];
 
@@ -59,6 +65,7 @@ const RECORD_OPTIONS: { value: RecordKind; label: string }[] = [
 ];
 
 type FilterValues = {
+  period: PeriodValue;
   area: string | null;
   setor: string | null;
   situacao: SituationFilter | null;
@@ -105,6 +112,40 @@ function TaskCell({ observation, canRead }: { observation: Observation; canRead:
   return canRead ? <TextLink href={taskHref(task.id)}>{text}</TextLink> : <span>{text}</span>;
 }
 
+function useObservationChips(
+  filters: { area: string | null; setor: string | null; autor: string | null },
+  setFilters: (patch: { area?: null; setor?: null }) => void,
+): FilterChip[] {
+  const areas = useQuery({
+    ...areaListQueryOptions({ per_page: AREAS_PAGE_SIZE, include_removed: true }),
+    enabled: filters.area !== null,
+  });
+  const sectors = useQuery({
+    ...sectorListQueryOptions({ per_page: SECTORS_PAGE_SIZE, include_removed: true }),
+    enabled: filters.setor !== null,
+  });
+  const chips: FilterChip[] = [];
+  if (filters.area) {
+    const name = areas.data?.data.find((area) => area.id === filters.area)?.name;
+    chips.push({
+      key: "area",
+      label: "Área",
+      value: name ?? (areas.isPending ? LOADING_NAME : NOT_FOUND_NAME),
+      onRemove: () => setFilters({ area: null, setor: null }),
+    });
+  }
+  if (filters.setor) {
+    const name = sectors.data?.data.find((sector) => sector.id === filters.setor)?.name;
+    chips.push({
+      key: "setor",
+      label: "Setor",
+      value: name ?? (sectors.isPending ? LOADING_NAME : NOT_FOUND_NAME),
+      onRemove: () => setFilters({ setor: null }),
+    });
+  }
+  return chips;
+}
+
 function ObservationsList() {
   const canCreate = useCan("observation:create");
   const canReadTasks = useCan("task:read");
@@ -126,6 +167,7 @@ function ObservationsList() {
     ...(filters.tarefa ? { task_id: filters.tarefa } : {}),
   };
   const observations = useObservations(params);
+  const moreChips = useObservationChips(filters, (patch) => setFilters(patch));
 
   if (isApiError(observations.error) && observations.error.status === 403) return <ForbiddenState />;
 
@@ -196,6 +238,7 @@ function ObservationsList() {
   );
 
   const values: FilterValues = {
+    period: period.value,
     area: filters.area,
     setor: filters.setor,
     situacao: filters.situacao,
@@ -211,39 +254,64 @@ function ObservationsList() {
       />
       <div className="mb-4 flex flex-col gap-3">
         <FilterBar<FilterValues>
-          search={<PeriodFilter value={period.value} allowAll onChange={(next: PeriodValue) => period.setValue(next)} />}
           values={values}
-          onChange={(next) => setFilters(next)}
+          onChange={({ period: nextPeriod, ...rest }) => {
+            setFilters(rest);
+            if (nextPeriod !== period.value) period.setValue(nextPeriod);
+          }}
           renderFilters={(draft, change) => (
             <>
-              <AreaSelect variant="filter" value={draft.area} onChange={(area) => change({ area, setor: null })} />
-              <SectorSelect variant="filter" areaId={draft.area} value={draft.setor} onChange={(setor) => change({ setor })} />
-              <FilterSelect
-                label="Situação"
-                allLabel="Todas"
-                options={SITUATION_OPTIONS}
-                value={draft.situacao}
-                onChange={(next) => change({ situacao: pick(SITUATION_FILTERS, next) })}
-              />
-              <MemberCombobox
-                variant="filter"
-                label="Quem registrou"
-                allLabel="Todos"
-                value={draft.autor}
-                onChange={(autor) => change({ autor })}
-                className="md:w-56"
-              />
-              <FilterSelect
-                label="Registrada em"
-                allLabel="Todas"
-                options={RECORD_OPTIONS}
-                value={draft.tipo}
-                onChange={(next) => change({ tipo: pick(RECORD_KINDS, next) })}
-              />
+              <FilterField kind="period">
+                <PeriodFilter value={draft.period} allowAll onChange={(next: PeriodValue) => change({ period: next })} />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Situação"
+                  allLabel="Todas"
+                  options={SITUATION_OPTIONS}
+                  value={draft.situacao}
+                  onChange={(next) => change({ situacao: pick(SITUATION_FILTERS, next) })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Registrada em"
+                  allLabel="Todas"
+                  options={RECORD_OPTIONS}
+                  value={draft.tipo}
+                  onChange={(next) => change({ tipo: pick(RECORD_KINDS, next) })}
+                />
+              </FilterField>
+              <FilterField kind="combobox">
+                <MemberCombobox
+                  variant="filter"
+                  label="Quem registrou"
+                  allLabel="Todos"
+                  value={draft.autor}
+                  onChange={(autor) => change({ autor })}
+                />
+              </FilterField>
             </>
           )}
+          renderMore={(draft, change) => (
+            <>
+              <FilterField kind="select">
+                <AreaSelect variant="filter" value={draft.area} onChange={(area) => change({ area, setor: null })} />
+              </FilterField>
+              <FilterField kind="select">
+                <SectorSelect
+                  variant="filter"
+                  areaId={draft.area}
+                  value={draft.setor}
+                  onChange={(setor) => change({ setor })}
+                />
+              </FilterField>
+            </>
+          )}
+          moreActiveCount={(filters.area ? 1 : 0) + (filters.setor ? 1 : 0)}
+          chips={moreChips}
           filterCount={5}
-          activeCount={sheetActive}
+          activeCount={sheetActive + (periodChanged ? 1 : 0)}
           isFiltered={isFiltered}
           onClear={clearAll}
         />
