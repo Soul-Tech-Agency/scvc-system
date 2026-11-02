@@ -131,26 +131,25 @@ test.describe("Tickets at every width", () => {
     await noSidewaysScroll(page);
   });
 
-  test("keeps the search and the period inline and puts the other seven filters in a sheet on a phone", async ({ page }) => {
+  test("keeps the search inline, the main filters in the bar and the rest in Mais filtros (a sheet on a phone)", async ({ page }) => {
     await openAs(page, "/balanca/tickets");
 
     await expect(page.getByRole("textbox", { name: "Buscar tickets" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Período: Últimos 7 dias/ })).toBeVisible();
+    const all = [
+      "Situação: Todas",
+      "Sentido: Todos",
+      "Balança: Todas",
+      "Produto: Todos",
+      "Parceiro: Todos",
+      "Pesagem avulsa: Todas",
+      "Correção: Todos",
+    ];
     if (isPhone(page)) {
       await expect(page.getByRole("combobox", { name: "Situação: Todas" })).toHaveCount(0);
       await page.getByRole("button", { name: "Filtros" }).click();
       const sheet = page.getByRole("dialog", { name: "Filtros" });
-      for (const name of [
-        "Situação: Todas",
-        "Sentido: Todos",
-        "Balança: Todas",
-        "Produto: Todos",
-        "Parceiro: Todos",
-        "Pesagem avulsa: Todas",
-        "Correção: Todos",
-      ]) {
-        await expect(sheet.getByRole("combobox", { name })).toBeVisible();
-      }
+      await expect(sheet.getByRole("button", { name: /Período: Últimos 7 dias/ })).toBeVisible();
+      for (const name of all) await expect(sheet.getByRole("combobox", { name })).toBeVisible();
       await expect(sheet.getByRole("button", { name: "Aplicar" })).toBeVisible();
       await expect(sheet.getByRole("button", { name: "Limpar" })).toBeVisible();
       await sheet.getByRole("combobox", { name: "Situação: Todas" }).click();
@@ -158,9 +157,11 @@ test.describe("Tickets at every width", () => {
       await sheet.getByRole("button", { name: "Aplicar" }).click();
       await expect(page.getByRole("button", { name: "Filtros (1)" })).toBeVisible();
     } else {
-      for (const name of ["Situação: Todas", "Sentido: Todos", "Balança: Todas", "Produto: Todos", "Parceiro: Todos", "Pesagem avulsa: Todas", "Correção: Todos"]) {
-        await expect(page.getByRole("combobox", { name })).toBeVisible();
-      }
+      await expect(page.getByRole("button", { name: /Período: Últimos 7 dias/ })).toBeVisible();
+      for (const name of all.slice(0, 2)) await expect(page.getByRole("combobox", { name })).toBeVisible();
+      for (const name of all.slice(2)) await expect(page.getByRole("combobox", { name })).toHaveCount(0);
+      await page.getByRole("button", { name: /^Mais filtros/ }).click();
+      for (const name of all.slice(2)) await expect(page.getByRole("combobox", { name })).toBeVisible();
     }
     await noSidewaysScroll(page);
   });
@@ -406,6 +407,19 @@ test.describe("Corrigir ticket at every width", () => {
     expect(frame.y + frame.height).toBeGreaterThanOrEqual(viewport - 2);
     await expect(sheet.getByRole("combobox", { name: "Buscar produto" })).toBeVisible();
   });
+});
+
+test.describe("Tickets table does not scroll the page sideways", () => {
+  for (const width of [768, 1024, 1025, 1100, 1280]) {
+    test(`keeps the tickets page inside the screen at ${width} px`, async ({ page }) => {
+      test.skip(isPhone(page), "the phone shows list items, covered at 360 px elsewhere");
+      await page.setViewportSize({ width, height: 900 });
+      await openAs(page, "/balanca/tickets");
+
+      await expect(page.getByRole("table", { name: "Lista de tickets da balança" })).toBeVisible();
+      await noSidewaysScroll(page);
+    });
+  }
 });
 
 test.describe("Códigos da balança at every width", () => {

@@ -10,6 +10,8 @@ import { AttentionButton, AttentionStrip, type AttentionLine } from "@/component
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import type { FilterChip } from "@/components/shared/filter-chips";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Quantity } from "@/components/shared/formatted-values";
@@ -25,7 +27,8 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
-import { PARTNER_TYPES } from "@/lib/records/partners";
+import { PARTNER_TYPES, partnerQueryOptions } from "@/lib/records/partners";
+import { productQueryOptions } from "@/lib/records/products";
 
 import { participantAliasQueryOptions, productAliasQueryOptions } from "../api/aliases";
 import { useScales } from "../api/scales";
@@ -73,6 +76,8 @@ export const FILTERED_EMPTY_TEXT =
 export const TICKET_GONE = "Esse ticket não existe mais.";
 const DEFAULT_PERIOD = "7d";
 const BOOLEAN_VALUES = ["true", "false"] as const;
+const NOT_FOUND_TEXT = "não encontrado";
+const CHIP_NAME_LOADING = "…";
 
 const ticketFilters = {
   busca: searchParser,
@@ -192,6 +197,17 @@ function useChipNames(participantId: string | null, productAliasId: string | nul
   };
 }
 
+function useFilterNames(productId: string | null, partnerId: string | null) {
+  const canReadProducts = useCan("product:read");
+  const canReadPartners = useCan("partner:read");
+  const product = useQuery({ ...productQueryOptions(productId ?? ""), enabled: productId !== null && canReadProducts });
+  const partner = useQuery({ ...partnerQueryOptions(partnerId ?? ""), enabled: partnerId !== null && canReadPartners });
+  return {
+    product: product.data?.name ?? (product.isPending && productId !== null && canReadProducts ? CHIP_NAME_LOADING : null),
+    partner: partner.data?.name ?? (partner.isPending && partnerId !== null && canReadPartners ? CHIP_NAME_LOADING : null),
+  };
+}
+
 function chipText(label: string, name: string | null): string {
   return name ? `${label}: ${name}` : label;
 }
@@ -214,6 +230,7 @@ function TicketsList() {
   const rejected = useTicketCount("rejected");
   const entriesFor = useTicketListEntries();
   const chips = useChipNames(filters.participante, filters.produto_balanca);
+  const names = useFilterNames(filters.produto, filters.parceiro);
   const [target, setTarget] = useState<{ ticket: Ticket; dialog: TicketDialog | null } | null>(null);
   const [removed, setRemoved] = useState(false);
 
@@ -304,7 +321,7 @@ function TicketsList() {
         return (
           <span className="flex flex-col items-start gap-1">
             <TextLink href={ticketHref(ticket.id)}>{ticket.scale_code}</TextLink>
-            <span className="text-sm lg:hidden">
+            <span className="text-sm xl:hidden">
               <DateTime value={ticket.second_weighing_at} />
             </span>
             <DirectionBadge direction={ticket.direction} />
@@ -316,7 +333,7 @@ function TicketsList() {
     helper.display({
       id: "when",
       header: "Quando",
-      meta: { align: "right", className: "max-lg:hidden" },
+      meta: { align: "right", className: "max-xl:hidden" },
       cell: (info) => <DateTime value={info.row.original.second_weighing_at} />,
     }),
     helper.display({
@@ -326,7 +343,7 @@ function TicketsList() {
       cell: (info) => (
         <span className="flex flex-col">
           <ProductText ticket={info.row.original} />
-          <span className="lg:hidden">
+          <span className="xl:hidden">
             <ProducerText ticket={info.row.original} />
           </span>
         </span>
@@ -335,13 +352,13 @@ function TicketsList() {
     helper.display({
       id: "producer",
       header: "Produtor",
-      meta: { className: "whitespace-normal max-lg:hidden" },
+      meta: { className: "whitespace-normal max-xl:hidden" },
       cell: (info) => <ProducerText ticket={info.row.original} />,
     }),
     helper.display({
       id: "plate",
       header: "Placa",
-      meta: { className: "tabular-nums max-lg:hidden" },
+      meta: { className: "tabular-nums max-xl:hidden" },
       cell: (info) => info.row.original.tractor_plate ?? <EmptyValue />,
     }),
     helper.display({
@@ -351,7 +368,7 @@ function TicketsList() {
       cell: (info) => (
         <span className="flex flex-col items-end">
           <Kilos value={info.row.original.net_weight_kg} />
-          <span className="text-muted-foreground lg:hidden">
+          <span className="text-muted-foreground xl:hidden">
             <Kilos value={info.row.original.final_weight_kg} />
           </span>
         </span>
@@ -364,7 +381,7 @@ function TicketsList() {
           Final<span className="sr-only">, peso que vai para o estoque</span>
         </>
       ),
-      meta: { align: "right", className: "max-lg:hidden" },
+      meta: { align: "right", className: "max-xl:hidden" },
       cell: (info) => {
         const ticket = info.row.original;
         const before = sentBeforeRule(ticket) && discountsTotal(ticket) > 0;
@@ -437,6 +454,34 @@ function TicketsList() {
     corrigido: filters.corrigido,
   };
   const filterCount = 6 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
+  const moreKeys = ["balanca", "produto", "parceiro", "papel", "avulsa", "corrigido"] as const;
+  const moreActive = moreKeys.filter((key) => key !== "papel" || filters.parceiro).filter((key) => filters[key] !== null).length;
+  const chipOf = (key: string, label: string, value: string, patch: Partial<FilterValues>): FilterChip => ({
+    key,
+    label,
+    value,
+    onRemove: () => setFilters(patch),
+  });
+  const filterChips: FilterChip[] = [];
+  if (filters.balanca) {
+    const name = scaleList.find((scale) => scale.id === filters.balanca)?.name ?? NOT_FOUND_TEXT;
+    filterChips.push(chipOf("balanca", "Balança", name, { balanca: null }));
+  }
+  if (filters.produto) {
+    filterChips.push(chipOf("produto", "Produto", names.product ?? NOT_FOUND_TEXT, { produto: null }));
+  }
+  if (filters.parceiro) {
+    filterChips.push(chipOf("parceiro", "Parceiro", names.partner ?? NOT_FOUND_TEXT, { parceiro: null, papel: null }));
+    if (filters.papel) filterChips.push(chipOf("papel", "Papel", PARTNER_TYPE_LABELS[filters.papel], { papel: null }));
+  }
+  if (filters.avulsa) {
+    const text = THIRD_PARTY_OPTIONS.find((option) => option.value === filters.avulsa)?.label ?? "";
+    filterChips.push(chipOf("avulsa", "Pesagem avulsa", text, { avulsa: null }));
+  }
+  if (filters.corrigido) {
+    const text = CORRECTED_OPTIONS.find((option) => option.value === filters.corrigido)?.label ?? "";
+    filterChips.push(chipOf("corrigido", "Correção", text, { corrigido: null }));
+  }
 
   return (
     <div className="flex flex-col">
@@ -462,87 +507,107 @@ function TicketsList() {
       <div ref={filtersRef} className="mb-4 flex flex-col gap-3">
         <FilterBar<FilterValues>
           search={
-            <>
-              <SearchInput
-                value={filters.busca}
-                onSearch={(busca) => setFilters({ busca: busca || null })}
-                label="Buscar tickets"
-                placeholder="Buscar por código, placa ou nome"
-              />
-              <PeriodFilter value={period.value} allowAll onChange={(next: PeriodValue) => period.setValue(next)} />
-            </>
+            <SearchInput
+              value={filters.busca}
+              onSearch={(busca) => setFilters({ busca: busca || null })}
+              label="Buscar tickets"
+              placeholder="Buscar por código, placa ou nome"
+            />
           }
           values={values}
           onChange={(next) => setFilters({ ...next, papel: next.parceiro ? next.papel : null })}
           renderFilters={(draft, change) => (
             <>
-              <FilterSelect
-                label="Situação"
-                allLabel="Todas"
-                options={STATUS_OPTIONS}
-                value={draft.situacao}
-                onChange={(next) => change({ situacao: pick(STOCK_STATUSES, next) })}
-              />
-              <FilterSelect
-                label="Sentido"
-                allLabel="Todos"
-                options={DIRECTION_OPTIONS}
-                value={draft.sentido}
-                onChange={(next) => change({ sentido: pick(DIRECTIONS, next) })}
-              />
-              {showScaleFilter ? (
+              <FilterField kind="period">
+                <PeriodFilter value={period.value} allowAll onChange={(next: PeriodValue) => period.setValue(next)} />
+              </FilterField>
+              <FilterField kind="select">
                 <FilterSelect
-                  label="Balança"
+                  label="Situação"
                   allLabel="Todas"
-                  allOptionLabel="Todas as balanças"
-                  options={scaleList.map((scale) => ({ value: scale.id, label: scale.name }))}
-                  value={draft.balanca}
-                  onChange={(balanca) => change({ balanca })}
+                  options={STATUS_OPTIONS}
+                  value={draft.situacao}
+                  onChange={(next) => change({ situacao: pick(STOCK_STATUSES, next) })}
                 />
-              ) : null}
-              <ProductCombobox
-                variant="filter"
-                label="Produto"
-                allOptionLabel="Todos os produtos"
-                value={draft.produto}
-                onChange={(produto) => change({ produto })}
-                className="md:w-56"
-              />
-              <PartnerCombobox
-                variant="filter"
-                label="Parceiro"
-                allOptionLabel="Todos os parceiros"
-                value={draft.parceiro}
-                onChange={(parceiro) => change({ parceiro, papel: parceiro ? draft.papel : null })}
-                className="md:w-56"
-              />
-              {draft.parceiro ? (
+              </FilterField>
+              <FilterField kind="select">
                 <FilterSelect
-                  label="Papel"
-                  allLabel="Qualquer"
-                  options={ROLE_OPTIONS}
-                  value={draft.papel}
-                  onChange={(next) => change({ papel: pick(PARTNER_TYPES, next) })}
+                  label="Sentido"
+                  allLabel="Todos"
+                  options={DIRECTION_OPTIONS}
+                  value={draft.sentido}
+                  onChange={(next) => change({ sentido: pick(DIRECTIONS, next) })}
                 />
-              ) : null}
-              <FilterSelect
-                label="Pesagem avulsa"
-                allLabel="Todas"
-                options={THIRD_PARTY_OPTIONS}
-                value={draft.avulsa}
-                onChange={(next) => change({ avulsa: pick(BOOLEAN_VALUES, next) })}
-              />
-              <FilterSelect
-                label="Correção"
-                allLabel="Todos"
-                options={CORRECTED_OPTIONS}
-                value={draft.corrigido}
-                onChange={(next) => change({ corrigido: pick(BOOLEAN_VALUES, next) })}
-              />
+              </FilterField>
             </>
           )}
+          renderMore={(draft, change) => (
+            <>
+              {showScaleFilter ? (
+                <FilterField kind="select">
+                  <FilterSelect
+                    label="Balança"
+                    allLabel="Todas"
+                    allOptionLabel="Todas as balanças"
+                    options={scaleList.map((scale) => ({ value: scale.id, label: scale.name }))}
+                    value={draft.balanca}
+                    onChange={(balanca) => change({ balanca })}
+                  />
+                </FilterField>
+              ) : null}
+              <FilterField kind="combobox">
+                <ProductCombobox
+                  variant="filter"
+                  label="Produto"
+                  allOptionLabel="Todos os produtos"
+                  value={draft.produto}
+                  onChange={(produto) => change({ produto })}
+                />
+              </FilterField>
+              <FilterField kind="combobox">
+                <PartnerCombobox
+                  variant="filter"
+                  label="Parceiro"
+                  allOptionLabel="Todos os parceiros"
+                  value={draft.parceiro}
+                  onChange={(parceiro) => change({ parceiro, papel: parceiro ? draft.papel : null })}
+                />
+              </FilterField>
+              {draft.parceiro ? (
+                <FilterField kind="select">
+                  <FilterSelect
+                    label="Papel"
+                    allLabel="Qualquer"
+                    options={ROLE_OPTIONS}
+                    value={draft.papel}
+                    onChange={(next) => change({ papel: pick(PARTNER_TYPES, next) })}
+                  />
+                </FilterField>
+              ) : null}
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Pesagem avulsa"
+                  allLabel="Todas"
+                  options={THIRD_PARTY_OPTIONS}
+                  value={draft.avulsa}
+                  onChange={(next) => change({ avulsa: pick(BOOLEAN_VALUES, next) })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Correção"
+                  allLabel="Todos"
+                  options={CORRECTED_OPTIONS}
+                  value={draft.corrigido}
+                  onChange={(next) => change({ corrigido: pick(BOOLEAN_VALUES, next) })}
+                />
+              </FilterField>
+            </>
+          )}
+          moreActiveCount={moreActive}
+          chips={filterChips}
           filterCount={filterCount}
-          activeCount={sheetActive}
+          activeCount={sheetActive + (periodChanged ? 1 : 0)}
           isFiltered={isFiltered}
           onClear={clearAll}
         />

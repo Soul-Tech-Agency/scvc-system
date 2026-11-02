@@ -10,6 +10,7 @@ import {
 } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Quantity } from "@/components/shared/formatted-values";
@@ -41,6 +42,7 @@ import { harvestApiParams, ownerApiParams } from "../lib/stock-params";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
 import { MovementBadges } from "./movement-kind-badge";
 import { OriginText } from "./origin-text";
+import { stockChip, useHarvestName, useOwnerName } from "./stock-filter-chips";
 import { HarvestFilter, OwnerFilter, ProductFilter } from "./stock-filters";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -121,6 +123,9 @@ function MovementsList() {
       : {}),
   };
   const movements = useMovements(params);
+  const ownerName = useOwnerName(filters.dono);
+  const harvestName = useHarvestName(filters.safra);
+  const usedHarvestName = useHarvestName(filters.usada_na_safra);
 
   if (isForbidden(movements.error)) return <ForbiddenState />;
 
@@ -251,31 +256,55 @@ function MovementsList() {
           }}
           renderFilters={(draft, change) => (
             <>
-              <PeriodFilter
-                value={draft.period}
-                allowAll={fromRecord}
-                onChange={(next) => change({ period: next })}
-              />
-              <FilterSelect
-                label="Tipo"
-                allOptionLabel="Todos"
-                options={KIND_OPTIONS}
-                value={draft.tipo}
-                onChange={(next) =>
-                  change({ tipo: KIND_OPTIONS.find((option) => option.value === next)?.value ?? null })
-                }
-              />
-              <ProductFilter value={draft.produto} onChange={(produto) => change({ produto })} />
-              <OwnerFilter value={draft.dono} onChange={(dono) => change({ dono })} />
-              <HarvestFilter value={draft.safra} onChange={(safra) => change({ safra })} />
-              <HarvestFilter
-                label="Usado na safra"
-                withoutHarvest={false}
-                value={draft.usada_na_safra}
-                onChange={(usada_na_safra) => change({ usada_na_safra })}
-              />
+              <FilterField kind="period">
+                <PeriodFilter
+                  value={draft.period}
+                  allowAll={fromRecord}
+                  onChange={(next) => change({ period: next })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Tipo"
+                  allOptionLabel="Todos"
+                  options={KIND_OPTIONS}
+                  value={draft.tipo}
+                  onChange={(next) =>
+                    change({ tipo: KIND_OPTIONS.find((option) => option.value === next)?.value ?? null })
+                  }
+                />
+              </FilterField>
+              <FilterField kind="combobox">
+                <ProductFilter value={draft.produto} onChange={(produto) => change({ produto })} />
+              </FilterField>
             </>
           )}
+          renderMore={(draft, change) => (
+            <>
+              <FilterField kind="combobox">
+                <OwnerFilter value={draft.dono} onChange={(dono) => change({ dono })} />
+              </FilterField>
+              <FilterField kind="select">
+                <HarvestFilter value={draft.safra} onChange={(safra) => change({ safra })} />
+              </FilterField>
+              <FilterField kind="select">
+                <HarvestFilter
+                  label="Usado na safra"
+                  withoutHarvest={false}
+                  value={draft.usada_na_safra}
+                  onChange={(usada_na_safra) => change({ usada_na_safra })}
+                />
+              </FilterField>
+            </>
+          )}
+          moreActiveCount={[filters.dono, filters.safra, filters.usada_na_safra].filter(Boolean).length}
+          chips={[
+            ...stockChip("dono", "Dono", filters.dono && ownerName, setFilters, { dono: null }),
+            ...stockChip("safra", "Safra", filters.safra && harvestName, setFilters, { safra: null }),
+            ...stockChip("usada_na_safra", "Usado na safra", filters.usada_na_safra && usedHarvestName, setFilters, {
+              usada_na_safra: null,
+            }),
+          ]}
           filterCount={6}
           activeCount={activeCount}
           isFiltered={isFiltered}

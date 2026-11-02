@@ -215,10 +215,12 @@ test.describe("Tickets: accessibility in every state", () => {
     await openAs(page, "/balanca/tickets");
 
     await expect(page.getByRole("link", { name: "48213" }).first()).toBeVisible();
-    await page.getByRole("button", { name: /Período: Últimos 7 dias/ }).click();
-    await expect(page.getByRole("radio", { name: "Todo o período" })).toBeVisible();
-    await dialogOk(page);
-    await page.keyboard.press("Escape");
+    if (!isPhone(page)) {
+      await page.getByRole("button", { name: /Período: Últimos 7 dias/ }).click();
+      await expect(page.getByRole("radio", { name: "Todo o período" })).toBeVisible();
+      await dialogOk(page);
+      await page.keyboard.press("Escape");
+    }
 
     if (isPhone(page)) {
       await page.getByRole("button", { name: "Filtros" }).click();
@@ -237,6 +239,7 @@ test.describe("Tickets: accessibility in every state", () => {
     test.skip(isPhone(page), "the pickers live in the sheet on a phone");
     await openAs(page, "/balanca/tickets");
 
+    await page.getByRole("button", { name: /^Mais filtros/ }).click();
     await page.getByRole("combobox", { name: "Produto: Todos" }).click();
     await expect(page.getByRole("option", { name: /Milho/ })).toBeVisible();
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);

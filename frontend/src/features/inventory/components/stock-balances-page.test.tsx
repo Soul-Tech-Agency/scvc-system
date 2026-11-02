@@ -101,7 +101,8 @@ describe("StockBalancesPage", () => {
     expect(query.get("without_harvest")).toBe("true");
     expect(query.has("owner_id")).toBe(false);
     expect(query.has("harvest_id")).toBe(false);
-    expect(screen.getByRole("combobox", { name: "Dono: Estoque da companhia" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
+expect(screen.getByRole("combobox", { name: "Dono: Estoque da companhia" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("switch", { name: "Mostrar saldos zerados" }));
     await waitFor(() => expect(lastQuery(served).get("include_zero")).toBe("true"));
@@ -176,7 +177,8 @@ describe("StockBalancesPage", () => {
     renderPage(<StockBalancesPage />, { membership: restrictedTo("stock_balance:read") });
 
     expect(await screen.findByText("Você não tem permissão para ver os produtos.")).toBeInTheDocument();
-    expect(screen.getByText("Você não tem permissão para ver os parceiros.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
+expect(screen.getByText("Você não tem permissão para ver os parceiros.")).toBeInTheDocument();
     expect(screen.getByText("Você não tem permissão para ver as safras.")).toBeInTheDocument();
   });
 

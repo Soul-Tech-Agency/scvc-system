@@ -10,6 +10,7 @@ import {
 } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { SearchInput } from "@/components/shared/search-input";
@@ -200,16 +201,20 @@ function ProductsList() {
           }
           renderFilters={(values, change) => (
             <>
-              <CategoryFilter
-                value={values.categoria}
-                onChange={(categoria) => change({ categoria, tipo: null })}
-              />
-              <SubcategoryFilter
-                category={values.categoria}
-                label={subcategoryFilterLabel(values.categoria)}
-                value={values.tipo}
-                onChange={(tipo) => change({ tipo })}
-              />
+              <FilterField kind="combobox">
+                <CategoryFilter
+                  value={values.categoria}
+                  onChange={(categoria) => change({ categoria, tipo: null })}
+                />
+              </FilterField>
+              <FilterField kind="combobox">
+                <SubcategoryFilter
+                  category={values.categoria}
+                  label={subcategoryFilterLabel(values.categoria)}
+                  value={values.tipo}
+                  onChange={(tipo) => change({ tipo })}
+                />
+              </FilterField>
             </>
           )}
           filterCount={2}

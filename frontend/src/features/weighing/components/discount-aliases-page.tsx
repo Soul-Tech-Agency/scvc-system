@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { SearchInput } from "@/components/shared/search-input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -197,18 +198,18 @@ function DiscountsList() {
           renderFilters={(draft, change) => (
             <>
               {scales.show ? (
-                <ScaleFilter
-                  value={draft.balanca}
-                  options={scales.options}
-                  onChange={(balanca) => change({ balanca })}
-                />
+                <FilterField kind="select">
+                  <ScaleFilter value={draft.balanca} options={scales.options} onChange={(balanca) => change({ balanca })} />
+                </FilterField>
               ) : null}
-              <FilterSelect
-                label="Umidade"
-                options={MOISTURE_OPTIONS}
-                value={draft.umidade}
-                onChange={(umidade) => change({ umidade: umidade === "true" || umidade === "false" ? umidade : null })}
-              />
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Umidade"
+                  options={MOISTURE_OPTIONS}
+                  value={draft.umidade}
+                  onChange={(umidade) => change({ umidade: umidade === "true" || umidade === "false" ? umidade : null })}
+                />
+              </FilterField>
             </>
           )}
           filterCount={scales.show ? 2 : 1}

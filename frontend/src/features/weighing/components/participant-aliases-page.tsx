@@ -7,6 +7,7 @@ import { useState } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -41,6 +42,7 @@ import {
   InlineLinkButton,
   LINK_FILTER_VALUES,
   LinkFilterSelect,
+  type LinkFilter,
   NameOnScale,
   ScaleFilter,
   codeMenuLabel,
@@ -74,6 +76,7 @@ const participantFilters = {
 const ROLE_OPTIONS = ROLE_FILTER_ORDER.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));
 
 type FilterValues = {
+  vinculado: LinkFilter;
   papel: (typeof PARTNER_TYPES)[number] | null;
   balanca: string | null;
   parceiro: string | null;
@@ -253,49 +256,54 @@ function ParticipantsList() {
       <div className="mb-4 flex flex-col gap-3">
         <FilterBar<FilterValues>
           search={
-            <>
-              <SearchInput
-                value={filters.busca}
-                onSearch={(busca) => setFilters({ busca: busca || null })}
-                label="Buscar participantes"
-                placeholder="Buscar pelo nome ou código na balança"
-              />
-              <LinkFilterSelect value={filters.vinculado} onChange={(vinculado) => setFilters({ vinculado })} />
-            </>
+            <SearchInput
+              value={filters.busca}
+              onSearch={(busca) => setFilters({ busca: busca || null })}
+              label="Buscar participantes"
+              placeholder="Buscar pelo nome ou código na balança"
+            />
           }
-          values={{ papel: filters.papel, balanca: filters.balanca, parceiro: filters.parceiro }}
+          values={{ vinculado: filters.vinculado, papel: filters.papel, balanca: filters.balanca, parceiro: filters.parceiro }}
           onChange={(next) =>
             setFilters({
               ...next,
-              ...(next.parceiro && next.parceiro !== filters.parceiro && filters.vinculado === "false"
+              ...(next.parceiro && next.parceiro !== filters.parceiro && next.vinculado === "false"
                 ? { vinculado: "true" as const }
                 : {}),
             })
           }
           renderFilters={(draft, change) => (
             <>
-              <FilterSelect
-                label="Papel"
-                allLabel="Todos"
-                options={ROLE_OPTIONS}
-                value={draft.papel}
-                onChange={(next) => change({ papel: PARTNER_TYPES.find((type) => type === next) ?? null })}
-              />
+              <FilterField kind="select">
+                <LinkFilterSelect value={draft.vinculado} onChange={(vinculado) => change({ vinculado })} />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Papel"
+                  allLabel="Todos"
+                  options={ROLE_OPTIONS}
+                  value={draft.papel}
+                  onChange={(next) => change({ papel: PARTNER_TYPES.find((type) => type === next) ?? null })}
+                />
+              </FilterField>
               {scales.show ? (
-                <ScaleFilter value={draft.balanca} options={scales.options} onChange={(balanca) => change({ balanca })} />
+                <FilterField kind="select">
+                  <ScaleFilter value={draft.balanca} options={scales.options} onChange={(balanca) => change({ balanca })} />
+                </FilterField>
               ) : null}
-              <PartnerCombobox
-                variant="filter"
-                label="Parceiro"
-                allOptionLabel="Todos os parceiros"
-                value={draft.parceiro}
-                onChange={(parceiro) => change({ parceiro })}
-                className="md:w-56"
-              />
+              <FilterField kind="combobox">
+                <PartnerCombobox
+                  variant="filter"
+                  label="Parceiro"
+                  allOptionLabel="Todos os parceiros"
+                  value={draft.parceiro}
+                  onChange={(parceiro) => change({ parceiro })}
+                />
+              </FilterField>
             </>
           )}
-          filterCount={scales.show ? 3 : 2}
-          activeCount={others.filter((key) => key !== "busca").length}
+          filterCount={scales.show ? 4 : 3}
+          activeCount={activeKeys.filter((key) => key !== "busca").length}
           isFiltered={isFiltered}
           onClear={clearFilters}
         />
