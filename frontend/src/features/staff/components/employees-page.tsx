@@ -7,6 +7,7 @@ import { useState } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue } from "@/components/shared/formatted-values";
@@ -224,27 +225,31 @@ function EmployeesList() {
           }
           renderFilters={(current, change) => (
             <>
-              <FilterSelect
-                label="Situação"
-                value={current.situacao}
-                onChange={(situacao) => change({ situacao: situacao ?? "active" })}
-                allLabel="Ativos"
-                allOptionLabel="Ativos"
-                options={[
-                  { value: "terminated", label: "Desligados" },
-                  { value: "all", label: "Todos" },
-                ]}
-              />
-              <FilterSelect
-                label="Tipo"
-                value={current.tipo}
-                onChange={(tipo) => change({ tipo })}
-                allOptionLabel="Todos os tipos"
-                options={[
-                  { value: "registered", label: "Registrado" },
-                  { value: "day_laborer", label: "Diarista" },
-                ]}
-              />
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Situação"
+                  value={current.situacao}
+                  onChange={(situacao) => change({ situacao: situacao ?? "active" })}
+                  allLabel="Ativos"
+                  allOptionLabel="Ativos"
+                  options={[
+                    { value: "terminated", label: "Desligados" },
+                    { value: "all", label: "Todos" },
+                  ]}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Tipo"
+                  value={current.tipo}
+                  onChange={(tipo) => change({ tipo })}
+                  allOptionLabel="Todos os tipos"
+                  options={[
+                    { value: "registered", label: "Registrado" },
+                    { value: "day_laborer", label: "Diarista" },
+                  ]}
+                />
+              </FilterField>
             </>
           )}
           filterCount={2}

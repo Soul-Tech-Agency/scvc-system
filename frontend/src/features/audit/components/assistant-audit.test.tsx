@@ -69,6 +69,7 @@ describe("audit and the assistant", () => {
     renderPage(<ChangeRecordsPage />);
 
     await screen.findByRole("table", { name: "Registros de alterações" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     expect(lastQuery(served).has("assistant_connection_id")).toBe(false);
     await userEvent.click(screen.getByRole("combobox", { name: "Assistente: Todos" }));
     await userEvent.click(await screen.findByRole("option", { name: /Ana Souza · Claude/ }));
@@ -83,6 +84,7 @@ describe("audit and the assistant", () => {
     const connections = serveAssistantConnections([connection]);
     renderPage(<ChangeRecordsPage />, { searchParams: `?assistente=${CONNECTION_ID}` });
 
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     expect(await screen.findByRole("combobox", { name: "Assistente: Ana Souza · Claude" })).toBeInTheDocument();
     expect(lastQuery(connections).get("view")).toBe("company");
   });
@@ -92,6 +94,7 @@ describe("audit and the assistant", () => {
     serveAssistantConnections([]);
     renderPage(<RequestRecordsPage />, { searchParams: `?assistente=${CONNECTION_ID}` });
 
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     expect(await screen.findByRole("combobox", { name: "Assistente: Conexão encerrada" })).toBeInTheDocument();
     expect(lastQuery(served).get("assistant_connection_id")).toBe(CONNECTION_ID);
   });
@@ -104,6 +107,7 @@ describe("audit and the assistant", () => {
       searchParams: `?assistente=${CONNECTION_ID}`,
     });
 
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     await screen.findByRole("combobox", { name: /Assistente:/ });
     await waitFor(() => expect(connections.queries.length).toBeGreaterThan(0));
     expect(lastQuery(connections).get("view")).toBe("own");
@@ -194,10 +198,14 @@ describe("audit and the assistant", () => {
     serveAssistantConnections([connection]);
     renderPage(<ChangeRecordsPage />, { searchParams: `?assistente=${CONNECTION_ID}` });
 
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     await screen.findByRole("combobox", { name: "Assistente: Ana Souza · Claude" });
     expect(lastQuery(served).get("assistant_connection_id")).toBe(CONNECTION_ID);
     await userEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
     await waitFor(() => expect(lastQuery(served).has("assistant_connection_id")).toBe(false));
+    if (!screen.queryByRole("combobox", { name: /^Assistente:/ })) {
+      await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
+    }
     expect(await screen.findByRole("combobox", { name: "Assistente: Todos" })).toBeInTheDocument();
   });
 

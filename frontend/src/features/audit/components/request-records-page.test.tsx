@@ -111,6 +111,7 @@ describe("RequestRecordsPage", () => {
     });
 
     await screen.findByRole("table", { name: "Registros de requisições" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const query = lastQuery(served);
     expect(query.get("method")).toBe("DELETE");
     expect(query.get("status")).toBe("403");
@@ -154,6 +155,7 @@ describe("RequestRecordsPage", () => {
     renderPage(<RequestRecordsPage />);
 
     await screen.findByRole("table", { name: "Registros de requisições" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const input = screen.getByRole("textbox", { name: "Rota" });
     expect(input).toHaveAccessibleDescription("Use o caminho como aparece na lista.");
     expect(input).toHaveAttribute("placeholder", "Ex.: /partners/{id}");
@@ -207,11 +209,12 @@ describe("RequestRecordsPage", () => {
     expect(within(list).getByRole("link", { name: "Remoção" })).toBeInTheDocument();
     expect(list).toHaveTextContent("/partners/{id}");
     expect(list).toHaveTextContent("Recusada 403");
-    expect(screen.getByRole("button", { name: "Período: Hoje" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Período: Hoje" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Rota" })).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
     expect(await screen.findByRole("textbox", { name: "Rota" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Período: Hoje" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Tipo: Todos" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Resultado: Todos" })).toBeInTheDocument();
   });
@@ -224,6 +227,7 @@ describe("RequestRecordsPage", () => {
     });
 
     await screen.findByRole("table", { name: "Registros de requisições" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     expect(lastQuery(served).has("route")).toBe(false);
     expect(screen.getByRole("textbox", { name: "Rota" })).toHaveValue("");
     unmount();
