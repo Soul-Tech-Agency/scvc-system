@@ -17,6 +17,7 @@ import { aCompany, aPartner, errorBody, pageOf } from "@/test/factories";
 
 import { waitForAnimations, wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
+import { applyFilters, openFilters } from "./support/phone-filters";
 import {
   horizontalOverflow,
   mockApi,
@@ -215,13 +216,15 @@ test.describe("Contas a pagar: the list", () => {
 
     await page.getByRole("button", { name: "Ver vencidas" }).click();
     await expect(page).toHaveURL(/situacao=overdue/);
-    await expect(page.getByRole("combobox", { name: "Situação: Vencidas" })).toBeVisible();
+    if (!isPhone(page)) await expect(page.getByRole("combobox", { name: "Situação: Vencidas" })).toBeVisible();
     await expect(page.getByText(/estão vencidas/)).toHaveCount(0);
     await expect.poll(() => queries.some((query) => query.includes("status=overdue") && query.includes("per_page=20"))).toBe(true);
 
-    await page.getByRole("combobox", { name: "Situação: Vencidas" }).click();
+    const filters = await openFilters(page);
+    await filters.getByRole("combobox", { name: "Situação: Vencidas" }).click();
     await expect(page.getByRole("option")).toHaveText(["Em aberto", "Vencidas", "Pagas", "Todas"]);
     await page.getByRole("option", { name: "Pagas" }).click();
+    await applyFilters(page);
     await expect(page.getByText(/\(na única conta do filtro\)/)).toHaveCount(0);
     await expectAccessible(page);
   });
@@ -248,10 +251,11 @@ test.describe("Contas a pagar: the list", () => {
   test("explains the period of due dates and keeps the situation words of a receber", async ({ page }) => {
     await open(page, "/financeiro/contas-a-receber?periodo=hoje");
 
-    await page.getByRole("button", { name: "Vencimento: Hoje" }).click();
+    const filters = await openFilters(page);
+    await filters.getByRole("button", { name: "Vencimento: Hoje" }).click();
     await expect(page.getByText("Mostra as contas com alguma parcela que vence no período.")).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.getByRole("combobox", { name: "Situação: Em aberto" }).click();
+    await filters.getByRole("combobox", { name: "Situação: Em aberto" }).click();
     await expect(page.getByRole("option")).toHaveText(["Em aberto", "Vencidas", "Recebidas", "Todas"]);
     await page.keyboard.press("Escape");
     await expectAccessible(page);

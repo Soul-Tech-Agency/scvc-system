@@ -20,6 +20,7 @@ import { aCompany, aMovement, aMovementLine, aPartner, aProduct, errorBody, page
 
 import { waitForAnimations, wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
+import { applyFilters, isPhone, openFilters } from "./support/phone-filters";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers, horizontalOverflow } from "./support/mock-api";
 
 const posto = aPartner({ id: PARTNER_ID, name: "Posto Boa Estrada", types: ["customer"] });
@@ -144,7 +145,7 @@ test.describe("Compras de insumos: the list", () => {
     await page.getByRole("button", { name: "Ações da compra de insumos de Agro Sul" }).click();
     await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Ver compra", "Ver movimentos", "Ver histórico"]);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("combobox", { name: "Situação: Canceladas" })).toBeVisible();
+    if (!isPhone(page)) await expect(page.getByRole("combobox", { name: "Situação: Canceladas" })).toBeVisible();
     await expectAccessible(page);
   });
 
@@ -161,10 +162,12 @@ test.describe("Compras de insumos: the list", () => {
       }),
     );
 
-    await expect(page.getByRole("button", { name: /Período: Últimos 30 dias/ })).toBeVisible();
-    await page.getByRole("combobox", { name: "Situação: Todas" }).click();
+    const filters = await openFilters(page);
+    await expect(filters.getByRole("button", { name: /Período: Últimos 30 dias/ })).toBeVisible();
+    await filters.getByRole("combobox", { name: "Situação: Todas" }).click();
     await expect(page.getByRole("option")).toHaveText(["Todas", "Registradas", "Canceladas", "Desfeitas"]);
     await page.getByRole("option", { name: "Desfeitas" }).click();
+    await applyFilters(page);
     await expect(page).toHaveURL(/situacao=reverted/);
     await expect.poll(() => queries.at(-1)).toContain("status=reverted");
     await expect.poll(() => queries.at(-1)).toMatch(/from=\d{4}-\d{2}-\d{2}/);
@@ -548,9 +551,11 @@ test.describe("Fretes: the list", () => {
       }),
     );
 
-    await page.getByRole("combobox", { name: "Quem paga: Todos" }).click();
+    const filters = await openFilters(page);
+    await filters.getByRole("combobox", { name: "Quem paga: Todos" }).click();
     await expect(page.getByRole("option")).toHaveText(["Todos", "A companhia paga", "O outro lado paga"]);
     await page.getByRole("option", { name: "O outro lado paga" }).click();
+    await applyFilters(page);
     await expect(page).toHaveURL(/paga=false/);
     await expect.poll(() => queries.at(-1)).toContain("company_pays=false");
     await expectAccessible(page);
