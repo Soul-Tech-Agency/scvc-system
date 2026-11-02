@@ -17,6 +17,7 @@ import {
   severalParcelas,
 } from "./finance-withholdings-world";
 import { wcagViolations } from "./support/axe";
+import { openFilters } from "./support/phone-filters";
 
 const MONTHLY = aTitle({
   description: "Funrural retido em 03/2026",
@@ -61,14 +62,15 @@ test.describe("Impostos retidos: the withheld amounts of the period", () => {
   test("opens the filters and keeps the page accessible with a period chosen", async ({ page }) => {
     await openWithholdings(page, "/financeiro/impostos-retidos");
 
-    await expect(page.getByRole("button", { name: "Período: Este mês" })).toBeVisible();
     if (onPhone(page)) {
-      await page.getByRole("button", { name: "Filtros" }).click();
+      const filters = await openFilters(page);
       await expect(page.getByRole("dialog")).toBeVisible();
+      await expect(filters.getByRole("button", { name: "Período: Este mês" })).toBeVisible();
       expect(await wcagViolations(page)).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
     } else {
+      await expect(page.getByRole("button", { name: "Período: Este mês" })).toBeVisible();
       await page.getByRole("button", { name: "Período: Este mês" }).click();
       await expect(page.getByRole("radio", { name: "Mês passado" })).toBeVisible();
       await expect(page.getByRole("radio", { name: "Todo o período" })).toHaveCount(0);

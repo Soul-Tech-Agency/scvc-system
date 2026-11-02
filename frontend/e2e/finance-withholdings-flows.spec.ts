@@ -15,6 +15,7 @@ import {
 } from "./finance-withholdings-world";
 import { wcagViolations } from "./support/axe";
 import { pressTo, tabTo } from "./support/keyboard";
+import { applyFilters, isPhone, openFilters } from "./support/phone-filters";
 import { API_URL } from "./support/mock-api";
 
 const INTERNAL_TEXT = "Erro interno. Tente novamente.";
@@ -376,10 +377,16 @@ test.describe("The list of the period", () => {
     await openWithholdings(page, "/financeiro/impostos-retidos");
 
     await expect(page.getByRole("link", { name: "Pedro" }).first()).toBeVisible();
-    await page.getByRole("combobox", { name: "Situação: Todas" }).click();
+    const filters = await openFilters(page);
+    await filters.getByRole("combobox", { name: "Situação: Todas" }).click();
     await page.getByRole("option", { name: "Revertidas" }).click();
+    await applyFilters(page);
 
     await expect(page).toHaveURL(/situacao=reverted/);
+    if (isPhone(page)) {
+      // On a phone the state is shown as the phone-only chip of the bar.
+      await expect(page.getByRole("button", { name: /Situação: Revertidas/ })).toBeVisible();
+    }
     await expect(page.getByRole("link", { name: "Luiz" }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Pedro" })).toHaveCount(0);
     await expect(page.getByText("1 retenção encontrada")).toBeAttached();
