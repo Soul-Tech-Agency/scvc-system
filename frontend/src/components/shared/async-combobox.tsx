@@ -79,6 +79,7 @@ export type AsyncComboboxProps = {
   closeOnSelect?: boolean;
   doneLabel?: string;
   disabled?: boolean;
+  fit?: boolean;
   className?: string;
   ref?: Ref<HTMLButtonElement>;
   onBlur?: () => void;
@@ -119,6 +120,7 @@ export function AsyncCombobox({
   closeOnSelect = true,
   doneLabel,
   disabled,
+  fit = false,
   className,
   ref,
   onBlur,
@@ -302,7 +304,7 @@ export function AsyncCombobox({
 
   if (!isDesktop) {
     return (
-      <div className={cn("relative w-full min-w-0", className)}>
+      <div className={cn("relative min-w-0", fit ? "w-full md:w-auto" : "w-full", className)}>
         <Sheet open={open} onOpenChange={changeOpen}>
           <SheetTrigger asChild>{triggerButton}</SheetTrigger>
           <SheetContent side="bottom" className="max-h-svh">
@@ -326,7 +328,7 @@ export function AsyncCombobox({
   }
 
   return (
-    <div className={cn("relative w-full min-w-0", className)}>
+    <div className={cn("relative min-w-0", fit ? "w-full md:w-auto" : "w-full", className)}>
       <Popover open={open} onOpenChange={changeOpen}>
         <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
         <PopoverContent

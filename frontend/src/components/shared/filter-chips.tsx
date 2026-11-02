@@ -1,0 +1,69 @@
+"use client";
+
+import { X } from "lucide-react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
+
+import { Button } from "@/components/ui/button";
+
+export const ACTIVE_FILTERS_LABEL = "Filtros aplicados";
+export const REMOVE_FILTER_SUFFIX = "(remover filtro)";
+
+export type FilterChip = {
+  key: string;
+  label: string;
+  value: string;
+  onRemove: () => void;
+  show?: "always" | "desktop" | "phone";
+};
+
+export type FilterChipsProps = {
+  chips: readonly FilterChip[];
+  fallbackFocus?: RefObject<HTMLElement | null>;
+};
+
+export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const pending = useRef<string | null | undefined>(undefined);
+  const keys = chips.map((chip) => chip.key).join("|");
+
+  useLayoutEffect(() => {
+    if (pending.current === undefined) return;
+    const target = pending.current;
+    pending.current = undefined;
+    const button = target === null ? null : buttons.current.get(target);
+    (button ?? fallbackFocus?.current)?.focus();
+  }, [keys, fallbackFocus]);
+
+  if (chips.length === 0) return null;
+
+  const remove = (chip: FilterChip, index: number) => {
+    pending.current = (chips[index + 1] ?? chips[index - 1])?.key ?? null;
+    chip.onRemove();
+  };
+
+  return (
+    <ul aria-label={ACTIVE_FILTERS_LABEL} className="flex flex-wrap items-center gap-2">
+      {chips.map((chip, index) => {
+        const text = `${chip.label}: ${chip.value}`;
+        return (
+          <li key={chip.key}>
+            <Button
+              ref={(node) => {
+                if (node) buttons.current.set(chip.key, node);
+                else buttons.current.delete(chip.key);
+              }}
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-label={`${text} ${REMOVE_FILTER_SUFFIX}`}
+              onClick={() => remove(chip, index)}
+            >
+              {text}
+              <X aria-hidden="true" data-icon="inline-end" />
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
