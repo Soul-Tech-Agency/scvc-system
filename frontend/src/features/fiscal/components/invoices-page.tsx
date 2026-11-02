@@ -107,9 +107,7 @@ function DocumentFilter({
 }: {
   value: string | null;
   onApply: (document: string | null) => void;
-  /** True while the typed text is neither empty nor a whole CPF/CNPJ. */
   onIncompleteChange: (incomplete: boolean) => void;
-  /** Grows each time the phone sheet refused "Aplicar" because of this field. */
   blockedApplies: number;
 }) {
   const errorId = useId();
@@ -129,7 +127,6 @@ function DocumentFilter({
     if (blockedApplies !== mountedAt.current) inputRef.current?.focus();
   }, [blockedApplies]);
 
-  // The text typed here is a draft: leaving (panel closed, sheet closed) drops it and the applied document stays.
   useEffect(() => () => onIncompleteChange(false), [onIncompleteChange]);
 
   if (value !== shown) {
@@ -235,8 +232,6 @@ function InvoicesList() {
   const handleIncompleteChange = useCallback((incomplete: boolean) => {
     documentIncomplete.current = incomplete;
   }, []);
-  // "Aplicar" of the phone sheet would close it with the old document while the field shows something else:
-  // refuse it, say why on the field and keep the sheet open.
   const handleApplyCapture = (event: MouseEvent<HTMLElement>) => {
     if (!documentIncomplete.current || !(event.target instanceof Element)) return;
     const button = event.target.closest("button");

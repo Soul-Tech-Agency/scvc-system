@@ -6,8 +6,6 @@ export const CHIP_NAME_HIDDEN = "selecionado";
 
 type NamedQuery = Pick<UseQueryResult<{ name: string }>, "data" | "isPending">;
 
-// Never the raw id: loading shows "…", a settled lookup without data says it was not found,
-// and a member who cannot read the record sees a neutral word.
 export function chipNameOf(
   id: string | null,
   canRead: boolean,
