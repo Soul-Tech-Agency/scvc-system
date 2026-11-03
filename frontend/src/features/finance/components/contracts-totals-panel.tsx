@@ -31,26 +31,28 @@ function GroupBlock({
 }) {
   return (
     <Collapsible defaultOpen={defaultOpen} className="flex flex-col gap-3">
-      <CollapsibleTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          className="group h-auto min-h-11 w-full items-start justify-start gap-2 whitespace-normal px-2 py-2 text-left"
-        >
-          <ChevronDown
-            aria-hidden="true"
-            className="mt-1 size-4 shrink-0 transition-transform group-data-[state=open]:rotate-180"
-          />
-          <span className="flex min-w-0 flex-col items-start gap-1">
-            <span className="text-base font-semibold">{group.harvest_name}</span>
-            <span className="flex flex-col gap-0.5 text-sm font-normal text-muted-foreground group-data-[state=open]:hidden">
-              {group.products.map((product) => (
-                <span key={product.product_id}>{`${product.product_name}: ${productSummary(product)}`}</span>
-              ))}
+      <h3 className="text-base font-semibold">
+        <CollapsibleTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            className="group h-auto min-h-11 w-full md:h-auto items-start justify-start gap-2 whitespace-normal px-2 py-2 text-left"
+          >
+            <ChevronDown
+              aria-hidden="true"
+              className="mt-1 size-4 shrink-0 transition-transform group-data-[state=open]:rotate-180"
+            />
+            <span className="flex min-w-0 flex-col items-start gap-1">
+              <span className="text-base font-semibold">{group.harvest_name}</span>
+              <span className="flex flex-col gap-0.5 text-sm font-normal text-muted-foreground group-data-[state=open]:hidden">
+                {group.products.map((product) => (
+                  <span key={product.product_id}>{`${product.product_name}: ${productSummary(product)}`}</span>
+                ))}
+              </span>
             </span>
-          </span>
-        </Button>
-      </CollapsibleTrigger>
+          </Button>
+        </CollapsibleTrigger>
+      </h3>
       <CollapsibleContent className="flex flex-col gap-6 pl-2 md:pl-6">
         {farm && canSeePosition ? (
           <Button asChild variant="link" className="h-auto w-fit p-0 max-md:min-h-11">

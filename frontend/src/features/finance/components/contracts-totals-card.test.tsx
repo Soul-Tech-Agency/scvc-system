@@ -26,7 +26,7 @@ describe("ContractsTotalsCard", () => {
     expect(row).toHaveTextContent("Mais venda do que compra");
     expect(row).toHaveTextContent("faltam 500,00 sc");
     expect(row).not.toHaveTextContent("R$");
-    expect(within(row).getByRole("link", { name: "Ver contratos de Soja Soja 2025/26" })).toHaveAttribute(
+    expect(within(row).getByRole("link", { name: "Ver contratos de Soja 2025/26" })).toHaveAttribute(
       "href",
       "/comercial/contratos?safra=00000000-0000-4000-8000-0000000000b1&produto=00000000-0000-4000-8000-0000000000a1",
     );

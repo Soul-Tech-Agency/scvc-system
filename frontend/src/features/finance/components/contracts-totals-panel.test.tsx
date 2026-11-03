@@ -163,6 +163,9 @@ describe("ContractsTotalsPanel", () => {
     renderPage(<ContractsTotalsPanel params={{}} />);
 
     await table();
+    expect(screen.getByRole("heading", { level: 3, name: /^Soja 2025\/26/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: /^Milho 2024\/25/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 4, name: "Soja" })).toBeInTheDocument();
     expect(screen.getAllByRole("table")).toHaveLength(1);
     expect(
       screen.getByText("Milho: Venda 100,00 sc · Compra 300,00 sc · Mais compra do que venda"),
@@ -180,7 +183,7 @@ describe("ContractsTotalsPanel", () => {
     const served = serveContractsTotals(() => ({ status: 403 }));
     renderPage(<ContractsTotalsPanel params={{ harvest_id: "h1", status: "open" }} />);
 
-    expect(await screen.findByText("Não foi possível carregar os totais dos contratos.")).toBeInTheDocument();
+    expect(await screen.findByText("Não foi possível carregar os totais.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
     expect(lastQuery(served).get("harvest_id")).toBe("h1");
     expect(lastQuery(served).get("status")).toBe("open");

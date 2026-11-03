@@ -48,7 +48,12 @@ export function MoneyLine({ label, figure }: { label: string; figure: TotalsFigu
 export function SituationBadge({ situation, large = false }: { situation: SituationCase; large?: boolean }) {
   return (
     <span className="flex flex-col items-start gap-1">
-      <StatusBadge variant={situation.variant} icon={situation.icon} label={situation.label} />
+      <StatusBadge
+        variant={situation.variant}
+        icon={situation.icon}
+        label={situation.label}
+        className="h-auto max-w-full whitespace-normal text-left"
+      />
       {situation.detail ? (
         <span className={cn("tabular-nums", large ? "text-base font-semibold" : "text-sm")}>{situation.detail}</span>
       ) : null}

@@ -87,7 +87,7 @@ test.describe("Contracts totals", () => {
     const card = page.getByRole("region", { name: "Contratos: compra e venda" });
     await expect(card).toBeVisible();
     await expect(card.getByText("faltam 500,00 sc").first()).toBeVisible();
-    await expect(card.getByRole("link", { name: "Ver contratos de Soja Soja 2025/26" })).toHaveAttribute(
+    await expect(card.getByRole("link", { name: "Ver contratos de Soja 2025/26" })).toHaveAttribute(
       "href",
       /\/comercial\/contratos\?safra=.*&produto=/,
     );
@@ -95,5 +95,48 @@ test.describe("Contracts totals", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     await waitForAnimations(page);
     expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("at 768 px the two Situação badges and the R$ note do not overlap", async ({ page }) => {
+    test.skip(isPhone(page), "table widths");
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await open(page, "/comercial/contratos");
+    const row = page.getByRole("row", { name: /^Situação/ });
+    await expect(row).toBeVisible();
+    const boxes = [];
+    for (const locator of [row.locator('[data-slot="badge"]').nth(0), row.locator('[data-slot="badge"]').nth(1), row.getByText("Só em sacas", { exact: true })]) {
+      boxes.push((await locator.boundingBox())!);
+    }
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        expect(overlap).toBe(false);
+      }
+    }
+    for (const badge of await row.locator('[data-slot="badge"]').all()) {
+      expect(await badge.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    }
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
+  test("a collapsed safra with two products grows and does not print over the next block", async ({ page }) => {
+    const two = aTotalsGroup({
+      harvest_id: "00000000-0000-4000-8000-0000000000b3",
+      harvest_name: "Safra 2023/24",
+      products: [
+        aTotalsProduct({ product_name: "Milho" }),
+        aTotalsProduct({ product_id: "00000000-0000-4000-8000-0000000000a2", product_name: "Trigo" }),
+      ],
+    });
+    await open(page, "/comercial/contratos", [aTotalsGroup(), two]);
+    const trigger = page.getByRole("button", { name: /Safra 2023\/24/ });
+    await expect(trigger).toContainText("Trigo:");
+    const button = (await trigger.boundingBox())!;
+    const lines = (await trigger.locator("span[class*='text-muted-foreground'] > span").last().boundingBox())!;
+    expect(lines.y + lines.height).toBeLessThanOrEqual(button.y + button.height + 1);
+    const note = (await page.getByText(/Os valores são brutos/).boundingBox())!;
+    expect(button.y + button.height).toBeLessThanOrEqual(note.y + 1);
   });
 });

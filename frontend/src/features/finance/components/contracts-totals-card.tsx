@@ -63,7 +63,9 @@ function Figure({ label, grams }: { label: string; grams: number }) {
 
 function Row({ row, farm }: { row: CardRow; farm: boolean }) {
   const { product, group } = row;
-  const name = `${product.product_name} ${group.harvest_name}`;
+  const name = group.harvest_name.includes(product.product_name)
+    ? group.harvest_name
+    : `${product.product_name} ${group.harvest_name}`;
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
       <p className="font-medium">{`${product.product_name} · ${group.harvest_name}`}</p>

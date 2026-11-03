@@ -52,8 +52,8 @@ export const settlementKeys = resourceKeys<SettlementListParams>("settlements");
 export const boardPriceKeys = resourceKeys<BoardPriceListParams>("board-prices");
 export const contractKeys = resourceKeys<ContractListParams>("contracts");
 export const contractsTotalsKeys = {
-  all: [FINANCE_SCOPE, "contracts-totals"] as const,
-  list: (params: ContractsTotalsParams) => [FINANCE_SCOPE, "contracts-totals", params] as const,
+  all: [FINANCE_SCOPE, "contracts", "totals"] as const,
+  list: (params: ContractsTotalsParams) => [FINANCE_SCOPE, "contracts", "totals", params] as const,
 };
 export const contractLinkKeys = resourceKeys<ContractLinkListParams>("contract-links");
 export const fixationKeys = resourceKeys<FixationListParams>("fixations");

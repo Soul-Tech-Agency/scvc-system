@@ -13,7 +13,7 @@ export const TOTALS_TEXTS = {
   positionLink: "Ver posição da safra",
   none: "Nenhum contrato nos filtros escolhidos.",
   noOpen: "Nenhum contrato aberto.",
-  error: "Não foi possível carregar os totais dos contratos.",
+  error: "Não foi possível carregar os totais.",
   loading: "Carregando os totais dos contratos",
   contracted: "Contratado",
   toMove: "A entregar / a receber",
