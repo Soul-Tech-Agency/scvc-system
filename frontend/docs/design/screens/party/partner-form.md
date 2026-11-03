@@ -18,8 +18,13 @@ Register a partner with what is needed to do business and, optionally, what is n
 |                                                                  |
 | Nome                                                             |
 | [____________________________________________]                   |
-| CPF ou CNPJ                       Telefone                       |
-| [_____________________]           [_____________________]        |
+| CPF ou CNPJ                                                      |
+| [_____________________]                                          |
+|                                                                  |
+| Telefones                                                        |
+| [(14) 99999-1111____]  (o) Principal  [ Remover ]                |
+| [(14) 3333-2222_____]  ( ) Principal  [ Remover ]                |
+| [ + Adicionar telefone ]                                         |
 | Tipo de parceiro                                                 |
 | [ ] Cliente  [ ] Produtor  [ ] Transportadora                    |
 | [ ] Cerealista  [ ] Motorista  [ ] Corretor                      |
@@ -44,7 +49,7 @@ Register a partner with what is needed to do business and, optionally, what is n
 +------------------------------------------------------------------+
 ```
 
-`max-w-3xl`. The first row of fields (CPF ou CNPJ, Telefone) shares a line from 768 px. The "Endereço" block is a `Collapsible`, closed on a new partner, and open on an existing one that has an address or when a field in it has an error. In edit mode the title is the partner's name and "Remover parceiro" is an `outline` destructive button in the `PageHeader` actions (owner or `partner:delete`); the third footer button does not exist.
+`max-w-3xl`. "CPF ou CNPJ" has its own line; the "Telefones" block is described in "Several phones" below (#65). The "Endereço" block is a `Collapsible`, closed on a new partner, and open on an existing one that has an address or when a field in it has an error. In edit mode the title is the partner's name and "Remover parceiro" is an `outline` destructive button in the `PageHeader` actions (owner or `partner:delete`); the third footer button does not exist.
 
 ## The partner's pages
 
@@ -62,7 +67,7 @@ The `SectionNav` is not drawn on `/parceiros/novo` (a partner that does not exis
 
 ## Components
 
-`PageHeader` (its actions: "Remover parceiro", "Nova conta para pagamento") with `Breadcrumb`, `SectionNav`, `FieldGroup`, `Field`, `Input`, `DocumentInput`, `PhoneInput`, `FieldSet` with a group of `Checkbox`, `Checkbox` ("Isento"), `Collapsible`, `CepInput`, `Select` (UF), a combobox (`Popover` + `Command`) for the município, `FormActions`, `ConfirmDialog` (`simple`), `Alert`, `Skeleton`, `Spinner`, `LabeledValue` (read-only mode).
+`PageHeader` (its actions: "Remover parceiro", "Nova conta para pagamento") with `Breadcrumb`, `SectionNav`, `FieldGroup`, `Field`, `Input`, `DocumentInput`, `PhoneInput` (one per phone), `FieldSet` (Telefones), `RadioGroup` (the main phone), `Button` (Adicionar telefone, Remover), `FieldSet` with a group of `Checkbox`, `Checkbox` ("Isento"), `Collapsible`, `CepInput`, `Select` (UF), a combobox (`Popover` + `Command`) for the município, `FormActions`, `ConfirmDialog` (`simple`), `Alert`, `Skeleton`, `Spinner`, `LabeledValue` (read-only mode).
 
 ## Fields
 
@@ -70,7 +75,9 @@ The `SectionNav` is not drawn on `/parceiros/novo` (a partner that does not exis
 |---|---|---|---|---|---|---|
 | Nome | text | none | yes | empty; autofocus (new) | "Informe o nome." | `name` |
 | CPF ou CNPJ | `DocumentInput` | CPF `000.000.000-00` or CNPJ `AA.AAA.AAA/AAAA-00` | yes | empty | "Informe um CPF ou CNPJ." · "CPF inválido. Confira os números." · "CNPJ inválido. Confira os caracteres." · "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | `document` (no punctuation, uppercase) |
-| Telefone | `PhoneInput` | `(00) 0000-0000` or `(00) 00000-0000` | yes | empty | "Informe o telefone com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." | `phone` (`+55…`) |
+| Telefones (1 to 5 rows) | `PhoneInput` per row, label "Telefone 1", "Telefone 2"... (one row: "Telefone") | `(00) 0000-0000` or `(00) 00000-0000` | the first row | one empty row, marked principal | "Informe o telefone com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." · "Este telefone já está na lista." (same number twice, shown on the second row) | `phones[].phone` (`+55…`) |
+| Principal | `RadioGroup` over the rows, one choice; drawn from 2 rows | — | exactly one | the first row | "Escolha qual telefone é o principal." | `phones[].is_main` |
+| Rótulo (opcional) | text, up to 30, `maxLength=30`; **hidden until Q6 is confirmed** (see "Several phones") | none | no | empty | "O rótulo do telefone deve ter no máximo 30 caracteres." | `phones[].label` (`null` when blank) |
 | Tipo de parceiro | group of `Checkbox`: Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`), **Corretor** (`broker`: the person or company that earns a commission on a contract, `contract-form.md`), **Fornecedor** (`supplier`: a store or company the company buys from, `screens/procurement/`), **Funcionário** (`employee`: a person who works for the company; his work data is in `screens/staff/employee.md`, and a partner of this type can also be registered in one step from `screens/staff/employee-form.md`) | none | at least one | none checked; the URL's `tipo` (`broker`, `producer`, `supplier`, and the others' API values) checks that one when the form opens, which is how "Cadastrar corretor" leads here from a contract and "Cadastrar fornecedor" from a purchase request | "Escolha pelo menos um tipo." | `types` (no duplicates) |
 | Inscrição estadual (opcional) | text; typing keeps only digits, at most 14 (the backend's limit: 1 to 14 digits), or the letters of the word ISENTO in uppercase | digits only | no | empty | "Use só números ou escreva ISENTO." (for example when only "ISE" was typed) | `state_registration` (`null` in the `PATCH` clears it) |
 | Isento | `Checkbox` beside the field; checked sets the value to `ISENTO` and disables the text field; unchecked clears it | — | no | unchecked | — | `state_registration` (`ISENTO`) |
@@ -85,6 +92,38 @@ The `SectionNav` is not drawn on `/parceiros/novo` (a partner that does not exis
 **Address, all or nothing.** The address as a whole is optional, but it is stored as one group: if any field of it is filled, every field except the complemento is required, and the messages above appear when the form is submitted. "Limpar endereço" (ghost) empties the block and removes the requirement. The number accepts "S/N" as text.
 
 **The municipality list.** The IBGE code is not something a clerk knows, and the frontend does not call outside services, so the combobox draws from a municipality list bundled with the app (`lib/`). Until that list exists, the block shows instead a field "Código IBGE do município" (`inputMode="numeric"`, 7 digits; empty: "Informe o código IBGE do município."; incomplete: "Código IBGE inválido. Use 7 números.") and a text field "Município" (empty: "Informe o município."). Both are required when the address is in use, like the combobox they replace. This is Q6 in `design-system.md`, section 14.
+
+## Several phones (#65, D3)
+
+Replaces the single "Telefone" field. A partner has 1 to 5 phones and exactly one is the **principal**: the one the list, the other screens, WhatsApp and the contract print use (AC-20). Rules and messages: the contract note at the top of `inbox/reports/be-partner-phones-r1.md`, AC-17 to AC-23.
+
+**The block.** A `FieldSet` with the legend "Telefones" (like the type group), one row per phone, and the button "Adicionar telefone" (`outline`, icon `Plus`) under the rows. A new partner starts with one empty row; an existing one with the phones it has, the principal first (the order the API returns).
+
+**A row** (desktop, one line: `phone | principal | remover`, with the label between phone and principal when Q6 is on):
+- `PhoneInput`, visible label "Telefone 1", "Telefone 2"... (with one row only, "Telefone"). `autocomplete="tel-national"` on the first only.
+- "Principal": a `RadioGroup` item with the visible label "Principal" and the accessible name "Principal, telefone 2" (the visible word is inside the name). **With one row the radio is not drawn** (the only phone is the principal; `is_main: true` is sent). From the second row on, every row has it; the group is a `fieldset` with the legend "Telefone principal" (`sr-only`).
+- "Remover": ghost icon button (`Trash2`, 44 px target), `aria-label` "Remover telefone 2". On a single row it is not drawn (a partner needs a phone).
+
+**Add.** "Adicionar telefone" appends an empty row, not principal, and moves the focus to its input. A polite status says "Telefone adicionado. 3 telefones." Nothing is saved until the form is.
+
+**Maximum (5 rows).** The button is `disabled` and a line `text-sm text-muted-foreground` under it says "Limite de 5 telefones." (the button's `aria-describedby`; the line shows only at 5). Removing a row enables it again. The focus is never lost: adding the fifth row already moved it to the new input.
+
+**Remove.** Removes the row at once, with no confirmation (nothing is lost before saving; the form's "Descartar as alterações?" still guards leaving). Focus goes to the input of the previous row (the first row's input if the first was removed); a polite status says "Telefone removido. 2 telefones." If the removed row was the **principal** and phones remain, **no radio is chosen**, "Escolha qual telefone é o principal." shows at once under the list (AC-20a), and the form does not save until one is chosen; no phone is promoted silently.
+
+**Order.** Reordering is not offered. Rows keep their place when the principal changes (they do not jump); after saving the page shows the principal first, as the API returns.
+
+**Validation placement.**
+- Per row, under its `PhoneInput`, on blur and on submit: "Informe o telefone com DDD." (an empty row on submit, the extra ones too: the clerk fills it or removes it), "Confira o telefone. Exemplo: (14) 99999-9999.", and "Este telefone já está na lista." under the second of two equal numbers (compared after normalizing). On submit the first row with an error gets the focus.
+- For the list as a whole, under the last row and above the button, in one `FieldError` tied to the `fieldset` by `aria-describedby`: "Escolha qual telefone é o principal.", "Um parceiro pode ter até 5 telefones." (the form prevents it; shown if the API still sends it), and any 422 on `phones`. **The API reports the field `phones` for the whole list, never a row**, so a 422 about a bad number or a duplicate is shown at the list with the API's message ("Telefone inválido." · "Este telefone já está na lista." · "Marque só um telefone como principal." · "Informe pelo menos um telefone." · "O rótulo do telefone ..."); the form's own checks catch these first, so this is the fallback. The focus goes to the first radio, or to the first input when no radio is drawn.
+- A 422 on `phone` (path of old clients) cannot come from this form, which sends `phones`; if it does, it goes to the same list-level error.
+
+**The label per phone (Q6, open).** The design has the field ready: "Rótulo (opcional)", text, up to 30 characters, placeholder "Celular, comercial...", between phone and "Principal" on desktop and under the phone on 360 px; the read-only view shows it beside the number. One constant controls it (`PHONE_LABEL_ENABLED`, false until the user answers Q6). **While it is off**: the field is not drawn, the list and the view show numbers only, and **the form still sends back the label each phone already has** (the `PATCH` replaces the whole set, so dropping the stored label would erase it); new phones go with `label: null`. The label is not exported (AC-22b).
+
+**What is sent.** New: `POST /partners` with `phones: [{ phone, label?, is_main }]` (not the old `phone`). Edit: `phones` goes whole, and only when something in the list changed (a number, the principal, an added or removed row); otherwise it is not sent. This form never sends the old `phone`.
+
+**Keyboard and screen reader.** Tab order per row: phone, label (when on), the radio group (one stop, on the chosen radio; arrow keys move between the rows' radios and choose), remover. "Adicionar telefone" comes after the last row. Every status above goes to one shared polite `role="status"`. The legend "Telefones" and the row labels name every control; an error is tied to its input or to the fieldset.
+
+**360 px.** A row is a block: `PhoneInput` full width (44 px); the label (when on) full width under it; then a line with "Principal" at the start and "Remover" (44 px square) at the end. Rows are separated by `border-t` and `py-3`. "Adicionar telefone" is full width. No horizontal scroll.
 
 **Other rules the screen follows:**
 
@@ -111,7 +150,8 @@ Who has `partner:read` but not `partner:update` sees the same page without a for
 ```
 |   Nome                  João da Silva                            |
 |   CPF ou CNPJ           123.456.789-09                           |
-|   Telefone              (14) 99999-1111                          |
+|  Telefones             (14) 99999-1111  [Principal]             |
+|                        (14) 3333-2222                           |
 |   Tipo de parceiro      [Produtor] [Cliente]                     |
 |   Inscrição estadual    Isento                                   |
 |   CEP                   17500-000                                |
@@ -124,6 +164,7 @@ Who has `partner:read` but not `partner:update` sees the same page without a for
 |   Código IBGE do município  3529005                              |
 ```
 
+- **Telefones:** one row "Telefones" with a list (`ul`) of the numbers, the principal first with an outline `Badge` "Principal" after it (text, not only color); the label, when Q6 is on, in `text-muted-foreground` after the number ("(14) 3333-2222 · Comercial"). Every number is `Phone` (masked, `tabular-nums`).
 - **Inscrição estadual:** the digits as saved; "Isento" for `ISENTO`; "Sem inscrição" when the partner has none.
 - **Address, when there is one:** eight rows in this order: "CEP" (masked), "Rua", "Número", "Complemento" (a "—" with the hidden text "não informado" when empty), "Bairro", "UF" ("SP · São Paulo"), "Município", "Código IBGE do município".
 - **No address:** a single row, "Endereço", with the value "—" (hidden text "não informado"), so the screen says there is none instead of leaving a gap.
@@ -134,7 +175,7 @@ Who has `partner:read` but not `partner:update` sees the same page without a for
 | Action | What it does | Call |
 |---|---|---|
 | Open the page (edit) | loads the partner | `GET /partners/{id}` (`party_partner_get`) → the same item as the list, `address` being `null` when there is none |
-| Cadastrar parceiro (submit; Enter) | on 201: toast "Parceiro cadastrado.", back to `/parceiros` (or to `retorno`, with `parceiro={id}` added) | `POST /partners` `{ name, phone, document, types, state_registration?, address? }` (`party_partner_register`; `RegisterPartnerBody`) → 201 with the partner. `address` is `{ street, number, complement?, district, city, city_code, state, zip }` |
+| Cadastrar parceiro (submit; Enter) | on 201: toast "Parceiro cadastrado.", back to `/parceiros` (or to `retorno`, with `parceiro={id}` added) | `POST /partners` `{ name, phones, document, types, state_registration?, address? }` (`party_partner_register`; `RegisterPartnerBody`) → 201 with the partner. `address` is `{ street, number, complement?, district, city, city_code, state, zip }` |
 | Salvar e cadastrar outro (new only) | saves, toast "Parceiro cadastrado.", empties the form, focus on "Nome" | `POST /partners` |
 | Salvar (edit) | sends only the changed fields. The address goes as a whole object when any of its fields changed, and as `address: null` when "Limpar endereço" emptied it; an inscrição estadual that was emptied goes as `state_registration: null`; a field that did not change is not sent. When nothing changed, no request is made at all, and the screen still shows the toast and goes back, as if it had saved. Toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (`party_partner_update`; `UpdatePartnerBody` in `openapi.json`) → 200 with the partner. The document may be changed (same uniqueness rule); an unknown field is a 400 `bad_request` |
 | Remover parceiro (edit) | `simple` `ConfirmDialog` as in `partners.md`; success toast "Parceiro removido." and back to the list | `DELETE /partners/{id}` (`party_partner_remove`) |
@@ -176,3 +217,5 @@ None (no feature spec). Derived: at least one type, no duplicates; unique docume
 
 - The municipality list is bundled with the app (Q6, decided; the API has no route for it). Clearing an address and clearing the inscrição estadual are `null` in the `PATCH` (`openapi.json`); they are no longer assumed.
 - Whether a partner's phone can be a landline is assumed yes (10 or 11 digits).
+- **Q6, the label per phone:** designed and switched off (`PHONE_LABEL_ENABLED`); turning it on is a one-line change plus the field's tests. Waiting for the user.
+- Removing the principal leaves the choice to the clerk (AC-20a) instead of promoting the next phone; if the PO prefers an automatic promotion, say so.
