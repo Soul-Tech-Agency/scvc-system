@@ -33,7 +33,7 @@ import { historyPath, movementPath, newMovementPath, salePath, ticketPath, title
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
 import { CommercialStatusBadge } from "./finance-badges";
-import { FilteredEmpty, ListCount } from "./list-parts";
+import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { RowActions, type RowAction } from "./row-actions";
 import { SalePriceDialog } from "./sale-price-dialog";

@@ -25,7 +25,7 @@ import { RATE_KINDS, RATE_KIND_TEXTS, commissionSentence, isRateKind } from "../
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { usePoliteText } from "../lib/use-polite-text";
 import { rateTermsOfForm, type ContractFormInput, type ContractFormValues } from "../schemas/contract-schema";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 
 export const BROKER_TEXTS = {
   group: "Corretor",

@@ -88,7 +88,7 @@ import {
   useStockContext,
 } from "./movement-form-data";
 import { MOVEMENT_KIND_ICONS } from "./movement-kind-badge";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { LINK_CLASS } from "@/components/shared/text-link";
 
 const LIST_PATH = "/estoque/movimentos";

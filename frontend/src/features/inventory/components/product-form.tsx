@@ -50,7 +50,7 @@ import {
   type ProductRenameValues,
 } from "../schemas/product-schema";
 import { BlocksSkeleton, ConflictAlert, ReadOnlyNotice, TitleSkeleton } from "./detail-parts";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { RemoveProductDialog } from "./remove-dialogs";
 
 const LIST_PATH = "/estoque/produtos";

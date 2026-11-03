@@ -72,7 +72,7 @@ import { ContractKindBadge, ContractStatusBadge } from "./finance-badges";
 import { isSigned, signedQuery } from "../api/contract-attachments-contract";
 import { SignedBadge } from "./signed-badge";
 import { FixationDialog } from "./fixation-dialog";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 

@@ -35,7 +35,7 @@ import { REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { WITHHOLDING_PATHS, purchasePath, titleHref } from "../lib/paths";
 import { monthTitleText, withholdingCountText, withholdingLabel } from "../lib/withholdings";
 import { TitleStatusBadge, WithholdingStatusBadge } from "./finance-badges";
-import { FilteredEmpty } from "./list-parts";
+import { FilteredEmpty } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 import { WithholdingsNav } from "./withholdings-nav";

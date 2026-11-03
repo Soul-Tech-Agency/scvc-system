@@ -55,7 +55,7 @@ import {
 import { OperationText, useOperationTarget } from "./operation-link";
 import { BlocksSkeleton, ErrorNotice, ReadOnlyNotice, REFRESH_LABEL, AlertButton, TitleSkeleton } from "./page-parts";
 import { OperationPicker } from "./operation-picker";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/fiscal/notas";
@@ -144,7 +144,7 @@ function NoteFields({ control }: { control: InvoiceControl }) {
   const kind = useWatch({ control, name: "kind" });
   return (
     <div className="flex flex-col gap-4">
-      <RadioField control={control} name="kind" legend={ATTACH_TEXTS.kind} options={KIND_OPTIONS} />
+      <RadioField inline control={control} name="kind" legend={ATTACH_TEXTS.kind} options={KIND_OPTIONS} />
       <FormField
         control={control}
         name="access_key"

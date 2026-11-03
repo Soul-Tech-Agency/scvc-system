@@ -24,7 +24,7 @@ import { isForbidden } from "../lib/page-errors";
 import { WITHHOLDING_PATHS, partnerPath, taxWithholdingsPath, withholdingTaxPath } from "../lib/paths";
 import { withholdingTaxCountText } from "../lib/withholdings";
 import { TaxActiveBadge, WithholdingDefaultBadge } from "./finance-badges";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 import { RemoveWithholdingTaxDialog, ToggleWithholdingTaxDialog, type TaxTarget } from "./withholding-tax-dialogs";

@@ -68,7 +68,7 @@ import {
   type TaxRuleValues,
 } from "../schemas/tax-rule-schema";
 import { AlertButton, BlocksSkeleton, ErrorNotice, InfoNotice, ReadOnlyNotice, REFRESH_LABEL, TitleSkeleton } from "./page-parts";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { TAX_PROFILES_NO_PERMISSION, TaxProfileSelect } from "./tax-profile-select";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -352,7 +352,7 @@ function ScopeFields({
         />
       </div>
       {!canReadProfiles ? <InfoNotice>{TAX_PROFILES_NO_PERMISSION}</InfoNotice> : null}
-      <RadioField control={control} name="destination" legend={TAX_RULE_FORM_TEXTS.destination} options={DESTINATION_OPTIONS} />
+      <RadioField inline control={control} name="destination" legend={TAX_RULE_FORM_TEXTS.destination} options={DESTINATION_OPTIONS} />
     </div>
   );
 }

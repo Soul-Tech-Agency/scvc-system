@@ -47,7 +47,7 @@ import {
 } from "../schemas/producer-withholding-schema";
 import { READ_ONLY_TEXT, RefreshAlert } from "./detail-parts";
 import { TaxActiveBadge } from "./finance-badges";
-import { ChoiceOption } from "./radio-field";
+import { ChoiceOption } from "@/components/shared/radio-field";
 
 const PARTNERS_PATH = "/parceiros";
 const TRAIL = [{ label: "Parceiros", href: PARTNERS_PATH }] as const;

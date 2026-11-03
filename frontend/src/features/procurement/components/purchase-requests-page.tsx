@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ClipboardList, Package, Plus, Settings } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, useQueryStates } from "nuqs";
@@ -197,13 +197,15 @@ function useRowEntries(approvalRequired: boolean | undefined) {
 }
 
 function PersonFilter({ value, onChange, me }: { value: string | null; onChange: (value: string | null) => void; me: string | null }) {
+  const [term, setTerm] = useState("");
   const names = useQuery({
-    queryKey: procurementKeys.personNames(""),
-    queryFn: ({ signal }) => fetchPersonNames("", signal),
+    queryKey: procurementKeys.personNames(term),
+    queryFn: ({ signal }) => fetchPersonNames(term, signal),
+    placeholderData: keepPreviousData,
   });
   const options = [
-    ...(me ? [{ value: me, label: `Meus pedidos (${me})` }] : []),
-    ...(names.data ?? []).filter((name) => name !== me).map((name) => ({ value: name, label: name })),
+    ...(me && term.trim() === "" ? [{ value: me, label: `Meus pedidos (${me})` }] : []),
+    ...(names.data ?? []).filter((name) => name !== me || term.trim() !== "").map((name) => ({ value: name, label: name })),
   ];
   return (
     <OptionCombobox
@@ -213,6 +215,7 @@ function PersonFilter({ value, onChange, me }: { value: string | null; onChange:
       value={value}
       onChange={onChange}
       options={options}
+      onSearch={setTerm}
       selectedLabel={value}
       searchLabel="Buscar quem pediu"
       emptyText="Nenhum nome encontrado."
