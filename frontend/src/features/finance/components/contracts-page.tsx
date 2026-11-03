@@ -27,7 +27,7 @@ import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
 import { contractListQueryOptions, useContracts, type Contract } from "../api/contracts";
-import type { ContractListParams } from "../api/keys";
+import type { ContractListParams, ContractsTotalsParams } from "../api/keys";
 import {
   CONTRACT_HAS_DELIVERIES,
   CONTRACT_KIND_TEXTS,
@@ -58,6 +58,7 @@ import {
   historyPath,
 } from "../lib/paths";
 import { CloseContractDialog, RemoveContractDialog } from "./contract-dialogs";
+import { ContractsTotalsPanel } from "./contracts-totals-panel";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import {
   ContractPrice,
@@ -246,7 +247,7 @@ function productLine(contract: Contract): string {
   return [contract.product_name, contract.harvest_name].filter(Boolean).join(" · ");
 }
 
-function statusParam(situacao: FilterValues["situacao"]): Pick<ContractListParams, "status"> {
+function statusParam(situacao: FilterValues["situacao"]): Pick<ContractsTotalsParams, "status"> {
   if (situacao === "todos") return {};
   return { status: situacao === "closed" ? "closed" : "open" };
 }
@@ -334,8 +335,7 @@ function ContractsList() {
   const { setFilters, clearFilters } = listFilters;
   const filters = isFarm ? { ...listFilters.filters, tipo: null } : listFilters.filters;
   const activeKeys = isFarm ? listFilters.activeKeys.filter((key) => key !== "tipo") : listFilters.activeKeys;
-  const params: ContractListParams = {
-    ...pagination.apiParams,
+  const filterParams: ContractsTotalsParams = {
     ...statusParam(filters.situacao),
     ...signedQuery(filters.assinado === null ? null : filters.assinado === "sim"),
     ...(filters.numero ? { number: filters.numero } : {}),
@@ -346,6 +346,7 @@ function ContractsList() {
     ...(filters.corretor ? { broker_id: filters.corretor } : {}),
     ...(filters.pagamento ? { payment_modality: filters.pagamento } : {}),
   };
+  const params: ContractListParams = { ...pagination.apiParams, ...filterParams };
   const contracts = useContracts(params);
   const partnerMissing = useMissingPartner(filters.parceiro);
   const brokerMissing = useMissingPartner(filters.corretor);
@@ -691,6 +692,7 @@ function ContractsList() {
         primaryAction={createLink}
       />
       <div className="mb-4">{filterArea}</div>
+      {emptyDefault ? null : <ContractsTotalsPanel params={filterParams} />}
       <DataTable<Contract>
         caption={CONTRACTS_TEXTS.caption}
         columns={columns}

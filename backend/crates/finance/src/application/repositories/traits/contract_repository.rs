@@ -33,6 +33,31 @@ pub struct ContractTotals {
     pub covered: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AggregateFigure {
+    pub quantity: i64,
+    pub unpriced_quantity: i64,
+    pub value: Option<i64>,
+}
+
+impl AggregateFigure {
+    pub const ZERO: Self = Self {
+        quantity: 0,
+        unpriced_quantity: 0,
+        value: Some(0),
+    };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContractGroupTotals {
+    pub harvest_id: Uuid,
+    pub product_id: Uuid,
+    pub kind: ContractKind,
+    pub open: bool,
+    pub contracted: AggregateFigure,
+    pub to_move: AggregateFigure,
+}
+
 #[async_trait]
 pub trait ContractRepository: Send + Sync {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Contract>, RepositoryError>;
@@ -55,6 +80,12 @@ pub trait ContractRepository: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, ContractTotals>, RepositoryError>;
+
+    async fn aggregate(
+        &self,
+        company_id: Uuid,
+        filter: &ContractFilter,
+    ) -> Result<Vec<ContractGroupTotals>, RepositoryError>;
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
 

@@ -16,6 +16,7 @@ import {
   contractKeys,
   contractLinkKeys,
   contractNumberKeys,
+  contractsTotalsKeys,
   titleKeys,
   type ContractListParams,
 } from "./keys";
@@ -134,6 +135,7 @@ export function useRegisterContract() {
       queryClient.setQueryData(contractKeys.detail(contract.id), contract);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: contractKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: contractsTotalsKeys.all }),
         refreshBrokerages(queryClient),
       ]);
     },
@@ -149,6 +151,7 @@ export function useUpdateContract(id: string) {
       queryClient.setQueryData(contractKeys.detail(id), contract);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: contractKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: contractsTotalsKeys.all }),
         queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
         refreshBrokerages(queryClient),
       ]);
