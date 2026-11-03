@@ -556,7 +556,7 @@ mod tests {
         let alias = world.product_alias_of("3");
         world
             .store
-            .update_product_alias(alias.id(), |alias| alias.relink(Some(soybean)));
+            .update_product_alias(alias.id(), |alias| alias.relink(Some(soybean)).unwrap());
         let producer = world.alias_of(PartnerType::Producer, "15");
         world.store.update_participant_alias(producer.id(), |alias| {
             alias.relink(crate::enterprise::value_objects::participant_link::ParticipantLink::Partner(marco)).unwrap();

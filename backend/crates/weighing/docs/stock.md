@@ -20,7 +20,7 @@ The owner is always the producer: the scale always sends a `Producer` participan
 
 | `stock_status` | Meaning |
 |---|---|
-| `Skipped` | a pesagem avulsa (`third_party`), no product, or a final weight of 0 (discounts equal to the net weight, or a net weight of 0): the ticket never goes to the stock |
+| `Skipped` | a pesagem avulsa (`third_party`), no product, a product code marked `no_stock` (see `docs/linking.md`), or a final weight of 0 (discounts equal to the net weight, or a net weight of 0): the ticket never goes to the stock |
 | `AwaitingLinks` | links are missing (see Alerts) |
 | `Requested` | `TicketStockRequested` was published; waiting for `inventory` |
 | `Posted` | `inventory` recorded the movement, kept in `stock_movement_id` |

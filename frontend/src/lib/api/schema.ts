@@ -6734,6 +6734,7 @@ export interface components {
             id: string;
             /** @example MILHO EM GRAO */
             name: string | null;
+            no_stock: boolean;
             /** @example grain */
             product_category: string | null;
             /** Format: uuid */
@@ -9383,6 +9384,7 @@ export interface components {
             taxes: components["schemas"]["ProducerWithholdingSettingBody"][];
         };
         UpdateProductAliasBody: {
+            no_stock?: boolean | null;
             /** Format: uuid */
             product_id?: string | null;
         };
@@ -29596,6 +29598,7 @@ export interface operations {
                 scale_id?: string;
                 linked?: boolean;
                 product_id?: string;
+                no_stock?: boolean;
                 /** @example milho */
                 search?: string;
             };
@@ -29750,7 +29753,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `{ product_id }` links the code to a product of the company measured in kilograms; `{ product_id: null }` unlinks it. Nothing else changes, and tickets never change */
+        /** @description `{ product_id }` links the code to a product of the company measured in kilograms; `{ product_id: null }` unlinks it; `{ no_stock: true }` marks a code whose tickets never go to the stock (e.g. firewood) and moves its tickets waiting for links to Skipped, `{ no_stock: false }` unmarks it and leaves Skipped tickets as they are. `product_id` and `no_stock` never come together; a marked code can't be linked, nor a linked code marked. Nothing else changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateProductAliasBody"];
@@ -29811,7 +29814,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The product is not measured in kilograms (`product_not_in_kilograms`) */
+            /** @description The product is not measured in kilograms (`product_not_in_kilograms`), a marked code linked to a product or a linked code marked (`no_stock_with_product`), or `product_id` and `no_stock` together (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

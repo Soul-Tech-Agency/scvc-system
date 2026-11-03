@@ -73,6 +73,7 @@ export type ProductCode = {
   scale_name: string | null;
   product_id: string | null;
   product_name: string | null;
+  no_stock: boolean;
 };
 
 export type LinkCode = ParticipantCode | ProductCode;
@@ -94,7 +95,7 @@ export function productCodeOf(alias: ProductAlias): ProductCode {
 }
 
 export function isLinked(code: LinkCode): boolean {
-  return code.kind === "participant" ? code.partner_id !== null || code.own_stock : code.product_id !== null;
+  return code.kind === "participant" ? code.partner_id !== null || code.own_stock : code.product_id !== null || code.no_stock;
 }
 
 function blocksStock(code: LinkCode): boolean {
@@ -255,7 +256,7 @@ export function LinkAliasDialog({
         trigger.current?.focus();
         return;
       }
-      if (error.code === "own_stock_not_producer") {
+      if (error.code === "own_stock_not_producer" || error.code === "no_stock_with_product") {
         setProblem({ message: error.message, refresh: false });
         void refreshLists();
         return;
@@ -457,6 +458,70 @@ export function UnlinkAliasDialog({
         await update.link(code, null);
         notify.success("Vínculo desfeito.");
         onUnlinked?.();
+      }}
+      onCloseAutoFocus={onCloseAutoFocus}
+    />
+  );
+}
+
+export const NO_STOCK_LABEL = "Não vai ao estoque";
+export const NO_STOCK_MARK_TEXT =
+  "Os tickets deste código que esperam vínculo passam a «Fora do estoque», sem alerta, e ficam de fora do total de sacas; o peso líquido deles é mantido. Os próximos tickets chegam assim também. Os que já foram lançados no estoque não mudam.";
+export const NO_STOCK_UNMARK_TEXT =
+  "Os próximos tickets deste código voltam a esperar um vínculo. Os que já ficaram «Fora do estoque» continuam como estão.";
+
+function noStockTitle(code: LinkCode, verb: string): string {
+  return code.name === null
+    ? `${verb} o código ${code.external_id ?? ""} como «não vai ao estoque»?`.replace("  ", " ")
+    : `${verb} «${code.name}» como «não vai ao estoque»?`;
+}
+
+export function markNoStockTitle(code: LinkCode): string {
+  return noStockTitle(code, "Marcar");
+}
+
+export function unmarkNoStockTitle(code: LinkCode): string {
+  return code.name === null
+    ? `Desmarcar o código ${code.external_id ?? ""} de «não vai ao estoque»?`
+    : `Desmarcar «${code.name}» de «não vai ao estoque»?`;
+}
+
+export function NoStockDialog({
+  code,
+  mark,
+  open,
+  onOpenChange,
+  onDone,
+  onCloseAutoFocus,
+}: {
+  code: ProductCode;
+  mark: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDone?: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  const update = useUpdateProductAlias();
+  const queryClient = useQueryClient();
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={mark ? markNoStockTitle(code) : unmarkNoStockTitle(code)}
+      description={mark ? NO_STOCK_MARK_TEXT : NO_STOCK_UNMARK_TEXT}
+      confirmLabel={mark ? "Marcar" : "Desmarcar"}
+      pendingLabel={mark ? "Marcando…" : "Desmarcando…"}
+      variant="default"
+      codes={["conflict", "no_stock_with_product"]}
+      onError={(error) => {
+        if (isApiError(error) && error.code === "no_stock_with_product") {
+          void queryClient.invalidateQueries({ queryKey: productAliasKeys.all });
+        }
+      }}
+      onConfirm={async () => {
+        await update.mutateAsync({ id: code.id, body: { no_stock: mark } });
+        notify.success(mark ? "Código marcado como não vai ao estoque." : "Marca «não vai ao estoque» removida.");
+        onDone?.();
       }}
       onCloseAutoFocus={onCloseAutoFocus}
     />

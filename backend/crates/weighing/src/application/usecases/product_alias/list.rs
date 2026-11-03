@@ -19,6 +19,7 @@ pub struct ListProductAliasesRequest {
     pub scale_id: Option<Uuid>,
     pub linked: Option<bool>,
     pub product_id: Option<Uuid>,
+    pub no_stock: Option<bool>,
     pub search: Option<String>,
 }
 
@@ -58,6 +59,7 @@ impl ListProductAliasesUseCase {
             scale_id: request.scale_id,
             linked: request.linked,
             product_id: request.product_id,
+            no_stock: request.no_stock,
             search: name_search(request.search.as_deref())?,
         };
 

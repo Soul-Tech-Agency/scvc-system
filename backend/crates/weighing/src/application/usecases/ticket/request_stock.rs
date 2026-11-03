@@ -127,7 +127,7 @@ mod tests {
         world
             .store
             .update_product_alias(world.product_alias_of("3").id(), |alias| {
-                alias.relink(Some(world.soybean))
+                alias.relink(Some(world.soybean)).unwrap()
             });
         world
             .store
@@ -173,7 +173,7 @@ mod tests {
         world
             .store
             .update_product_alias(world.product_alias_of("3").id(), |alias| {
-                alias.relink(Some(world.soybean))
+                alias.relink(Some(world.soybean)).unwrap()
             });
         world
             .store
@@ -208,7 +208,7 @@ mod tests {
         world
             .store
             .update_product_alias(world.product_alias_of("3").id(), |alias| {
-                alias.relink(Some(world.soybean))
+                alias.relink(Some(world.soybean)).unwrap()
             });
         world
             .store
@@ -269,7 +269,7 @@ mod tests {
         world
             .store
             .update_product_alias(world.product_alias_of("3").id(), |alias| {
-                alias.relink(Some(world.soybean))
+                alias.relink(Some(world.soybean)).unwrap()
             });
         world
             .store

@@ -172,6 +172,10 @@ impl TicketAliasMap {
             customer_id: self
                 .participant_of(ticket, PartnerType::Customer)
                 .and_then(ParticipantAlias::partner_id),
+            no_stock: ticket
+                .product()
+                .and_then(|product| self.product(product.alias_id()))
+                .is_some_and(ProductAlias::no_stock),
         }
     }
 
