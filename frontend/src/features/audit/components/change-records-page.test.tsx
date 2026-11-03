@@ -181,7 +181,7 @@ describe("ChangeRecordsPage", () => {
     query = lastQuery(served);
     expect(query.get("from")).toBe("2026-10-09T00:00:00.000-03:00");
     expect(query.get("entity")).toBe("partner");
-    expect(screen.getByRole("heading", { level: 1, name: "Registro de alterações" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /^Mais filtros/ })).toHaveFocus();
   });
 
   it("opens the changes of one request", async () => {

@@ -143,7 +143,7 @@ test.describe("Registro de alterações with the keyboard only", () => {
     }
   });
 
-  test("removes the chip with the keyboard and puts the focus on the Filtros button (phone) or the page title", async ({ page }) => {
+  test("removes the chip with the keyboard and puts the focus on the next chip (phone) or the Mais filtros button", async ({ page }) => {
     const queries = await open(page, "/auditoria/alteracoes?entidade=partner&registro=p1");
 
     await startAtTitle(page);
@@ -151,10 +151,9 @@ test.describe("Registro de alterações with the keyboard only", () => {
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Só este registro")).toHaveCount(0);
-    // On a phone the bar has the "Filtros" sheet button; wider, every filter is inline, so no button is left.
     const target = isPhone(page)
-      ? page.getByRole("button", { name: /^Filtros\b/ })
-      : page.getByRole("heading", { level: 1, name: "Registro de alterações" });
+      ? page.getByRole("button", { name: /^Registro: .* \(remover filtro\)$/ })
+      : page.getByRole("button", { name: /^Mais filtros/ });
     await expect(target).toBeFocused();
     await expect.poll(() => queries.at(-1) ?? "").not.toContain("entity_id");
     expect(queries.at(-1)).toContain("from=");
