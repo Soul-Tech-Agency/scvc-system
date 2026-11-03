@@ -1,6 +1,6 @@
 "use client";
 
-import { HardHat, UserX, X } from "lucide-react";
+import { HardHat, UserX } from "lucide-react";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
 import { useState } from "react";
 
@@ -252,23 +252,16 @@ function EmployeesList() {
               </FilterField>
             </>
           )}
+          chips={
+            values.parceiro
+              ? [{ key: "parceiro", label: "Só este funcionário", onRemove: () => setFilters({ parceiro: null }) }]
+              : []
+          }
           filterCount={2}
           activeCount={(values.situacao !== "active" ? 1 : 0) + (values.tipo ? 1 : 0)}
           isFiltered={narrowed || values.situacao !== "active"}
           onClear={clear}
         />
-        {values.parceiro ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="self-start max-md:h-11"
-            onClick={() => setFilters({ parceiro: null })}
-          >
-            Só este funcionário (remover filtro)
-            <X aria-hidden="true" data-icon="inline-end" />
-          </Button>
-        ) : null}
       </div>
       {employees.isPending ? (
         <LoadingState rows={3} mobileRows={3} />

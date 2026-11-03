@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, Paperclip, Search, X } from "lucide-react";
+import { FileText, Paperclip, Search } from "lucide-react";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
 import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from "react";
 
@@ -15,7 +15,6 @@ import { FieldErrorMessage } from "@/components/shared/form-field";
 import { DateTime, Document, EmptyValue, Money } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
-import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { useCan } from "@/lib/account/active-company-context";
 import { DOCUMENT_MESSAGES } from "@/lib/form-schemas";
@@ -307,6 +306,9 @@ function InvoicesList() {
         onRemove: () => setFilters({ documento: null }),
       },
     ]),
+    ...(chip
+      ? [{ key: "operacao", label: chip, onRemove: () => setFilters({ operacao: null, operacao_id: null }) }]
+      : []),
   ];
   const askRemove = (invoice: Invoice) => {
     setRemoved(false);
@@ -469,19 +471,6 @@ function InvoicesList() {
           onClear={clearAll}
         />
         </div>
-        {chip ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            aria-label={`${chip} (remover filtro)`}
-            onClick={() => setFilters({ operacao: null, operacao_id: null })}
-            className="self-start max-md:h-11"
-          >
-            {chip}
-            <X aria-hidden="true" />
-          </Button>
-        ) : null}
       </div>
       <DataTable<Invoice>
         caption={INVOICES_TEXTS.caption}

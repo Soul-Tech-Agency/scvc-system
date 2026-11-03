@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, X } from "lucide-react";
+import { ArrowLeftRight } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState } from "react";
 
@@ -18,7 +18,6 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
-import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import type { Movement, MovementListParams } from "@/lib/records/movements";
@@ -142,10 +141,7 @@ function MovementsList() {
     void setPeriodKeys(null);
   };
 
-  const removeOrigin = () => {
-    setFilters({ origem: null, origem_id: null });
-    focusPageHeading();
-  };
+  const removeOrigin = () => setFilters({ origem: null, origem_id: null });
 
   const helper = createDataTableColumnHelper<Movement>();
   const columns = helper.columns([
@@ -299,6 +295,9 @@ function MovementsList() {
           )}
           moreActiveCount={[filters.dono, filters.safra, filters.usada_na_safra].filter(Boolean).length}
           chips={[
+            ...(fromRecord && filters.origem
+              ? [{ key: "origem", label: `Origem: ${ORIGIN_LABELS[filters.origem]}`, onRemove: removeOrigin }]
+              : []),
             ...stockChip("dono", "Dono", filters.dono && ownerName, setFilters, { dono: null }),
             ...stockChip("safra", "Safra", filters.safra && harvestName, setFilters, { safra: null }),
             ...stockChip("usada_na_safra", "Usado na safra", filters.usada_na_safra && usedHarvestName, setFilters, {
@@ -310,21 +309,6 @@ function MovementsList() {
           isFiltered={isFiltered}
           onClear={clearAll}
         />
-        {fromRecord && filters.origem ? (
-          <span className="inline-flex h-9 items-center gap-1 self-start rounded-md border pr-1 pl-3 text-sm max-md:h-11">
-            {`Origem: ${ORIGIN_LABELS[filters.origem]}`}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Remover o filtro: origem"
-              onClick={removeOrigin}
-              className="max-md:size-11"
-            >
-              <X aria-hidden="true" />
-            </Button>
-          </span>
-        ) : null}
       </div>
       <DataTable<Movement>
         caption="Movimentos de estoque"

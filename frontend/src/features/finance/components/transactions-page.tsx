@@ -11,6 +11,7 @@ import {
 } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import type { FilterChip } from "@/components/shared/filter-chips";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
@@ -43,7 +44,7 @@ import { FINANCE_PATHS, historyPath, titlePath } from "../lib/paths";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
-import { PLANTING_TEXTS, PlantingChip, PlantingFilter, useShowsPlanting } from "./planting-field";
+import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTransactionDialog } from "./remove-transaction-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -410,6 +411,11 @@ function TransactionsList() {
     ]),
   ];
 
+  const linkChips: FilterChip[] =
+    linkedPlanting && plantingFilter
+      ? [{ key: "plantio", label: PLANTING_TEXTS.chip, onRemove: () => setFilters({ plantio: null }) }]
+      : [];
+
   const filterArea: ReactNode = (
     <div ref={areaRef}>
       <FilterBar<FilterValues>
@@ -457,7 +463,7 @@ function TransactionsList() {
             : undefined
         }
         moreActiveCount={plantingFilter ? 1 : 0}
-        chips={filterChips}
+        chips={[...linkChips, ...filterChips]}
         filterCount={4 + (withPlanting ? 1 : 0)}
         activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
@@ -483,7 +489,6 @@ function TransactionsList() {
       />
       <div className="mb-4 flex flex-col gap-3">
         {filterArea}
-        {linkedPlanting && plantingFilter ? <PlantingChip onRemove={() => setFilters({ plantio: null })} /> : null}
       </div>
       <DataTable<Transaction>
         caption={TRANSACTIONS_TEXTS.caption}

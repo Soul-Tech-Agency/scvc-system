@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Truck, X } from "lucide-react";
+import { Truck } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -328,21 +328,10 @@ function FreightsList() {
       : []),
   ];
 
-  const chip = filters.ticket ? (
-    <div className="flex">
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        onClick={() => setFilters({ ticket: null })}
-        aria-label={`${`Só deste ticket: ${ticketCode ?? ""}`.trim()} (remover filtro)`}
-        className="max-md:h-11"
-      >
-        {`Só deste ticket: ${ticketCode ?? ""}`.trim()}
-        <X aria-hidden="true" data-icon="inline-end" />
-      </Button>
-    </div>
-  ) : null;
+
+  const linkChips: FilterChip[] = filters.ticket
+    ? [{ key: "ticket", label: `Só deste ticket: ${ticketCode ?? ""}`.trim(), onRemove: () => setFilters({ ticket: null }) }]
+    : [];
 
   const filterArea: ReactNode = (
     <div ref={areaRef}>
@@ -376,7 +365,7 @@ function FreightsList() {
             </FilterField>
           </>
         )}
-        chips={filterChips}
+        chips={[...linkChips, ...filterChips]}
         filterCount={3}
         activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
@@ -395,7 +384,6 @@ function FreightsList() {
       />
       <div className="mb-4 flex flex-col gap-3">
         {filterArea}
-        {chip}
       </div>
       <DataTable<Freight>
         caption={FREIGHTS_TEXTS.caption}

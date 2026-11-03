@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import { Button } from "@/components/ui/button";
+import { focusPageHeading } from "@/lib/focus-page-heading";
 
 export const ACTIVE_FILTERS_LABEL = "Filtros aplicados";
 export const REMOVE_FILTER_SUFFIX = "(remover filtro)";
@@ -11,7 +12,7 @@ export const REMOVE_FILTER_SUFFIX = "(remover filtro)";
 export type FilterChip = {
   key: string;
   label: string;
-  value: string;
+  value?: string;
   onRemove: () => void;
   show?: "always" | "desktop" | "phone";
 };
@@ -31,7 +32,9 @@ export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
     const target = pending.current;
     pending.current = undefined;
     const button = target === null ? null : buttons.current.get(target);
-    (button ?? fallbackFocus?.current)?.focus();
+    const fallback = button ?? fallbackFocus?.current;
+    if (fallback) fallback.focus();
+    else focusPageHeading();
   }, [keys, fallbackFocus]);
 
   if (chips.length === 0) return null;
@@ -44,7 +47,7 @@ export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
   return (
     <ul aria-label={ACTIVE_FILTERS_LABEL} className="flex flex-wrap items-center gap-2">
       {chips.map((chip, index) => {
-        const text = `${chip.label}: ${chip.value}`;
+        const text = chip.value === undefined ? chip.label : `${chip.label}: ${chip.value}`;
         return (
           <li key={chip.key}>
             <Button
@@ -55,6 +58,7 @@ export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
               type="button"
               variant="secondary"
               size="sm"
+              className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left wrap-anywhere max-md:min-h-11"
               aria-label={`${text} ${REMOVE_FILTER_SUFFIX}`}
               onClick={() => remove(chip, index)}
             >

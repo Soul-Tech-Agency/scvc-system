@@ -27,7 +27,7 @@ import { useMe } from "@/lib/account/queries";
 import { isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { periodDateParams, todayInBrasilia, usePeriodParams } from "@/lib/period";
+import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 
 import { procurementKeys, type PurchaseRequestListParams } from "../api/keys";
 import {
@@ -84,7 +84,7 @@ const requestFilters = {
 };
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
-type SheetValues = { situacao: string | null; solicitante: string | null; produto: string | null };
+type SheetValues = { period: PeriodValue; situacao: string | null; solicitante: string | null; produto: string | null };
 
 export function awaitingLine(count: number): string {
   return count === 1 ? "1 pedido espera a sua aprovação." : `${count} pedidos esperam a sua aprovação.`;
@@ -403,7 +403,7 @@ function RequestsList() {
     );
   }
 
-  const sheetValues: SheetValues = { situacao: filters.situacao, solicitante: filters.solicitante, produto: filters.produto };
+  const sheetValues: SheetValues = { period: period.value, situacao: filters.situacao, solicitante: filters.solicitante, produto: filters.produto };
   const loading = !stripReady || (requests.isPending && !requests.data) || (isDefault && total === 0 && anyRequest.isPending);
 
   return (
@@ -435,7 +435,10 @@ function RequestsList() {
             />
           }
           values={sheetValues}
-          onChange={(next) => setFilters(next)}
+          onChange={({ period: nextPeriod, ...rest }) => {
+            setFilters(rest);
+            if (nextPeriod !== period.value) period.setValue(nextPeriod);
+          }}
           renderFilters={(draft, change) => (
             <>
               <FilterField kind="select">
@@ -448,7 +451,7 @@ function RequestsList() {
                 />
               </FilterField>
               <FilterField kind="period">
-                <PeriodFilter value={period.value} allowAll onChange={(next) => period.setValue(next)} />
+                <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
               </FilterField>
               <FilterField kind="combobox">
                 <PersonFilter value={draft.solicitante} onChange={(solicitante) => change({ solicitante })} me={me} />

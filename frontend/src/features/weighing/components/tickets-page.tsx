@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Gauge, ReceiptText, Scale as ScaleIcon, X } from "lucide-react";
+import { Gauge, ReceiptText, Scale as ScaleIcon } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState } from "react";
@@ -112,6 +112,7 @@ const CORRECTED_OPTIONS = [
 type Bool = (typeof BOOLEAN_VALUES)[number];
 
 type FilterValues = {
+  period: PeriodValue;
   situacao: StockStatus | null;
   sentido: Direction | null;
   balanca: string | null;
@@ -160,24 +161,6 @@ function openPeriod(container: HTMLElement | null): void {
   );
   target?.focus();
   target?.click();
-}
-
-function Chip({ text, removeLabel, onRemove }: { text: string; removeLabel: string; onRemove: () => void }) {
-  return (
-    <span className="inline-flex h-9 items-center gap-1 self-start rounded-md border pr-1 pl-3 text-sm max-md:h-11">
-      {text}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={removeLabel}
-        onClick={onRemove}
-        className="max-md:size-11"
-      >
-        <X aria-hidden="true" />
-      </Button>
-    </span>
-  );
 }
 
 function useChipNames(participantId: string | null, productAliasId: string | null) {
@@ -444,6 +427,7 @@ function TicketsList() {
   );
 
   const values: FilterValues = {
+    period: period.value,
     situacao: filters.situacao,
     sentido: filters.sentido,
     balanca: filters.balanca,
@@ -463,6 +447,20 @@ function TicketsList() {
     onRemove: () => setFilters(patch),
   });
   const filterChips: FilterChip[] = [];
+  if (filters.produto_balanca) {
+    filterChips.push({
+      key: "produto_balanca",
+      label: chipText("Só este produto da balança", chips.product),
+      onRemove: () => setFilters({ produto_balanca: null }),
+    });
+  }
+  if (filters.participante) {
+    filterChips.push({
+      key: "participante",
+      label: chipText("Só este participante", chips.participant),
+      onRemove: () => setFilters({ participante: null }),
+    });
+  }
   if (filters.balanca) {
     const name = scaleList.find((scale) => scale.id === filters.balanca)?.name ?? NOT_FOUND_TEXT;
     filterChips.push(chipOf("balanca", "Balança", name, { balanca: null }));
@@ -515,11 +513,14 @@ function TicketsList() {
             />
           }
           values={values}
-          onChange={(next) => setFilters({ ...next, papel: next.parceiro ? next.papel : null })}
+          onChange={({ period: nextPeriod, ...rest }) => {
+            setFilters({ ...rest, papel: rest.parceiro ? rest.papel : null });
+            if (nextPeriod !== period.value) period.setValue(nextPeriod);
+          }}
           renderFilters={(draft, change) => (
             <>
               <FilterField kind="period">
-                <PeriodFilter value={period.value} allowAll onChange={(next: PeriodValue) => period.setValue(next)} />
+                <PeriodFilter value={draft.period} allowAll onChange={(next: PeriodValue) => change({ period: next })} />
               </FilterField>
               <FilterField kind="select">
                 <FilterSelect
@@ -611,26 +612,6 @@ function TicketsList() {
           isFiltered={isFiltered}
           onClear={clearAll}
         />
-        {filters.produto_balanca ? (
-          <Chip
-            text={chipText("Só este produto da balança", chips.product)}
-            removeLabel="Remover o filtro: só este produto da balança"
-            onRemove={() => {
-              setFilters({ produto_balanca: null });
-              focusPageHeading();
-            }}
-          />
-        ) : null}
-        {filters.participante ? (
-          <Chip
-            text={chipText("Só este participante", chips.participant)}
-            removeLabel="Remover o filtro: só este participante"
-            onRemove={() => {
-              setFilters({ participante: null });
-              focusPageHeading();
-            }}
-          />
-        ) : null}
       </div>
       {!countsSettled ? (
         <LoadingState />

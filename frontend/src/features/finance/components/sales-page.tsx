@@ -307,8 +307,7 @@ function SalesList() {
       />
       <AttentionStrip title={SALES_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
       <div className="mb-4 flex min-w-0 flex-col gap-3">
-        {list.filterArea}
-        {list.chips(labels)}
+        {list.filterArea(labels)}
       </div>
       <DataTable<Sale>
         caption={SALES_TEXTS.caption}

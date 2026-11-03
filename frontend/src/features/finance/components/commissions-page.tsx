@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { BadgePercent, CalendarX2, X } from "lucide-react";
+import { BadgePercent, CalendarX2 } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState, type ReactNode } from "react";
@@ -281,22 +281,6 @@ function useContractChip(contractId: string | null, listed: Commission | undefin
   return contract.data ? contractShortName(contract.data) : null;
 }
 
-function ChipButton({ text, onRemove }: { text: string; onRemove: () => void }) {
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      size="sm"
-      onClick={onRemove}
-      aria-label={`${text} (remover filtro)`}
-      className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left wrap-anywhere max-md:min-h-11"
-    >
-      <span className="min-w-0">{text}</span>
-      <X aria-hidden="true" data-icon="inline-end" />
-    </Button>
-  );
-}
-
 function CommissionsList() {
   const canReadContracts = useCan("contract:read");
   const pagination = usePaginationParams();
@@ -443,6 +427,27 @@ function CommissionsList() {
       : []),
   ];
 
+  const linkChips: FilterChip[] = [
+    ...(filters.contrato
+      ? [
+          {
+            key: "contrato",
+            label: `Só deste contrato: ${chipName ?? ""}`.trim(),
+            onRemove: () => setFilters({ contrato: null }),
+          },
+        ]
+      : []),
+    ...(filters.corretagem
+      ? [
+          {
+            key: "corretagem",
+            label: COMMISSIONS_TEXTS.brokerageChip,
+            onRemove: () => setFilters({ corretagem: null }),
+          },
+        ]
+      : []),
+  ];
+
   const filterArea: ReactNode = (
     <FilterBar<FilterValues>
       values={values}
@@ -474,7 +479,7 @@ function CommissionsList() {
           </FilterField>
         </>
       )}
-      chips={filterChips}
+      chips={[...linkChips, ...filterChips]}
       filterCount={3}
       activeCount={
         activeKeys.filter((key) => key !== "contrato" && key !== "corretagem").length + (periodChanged ? 1 : 0)
@@ -483,21 +488,6 @@ function CommissionsList() {
       onClear={clearAll}
     />
   );
-
-  const chips = [
-    ...(filters.contrato
-      ? [
-          {
-            key: "contrato",
-            text: `Só deste contrato: ${chipName ?? ""}`.trim(),
-            remove: () => setFilters({ contrato: null }),
-          },
-        ]
-      : []),
-    ...(filters.corretagem
-      ? [{ key: "corretagem", text: COMMISSIONS_TEXTS.brokerageChip, remove: () => setFilters({ corretagem: null }) }]
-      : []),
-  ];
 
   const empty = isFiltered ? (
     <FilteredEmpty description={COMMISSIONS_TEXTS.filteredText} onClear={clearAll} />
@@ -527,20 +517,6 @@ function CommissionsList() {
       />
       <div className="mb-4 flex flex-col gap-3">
         {filterArea}
-        {chips.length > 0 ? (
-          <div className="flex min-w-0 flex-wrap gap-2">
-            {chips.map((chip) => (
-              <ChipButton
-                key={chip.key}
-                text={chip.text}
-                onRemove={() => {
-                  chip.remove();
-                  focusPageHeading();
-                }}
-              />
-            ))}
-          </div>
-        ) : null}
       </div>
       <div className="mb-4">
         <Totals totals={totals} busy={commissions.isPlaceholderData} />

@@ -108,7 +108,7 @@ describe("PurchasesPage", () => {
     expect(list?.has("from")).toBe(false);
     await userEvent.click(chip);
     await waitFor(() => expect(lastQuery(purchases).has("contract_id")).toBe(false));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Compras de grão" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Mais filtros/ })).toHaveFocus());
   });
 
   it("tells an empty period from a filter that finds nothing", async () => {
