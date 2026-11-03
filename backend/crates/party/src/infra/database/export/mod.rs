@@ -147,6 +147,7 @@ struct PartnerRow {
     name: String,
     document: String,
     phone: String,
+    other_phones: Vec<String>,
     types: Vec<String>,
     state_registration: Option<String>,
     zip: Option<String>,
@@ -166,7 +167,12 @@ async fn partners(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<PartnerRow> = sqlx::query_as(
-        "SELECT p.id, p.name, p.document, p.phone, p.types, p.state_registration,
+        "SELECT p.id, p.name, p.document, p.phone,
+                ARRAY(SELECT ph.phone FROM party.partner_phones ph
+                      WHERE ph.company_id = p.company_id AND ph.partner_id = p.id
+                        AND NOT ph.is_main AND ph.phone <> p.phone
+                      ORDER BY ph.position) AS other_phones,
+                p.types, p.state_registration,
                 a.zip, a.street, a.number, a.complement, a.district, a.state, a.city, a.city_code,
                 p.created_at, p.deleted_at
          FROM party.partners p
@@ -183,6 +189,7 @@ async fn partners(
         "Nome",
         "Documento",
         "Telefone",
+        "Outros telefones",
         "Tipos",
         "Inscrição estadual",
         "CEP",
@@ -210,6 +217,13 @@ async fn partners(
             CsvField::text(row.name),
             CsvField::text(labels::document(&row.document)),
             CsvField::text(labels::phone(&row.phone)),
+            CsvField::text(
+                row.other_phones
+                    .iter()
+                    .map(|phone| labels::phone(phone))
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            ),
             CsvField::text(types),
             text(row.state_registration),
             text(row.zip.as_deref().map(labels::zip)),
@@ -619,6 +633,26 @@ mod tests {
             )
             .await;
         seed.address(joao, Some("Sala 2")).await;
+        for (position, phone, is_main) in [
+            (1, "+5514966666666", true),
+            (2, "+551432221111", false),
+            (3, "+12025550123", false),
+        ] {
+            sqlx::query(
+                "INSERT INTO party.partner_phones
+                   (id, company_id, partner_id, position, phone, is_main, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company)
+            .bind(joao)
+            .bind(position as i16)
+            .bind(phone)
+            .bind(is_main)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
         let formula = seed
             .partner(
                 company,
@@ -741,17 +775,19 @@ mod tests {
         assert_eq!(
             file(&files, "companhia/parceiros.csv"),
             csv(&[
-                "Id;Nome;Documento;Telefone;Tipos;Inscrição estadual;CEP;Rua;Número;Complemento;\
-                 Bairro;UF;Município;Código IBGE do município;Criado em;Removido em"
+                "Id;Nome;Documento;Telefone;Outros telefones;Tipos;Inscrição estadual;CEP;Rua;\
+                 Número;Complemento;Bairro;UF;Município;Código IBGE do município;Criado em;\
+                 Removido em"
                     .to_string(),
                 format!(
-                    "{};João da Silva;529.982.247-25;(14) 96666-6666;Produtor, Motorista;ISENTO;\
+                    "{};João da Silva;529.982.247-25;(14) 96666-6666;\"(14) 3222-1111; +12025550123\";\
+                     Produtor, Motorista;ISENTO;\
                      17010-000;\"Rua das Flores; fundos\";120;Sala 2;Centro;SP;Bauru;3506003;\
                      02/03/2026 09:00;",
                     s.joao
                 ),
                 format!(
-                    "{};\"'=HYPERLINK(\"\"x\"\")\";11.444.777/0001-61;(14) 94444-4444;Cliente;;;;;;;;;;\
+                    "{};\"'=HYPERLINK(\"\"x\"\")\";11.444.777/0001-61;(14) 94444-4444;;Cliente;;;;;;;;;;\
                      03/03/2026 09:00;01/04/2026 09:00",
                     s.formula
                 ),
@@ -967,8 +1003,8 @@ mod tests {
                 ),
                 (
                     "companhia/parceiros.csv",
-                    "Id;Nome;Documento;Telefone;Tipos;Inscrição estadual;CEP;Rua;Número;\
-                     Complemento;Bairro;UF;Município;Código IBGE do município;Criado em;\
+                    "Id;Nome;Documento;Telefone;Outros telefones;Tipos;Inscrição estadual;CEP;Rua;\
+                     Número;Complemento;Bairro;UF;Município;Código IBGE do município;Criado em;\
                      Removido em",
                 ),
                 (

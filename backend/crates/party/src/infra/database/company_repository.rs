@@ -579,6 +579,10 @@ impl CompanyRepository for PgCompanyRepository {
         .bind(company.id())
         .execute(&mut *tx)
         .await?;
+        sqlx::query("DELETE FROM party.partner_phones WHERE company_id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM party.partners WHERE company_id = $1")
             .bind(company.id())
             .execute(&mut *tx)
@@ -1228,6 +1232,7 @@ mod tests {
             "party.companies WHERE id = $1",
             "party.members WHERE company_id = $1",
             "party.partners WHERE company_id = $1",
+            "party.partner_phones WHERE company_id = $1",
             "party.company_purge_requests WHERE company_id = $1",
         ] {
             let left: i64 =

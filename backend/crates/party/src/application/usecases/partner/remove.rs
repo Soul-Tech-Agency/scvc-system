@@ -180,7 +180,8 @@ mod tests {
             assert_eq!(json["address"]["zip"], "17010000");
             for pointer in &action.personal_fields {
                 assert!(
-                    json.pointer(pointer).is_some_and(|value| value.is_string()),
+                    json.pointer(pointer)
+                        .is_some_and(|value| value.is_string() || value.is_array()),
                     "{pointer}"
                 );
             }
