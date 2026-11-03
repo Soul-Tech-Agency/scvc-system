@@ -18,6 +18,7 @@ import { signedQuery } from "../api/contract-attachments-contract";
 import { contractListQueryOptions } from "../api/contracts";
 import type { ContractListParams } from "../api/keys";
 import { COMMERCIAL_PATHS } from "../lib/paths";
+import { ContractsTotalsCard } from "./contracts-totals-card";
 
 export const SUMMARY_TEXTS = {
   title: "Resumo",
@@ -116,6 +117,7 @@ export function ContractsSummaryHome({ fallback }: { fallback: ReactNode }) {
               <CardBody count={count} />
             </CardContent>
           </Card>
+          <ContractsTotalsCard className="md:col-span-2" />
         </div>
       </section>
     </div>

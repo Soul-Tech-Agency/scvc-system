@@ -22,13 +22,14 @@ What counts:
 | `average_sale_price` | Preço médio de venda | the sales' priced items; `null` without any |
 | `gain_per_sack` | Ganho por saca | `average_sale_price − average_purchase_price`; negative is a loss; `null` when either is `null` |
 | `gross_result` | Resultado bruto | the smaller of the priced quantities bought and sold × `gain_per_sack`: only grain both bought and sold makes a result; `null` when the gain is `null` |
-| `to_deliver` | A entregar em contratos de venda | over the sale contracts, `quantity − delivered` when positive |
-| `to_receive` | A receber em contratos de compra | the same over the purchase contracts |
+| `to_deliver` | A entregar em contratos de venda | over the open sale contracts of the harvest, `quantity − delivered` when positive, taken from `ContractRepository::aggregate` (see below) |
+| `to_receive` | A receber em contratos de compra | the same over the open purchase contracts |
 | `company_stock` | Estoque da companhia na safra | the company's own balance of the product in the harvest (`StockDirectory.quantity` with no owner) |
 | `uncovered` | Descoberto | `to_deliver − (company_stock + to_receive)`: positive, "Faltam {x} sc para cobrir as vendas"; negative, "{x} sc sem destino"; 0, "Coberto" |
 | `owners` | Saldos por dono | every balance of the product in the harvest above 0 (`StockDirectory.grain_balances`), with `owner_id` (`null` for the company), `owner_name`, `quantity`, and `group`: `house` (the company and the sócios) or `third_party` |
 | `house_total`, `third_party_total`, `silo_total` | Da casa, Terceiros, Total no silo | the sums of `owners` |
 
+- `to_deliver` and `to_receive` come from the contracts aggregate (`ContractRepository::aggregate`, the open groups of the harvest; ADR 0011, decision B), the same definition as `to_move` in `GET /finance/reports/contracts-totals` (see Contracts totals in `docs/contracts.md`): one remainder, not two. Over-delivered, closed, and removed contracts add nothing. An equivalence test keeps it equal to the former per-contract loop. `receiving_capacity` is not changed: it values by fixation, and is a candidate for the same aggregate later.
 - The averages and the gain are computed exactly and answered rounded half up to the cent (a negative gain, half away from zero). The result is computed from the exact averages in `i128` and rounded only at the end, so it may differ by cents from the product of the rounded figures; a result too large for a `BIGINT` is `null`, as a contract's `margin_total`.
 - `owners` and its three totals come only for the owner or a member who also has `stock_balance:read` (`inventory`'s permission to see balances); otherwise they are `null`, as a title's `partner_payment_account` depends on `partner_payment_account:read`.
 - The harvest's `totals` are `bought` and `sold` over its products, and `silo_total` when the owners come.

@@ -9,6 +9,7 @@ pub mod company;
 pub mod contract;
 pub mod contract_attachment;
 pub mod contract_link;
+pub mod contracts_totals;
 pub mod employee_payment;
 pub mod fixation;
 #[cfg(test)]
