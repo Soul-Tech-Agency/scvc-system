@@ -55,6 +55,39 @@ fn signed_filter(signed: Option<&str>) -> Result<Option<bool>, DomainError> {
     }
 }
 
+pub struct ContractFilterInput {
+    pub kind: Option<String>,
+    pub partner_id: Option<Uuid>,
+    pub product_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub payment_modality: Option<String>,
+    pub status: Option<String>,
+    pub number: Option<String>,
+    pub broker_id: Option<Uuid>,
+    pub signed: Option<String>,
+}
+
+impl ContractFilterInput {
+    pub fn into_filter(self) -> Result<ContractFilter, UseCaseError> {
+        Ok(ContractFilter {
+            kind: parse(self.kind.as_deref())?,
+            partner_id: self.partner_id,
+            product_id: self.product_id,
+            harvest_id: self.harvest_id,
+            payment_modality: parse(self.payment_modality.as_deref())?,
+            open: open_filter(self.status.as_deref())?,
+            number: self
+                .number
+                .as_deref()
+                .map(str::trim)
+                .filter(|number| !number.is_empty())
+                .map(str::to_string),
+            broker_id: self.broker_id,
+            signed: signed_filter(self.signed.as_deref())?,
+        })
+    }
+}
+
 impl ListContractsUseCase {
     pub fn new(repositories: Repositories, ports: Ports) -> Self {
         Self {
@@ -70,22 +103,18 @@ impl ListContractsUseCase {
     ) -> Result<ListContractsResponse, UseCaseError> {
         actor.require("contract:read")?;
         let page = page(request.page, request.per_page)?;
-        let filter = ContractFilter {
-            kind: parse(request.kind.as_deref())?,
+        let filter = ContractFilterInput {
+            kind: request.kind,
             partner_id: request.partner_id,
             product_id: request.product_id,
             harvest_id: request.harvest_id,
-            payment_modality: parse(request.payment_modality.as_deref())?,
-            open: open_filter(request.status.as_deref())?,
-            number: request
-                .number
-                .as_deref()
-                .map(str::trim)
-                .filter(|number| !number.is_empty())
-                .map(str::to_string),
+            payment_modality: request.payment_modality,
+            status: request.status,
+            number: request.number,
             broker_id: request.broker_id,
-            signed: signed_filter(request.signed.as_deref())?,
-        };
+            signed: request.signed,
+        }
+        .into_filter()?;
 
         let contracts = self
             .repositories
