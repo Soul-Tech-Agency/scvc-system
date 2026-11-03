@@ -1031,6 +1031,10 @@ mod tests {
         }
 
         async fn start_with(pool: PgPool, config: Config) -> Self {
+            Self::start_with_gateways(pool, config, gateways()).await
+        }
+
+        async fn start_with_gateways(pool: PgPool, config: Config, gateways: Gateways) -> Self {
             party::migrate(&pool).await.unwrap();
             auth::migrate(&pool).await.unwrap();
             notification::migrate(&pool).await.unwrap();
@@ -1045,7 +1049,6 @@ mod tests {
             drying::migrate(&pool).await.unwrap();
             farming::migrate(&pool).await.unwrap();
             data_export::migrate(&pool).await.unwrap();
-            let gateways = gateways();
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
                 pool.clone(),
@@ -5374,13 +5377,24 @@ mod tests {
     }
 
     async fn connect_assistant_with(pool: PgPool, scope: &str) -> Connected {
+        connect_assistant_on(pool, scope, gateways()).await
+    }
+
+    fn with_fiscal() -> Gateways {
+        Gateways {
+            fiscal: Some(fiscal::FiscalGateways::new([7; 32]).unwrap()),
+            ..gateways()
+        }
+    }
+
+    async fn connect_assistant_on(pool: PgPool, scope: &str, gateways: Gateways) -> Connected {
         let stored = scope;
         let scope = if scope == "partners_titles" {
             "read"
         } else {
             scope
         };
-        let api = Running::start_with(pool, assistant_config(MCP_URL)).await;
+        let api = Running::start_with_gateways(pool, assistant_config(MCP_URL), gateways).await;
         let session = api.sign_up_and_log_in().await;
         let company = api.company_of(&session).await;
         let (status, _, body) = api
@@ -6456,6 +6470,130 @@ mod tests {
             .await;
             assert_eq!(status, StatusCode::CREATED, "{method} {path} {answer}");
         }
+    }
+
+    #[sqlx::test]
+    async fn a_note_is_issued_or_sent_again_by_the_assistant_only_with_its_preview_s_hash(
+        pool: PgPool,
+    ) {
+        let Connected { api, access, .. } = connect_assistant_on(pool, "full", with_fiscal()).await;
+        let sale = Uuid::now_v7();
+        let rejected = Uuid::now_v7();
+        let message = "Gere a prévia da nota antes de emitir.";
+        let hash = "0123456789abcdef".repeat(4);
+
+        for (path, body) in [
+            ("/invoices/issue".to_string(), json!({ "sale_id": sale })),
+            (
+                "/invoices/issue".to_string(),
+                json!({ "sale_id": sale, "document_sha256": "ABC" }),
+            ),
+            (format!("/invoices/{rejected}/retry"), json!({})),
+            (format!("/invoices/{rejected}/retry"), Value::Null),
+        ] {
+            let (status, answer) = register_items(
+                &api,
+                &access,
+                json!([{ "method": "POST", "path": path, "body": body }]),
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {answer}");
+            assert_eq!(answer["error"]["message"], message, "{path}");
+
+            let (status, answer) =
+                send_with_another_item_s_confirmation(&api, &access, "POST", &path, body.clone())
+                    .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {answer}");
+            assert_eq!(answer["error"]["message"], message, "{path}");
+        }
+        assert_eq!(confirmation_items_started(&api.pool).await, 0);
+
+        for (path, body) in [
+            (
+                "/invoices/issue".to_string(),
+                json!({ "sale_id": sale, "document_sha256": hash }),
+            ),
+            (
+                format!("/invoices/{rejected}/retry"),
+                json!({ "document_sha256": hash }),
+            ),
+            (
+                format!("/invoices/{rejected}/cancel"),
+                json!({ "reason": "Venda desfeita a pedido do comprador" }),
+            ),
+        ] {
+            let (status, answer) = register_items(
+                &api,
+                &access,
+                json!([{ "method": "POST", "path": path, "body": body }]),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED, "{path} {answer}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_note_s_previews_are_full_reads_and_the_screens_issue_without_a_hash(pool: PgPool) {
+        let Connected {
+            api,
+            access,
+            session,
+            company,
+        } = connect_assistant_on(pool, "full", with_fiscal()).await;
+        let sale = Uuid::now_v7();
+        let note = Uuid::now_v7();
+
+        let (status, answer) = mcp_send(
+            &api.router,
+            "POST",
+            "/invoices/issue/preview",
+            &access,
+            None,
+            &json!({ "sale_id": sale }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["error"]["code"], "fiscal_profile_incomplete");
+        let (status, answer) = mcp_send(
+            &api.router,
+            "POST",
+            &format!("/invoices/{note}/retry/preview"),
+            &access,
+            None,
+            &json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+
+        let (status, _, answer) = api
+            .call(
+                "POST",
+                "/invoices/issue",
+                Some(&session),
+                Some(&company),
+                Some(json!({ "sale_id": sale })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["error"]["code"], "fiscal_profile_incomplete");
+        assert_eq!(confirmation_items_started(&api.pool).await, 0);
+    }
+
+    #[sqlx::test]
+    async fn a_read_connection_never_previews_a_note(pool: PgPool) {
+        let Connected { api, access, .. } = connect_assistant_on(pool, "read", with_fiscal()).await;
+
+        let (status, answer) = mcp_send(
+            &api.router,
+            "POST",
+            "/invoices/issue/preview",
+            &access,
+            None,
+            &json!({ "sale_id": Uuid::now_v7() }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     }
 
     #[sqlx::test]

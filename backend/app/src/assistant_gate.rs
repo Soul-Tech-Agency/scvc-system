@@ -18,6 +18,7 @@ const ENABLE_MESSAGE: &str = "O assistente não pode ativar o assistente da empr
 const GRANT_MESSAGE: &str =
     "O assistente não torna ninguém dono nem dá permissão para gerenciar membros.";
 const BODY_MESSAGE: &str = "Esta operação não recebe corpo.";
+const PREVIEW_MESSAGE: &str = "Gere a prévia da nota antes de emitir.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -59,6 +60,7 @@ pub enum Refusal {
     EnablesTheAssistant,
     GrantsOwnerOrMembers,
     BodyNotTaken,
+    PreviewRequired,
     NotAllowed,
     TooManyItems,
 }
@@ -72,6 +74,7 @@ impl IntoResponse for Refusal {
             Self::OtherConnection => forbidden(OTHER_CONNECTION_MESSAGE),
             Self::EnablesTheAssistant => forbidden(ENABLE_MESSAGE),
             Self::GrantsOwnerOrMembers => forbidden(GRANT_MESSAGE),
+            Self::PreviewRequired => forbidden(PREVIEW_MESSAGE),
             Self::TooManyItems => error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",
@@ -146,9 +149,23 @@ pub fn check_write(
         "auth_integration_key_register" | "auth_integration_key_update" if grants_members(body) => {
             return Err(Refusal::GrantsOwnerOrMembers);
         }
+        "fiscal_invoice_issue" | "fiscal_invoice_retry" if !previewed(body) => {
+            return Err(Refusal::PreviewRequired);
+        }
         _ => {}
     }
     Ok(())
+}
+
+fn previewed(body: &Value) -> bool {
+    body.get("document_sha256")
+        .and_then(Value::as_str)
+        .is_some_and(|hash| {
+            hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
 }
 
 fn grants_owner(body: &Value) -> bool {
@@ -383,6 +400,39 @@ mod tests {
                 "{body}"
             );
         }
+    }
+
+    #[test]
+    fn the_assistant_issues_or_retries_a_note_only_with_its_preview_s_hash() {
+        let hash = "0123456789abcdef".repeat(4);
+        for id in ["fiscal_invoice_issue", "fiscal_invoice_retry"] {
+            assert!(
+                write(
+                    id,
+                    &json!({ "sale_id": Uuid::now_v7(), "document_sha256": hash })
+                )
+                .is_ok(),
+                "{id}"
+            );
+            for body in [
+                Value::Null,
+                json!({}),
+                json!({ "sale_id": Uuid::now_v7() }),
+                json!({ "document_sha256": null }),
+                json!({ "document_sha256": 7 }),
+                json!({ "document_sha256": hash.to_uppercase() }),
+                json!({ "document_sha256": &hash[1..] }),
+                json!({ "document_sha256": format!("{hash}0") }),
+                json!({ "document_sha256": hash.replace('a', "g") }),
+            ] {
+                assert_eq!(
+                    write(id, &body),
+                    Err(Refusal::PreviewRequired),
+                    "{id} {body}"
+                );
+            }
+        }
+        assert!(write("fiscal_invoice_cancel", &json!({ "reason": "x" })).is_ok());
     }
 
     #[test]
