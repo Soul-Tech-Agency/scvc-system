@@ -51,6 +51,9 @@ export function serveContractsTotals(
       const query = new URL(request.url).searchParams;
       record.queries.push(query);
       const answer = pick(query);
+      if ("status" in answer && answer.status === 500) {
+        return response(500).json({ error: { code: "internal", message: "Erro interno.", field: null } });
+      }
       if ("status" in answer) {
         return response(403).json({ error: { code: "forbidden", message: "Sem permissão.", field: null } });
       }

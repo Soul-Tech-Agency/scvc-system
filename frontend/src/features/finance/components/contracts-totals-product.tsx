@@ -236,7 +236,7 @@ export function ProductBlock({
   const rows = rowsOf(product, farm);
   const note = situationNote(product);
   const showOpen = hasOpenSection(product);
-  const emptyOpen = showOpen && !hasOpenContracts(product);
+  const emptyOpen = statusOpen && showOpen && !hasOpenContracts(product);
   return (
     <section aria-label={`${product.product_name}, ${harvest}`} className="flex flex-col gap-3">
       <h4 className="text-base font-medium">{product.product_name}</h4>

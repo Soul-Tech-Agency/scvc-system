@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { useContractsTotals, type TotalsGroup, type TotalsProduct } from "../api/contracts-totals";
 import type { ContractsTotalsParams } from "../api/keys";
 import { toMoveSituation } from "../lib/contracts-totals";
+import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS } from "../lib/paths";
 import { SacksOnly, SituationBadge } from "./contracts-totals-parts";
 
@@ -92,6 +93,8 @@ export function ContractsTotalsCard({ className }: { className?: string }) {
   const busy = totals.isFetching && !totals.isPending;
   const rows = totals.data ? cardRows(totals.data.groups) : [];
   const shown = rows.slice(0, CARD_ROW_LIMIT);
+
+  if (isForbidden(totals.error)) return null;
 
   let body;
   if (totals.isPending) {

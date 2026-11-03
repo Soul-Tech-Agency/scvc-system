@@ -4,15 +4,18 @@ import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 
 import { ErrorAlert } from "@/components/shared/error-state";
+import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 import { useContractsTotals, type TotalsGroup } from "../api/contracts-totals";
 import type { ContractsTotalsParams } from "../api/keys";
 import { TOTALS_TEXTS, productSummary } from "../lib/contracts-totals";
+import { isForbidden } from "../lib/page-errors";
 import { harvestPositionPath } from "../lib/paths";
 import { ProductBlock } from "./contracts-totals-product";
 
@@ -73,12 +76,28 @@ function GroupBlock({
   );
 }
 
+function EmptyTotals({ params, farm }: { params: ContractsTotalsParams; farm: boolean }) {
+  const parts = [`${TOTALS_TEXTS.sale} ${formatQuantity(0, "sc")}`];
+  if (!farm && params.kind !== "sale") parts.push(`${TOTALS_TEXTS.purchase} ${formatQuantity(0, "sc")}`);
+  if (params.kind === "purchase") parts.splice(0, 1);
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <p className="text-muted-foreground">
+        {params.status === "closed" ? TOTALS_TEXTS.noneClosed : TOTALS_TEXTS.none}
+      </p>
+      <p className="tabular-nums">{parts.join(" · ")}</p>
+    </div>
+  );
+}
+
 export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams }) {
   const company = useActiveCompany();
   const canSeePosition = useCan("finance_report:read");
   const totals = useContractsTotals(params);
   const farm = (totals.data?.company_kind ?? company?.company.kind) === "farm";
   const busy = totals.isFetching && !totals.isPending;
+
+  if (isForbidden(totals.error)) return <ForbiddenState />;
 
   let body;
   if (totals.isPending) {
@@ -91,7 +110,7 @@ export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams
   } else if (totals.isError || !totals.data) {
     body = <ErrorAlert message={TOTALS_TEXTS.error} onRetry={() => void totals.refetch()} />;
   } else if (totals.data.groups.length === 0) {
-    body = <p className="text-sm text-muted-foreground">{TOTALS_TEXTS.none}</p>;
+    body = <EmptyTotals params={params} farm={farm} />;
   } else {
     body = (
       <div className="flex flex-col gap-4">

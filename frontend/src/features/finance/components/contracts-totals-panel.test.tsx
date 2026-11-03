@@ -176,11 +176,40 @@ describe("ContractsTotalsPanel", () => {
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
 
-    expect(await screen.findByText("Nenhum contrato nos filtros escolhidos.")).toBeInTheDocument();
+    expect(await screen.findByText("Nenhum contrato")).toBeInTheDocument();
+    expect(screen.getByText("Venda 0,00 sc · Compra 0,00 sc")).toBeInTheDocument();
+  });
+
+  it("writes the empty answer for a farm, for closed-only, and for one kind", async () => {
+    serveContractsTotals(() => ({ company_kind: "farm", groups: [] }));
+    renderPage(<ContractsTotalsPanel params={{ status: "closed", kind: "sale" }} />, { company: aCompany({ kind: "farm" }) });
+
+    expect(await screen.findByText("Nenhum contrato encerrado")).toBeInTheDocument();
+    expect(screen.getByText("Venda 0,00 sc")).toBeInTheDocument();
+  });
+
+  it("shows the zero table, not 'Nenhum contrato aberto', with Todos and only closed contracts", async () => {
+    const product = aTotalsProduct({
+      open: { sale: aSide(aFigure(0, 0)), purchase: aSide(aFigure(0, 0)) },
+      situation: { contracted: { direction: "balanced", difference: 0 }, to_move: { direction: "balanced", difference: 0 } },
+    });
+    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products: [product] })] }));
+    renderPage(<ContractsTotalsPanel params={{}} />);
+
+    await table();
+    expect(screen.queryByText("Nenhum contrato aberto.")).not.toBeInTheDocument();
+  });
+
+  it("answers a 403 with the forbidden state", async () => {
+    serveContractsTotals(() => ({ status: 403 }));
+    renderPage(<ContractsTotalsPanel params={{}} />);
+
+    expect(await screen.findByText(/permiss/i)).toBeInTheDocument();
+    expect(screen.queryByText("Não foi possível carregar os totais.")).not.toBeInTheDocument();
   });
 
   it("sends the filters it was given and offers a retry on error", async () => {
-    const served = serveContractsTotals(() => ({ status: 403 }));
+    const served = serveContractsTotals(() => ({ status: 500 }));
     renderPage(<ContractsTotalsPanel params={{ harvest_id: "h1", status: "open" }} />);
 
     expect(await screen.findByText("Não foi possível carregar os totais.")).toBeInTheDocument();

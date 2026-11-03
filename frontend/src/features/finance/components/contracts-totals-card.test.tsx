@@ -1,4 +1,4 @@
-import { configure, screen, within } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { aCompany } from "@/test/factories";
@@ -81,10 +81,17 @@ describe("ContractsTotalsCard", () => {
   });
 
   it("shows an error inside the card with a retry", async () => {
-    serveContractsTotals(() => ({ status: 403 }));
+    serveContractsTotals(() => ({ status: 500 }));
     renderPage(<ContractsTotalsCard />);
 
     expect(await screen.findByText("Não foi possível carregar os contratos.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+  });
+
+  it("disappears on a 403", async () => {
+    serveContractsTotals(() => ({ status: 403 }));
+    renderPage(<ContractsTotalsCard />);
+
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Contratos: compra e venda" })).not.toBeInTheDocument());
   });
 });

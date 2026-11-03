@@ -190,7 +190,8 @@ test.describe("Contracts totals (QA)", () => {
   test("AC-13: no contract in the filter is never an error", async ({ page }) => {
     await open(page, "/comercial/contratos?numero=zzz", () => ({ groups: [] }));
     await expect(page.getByRole("heading", { level: 2, name: "Totais dos contratos" })).toBeVisible();
-    await expect(page.getByText("Nenhum contrato nos filtros escolhidos.")).toBeVisible();
+    await expect(page.getByText("Nenhum contrato", { exact: true })).toBeVisible();
+    await expect(page.getByText("Venda 0,00 sc · Compra 0,00 sc")).toBeVisible();
     await expect(page.getByRole("region", { name: "Totais dos contratos" }).getByRole("alert")).toHaveCount(0);
   });
 
