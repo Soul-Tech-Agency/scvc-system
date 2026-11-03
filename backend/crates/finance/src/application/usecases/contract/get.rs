@@ -1,8 +1,8 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::detail_label_ids;
 use super::figures::{ContractView, owe, view};
-use super::label_ids;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 
 pub struct GetContractRequest {
@@ -46,7 +46,7 @@ impl GetContractUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&view)),
+            detail_label_ids(&view),
         )
         .await?;
 

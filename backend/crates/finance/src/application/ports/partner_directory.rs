@@ -34,6 +34,12 @@ pub struct PartnerPaymentAccount {
     pub notes: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerSummary {
+    pub name: String,
+    pub document: String,
+}
+
 #[async_trait]
 pub trait PartnerDirectory: Send + Sync {
     async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError>;
@@ -49,6 +55,12 @@ pub trait PartnerDirectory: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Vec<PartnerType>>, UseCaseError>;
+
+    async fn summaries(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, PartnerSummary>, UseCaseError>;
 
     async fn primary_payment_accounts(
         &self,

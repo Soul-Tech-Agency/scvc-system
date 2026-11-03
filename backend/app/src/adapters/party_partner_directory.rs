@@ -104,6 +104,29 @@ impl finance::PartnerDirectory for PartyPartnerDirectory {
             .collect())
     }
 
+    async fn summaries(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, finance::PartnerSummary>, UseCaseError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(party::find_partner_details(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|partner| {
+                (
+                    partner.id,
+                    finance::PartnerSummary {
+                        name: partner.name,
+                        document: partner.document.as_str().to_string(),
+                    },
+                )
+            })
+            .collect())
+    }
+
     async fn primary_payment_accounts(
         &self,
         company_id: Uuid,
@@ -331,6 +354,40 @@ mod tests {
             }
         );
         assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn finance_gets_the_name_and_document_only_of_the_partners_of_the_company(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, ana, "11.444.777/0001-61").await;
+        let ours = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
+        let theirs = partner_of(&pool, ana, other_company, "Maria Souza", "11144477735").await;
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let found = finance::PartnerDirectory::summaries(
+            &directory,
+            company_id,
+            &[ours, theirs, Uuid::now_v7()],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found[&ours],
+            finance::PartnerSummary {
+                name: "João da Silva".to_string(),
+                document: "39053344705".to_string(),
+            }
+        );
+        assert!(
+            finance::PartnerDirectory::summaries(&directory, company_id, &[])
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[sqlx::test]
