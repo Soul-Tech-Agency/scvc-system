@@ -6426,6 +6426,7 @@ export interface components {
             name: string;
             /** @example +5514988887777 */
             phone: string;
+            phones: components["schemas"]["PartnerPhoneData"][];
             state_registration: string | null;
             types: components["schemas"]["PartnerType"][];
         };
@@ -6435,6 +6436,19 @@ export interface components {
         };
         /** @enum {string} */
         PartnerPaymentMethod: "pix" | "bank_account" | "boleto" | "check" | "cash";
+        PartnerPhoneData: {
+            is_main: boolean;
+            label: string | null;
+            /** @example +5514988887777 */
+            phone: string;
+        };
+        PartnerPhoneInput: {
+            is_main: boolean;
+            /** @example Celular */
+            label?: string | null;
+            /** @example (14) 98888-7777 */
+            phone: string;
+        };
         PartnerPixData: {
             /** @example 52998224725 */
             key: string;
@@ -7677,7 +7691,8 @@ export interface components {
             /** @example João da Silva */
             name: string;
             /** @example (14) 98888-7777 */
-            phone: string;
+            phone?: string | null;
+            phones?: components["schemas"]["PartnerPhoneInput"][] | null;
             /** @example ISENTO */
             state_registration?: string | null;
             types: components["schemas"]["PartnerType"][];
@@ -9429,6 +9444,7 @@ export interface components {
             document?: string | null;
             name?: string | null;
             phone?: string | null;
+            phones?: components["schemas"]["PartnerPhoneInput"][] | null;
             state_registration?: string | null;
             types?: components["schemas"]["PartnerType"][] | null;
         };

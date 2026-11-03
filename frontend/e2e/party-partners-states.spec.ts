@@ -315,7 +315,7 @@ test.describe("Parceiros: the form", () => {
     expect(sent).toMatchObject({
       name: "Transportes Alfa",
       document: "12ABC34501DE35",
-      phone: "+551433332222",
+      phones: [{ phone: "+551433332222", label: null, is_main: true }],
       types: ["carrier"],
     });
   });
@@ -389,6 +389,8 @@ test.describe("Parceiros: the form", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("textbox", { name: "Telefone" })).toBeFocused();
     await page.keyboard.type("14988887777");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Adicionar telefone" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("checkbox", { name: "Cliente" })).toBeFocused();
     await page.keyboard.press("Space");
