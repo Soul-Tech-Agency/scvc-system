@@ -1,6 +1,6 @@
 # Producer balance may go negative on a weighing ticket (with a warning to transfer)
 
-**Status:** specified; **blocked** by Q1 to Q7 (slice 1 is marked ready when Q1, Q2 and Q3 are answered) · **Backlog:** #72 (proposed number; the Maestro confirms) · **Modules:** `inventory` (balances, movements), `weighing` (the ticket's stock answer and repost), `finance` (reads), frontend · **Company kinds:** those that store third parties' grain (grain merchant) · **Input:** the user's request of 2026-11-04, about the refusal "Recusado pelo estoque: O produtor não tem essa quantidade no estoque. Se ele vai comprar a diferença, registre a venda para ele e relance o ticket.": "não gostei que isso aconteça, eu prefiro que a entidade fique negativa no caso e avise para que seja feito uma transferência" · **Rules linked, not copied:** [stock balances](../../../backend/crates/inventory/docs/stock-balances.md), [movements](../../../backend/crates/inventory/docs/movements.md), [tickets and purchases](../../../backend/crates/inventory/docs/tickets-and-purchases.md), [weighing, Stock](../../../backend/crates/weighing/docs/stock.md), [harvest position](../../../backend/crates/finance/docs/harvest-position.md), [stock-final-weight](stock-final-weight.md), [harvest-close](harvest-close.md)
+**Status:** user answers of 2026-11-04 00:35 recorded; slice 1 **ready** for tickets and hand-registered purchases and withdrawals; the rest waits for Q-A to Q-D · **Backlog:** #72 (proposed number; the Maestro confirms) · **Modules:** `inventory` (balances, movements), `weighing` (the ticket's stock answer and repost), `finance` (reads), frontend · **Company kinds:** those that store third parties' grain (grain merchant) · **Input:** the user's request of 2026-11-04, about the refusal "Recusado pelo estoque: O produtor não tem essa quantidade no estoque. Se ele vai comprar a diferença, registre a venda para ele e relance o ticket.": "não gostei que isso aconteça, eu prefiro que a entidade fique negativa no caso e avise para que seja feito uma transferência" · **Rules linked, not copied:** [stock balances](../../../backend/crates/inventory/docs/stock-balances.md), [movements](../../../backend/crates/inventory/docs/movements.md), [tickets and purchases](../../../backend/crates/inventory/docs/tickets-and-purchases.md), [weighing, Stock](../../../backend/crates/weighing/docs/stock.md), [harvest position](../../../backend/crates/finance/docs/harvest-position.md), [stock-final-weight](stock-final-weight.md), [harvest-close](harvest-close.md)
 
 Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · **[assumption]** unchecked · **[blocker]** stops marking the slice ready.
 
@@ -21,53 +21,61 @@ A producer drives out more grain than his balance holds (the scale measured it; 
 
 **Important:** the refusal is also what produces the **sobra técnica** of the company's own stock, so allowing a negative there would silently change the harvest closing. The user spoke of "a entidade" (the producer); I scope the change to the **producer's (third party's) balance** and keep the company's own stock as is (Q2).
 
-## Recommended behavior (proposal)
+## User decisions (2026-11-04 00:35, relayed by the Maestro; logged in `docs/delivery/decisions.md`) [confirmed]
 
-An **outbound weighing ticket of a third-party owner** beyond his balance is **posted**: the ticket is "No estoque", the producer's balance becomes negative, and the system **shows a warning** on the ticket and in the stock area, asking for a transfer. The warning disappears by itself when the balance is back to 0 or more. Everything else keeps refusing, because a person typing a manual movement can type it right and a negative from a typing error would go unnoticed.
+1. **Both**: weighing tickets **and** purchases/withdrawals registered by hand may take the producer's balance below zero.
+2. **Warning** on the ticket, a **"Saldo negativo" badge** on the producer's stock screen, and a **home card until resolved**.
+3. The way out: a transfer **from another producer or from the company's own stock** (a sale to the producer), either.
+4. **No limit**, only the warning.
+5. Tickets **already refused** by the stock are **re-sent automatically**.
 
-## Questions for the user (each answerable in one line; recommendation first)
+## Recommended behavior (proposal, after the answers)
 
-1. **Only weighing tickets, or also movements typed by hand** (exits, losses, withdrawals, transfers, a fixation)? Recommendation: **only weighing tickets** (the grain already left, the scale measured it); by hand the system keeps refusing.
-2. **The company's own stock** (not a producer): keep refusing, because the refused loads are the "sobra técnica" of the harvest closing? Recommendation: **yes, keep**.
-3. **Transfer from where?** The system already has: (a) a sale from the company's stock to him (he buys the difference, at the lousa plus the withdrawal markup) and (b) a correction transfer from another producer. Recommendation: **either, as today**; nothing new to build.
-4. **Where and for whom the warning:** on the ticket, a "Saldo negativo" mark/filter on the stock screen, and a home card with the count; shown to members who can read stock. Recommendation: **all three**.
-5. **Limit:** none, or a ceiling (for example up to 500 sc negative, then refuse)? Recommendation: **no limit**, with the warning; a ceiling can come later if it becomes a problem.
-6. **Tickets already refused** by this rule: relaunch them **all at once** after your confirmation (one click, in order of weighing), **automatically**, or one by one as today? Recommendation: **all at once, with a confirmation**.
-7. **Reports:** show the negative balances in the harvest position, listed apart ("Devendo") and not netted against the other producers' positives? And the farm, who reads its balance at a cerealista, sees a negative as negative? Recommendation: **yes to both**.
+A third-party owner's (producer's) balance may go **below zero** when the exit comes from an **outbound weighing ticket** or from a **purchase or withdrawal registered by hand**; the movement is recorded in full and the system warns. The company's own stock, non-grain products, and the other hand movements keep refusing until the user says otherwise (Q-A, Q-B). One risk the user should know: by hand, a typing mistake (a purchase of 1.000 sc instead of 100) now registers silently as "grain the producer does not have"; I propose a confirmation in the form (AC-3a) in addition to the warning afterwards.
+
+## Questions still open for the user (short, one line each)
+
+Q-A. **The company's own stock** (not a producer): keep refusing when it would go below zero, because those refused loads become the "sobra técnica" of the harvest closing? *(recommendation: yes, keep; you did not say otherwise)*
+Q-B. **Other hand movements** that take grain out of a producer's balance: a loss, an adjustment to less, a transfer out, a fixation. Which may also go negative? *(recommendation: fixation yes, as it is a purchase; loss, adjustment and transfer out no, so the transfer that covers one producer cannot push the other below zero)*
+Q-C. **Tickets already refused, sent again automatically:** once, when this goes live, in order of weighing, only for producers (never the company's own stock), and leaving out tickets of a **harvest already closed** (you decide those one by one)? *(recommendation: yes to all)*
+Q-D. **Reports:** the harvest position lists the negative balances in a group "Devendo", not netted against the positives; and the farm sees a negative at the cerealista as negative? *(recommendation: yes to both; shown as proposed until you answer)*
+
+Answered and no longer asked: tickets only or also by hand (answered: both), where to warn (answered), where the transfer comes from (answered: either), limit (answered: none), what to do with refused tickets (answered: automatic).
 
 ## Slices
 
 | # | Slice | Depends on | State |
 |---|---|---|---|
-| 1 | **A third party's outbound ticket may take the balance below 0** and is posted (AC-1 to AC-5, AC-13, AC-14) | Q1 to Q3; a schema delta of the balance rule (Database Architect, via the Maestro) | specified; **blocked by Q1 to Q3** |
-| 2 | **The warning and the way out**: ticket, stock screen, home card, automatic clearing (AC-6 to AC-9) | slice 1; Q4 | specified; blocked by slice 1 and Q4 |
-| 3 | **Tickets already refused**: bulk relaunch (AC-12) | slice 1; Q6 | specified; blocked by slice 1 and Q6 |
-| 4 | **Reports and reads** (harvest position, the farm's view, export, assistant) (AC-10, AC-11, AC-15, AC-16) | slice 1; Q7 | specified; blocked by slice 1 and Q7 |
+| 1 | **A producer's balance may go below zero** on an outbound ticket and on a purchase or withdrawal registered by hand (AC-1, AC-3, AC-3a, AC-4, AC-13, AC-14) | a schema delta of the balance rule (Database Architect, via the Maestro); the Software Architect for the hand flows | **ready** (decided by the user) |
+| 2 | **The warning and the way out**: ticket, producer's stock screen badge, home card until resolved (AC-5 to AC-9) | slice 1 | **ready** (decided by the user); starts with slice 1 |
+| 3 | **Tickets already refused sent again automatically** (AC-12) | slice 1; Q-C | specified; blocked by Q-C |
+| 4 | **Reports and reads** (harvest position, the farm's view, export, assistant) (AC-10, AC-11, AC-15, AC-16) | slice 1; Q-D | specified; blocked by Q-D (proposed meanwhile) |
 
 ## 1. The ticket posts below zero
 
 - **AC-1.** Given an outbound weighing ticket of a **third-party owner** (a producer) with a final weight above his balance of that product and harvest, when the stock answers, then the ticket becomes `Posted` ("No estoque"), the exit is recorded in full, and the owner's balance is negative by the difference. No "Recusado pelo estoque" for this reason.
-- **AC-2.** Given an outbound ticket of the **company's own stock** beyond its balance, then it is still refused (`insufficient_stock`) and becomes the sobra técnica at the harvest closing, unchanged ([harvest-close](harvest-close.md)). *(Q2)*
-- **AC-3.** Given any movement registered by a person (manual exit, loss, adjustment decrease, transfer from a balance, a withdrawal), a field application, a fixation or the reversal of an entry, beyond the balance, then it is refused as today with 422 `insufficient_stock` (message "Saldo insuficiente."); when the owner's balance is **already negative**, the message adds "O saldo de {nome} está negativo." *(Q1)*
+- **AC-2.** Given an outbound ticket of the **company's own stock** beyond its balance, then it is still refused (`insufficient_stock`) and becomes the sobra técnica at the harvest closing, unchanged ([harvest-close](harvest-close.md)). *(Q-A, kept until the user says otherwise)*
+- **AC-3.** Given a **purchase from a producer** or a **withdrawal** (an exit of a producer's grain) registered by hand, or a fixation of his purchase contract, beyond his balance, then it is recorded in full and his balance goes negative, as a ticket does (AC-1). Given a loss, an adjustment to less, a transfer out of a balance, a field application or the reversal of an entry, beyond the balance, then it is still refused with 422 `insufficient_stock` ("Saldo insuficiente."); when the owner is already negative the message adds "O saldo de {nome} está negativo." *(Q-B; the second half is a proposal)*
+- **AC-3a.** *(proposal)* Given a purchase or withdrawal typed by hand that will take the producer below zero, then before saving the form says "Este lançamento deixa o saldo de {nome} negativo em {x} sc. Confirmar?" and saves only after the clerk confirms; the same through the assistant's preview (AC-24 of the assistant spec). A ticket (the scale measured it) has no such step.
 - **AC-4.** Given a product that is not grain (fuel, fertilizer, seed), then nothing changes: the balance and its average cost never go negative.
-- **AC-5.** Given the ticket posted below zero, then its screen says, in pt-BR: "O estoque de {produtor} ficou negativo em {x} sc. Registre uma transferência para cobrir a diferença." with the actions of AC-8, and the ticket list marks it "Saldo negativo".
+- **AC-5.** Given the ticket posted below zero, then its screen says, in pt-BR: "O estoque de {produtor} ficou negativo em {x} sc. Registre uma transferência para cobrir a diferença." with the actions of AC-8, and the ticket list marks it "Saldo negativo". The same warning appears on the form of a purchase or withdrawal after saving.
 
 ## 2. The warning and the way out
 
-- **AC-6.** Given the stock screen, then a negative balance is **shown** (with the minus sign and the mark "Saldo negativo"), is **never hidden** by the "hide zero" filter, and the screen has a filter "Saldo negativo". *(Q4)*
-- **AC-7.** Given a member who can read stock balances, then the home page shows the card "Saldos negativos" with the number of producers below zero (and the total in sacas), opening the stock screen filtered; given zero, the designer decides to hide or show it; given a member who cannot read stock, no card. *(Q4)*
-- **AC-8.** Given a negative balance, then the clerk covers it with a transfer that already exists: a **sale** from the company's stock to the producer (which `finance` bills at the lousa plus the markup) or a **correction** from another producer's balance (Q3); the screen offers both from the warning. No new kind of movement is created.
+- **AC-6.** Given the producer's stock screen, then a negative balance is **shown** (with the minus sign and the badge "Saldo negativo"), is **never hidden** by the "hide zero" filter, and the screen has a filter "Saldo negativo". *(decided)*
+- **AC-7.** Given a member who can read stock balances, then the home page shows the card "Saldos negativos" with the number of producers below zero (and the total in sacas), **until resolved** (it shows only while at least one balance is negative), opening the stock screen filtered; a member who cannot read stock sees no card. *(decided)*
+- **AC-8.** Given a negative balance, then the clerk covers it with a transfer that already exists: a **sale** from the company's own stock to the producer (which `finance` bills at the lousa plus the markup) or a **correction** from another producer's balance; either (decided); the screen offers both from the warning. No new kind of movement is created, and the source of a correction must hold the quantity (AC-3).
 - **AC-9.** Given the balance back to 0 or more, then the warning, the mark and the card count clear **by themselves**; the ticket stays "No estoque". Given a balance still negative, the warning stays, however many tickets contributed.
 
 ## 3. Reads, reports, tickets already refused
 
 - **AC-10.** Given a producer with a negative balance, then he cannot sell, be bought from (a purchase, a fixation) or withdraw more until it is covered (AC-3); a **sale** to him from the company's stock, the way out, is allowed.
-- **AC-11.** Given the harvest position, then the owners' balances list the negative ones too, in a separate group "Devendo", **not netted** against the other balances; the totals of positives do not change, and a new line shows the sacas owed in total. *(Q7)*
-- **AC-12.** Given tickets already `Rejected` with `insufficient_stock` of third-party owners, then the system offers "Relançar recusados por saldo" on the tickets list: it shows how many and the total sacas, asks the clerk to confirm, and relaunches them in order of weighing; each relaunch follows AC-1. Nothing is relaunched without the confirmation; tickets of the company's own stock are never part of it (AC-2). *(Q6)*
+- **AC-11.** Given the harvest position, then the owners' balances list the negative ones too, in a separate group "Devendo", **not netted** against the other balances; the totals of positives do not change, and a new line shows the sacas owed in total. *(Q-D)*
+- **AC-12.** Given the release, then the tickets already `Rejected` with `insufficient_stock` of third-party owners are **sent again automatically**, **once**, in order of weighing, each following AC-1; tickets of the company's own stock are never part of it (AC-2), and tickets of a harvest already **closed** are left out and listed for the clerk to decide one by one *(Q-C; the exclusion is a proposal)*. The result is recorded (how many sent, how many left out) and visible to the owner; a ticket that fails for another reason stays `Rejected` with that reason. Afterwards nothing is refused for this reason, so nothing waits any more.
 - **AC-13.** Given two tickets of the same producer arriving at once, then both are recorded and the balance is the exact sum (no lost update, no double warning); the order of arrival decides nothing.
 - **AC-14.** Given audit and permissions, then the ticket's stock answer and the transfer are audited as today; seeing the warning needs the permission to read stock balances; every figure belongs to one company (another company's producer never shows).
 - **AC-15.** Given the stock export and the assistant, then the balances list negative values as they are (the assistant reads them with the permission of the member).
-- **AC-16.** Given the farm's read of its balance at a cerealista, then a negative balance is shown as negative with the note "Saldo negativo: o cerealista tem grão retirado a mais." *(Q7; proposal)*
+- **AC-16.** Given the farm's read of its balance at a cerealista, then a negative balance is shown as negative with the note "Saldo negativo: o cerealista tem grão retirado a mais." *(Q-D; proposal)*
 
 ## Existing data and risk (for the Database Architect)
 
