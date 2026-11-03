@@ -102,7 +102,7 @@ import { CONTRACT_QUALITY_TEXTS, ContractQualityFields } from "./contract-qualit
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { ContractPrice, sacks } from "./contract-parts";
 import { QualityItemsList } from "./quality-items-list";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 
 export const CONTRACT_FORM_TEXTS = {
   newTitle: "Novo contrato",

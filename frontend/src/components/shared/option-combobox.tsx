@@ -41,6 +41,7 @@ export type OptionComboboxProps = {
   isError?: boolean;
   onRetry?: () => void;
   onOpenChange?: (open: boolean) => void;
+  onSearch?: (search: string) => void;
   disabled?: boolean;
   className?: string;
   ref?: Ref<HTMLButtonElement>;
@@ -72,6 +73,7 @@ export function OptionCombobox({
   isError,
   onRetry,
   onOpenChange,
+  onSearch,
   disabled,
   className,
   ref,
@@ -96,12 +98,15 @@ export function OptionCombobox({
       onChange={(option) =>
         onChange(option === null || option.value === ALL_OPTION_VALUE ? null : option.value)
       }
-      options={filterOptions(options, search)}
+      options={onSearch ? options : filterOptions(options, search)}
       leadingOptions={
         isFilter && !searching ? [{ value: ALL_OPTION_VALUE, label: allOptionLabel }] : []
       }
-      onSearchChange={setSearch}
-      searchDelay={0}
+      onSearchChange={(next) => {
+        setSearch(next);
+        onSearch?.(next);
+      }}
+      searchDelay={onSearch ? undefined : 0}
       onOpenChange={onOpenChange}
       isLoading={isLoading}
       isError={isError}

@@ -33,7 +33,7 @@ import { useHarvests } from "../api/harvests";
 import { harvestCountText, harvestSeasonText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { isInProgress } from "../lib/stock-math";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RemoveHarvestDialog } from "./remove-dialogs";
 import { RowActions, type RowAction } from "./row-actions";
 import { CropFilter } from "./stock-filters";

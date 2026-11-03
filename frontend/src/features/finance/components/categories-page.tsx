@@ -30,7 +30,7 @@ import { isForbidden } from "../lib/page-errors";
 import { categoryTitlesPath, historyPath } from "../lib/paths";
 import { CategoryDialog } from "./category-dialog";
 import { CategoryKindBadge, SystemCategoryBadge } from "./finance-badges";
-import { CreateButton, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateButton, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RemoveCategoryDialog } from "./remove-category-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 

@@ -45,7 +45,7 @@ import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractPath, partnerPath, purchasePath, salePath, titleHref } from "../lib/paths";
 import { BrokerDueDateDialog } from "./broker-due-date-dialog";
 import { CommissionStatusBadge, ContractKindBadge, OverdueBadge } from "./finance-badges";
-import { FilteredEmpty, ListCount } from "./list-parts";
+import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { usePartnerChipName } from "../lib/filter-names";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";

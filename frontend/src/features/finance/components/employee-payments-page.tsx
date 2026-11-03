@@ -46,7 +46,7 @@ import { usePoliteText } from "../lib/use-polite-text";
 import { CancelEmployeePaymentDialog } from "./cancel-employee-payment-dialog";
 import { EmployeePaymentsNav } from "./employee-payments-nav";
 import { EmployeePaymentStatusBadge, TitleBadges } from "./finance-badges";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 

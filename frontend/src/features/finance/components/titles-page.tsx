@@ -40,7 +40,7 @@ import { isForbidden } from "../lib/page-errors";
 import { historyPath, newTitlePath, originPath, titleEditPath, titleHref } from "../lib/paths";
 import { CategorySelect } from "./category-select";
 import { TitleBadges } from "./finance-badges";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";

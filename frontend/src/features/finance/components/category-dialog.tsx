@@ -39,7 +39,7 @@ import {
   type CategoryRenameInput,
   type CategoryRenameValues,
 } from "../schemas/category-schema";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 
 export const CATEGORY_DIALOG_TEXTS = {
   createTitle: "Nova categoria",

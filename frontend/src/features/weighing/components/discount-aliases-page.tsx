@@ -24,7 +24,7 @@ import { discountCountText, discountsFoundText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { CodeName } from "./code-text";
 import { CodesNav, ScaleFilter, useScaleOptions } from "./codes-parts";
-import { FilteredEmpty, FoundAnnouncement } from "./list-parts";
+import { FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 
 export const DISCOUNTS_DESCRIPTION =
   "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que o custo da secagem sabe quais tickets passaram no secador.";

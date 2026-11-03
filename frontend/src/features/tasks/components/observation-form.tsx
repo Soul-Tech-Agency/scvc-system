@@ -65,7 +65,7 @@ import {
   opensTask,
   type ObservationFormInput,
 } from "../schemas/observation-schema";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { SectorCombobox, sectorLine } from "./sector-combobox";
 import { TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { TextLink } from "@/components/shared/text-link";
@@ -442,6 +442,7 @@ function ActionFields({
             )}
           />
           <RadioField
+            inline
             control={form.control}
             name="action.priority"
             legend="Prioridade"

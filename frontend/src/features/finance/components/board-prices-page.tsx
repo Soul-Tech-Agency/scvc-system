@@ -32,7 +32,7 @@ import { isForbidden } from "../lib/page-errors";
 import { historyPath, productPurchasesPath } from "../lib/paths";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { PerSackMoney } from "./contract-parts";
-import { CreateButton } from "./list-parts";
+import { CreateButton } from "@/components/shared/list-parts";
 import { RemoveBoardPriceDialog, boardPriceProduct } from "./remove-board-price-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 
