@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import type { Ref } from "react";
 
 import { OptionCombobox } from "@/components/shared/option-combobox";
@@ -8,7 +9,7 @@ import { NoPermissionText } from "@/components/shared/record-combobox";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatArea } from "@/lib/units";
 
-import { useFieldOptions, type Field } from "../api/fields";
+import { fieldOptionsQueryOptions, type Field } from "@/lib/records/fields";
 
 export function FieldCombobox({
   id,
@@ -30,7 +31,7 @@ export function FieldCombobox({
   "aria-required"?: boolean;
 }) {
   const canRead = useCan("field:read");
-  const fields = useFieldOptions(canRead);
+  const fields = useQuery({ ...fieldOptionsQueryOptions(), enabled: canRead });
   if (!canRead) return variant === "filter" ? null : <NoPermissionText id={id} text={PLANTINGS_NO_PERMISSION} />;
   const list = fields.data?.data ?? [];
   const options = list.map((field) => ({

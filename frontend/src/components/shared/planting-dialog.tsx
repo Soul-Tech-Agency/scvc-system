@@ -7,14 +7,14 @@ import { useState, type FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { AreaInput } from "@/components/shared/area-input";
-import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
+import { FieldCombobox } from "@/components/shared/field-combobox";
 import { PLANTINGS_NO_PERMISSION, pickHarvestInProgress } from "@/components/shared/planting-picker";
 import { SubmitButton } from "@/components/shared/submit-button";
-import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,23 +32,27 @@ import { NETWORK_ERROR_MESSAGE, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarPeriod } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
-import { todayInBrasilia } from "@/lib/period";
-import { cropLabel } from "@/lib/product-categories";
-import { harvestKeys, type Harvest } from "@/lib/records/harvests";
-import { plantingKeys, plantingQueryOptions, type Planting } from "@/lib/records/plantings";
-import { formatArea } from "@/lib/units";
-import { useReturnFocus } from "@/lib/use-return-focus";
-
-import { fieldKeys, useRegisterPlanting, useRemovePlanting, useUpdatePlanting, type Field } from "../api/fields";
-import { REMOVED_FIELD_LABEL, REMOVED_HARVEST_LABEL, seasonLabel } from "../lib/labels";
-import { plantingPath } from "../lib/paths";
 import {
   CULTIVAR_MAX_LENGTH,
   plantingFormSchema,
   type PlantingFormInput,
   type PlantingFormValues,
-} from "../schemas/field-schemas";
-import { FieldCombobox } from "./field-combobox";
+} from "@/lib/planting-form-schema";
+import { todayInBrasilia } from "@/lib/period";
+import { cropLabel } from "@/lib/product-categories";
+import { fieldKeys, type Field } from "@/lib/records/fields";
+import { harvestKeys, seasonLabel, type Harvest } from "@/lib/records/harvests";
+import { useRegisterPlanting, useUpdatePlanting } from "@/lib/records/planting-mutations";
+import {
+  REMOVED_FIELD_LABEL,
+  REMOVED_HARVEST_LABEL,
+  plantingKeys,
+  plantingQueryOptions,
+  type Planting,
+} from "@/lib/records/plantings";
+import { formatArea } from "@/lib/units";
+import { useReturnFocus } from "@/lib/use-return-focus";
+
 
 export const PLANTING_DIALOG_TEXTS = {
   add: "Adicionar plantio",
@@ -57,17 +61,11 @@ export const PLANTING_DIALOG_TEXTS = {
   saving: "Salvando…",
   added: "Plantio adicionado.",
   saved: "Alterações salvas.",
-  removed: "Plantio removido.",
   areaHelp: "Começa com a área do talhão. Diminua se plantou só uma parte.",
   cultivarPlaceholder: "Exemplo: Brasmax Desafio",
   taken: "Já tem plantio",
   editNote: "O talhão e a safra não podem ser trocados. Para isso, remova o plantio e adicione outro.",
   refresh: "Atualizar listas",
-  removeText:
-    "Ele sai das listas e dos relatórios. Só é possível se ele não tem aplicação, colheita nem despesa. Esta ação não pode ser desfeita.",
-  inUseHint: "Cancele as aplicações e remova as colheitas, ou desligue as despesas, e tente de novo.",
-  canceledCount: "Aplicações canceladas também contam: elas continuam no histórico.",
-  seePlanting: "Ver o plantio",
 };
 
 export type PlantingDialogMode =
@@ -377,58 +375,5 @@ export function PlantingDialog({
         ) : null}
       </DialogContent>
     </Dialog>
-  );
-}
-
-export function PlantingRemoveDialog({
-  planting,
-  fromPlantingPage = false,
-  onClose,
-  onRemoved,
-}: {
-  planting: Planting | null;
-  fromPlantingPage?: boolean;
-  onClose: () => void;
-  onRemoved: () => void;
-}) {
-  const remove = useRemovePlanting();
-
-  return (
-    <ConfirmDialog
-      open={planting !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={planting ? `Remover o plantio de ${planting.field_name ?? REMOVED_FIELD_LABEL} em ${planting.harvest_name ?? REMOVED_HARVEST_LABEL}?` : ""}
-      description={PLANTING_DIALOG_TEXTS.removeText}
-      confirmLabel="Remover"
-      pendingLabel="Removendo…"
-      codes={["planting_in_use"]}
-      codeHints={{
-        planting_in_use: (
-          <>
-            <span className="block">{PLANTING_DIALOG_TEXTS.inUseHint}</span>
-            <span className="block">{PLANTING_DIALOG_TEXTS.canceledCount}</span>
-            {planting && !fromPlantingPage ? (
-              <TextLink href={plantingPath(planting.id)}>{PLANTING_DIALOG_TEXTS.seePlanting}</TextLink>
-            ) : null}
-          </>
-        ),
-      }}
-      onConfirm={async () => {
-        if (!planting) return;
-        try {
-          await remove.mutateAsync(planting.id);
-        } catch (error) {
-          if (isApiError(error) && error.status === 404) {
-            onRemoved();
-            return;
-          }
-          throw error;
-        }
-        notify.success(PLANTING_DIALOG_TEXTS.removed);
-        onRemoved();
-      }}
-    />
   );
 }
