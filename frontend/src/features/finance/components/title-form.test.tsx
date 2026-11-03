@@ -321,6 +321,59 @@ describe("the field Talhão of a manual conta a pagar", () => {
     expect(screen.getByRole("combobox", { name: talhao })).toHaveTextContent("Escolha o talhão");
   });
 
+  it("offers 'Adicionar plantio' when the safra has no talhão and fills the field with the new plantio", async () => {
+    setup();
+    serveHarvests([aHarvest()]);
+    servePlantings([]);
+    server.use(
+      http.get("/fields", ({ response }) =>
+        response(200).json({
+          data: [
+            {
+              id: "00000000-0000-4000-8000-0000000000f1",
+              name: "Talhão A",
+              property_id: null,
+              property_name: null,
+              area_m2: 2_420_000,
+              created_at: "2025-09-01T12:00:00Z",
+              deleted_at: null,
+            },
+          ],
+          meta: { page: 1, per_page: 100, total: 1 },
+        }),
+      ),
+      http.post("/plantings", ({ response }) => response(201).json({ data: aPlanting() })),
+    );
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany, searchParams: `?parceiro=${PARTNER_ID}` });
+    await fillTitle();
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+
+    await userEvent.click(screen.getByRole("combobox", { name: talhao }));
+    expect(await screen.findByText("Nenhum talhão nesta safra.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Adicionar plantio" }));
+    const dialog = await screen.findByRole("dialog", { name: "Adicionar plantio" });
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Talhão" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Talhão A/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Adicionar plantio" }));
+
+    await waitFor(() => expect(screen.getByRole("combobox", { name: talhao })).toHaveTextContent("Talhão A"));
+  });
+
+  it("does not offer 'Adicionar plantio' without field:create", async () => {
+    setup();
+    serveHarvests([aHarvest()]);
+    servePlantings([]);
+    renderPage(<TitleCreatePage kind="payable" />, {
+      company: farmCompany,
+      membership: restrictedTo("title:create", "partner:read", "category:read", "harvest:read", "field:read"),
+    });
+    await screen.findByRole("textbox", { name: "Descrição" });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    await userEvent.click(screen.getByRole("combobox", { name: talhao }));
+    expect(await screen.findByText("Nenhum talhão nesta safra.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Adicionar plantio" })).not.toBeInTheDocument();
+  });
+
   it("blocks the talhão with the safras text without harvest:read", async () => {
     farmSetup();
     renderPage(<TitleCreatePage kind="payable" />, {
@@ -330,6 +383,20 @@ describe("the field Talhão of a manual conta a pagar", () => {
     await screen.findByRole("textbox", { name: "Descrição" });
     expect(await screen.findAllByText("Você não tem permissão para ver as safras.")).toHaveLength(2);
     expect(screen.queryByRole("combobox", { name: talhao })).not.toBeInTheDocument();
+  });
+
+  it("does not offer 'Adicionar plantio' while no safra is selected", async () => {
+    setup();
+    serveHarvests([aHarvest()]);
+    servePlantings([]);
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany, searchParams: `?parceiro=${PARTNER_ID}` });
+    await fillTitle();
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    await userEvent.click(screen.getByRole("button", { name: "Limpar safra" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).not.toHaveTextContent("Soja 2025/26"));
+
+    await userEvent.click(screen.getByRole("combobox", { name: talhao }));
+    expect(screen.queryByRole("button", { name: "Adicionar plantio" })).not.toBeInTheDocument();
   });
 
   it("loads the plantio on edit and clears it with null", async () => {
