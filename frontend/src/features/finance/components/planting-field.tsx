@@ -110,7 +110,7 @@ export function PlantingField<
             harvestId={harvestId}
             value={field.value ?? null}
             clearLabel={PLANTING_TEXTS.clear}
-            onAddPlanting={() => setAddingTo(harvest)}
+            onAddPlanting={harvest ? () => setAddingTo(harvest) : undefined}
             onChange={(next) => field.onChange(next)}
             onBlur={field.onBlur}
           />

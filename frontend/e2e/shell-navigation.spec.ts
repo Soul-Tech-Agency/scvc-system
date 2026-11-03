@@ -164,7 +164,8 @@ test.describe("Menu and home by kind of company and permission", () => {
     await page.getByRole("button", { name: /^Fazenda Dona/ }).click();
 
     await expect(page.locator("header").getByRole("button", { name: /Fazenda Dona/ })).toBeVisible();
-    await expect(page).not.toHaveURL(/\/balanca\/tickets/);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
     await openMenu(page);
     expect(names(await groupsOf(page))).not.toContain("Balança");
     expect(await wcagViolations(page)).toEqual([]);

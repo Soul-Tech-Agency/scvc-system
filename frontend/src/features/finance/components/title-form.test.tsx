@@ -385,6 +385,20 @@ describe("the field Talhão of a manual conta a pagar", () => {
     expect(screen.queryByRole("combobox", { name: talhao })).not.toBeInTheDocument();
   });
 
+  it("does not offer 'Adicionar plantio' while no safra is selected", async () => {
+    setup();
+    serveHarvests([aHarvest()]);
+    servePlantings([]);
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany, searchParams: `?parceiro=${PARTNER_ID}` });
+    await fillTitle();
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    await userEvent.click(screen.getByRole("button", { name: "Limpar safra" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).not.toHaveTextContent("Soja 2025/26"));
+
+    await userEvent.click(screen.getByRole("combobox", { name: talhao }));
+    expect(screen.queryByRole("button", { name: "Adicionar plantio" })).not.toBeInTheDocument();
+  });
+
   it("loads the plantio on edit and clears it with null", async () => {
     const { bodies } = farmSetup();
     serveTitle(() => aTitle({ planting_id: PLANTING_ID, planting_name: "Talhão A · Soja 2025/26" }));
