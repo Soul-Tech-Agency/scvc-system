@@ -303,6 +303,35 @@ async fn each_item_answers_on_its_own_and_a_repeat_replays_without_running_again
 }
 
 #[tokio::test]
+async fn a_partner_update_preview_shows_the_current_phones_without_their_labels() {
+    let (server, _) = writer().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([{ "action": "update", "id": PARTNER, "body": {
+            "phone": "(14) 97777-6666",
+            "phones": [{ "phone": "(14) 97777-6666", "is_main": true }],
+        } }]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    let before = &shown["items"][0]["before"];
+    assert_eq!(before["phone"], "+5514988887777");
+    assert_eq!(
+        before["phones"],
+        json!([
+            { "phone": "+5514988887777", "is_main": true },
+            { "phone": "+551432221111", "is_main": false },
+        ])
+    );
+    let text = shown.to_string();
+    assert!(!text.contains("Celular do João"), "{text}");
+    assert!(!text.contains("Casa da mãe"), "{text}");
+}
+
+#[tokio::test]
 async fn a_batch_changed_after_the_preview_writes_nothing() {
     let (server, ledger) = writer().await;
     let (_, shown) = preview(

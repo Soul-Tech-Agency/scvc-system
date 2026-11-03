@@ -397,6 +397,40 @@ async fn a_partners_titles_connection_keeps_the_employee_checks_in_the_generic_p
     assert!(ledger.lock().unwrap().previews.is_empty());
 }
 
+#[tokio::test]
+async fn the_generic_partner_update_preview_shows_the_current_phones_without_their_labels() {
+    let (server, _) = full().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        WRITER,
+        json!([{
+            "operation_id": "party_partner_update",
+            "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000010" },
+            "body": { "phones": [{ "phone": "(14) 97777-6666", "is_main": true }] },
+        }]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    let item = shown["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["operation_id"] == "party_partner_update")
+        .unwrap();
+    assert_eq!(
+        item["before"]["phones"],
+        json!([
+            { "phone": "+5514988887777", "is_main": true },
+            { "phone": "+551432221111", "is_main": false },
+        ])
+    );
+    let text = shown.to_string();
+    assert!(!text.contains("Celular do João"), "{text}");
+    assert!(!text.contains("Casa da mãe"), "{text}");
+}
+
 #[test]
 fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
     const PENDING: [&str; 15] = [
