@@ -36,9 +36,9 @@ Desktop, grain merchant, the example of the feature (Soja 2025/26, open and clos
 |   |                                                                  A receber: R$ 57.500,00 parcial  |   |
 |   |                                                                    (!) 2.000,00 sc sem preço      |   |
 |   |--------------------------------------------------------------------------------------------------|   |
-|   | Situação         [Mais venda do que    [Mais venda do que        [Mais venda do que compra] Parcial|   |
-|   |                   compra]               compra]                  Contratado: R$ 318.300,00         |   |
-|   |                  1.000,00 sc           faltam 500,00 sc          A entregar: R$ 253.300,00         |   |
+|   | Situação         [Mais venda do que    [Mais venda do que        Só em sacas: o R$ de venda e o    |   |
+|   |                   compra]               compra]                  de compra ficam lado a lado.      |   |
+|   |                  1.000,00 sc           faltam 500,00 sc                                            |   |
 |   +--------------------------------------------------------------------------------------------------+   |
 |   (!) R$ parcial: conta só as sacas que já têm preço. O que está «sem preço» fica de fora das duas       |
 |       pontas e muda quando o preço é fixado.                                                             |
@@ -52,7 +52,7 @@ Desktop, grain merchant, the example of the feature (Soja 2025/26, open and clos
 - **Quantities** are sacas first, kilos under (7.2, finance); `tabular-nums`, right-aligned; the unit always follows the number; kilos in `text-muted-foreground text-xs`. **Money** uses `Money` ("R$ 490.800,00"). A figure too large to compute reads **Valor muito grande** (7.12) with its tooltip.
 - **Column "A entregar / a receber"**: the row Venda is "a entregar" and the row Compra is "a receber"; the cell carries the small word ("a entregar", "a receber") in `text-muted-foreground` under the number so the row does not need the header alone. Same figures as AC-6 of the harvest position (AC-2).
 - **Column "Em R$"** has two lines per row, each labelled: for Venda "Contratado" and "A entregar", for Compra "Contratado" and "A receber" (the R$ of the contracted quantity and the R$ of what is still to move, AC-5). Each partial value carries the word **parcial** (`text-muted-foreground`, not only a tooltip) and, under it, the line "{x} sc sem preço" with `AlertCircle` in `text-warning` (the mark of 6.24). A value with nothing unpriced has neither word nor line (AC-5: "without a partial part the mark is absent").
-- **The row Situação** (the answer, so it is the heaviest row: `bg-muted/40`, `font-medium`): in each of the three columns a `Badge` with an icon and the words, and under it the figure in `text-base font-semibold tabular-nums`:
+- **The row Situação** (the answer, so it is the heaviest row: `bg-muted/40`, `font-medium`): in the first two columns (contracted; to deliver/receive) a `Badge` with an icon and the words, and under it the figure in `text-base font-semibold tabular-nums`:
 
 | Case | Badge (6.9) | Under it |
 |---|---|---|
@@ -62,11 +62,9 @@ Desktop, grain merchant, the example of the feature (Soja 2025/26, open and clos
 | To move, sale above purchase (AC-4) | **Mais venda do que compra** · `warning` · `TriangleAlert` | "faltam {n} sc" |
 | To move, purchase above sale (AC-4) | **Mais compra do que venda** · `info` · `Info` | "{n} sc sem venda" |
 | To move, equal (AC-4) | **Equilibrado** · `success` · `CheckCircle2` | none |
-| R$, either direction (AC-5) | **Mais venda do que compra** or **Mais compra do que venda** · `outline` · `Scale` (no alarm color: a reais difference is not "grain to buy") | two lines "Contratado: R$ {x}", "A entregar: R$ {x}" (Compra side: "A receber") + the badge **Parcial** (`warning`, `TriangleAlert`, the same as the margin's) when any side is partial |
-| R$, equal | **Equilibrado** · `outline` · `Scale` | none |
-| R$, no side has a price yet (both 0 with sacas "sem preço") | **Ainda sem preço para comparar** · `outline` · `CircleDashed` | none |
+| R$ (decision A, 2026-11-03) | **no badge and no difference line**: the cell says "Só em sacas" (`text-muted-foreground`), so the owner reads the R$ of sale and of purchase side by side and the comparison only in sacas. The screen never subtracts reais | none |
 
-  The colors of the sacas bases follow the harvest position (6.9: "Faltam X sc para cobrir as vendas" is `warning`, "X sc sem destino" is `info`), so the owner reads one language. **Color is never the signal**: the sentence and the icon are. The three cells may point in different directions (AC-6); each is its own sentence and none replaces another. For a screen reader the Situação cell reads in order: "Mais venda do que compra", "faltam 500,00 sc" (QA tests these texts, which are AC-3 to AC-5 without the colon).
+  In the R$ column there is **no situation and no difference** (decision A of the user, 2026-11-03): the sale value and the purchase value stand side by side in their own rows, each with its "parcial" mark, and the comparison exists only in sacas. The colors of the sacas bases follow the harvest position (6.9: "Faltam X sc para cobrir as vendas" is `warning`, "X sc sem destino" is `info`), so the owner reads one language. **Color is never the signal**: the sentence and the icon are. The two sacas cells may point in different directions (AC-6); each is its own sentence and none replaces another, and the R$ cell is a note, not a third sentence. For a screen reader the Situação cell reads in order: "Mais venda do que compra", "faltam 500,00 sc" (QA tests these texts, which are AC-3 to AC-5 without the colon).
 - **"Encerrados"** (Q-3), under the table inside the product block: heading `text-sm font-medium text-muted-foreground` "Encerrados", the helper "Não entram na situação." and two lines "Venda {x} sc · R$ {y}" and "Compra {x} sc · R$ {y}" (the contracted quantity and its value). Same partial rule: a closed contract still a fixar shows "parcial" and "{x} sc sem preço" there too. A zero is written ("0,00 sc · R$ 0,00"), as AC-1 shows.
 - **The note "R$ parcial"** (below the table; a plain `text-sm` line with `AlertCircle` in `text-warning`, not an `Alert`, to avoid an alert box per block) appears **only when some figure of that block is partial**: "R$ parcial: conta só as sacas que já têm preço. O que está «sem preço» fica de fora das duas pontas e muda quando o preço é fixado." It is the visible text behind the `title` of every "parcial" word. One line "Os valores são brutos: sem Funrural, frete, secagem nem comissões." closes the **panel** once (as 6.24's note), not each block.
 
@@ -113,12 +111,10 @@ The three columns do not fit (numbers like "R$ 490.800,00" need ~95 px). Below 7
 |    parcial · 400,00 sc sem preço|
 |    Compra     R$ 172.500,00    |
 |    parcial · 2.000,00 sc sem preço|
-|    [Mais venda do que compra]  |
-|    R$ 318.300,00  [Parcial]    |
 |   A entregar / a receber (R$)  |
 |    Venda      R$ 310.800,00    |
 |    Compra     R$ 57.500,00     |
-|    R$ 253.300,00  [Parcial]    |
+|    A situação é só em sacas.   |
 |   Encerrados                   |
 |    Venda 0,00 sc · R$ 0,00     |
 +--------------------------------+
@@ -138,8 +134,7 @@ The block reads the **same filter state as the list** (the URL parameters of `co
 |---|---|
 | Número (search), Safra, Produto, Parceiro, Corretor, Via assinada | **Yes** (AC-8) |
 | Situação | **Yes, by section**: *Abertos* (default) and *Todos* show the open figures, the situation **and** "Encerrados"; *Encerrados* shows only the "Encerrados" lines and no situation (nothing open is counted). See premise D-2: AC-1 shows "Encerrados" while the list default is "Abertos", so the closed section is not hidden by the default |
-| Tipo (cerealista) | **No** (premise D-1): the situation needs both kinds, so Tipo only filters the rows. When `tipo` is active the block says it: `Alert` `info`, "O filtro «Tipo» não muda os totais: a situação precisa de compra e de venda." |
-| Pagamento | **No** (premise D-1), same `Alert`: "O filtro «Pagamento» não muda os totais." (it names the filters that are active and do not narrow) |
+| Tipo (cerealista), Pagamento | **Yes** (decision C, 2026-11-03: every filter of the list narrows the totals; what is filtered is what is summed). Pagamento narrows both sides and the situation is computed over the filtered contracts. **Tipo narrows to one side**: with `tipo=venda` the block shows only the Venda row, with `tipo=compra` only the Compra row, and **no Situação row** (a situation needs both sides). In that case a plain line `text-sm text-muted-foreground` with `Info` under the table says "Com o filtro «Tipo», só um lado é somado, por isso não há situação." It is a note, not an `Alert`, and nothing says the filter is ignored |
 
 Safra and Produto: when the `Safra` filter is on, the block shows that group; when `Produto` is on, the safra group shows only that product block. "Sem filtro, toda safra com contrato aparece" (AC-8). The filter chips (6.26) are unchanged; the totals do not add chips of their own. An unknown `safra` id is dropped as in `contracts.md` (Q106); an unknown product or partner id leaves the block in its "Nenhum contrato" state with the list.
 
@@ -171,7 +166,7 @@ There is no action, so there is no submit to duplicate and nothing to cancel; "T
 
 ## Components
 
-`Collapsible` (`CollapsibleTrigger` as `Button` `ghost`), `Table` (parts), `Badge` (6.9), `Alert`, `Skeleton`, `Money`, `Quantity`, `Tooltip` only as a second carrier, `Button`, `Separator`, icons `TriangleAlert`, `Info`, `CheckCircle2`, `Scale`, `CircleDashed`, `AlertCircle`. New feature-local component in `features/finance`: **`ContractsTotalsPanel`** (the section), with `ContractsTotalsProduct` (one table or phone list) and `ContractsTotalsSituation` (the badge and figure for one base). Nothing in `components/shared/`: the home card reuses `ContractsTotalsSituation` through a feature export.
+`Collapsible` (`CollapsibleTrigger` as `Button` `ghost`), `Table` (parts), `Badge` (6.9), `Alert`, `Skeleton`, `Money`, `Quantity`, `Tooltip` only as a second carrier, `Button`, `Separator`, icons `TriangleAlert`, `Info`, `CheckCircle2`, `AlertCircle`. New feature-local component in `features/finance`: **`ContractsTotalsPanel`** (the section), with `ContractsTotalsProduct` (one table or phone list) and `ContractsTotalsSituation` (the badge and figure for one base). Nothing in `components/shared/`: the home card reuses `ContractsTotalsSituation` through a feature export.
 
 ## Actions and calls
 
@@ -183,9 +178,9 @@ There is no action, so there is no submit to duplicate and nothing to cancel; "T
 
 ## Premises about the endpoint (for the Software Architect; nothing here is a decision)
 
-- **P-1** A read `GET` with the list's filter parameters (`harvest_id`, `product_id`, `partner_id`, `status`, `broker_id`, `number`, `signed`; `kind` and `payment_modality` are **not** sent, see D-1) that answers, per safra and per product, the structure below, **not** the page of contracts. Whether it is its own route or a part of the list response is the Architect's call; the screen needs it independent so that it can fail and retry alone.
+- **P-1** A read `GET` with the list's filter parameters (all of them, `harvest_id`, `product_id`, `partner_id`, `status`, `broker_id`, `number`, `signed`, `kind` and `payment_modality`, decision C) that answers, per safra and per product, the structure below, **not** the page of contracts. Whether it is its own route or a part of the list response is the Architect's call; the screen needs it independent so that it can fail and retry alone.
 - **P-2** Per `(harvest, product)` and per `kind` (`sale`, `purchase`; a farm gets `sale` only): for the **open** contracts the contracted `quantity`, the quantity `to_move` (to deliver or to receive), and for R$: `contracted_value`, `to_move_value`, `contracted_unpriced`, `to_move_unpriced` (sacas without price); for the **closed** contracts `quantity`, `value`, `unpriced`. Quantities in grams (as the contracts) so kilos and sacas come from one source; money in cents as the module's strings. A value that does not fit comes as `null` (7.12).
-- **P-3** The **situation is computed by the server** with the same definition as the harvest position's AC-6, and returned as a signed difference per base (`sale − purchase`: positive means "mais venda") so the screen only chooses words. The screen must not subtract by itself (one definition, not two). "Parcial" is derived from `unpriced > 0` of either side.
+- **P-3** The **situation is computed by the server** with the same definition as the harvest position's AC-6, and returned as a signed difference **in sacas** per base (`sale − purchase`: positive means "mais venda"; contracted and to move) so the screen only chooses words. **No difference in R$** is asked of the read (decision A): R$ of sale and of purchase come as two values. The screen must not subtract by itself (one definition, not two). "Parcial" is derived from `unpriced > 0` of either side.
 - **P-4** Order: safras newest first (the harvest's start date), products by name; stable, because the first group opens by default.
 - **P-5** Closed contracts follow the R$ rule too (priced part only), so "Encerrados" can be partial; if the Architect prefers the closed value as "valor contratado" with no partial mark, the design drops that one line and nothing else changes.
 - **P-6** Contract counts ("{n} contratos") are **not** designed: they are not in the feature's ACs. If wanted, a short follow-up adds "{n} contratos" under Venda and Compra.
@@ -197,7 +192,7 @@ There is no action, so there is no submit to duplicate and nothing to cancel; "T
 |---|---|
 | AC-1 (open totals and "Encerrados") | the rows Venda and Compra of "Contratado"; "Encerrados" |
 | AC-2 (a entregar / a receber, same as the position) | the column "A entregar / a receber"; P-3 |
-| AC-3, AC-4, AC-5 (the three situations, words, R$ partial) | the row Situação; the table of cases; the "parcial" word, the "sem preço" line, the note |
+| AC-3, AC-4 (the situation in sacas), AC-5 (R$ of sale and of purchase side by side, partial; **no difference in R$**, decision A) | the row Situação; the table of cases; the "parcial" word, the "sem preço" line, the note |
 | AC-6 (three lines, each with its own label, may differ) | the row Situação; the phone's three lists |
 | AC-7 (products and safras apart) | groups by safra, one block per product |
 | AC-8 (filters narrow the totals of all pages) | "The filters narrow the totals"; P-1 |
@@ -211,11 +206,11 @@ There is no action, so there is no submit to duplicate and nothing to cancel; "T
 
 ## Open points
 
-**To the Product Owner (answers change one row of the table, not the layout):**
+**Answered by the user (D-1, D-3) and for the Bússola (D-2, D-4):**
 
-- **D-1** Do **Tipo** and **Pagamento** narrow the totals? AC-8 lists safra, product, partner, status, broker, number and signed, and names neither. Designed as "no" (with the `Alert`), because Tipo hides one side of the situation. If the PO wants Tipo to narrow, the block would show only that side and no situation.
+- **D-1** (answered 2026-11-03, decision C) Tipo and Pagamento narrow the totals; the block follows every filter of the list. Tipo leaves one side and no situation.
 - **D-2** AC-1 shows "Encerrados" at the list's default ("Abertos"), and AC-8 says status narrows. Designed as above (Abertos and Todos show both sections, Encerrados shows the closed section only). Confirm that reading.
-- **D-3** AC-5's last sentence ("the same three lines exist for to deliver/receive by the R$ rule") is read as **two R$ values per side** (contracted and to move) and two differences. If only the contracted R$ was meant, the R$ column loses its second line.
+- **D-3** (answered 2026-11-03, decision A) R$ is shown as the sale value and the purchase value side by side, for the contracted and for the to-move quantity, **without a difference line**; the difference exists only in sacas.
 - **D-4** Q-2's assumption (one number per product inside a safra) is kept; if the user wants one number per safra across products, only the grouping changes.
 
 **To the Architect:** P-1 to P-7. **To QA:** the example of the feature with the R$ figures of this spec (the "A entregar" R$ 310.800,00 and "A receber" R$ 57.500,00 come from the proposed R$ rule applied to V1, V2, C1, C2; confirm with the Architect), the kilos in the `title` and in the text, the phone lists, and axe on the open and closed groups.
