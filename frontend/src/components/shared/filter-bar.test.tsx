@@ -184,9 +184,13 @@ function MoreBar({
   inline = false,
   moreMode,
   onChange = vi.fn(),
+  canApply,
+  onApplyBlocked,
 }: {
   inline?: boolean;
   moreMode?: "immediate" | "confirm";
+  canApply?: boolean;
+  onApplyBlocked?: () => void;
   onChange?: (values: MoreValues) => void;
 }) {
   const [values, setValues] = useState<MoreValues>(NO_MORE);
@@ -209,6 +213,8 @@ function MoreBar({
         }
         values={values}
         moreMode={moreMode}
+        canApply={canApply}
+        onApplyBlocked={onApplyBlocked}
         onChange={(next) => {
           setValues(next);
           onChange(next);
@@ -354,6 +360,21 @@ describe("FilterBar with Mais filtros", () => {
     await userEvent.click(screen.getByRole("button", { name: "Aplicar" }));
     expect(onChange).toHaveBeenCalledWith({ situacao: null, produto: "soy", safra: null });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("refuses Aplicar in the confirmed panel while canApply is false, keeping it open and reporting each click", async () => {
+    const onChange = vi.fn();
+    const onApplyBlocked = vi.fn();
+    render(<MoreBar moreMode="confirm" onChange={onChange} canApply={false} onApplyBlocked={onApplyBlocked} />);
+    await userEvent.click(screen.getByRole("button", { name: "Mais filtros" }));
+    await pick(/^Produto:/, "Soja");
+
+    await userEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onApplyBlocked).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("dialog", { name: "Mais filtros" })).toBeInTheDocument();
   });
 
   it("moves focus to the next chip, then the previous one, then Mais filtros when a chip is removed", async () => {

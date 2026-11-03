@@ -94,6 +94,11 @@ describe("invoices filter bar (6.26)", () => {
     expect(lastQuery(record).get("document")).toBe("52998224725");
     expect(updates.at(-1)?.get("documento") ?? "52998224725").toBe("52998224725");
 
+    within(sheet).getByRole("combobox", { name: /^Sentido/ }).focus();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
+    expect(field).toHaveFocus();
+    expect(within(sheet).getAllByText(DOCUMENT_MESSAGES.incomplete)).toHaveLength(1);
+
     await userEvent.clear(field);
     await userEvent.type(field, "52998224725");
     await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
