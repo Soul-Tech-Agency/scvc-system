@@ -347,3 +347,15 @@ Unchanged: issue and retry (and their previews) owner or `invoice:create`, cance
 - **Good:** the note sent is byte-for-byte the content the member saw (or nothing is sent); no dry run in the issue path, no new table, the web untouched.
 - **Costs:** one extra full build of the document per issue (milliseconds, all local); a correct note can be refused by an edit made in the 10 minutes, which is the intent.
 - **Known limit:** while Pending 1 (the accountant's tax data) is open, the real engine answers `nfe_data_pending` at the preview, so the assistant can issue nothing in a real environment until then; the feature is testable with the fake gateway now.
+
+### Errata to Amendment 2 (2026-11-03, after the build at f01f263)
+
+Accepted by the Software Architect on review of `413752d..f01f263`; the contract above otherwise stands as built.
+
+1. **The issue skips the generic `before` read** (`enrichers::reads_before`): the generic preview would show the list at `/invoices` as the "before" of a creation. Retry and cancel keep theirs (the note).
+2. **A blocked cancel has the shape of a blocked check:** `ready: false`, `check: { code: "invoice_not_authorized", message, hint: null }`, line "A nota não pode ser cancelada: …".
+3. **The `unconfirmed` hint of a retry** points at `fiscal_invoice_get` of the note (its body has no `sale_id`); the issue's points at `fiscal_invoice_list` with `operation=sale`, `operation_id={sale_id}`.
+4. **Two more result texts** (PO to confirm with the others): cancel `done` "Nota cancelada." or "A SEFAZ não cancelou a nota: {code} · {message}."; follow-up read failed "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.".
+5. **`notes`:** the plates note only when the sale has a ticket, the rule note always (as §1 says; recorded here because the order is fixed: plates first).
+6. **The two preview routes are not MCP tools:** the read catalog stays GET-only; the POST `full_read` previews are reached only by the enrichers. `app`'s "class fits the method" test allows exactly these two POST `full_read` lines; any other POST read still fails it.
+7. **Follow-ups, not part of the contract:** `frontend/src/lib/api/schema.ts` is not regenerated (additive change; the next frontend task regenerates it); `backend/mcp/CLAUDE.md` is over its size guideline (a later docs trim).
