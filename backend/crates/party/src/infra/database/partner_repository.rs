@@ -123,7 +123,11 @@ struct PhoneRow {
     is_main: bool,
 }
 
-fn partner_phones(legacy: &str, rows: Vec<PhoneRow>) -> Result<PartnerPhones, RepositoryError> {
+fn partner_phones(
+    partner: (Uuid, Uuid),
+    legacy: &str,
+    rows: Vec<PhoneRow>,
+) -> Result<PartnerPhones, RepositoryError> {
     let legacy = Phone::new(legacy).map_err(corrupt)?;
     let mut phones = rows
         .into_iter()
@@ -146,6 +150,12 @@ fn partner_phones(legacy: &str, rows: Vec<PhoneRow>) -> Result<PartnerPhones, Re
         .iter()
         .any(|phone| phone.is_main() && phone.phone() == &legacy)
     {
+        let (company_id, partner_id) = partner;
+        tracing::warn!(
+            %company_id,
+            %partner_id,
+            "partner phones out of step with party.partners.phone, reading the legacy phone as main"
+        );
         phones.retain(|phone| !phone.is_main() && phone.phone() != &legacy);
         phones.insert(0, PartnerPhone::new(legacy, None, true));
     }
@@ -210,7 +220,7 @@ impl PartnerRow {
             id: self.id,
             company_id: self.company_id,
             name: self.name,
-            phones: partner_phones(&self.phone, phones)?,
+            phones: partner_phones((self.company_id, self.id), &self.phone, phones)?,
             document: Document::new(&self.document).map_err(corrupt)?,
             types: partner_types(&self.types)?,
             state_registration: self
@@ -474,6 +484,11 @@ impl PartnerRepository for PgPartnerRepository {
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT 1 FROM party.partners WHERE company_id = $1 AND id = $2 FOR UPDATE")
+            .bind(partner.company_id())
+            .bind(partner.id())
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM party.company_links WHERE partner_id = $1")
             .bind(partner.id())
             .execute(&mut *tx)
@@ -508,7 +523,7 @@ mod tests {
     use crate::application::usecases::fixtures::{anonymous, bruno, company_owned_by, partner};
     use crate::enterprise::entities::company::Company;
     use crate::infra::database::company_repository::PgCompanyRepository;
-    use crate::infra::database::testing::{migrate, outbox_types};
+    use crate::infra::database::testing::{migrate, outbox_types, wait_for_a_row_lock_wait};
     use crate::infra::database::user_repository::PgUserRepository;
 
     fn action(id: Uuid) -> ActionPerformed {
@@ -1376,10 +1391,16 @@ mod tests {
         a.unwrap();
         b.unwrap();
 
-        let rows = stored_rows(&pool, stored.id()).await;
-        assert_eq!(rows.iter().filter(|(_, _, is_main)| *is_main).count(), 1);
-        assert!(rows.len() == 2 || rows.len() == 3, "{rows:?}");
-        assert_eq!(legacy_phone(&pool, stored.id()).await, rows[0].1);
+        let rows: Vec<String> = stored_rows(&pool, stored.id())
+            .await
+            .into_iter()
+            .map(|(_, phone, _)| phone)
+            .collect();
+        assert!(
+            rows == numbers(&first) || rows == numbers(&second),
+            "{rows:?}"
+        );
+        assert_eq!(legacy_phone(&pool, stored.id()).await, rows[0]);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1402,6 +1423,50 @@ mod tests {
             .await
             .unwrap();
 
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM party.partner_phones")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_waits_for_the_partner_row_before_touching_the_phones(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut stored = partner(company.id(), "João", "52998224725");
+        stored.change_phones(phone_set(&[
+            ("14988887771", None, true),
+            ("14988887772", None, false),
+        ]));
+        repository
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        let mut saving = pool.begin().await.unwrap();
+        sqlx::query("SET LOCAL lock_timeout = '5s'")
+            .execute(&mut *saving)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE party.partners SET name = name WHERE id = $1")
+            .bind(stored.id())
+            .execute(&mut *saving)
+            .await
+            .unwrap();
+        let purge_action = action(stored.id());
+
+        let (purged, saved) = tokio::join!(repository.purge(&stored, &purge_action, &[]), async {
+            wait_for_a_row_lock_wait(&pool).await;
+            sqlx::query("DELETE FROM party.partner_phones WHERE partner_id = $1")
+                .bind(stored.id())
+                .execute(&mut *saving)
+                .await?;
+            saving.commit().await
+        });
+
+        saved.unwrap();
+        purged.unwrap();
         let left: i64 = sqlx::query_scalar("SELECT count(*) FROM party.partner_phones")
             .fetch_one(&pool)
             .await

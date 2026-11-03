@@ -63,7 +63,7 @@ pub struct PartnerPhoneInput {
     #[schema(example = "(14) 98888-7777")]
     phone: String,
     #[serde(default)]
-    #[schema(example = "Celular")]
+    #[schema(example = "Celular", max_length = 30)]
     label: Option<String>,
     is_main: bool,
 }
@@ -90,6 +90,7 @@ pub struct RegisterPartnerBody {
     #[schema(example = "(14) 98888-7777")]
     phone: Option<String>,
     #[serde(default)]
+    #[schema(min_items = 1, max_items = 5)]
     phones: Option<Vec<PartnerPhoneInput>>,
     #[schema(example = "529.982.247-25")]
     document: String,
@@ -106,6 +107,7 @@ pub struct RegisterPartnerBody {
 pub struct UpdatePartnerBody {
     name: Option<String>,
     phone: Option<String>,
+    #[schema(min_items = 1, max_items = 5)]
     phones: Option<Vec<PartnerPhoneInput>>,
     document: Option<String>,
     types: Option<Vec<PartnerType>>,
@@ -150,7 +152,7 @@ impl From<&Address> for PartnerAddressData {
 pub struct PartnerPhoneData {
     #[schema(example = "+5514988887777")]
     phone: String,
-    #[schema(required = true)]
+    #[schema(required = true, max_length = 30)]
     label: Option<String>,
     is_main: bool,
 }
@@ -171,6 +173,7 @@ pub struct PartnerData {
     name: String,
     #[schema(example = "+5514988887777")]
     phone: String,
+    #[schema(min_items = 1, max_items = 5)]
     phones: Vec<PartnerPhoneData>,
     #[schema(example = "52998224725")]
     document: String,

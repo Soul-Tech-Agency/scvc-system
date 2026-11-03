@@ -186,6 +186,41 @@ async fn the_fill_aborts_and_changes_nothing_when_a_phone_is_not_e164(pool: PgPo
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_fill_aborts_and_changes_nothing_when_a_main_phone_differs_from_the_partner(
+    pool: PgPool,
+) {
+    migrate_to(&pool, FILL_VERSION - 1).await;
+    let farm = company(&pool, "11444777000161").await;
+    let joao = partner(&pool, farm, "+5514988887777", "52998224725", false).await;
+    partner(&pool, farm, "+5514988887778", "11144477735", false).await;
+    add_phone(&pool, farm, joao, 1, "+5514900000000", None, true)
+        .await
+        .unwrap();
+
+    let refused = sqlx::migrate!().run(&pool).await.unwrap_err().to_string();
+
+    assert!(refused.contains("fill check failed"), "{refused}");
+    assert!(refused.contains("1 mismatched"), "{refused}");
+    assert_eq!(phone_count(&pool).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_fill_aborts_and_changes_nothing_when_a_partner_has_only_other_phones(pool: PgPool) {
+    migrate_to(&pool, FILL_VERSION - 1).await;
+    let farm = company(&pool, "11444777000161").await;
+    let joao = partner(&pool, farm, "+5514988887777", "52998224725", false).await;
+    add_phone(&pool, farm, joao, 2, "+5514900000000", None, false)
+        .await
+        .unwrap();
+
+    let refused = sqlx::migrate!().run(&pool).await.unwrap_err().to_string();
+
+    assert!(refused.contains("fill check failed"), "{refused}");
+    assert!(refused.contains("1 without main"), "{refused}");
+    assert_eq!(phone_count(&pool).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_table_refuses_what_breaks_the_phone_rules(pool: PgPool) {
     migrate_to(&pool, FILL_VERSION).await;
     let farm = company(&pool, "11444777000161").await;
@@ -277,6 +312,42 @@ async fn the_table_refuses_what_breaks_the_phone_rules(pool: PgPool) {
             2,
             "+5514988887776",
             Some("Casa\nRoça"),
+            false,
+            "label_check",
+        ),
+        (
+            farm,
+            maria,
+            2,
+            "+5514988887776",
+            Some("Casa\u{202E}Roça"),
+            false,
+            "label_check",
+        ),
+        (
+            farm,
+            maria,
+            2,
+            "+5514988887776",
+            Some("Casa\u{200B}Roça"),
+            false,
+            "label_check",
+        ),
+        (
+            farm,
+            maria,
+            2,
+            "+5514988887776",
+            Some("Casa\u{FEFF}Roça"),
+            false,
+            "label_check",
+        ),
+        (
+            farm,
+            maria,
+            2,
+            "+5514988887776",
+            Some("Casa\u{E0041}Roça"),
             false,
             "label_check",
         ),

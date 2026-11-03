@@ -5,6 +5,35 @@ use shared_kernel::value_objects::Phone;
 
 pub const MAX_PHONES: usize = 5;
 const MAX_LABEL: usize = 30;
+const FORMAT_CHARACTERS: [(char, char); 21] = [
+    ('\u{AD}', '\u{AD}'),
+    ('\u{600}', '\u{605}'),
+    ('\u{61C}', '\u{61C}'),
+    ('\u{6DD}', '\u{6DD}'),
+    ('\u{70F}', '\u{70F}'),
+    ('\u{890}', '\u{891}'),
+    ('\u{8E2}', '\u{8E2}'),
+    ('\u{180E}', '\u{180E}'),
+    ('\u{200B}', '\u{200F}'),
+    ('\u{202A}', '\u{202E}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206F}'),
+    ('\u{FEFF}', '\u{FEFF}'),
+    ('\u{FFF9}', '\u{FFFB}'),
+    ('\u{110BD}', '\u{110BD}'),
+    ('\u{110CD}', '\u{110CD}'),
+    ('\u{13430}', '\u{1343F}'),
+    ('\u{1BCA0}', '\u{1BCA3}'),
+    ('\u{1D173}', '\u{1D17A}'),
+    ('\u{E0001}', '\u{E0001}'),
+    ('\u{E0020}', '\u{E007F}'),
+];
+
+fn is_format(character: char) -> bool {
+    FORMAT_CHARACTERS
+        .iter()
+        .any(|(first, last)| (*first..=*last).contains(&character))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhoneLabel(String);
@@ -15,7 +44,10 @@ impl PhoneLabel {
         if value.is_empty() {
             return Ok(None);
         }
-        if value.chars().any(char::is_control) {
+        if value
+            .chars()
+            .any(|character| character.is_control() || is_format(character))
+        {
             return Err(invalid("O rótulo do telefone tem caracteres inválidos."));
         }
         if value.chars().count() > MAX_LABEL {
@@ -242,6 +274,12 @@ mod tests {
             })
         ));
         assert!(PhoneLabel::new("Casa\nFazenda").is_err());
+        for format in ['\u{202E}', '\u{200B}', '\u{FEFF}', '\u{AD}', '\u{E0041}'] {
+            assert!(
+                PhoneLabel::new(&format!("Casa{format}Roça")).is_err(),
+                "{format:?}"
+            );
+        }
     }
 
     #[test]

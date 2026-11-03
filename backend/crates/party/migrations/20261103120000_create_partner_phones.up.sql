@@ -8,7 +8,7 @@ CREATE TABLE party.partner_phones (
   partner_id  UUID NOT NULL,
   position    SMALLINT NOT NULL CHECK (position BETWEEN 1 AND 5),
   phone       TEXT NOT NULL CHECK (phone ~ '^\+[1-9][0-9]{7,14}$'),
-  label       TEXT CHECK (label IS NULL OR (char_length(label) BETWEEN 1 AND 30 AND label !~ '[[:cntrl:]]')),
+  label       TEXT CHECK (label IS NULL OR (char_length(label) BETWEEN 1 AND 30 AND label !~ '[[:cntrl:]]' AND label !~ '[\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]')),
   is_main     BOOLEAN NOT NULL,
   created_at  TIMESTAMPTZ NOT NULL,
   CONSTRAINT partner_phones_partner_fkey FOREIGN KEY (company_id, partner_id)

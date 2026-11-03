@@ -1,5 +1,7 @@
 SET LOCAL lock_timeout = '5s';
 
+LOCK TABLE party.partners IN SHARE MODE;
+
 DO $$
 DECLARE
   invalid_phones BIGINT;
