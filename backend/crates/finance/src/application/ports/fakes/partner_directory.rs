@@ -7,13 +7,16 @@ use shared_kernel::UseCaseError;
 use shared_kernel::value_objects::PartnerType;
 use uuid::Uuid;
 
-use crate::application::ports::partner_directory::{PartnerDirectory, PartnerPaymentAccount};
+use crate::application::ports::partner_directory::{
+    PartnerDirectory, PartnerPaymentAccount, PartnerSummary,
+};
 
 #[derive(Default)]
 pub struct FakePartnerDirectory {
     partners: Mutex<HashMap<(Uuid, Uuid), String>>,
     types: Mutex<HashMap<(Uuid, Uuid), Vec<PartnerType>>>,
     payment_accounts: Mutex<HashMap<(Uuid, Uuid), PartnerPaymentAccount>>,
+    documents: Mutex<HashMap<(Uuid, Uuid), String>>,
     name_lookups: AtomicUsize,
 }
 
@@ -28,6 +31,13 @@ impl FakePartnerDirectory {
             .lock()
             .unwrap()
             .insert((company_id, partner_id), name.to_string());
+    }
+
+    pub fn set_document(&self, company_id: Uuid, partner_id: Uuid, document: &str) {
+        self.documents
+            .lock()
+            .unwrap()
+            .insert((company_id, partner_id), document.to_string());
     }
 
     pub fn name_lookups(&self) -> usize {
@@ -96,6 +106,31 @@ impl PartnerDirectory for FakePartnerDirectory {
                     *id,
                     types.get(&(company_id, *id)).cloned().unwrap_or_default(),
                 )
+            })
+            .collect())
+    }
+
+    async fn summaries(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, PartnerSummary>, UseCaseError> {
+        let partners = self.partners.lock().unwrap();
+        let documents = self.documents.lock().unwrap();
+        Ok(ids
+            .iter()
+            .filter_map(|id| {
+                let name = partners.get(&(company_id, *id))?;
+                Some((
+                    *id,
+                    PartnerSummary {
+                        name: name.clone(),
+                        document: documents
+                            .get(&(company_id, *id))
+                            .cloned()
+                            .unwrap_or_default(),
+                    },
+                ))
             })
             .collect())
     }

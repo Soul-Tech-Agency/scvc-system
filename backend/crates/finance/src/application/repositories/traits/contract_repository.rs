@@ -89,6 +89,8 @@ pub trait ContractRepository: Send + Sync {
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
 
+    async fn sale_buyers(&self, company_id: Uuid, id: Uuid) -> Result<Vec<Uuid>, RepositoryError>;
+
     async fn highest_sequence(
         &self,
         company_id: Uuid,

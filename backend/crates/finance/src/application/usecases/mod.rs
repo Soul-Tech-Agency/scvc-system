@@ -349,9 +349,14 @@ pub struct Labels {
     plantings: HashMap<Uuid, PlantingInfo>,
     offsets: HashMap<Uuid, Offset>,
     members: HashMap<Uuid, String>,
+    documents: HashMap<Uuid, String>,
 }
 
 impl Labels {
+    pub fn document(&self, id: Uuid) -> Option<&str> {
+        self.documents.get(&id).map(String::as_str)
+    }
+
     pub fn partner(&self, id: Uuid) -> Option<&str> {
         self.partners.get(&id).map(String::as_str)
     }
@@ -432,6 +437,7 @@ pub struct LabelIds {
     pub plantings: Vec<Uuid>,
     pub offsets: Vec<Uuid>,
     pub members: Vec<Uuid>,
+    pub documents: Vec<Uuid>,
 }
 
 fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
@@ -487,6 +493,16 @@ pub async fn load_labels(
     let partner_ids = unique(partners);
     if !partner_ids.is_empty() {
         labels.partners = ports.partners.names(company_id, &partner_ids).await?;
+    }
+    let document_ids = unique(ids.documents);
+    if !document_ids.is_empty() {
+        labels.documents = ports
+            .partners
+            .summaries(company_id, &document_ids)
+            .await?
+            .into_iter()
+            .map(|(id, summary)| (id, summary.document))
+            .collect();
     }
     let product_ids = unique(products);
     if !product_ids.is_empty() {
