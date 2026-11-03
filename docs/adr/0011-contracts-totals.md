@@ -137,3 +137,10 @@ Cost: none beyond the query already grouping by open/closed: the WHERE drops `st
 ## Note 2 (2026-11-03): where decision 6 reads the company kind
 
 Implementation of decision 6 (set by the Maestro): the `app` middleware, which already inserts `ActiveCompanyKind`, also inserts `shared_kernel`'s `CompanyKind` into the request extensions; `finance`'s handler reads `Extension<CompanyKind>` and passes it to the usecase. No new port and no extra query. This resolves the "assumption to verify at build" in Decisions needed. Dependency direction holds: `finance` depends on `shared_kernel`, and the wiring stays in `app`. Note for the build: the usecase must receive the kind as an argument (not read extensions itself), so it stays testable without HTTP.
+
+## Erratum 3 (2026-11-03): foreign filter ids and the response envelope
+
+Source: Code Reviewer report `inbox/reports/cr-contracts-totals-api.md`; both points decided by the Maestro.
+
+1. **Foreign filter ids: 404 here, empty page on the list.** Decision 5 says a `harvest_id`/`product_id` of another company answers 404 "as the list". That is wrong: `GET /contracts` answers an **empty page** (200) for a foreign `harvest_id`, `product_id`, `partner_id` or `broker_id`. The totals route answers **404** (AC-12) and keeps it, so a mistyped or foreign id is not silently shown as "no contracts". Read "as the list" in decision 5 as "unlike the list". `broker_id` is validated through `partners.exists`, as the list's partner semantics.
+2. **No `{data}` wrapper.** The response stays top-level `{ company_kind, groups }` (see "The response"), not `{ "data": { ... } }`. Decided by the Maestro, 2026-11-03.
