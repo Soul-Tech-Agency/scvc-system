@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import createClient from "openapi-fetch";
 
-import { apiMiddleware, API_BASE_URL, dataOf } from "@/lib/api/client";
+import { apiMiddleware, API_BASE_URL, COMPANY_HEADER, dataOf } from "@/lib/api/client";
 
 export type ApprovalState = "awaiting" | "approved" | "refused" | "expired" | "used";
 
@@ -40,6 +40,12 @@ type ApprovalPaths = {
 
 const client = createClient<ApprovalPaths>({ baseUrl: API_BASE_URL, credentials: "include" });
 client.use(apiMiddleware);
+client.use({
+  onRequest({ request }) {
+    request.headers.delete(COMPANY_HEADER);
+    return request;
+  },
+});
 
 export const approvalKeys = {
   detail: (id: string) => ["assistant-approval", id] as const,

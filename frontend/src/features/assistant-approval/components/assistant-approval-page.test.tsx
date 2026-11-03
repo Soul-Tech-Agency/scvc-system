@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setActiveCompanyId, getActiveCompanyId } from "@/lib/active-company";
 import { seriousAxeViolations } from "@/test/axe";
 import { aUser } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -44,7 +45,8 @@ describe("AssistantApprovalPage", { timeout: 30_000 }, () => {
     expect(screen.getByRole("status", { busy: true })).toBeInTheDocument();
     const heading = await screen.findByRole("heading", { level: 1, name: APPROVAL_TITLE });
     await waitFor(() => expect(heading).toHaveFocus());
-    expect(screen.getByText(/O assistente conectado \(Claude\) pediu para fazer isto em Cerealista Boa Safra:/)).toBeInTheDocument();
+    expect(screen.getByText("Em Cerealista Boa Safra")).toBeInTheDocument();
+    expect(screen.getByText("O assistente conectado (Claude) pediu para fazer isto:")).toBeInTheDocument();
     expect(screen.getByText("<b>negrito</b> <img src=x onerror=alert(1)>")).toBeInTheDocument();
     expect(document.querySelector("img, b")).toBeNull();
     expect(screen.getByText(PRODUCTION_WARNING)).toBeInTheDocument();
@@ -129,5 +131,21 @@ describe("AssistantApprovalPage", { timeout: 30_000 }, () => {
     await userEvent.click(await screen.findByRole("button", { name: "Aprovar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Erro interno. Tente novamente.");
     expect(screen.getByRole("button", { name: "Aprovar" })).toBeEnabled();
+  });
+
+  it("works while another company is active: no company header, active company untouched", async () => {
+    setActiveCompanyId("01960000-0000-7000-8000-0000000000c9");
+    const headers: (string | null)[] = [];
+    serveApproval();
+    server.events.on("request:start", ({ request }) => {
+      if (request.url.includes("/assistant/confirmations/")) headers.push(request.headers.get("x-company-id"));
+    });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Aprovar" }));
+    expect(await screen.findByText(APPROVED_TEXT)).toBeInTheDocument();
+    expect(headers.length).toBe(2);
+    expect(headers.every((value) => value === null)).toBe(true);
+    expect(getActiveCompanyId()).toBe("01960000-0000-7000-8000-0000000000c9");
+    server.events.removeAllListeners();
   });
 });

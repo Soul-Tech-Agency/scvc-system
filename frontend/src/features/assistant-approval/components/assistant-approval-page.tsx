@@ -29,8 +29,12 @@ export const REFUSE_TEXT = "Nada será enviado. Para fazer isso depois, peça ao
 
 type Decision = "approved" | "refused";
 
-export function requestLine(approval: Pick<Approval, "client_name" | "company_name">): string {
-  return `O assistente conectado (${approval.client_name}) pediu para fazer isto em ${approval.company_name}:`;
+export function requestLine(approval: Pick<Approval, "client_name">): string {
+  return `O assistente conectado (${approval.client_name}) pediu para fazer isto:`;
+}
+
+export function companyLine(approval: Pick<Approval, "company_name">): string {
+  return `Em ${approval.company_name}`;
 }
 
 function ApprovalCard({ children }: { children: ReactNode }) {
@@ -99,6 +103,7 @@ function Result({ variant, children }: { variant: "success" | "info" | "warning"
 function Summary({ approval }: { approval: Approval }) {
   return (
     <>
+      <p className="font-medium wrap-anywhere">{companyLine(approval)}</p>
       <p>{requestLine(approval)}</p>
       <ul className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-sm wrap-anywhere">
         {approval.summary.map((line, index) => (
