@@ -13,6 +13,8 @@ The current quantity of a product for an owner and, for grain, a harvest. It is 
 | quantity | `i64` | greater than or equal to 0 |
 | value | `i64` | only for products outside `Grain`: the stock's value in cents, for the average cost (see Average cost); always 0 for grain |
 
+> **Proposed, not built (ADR 0013, `docs/adr/0013-negative-producer-balance.md` at the repository root):** a partner's `Grain` balance may go below zero on a ticket `Exit`, a manual `Exit`, and a `Purchase` transfer's origin line (`stock_policy::may_go_negative`); the company's own stock, non-grain products, and every other movement keep refusing with `insufficient_stock`. `CHECK (quantity >= 0 OR (owner_id IS NOT NULL AND value = 0))`. `GET /stock-balances` then hides only `quantity = 0`, takes `negative=true`, and answers `negative: bool`.
+
 ## Average cost
 
 Products outside `Grain` (fuel, fertilizer, seeds, parts...) are valued at the weighted average cost (custo médio): each balance keeps its `value` in cents next to its `quantity`, and the average cost is `value / quantity`. Grain isn't valued here: its prices are in `finance`.

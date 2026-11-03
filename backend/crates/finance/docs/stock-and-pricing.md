@@ -20,6 +20,8 @@ The company buys a producer's grain in one step, with `RegisterPurchaseUseCase` 
 - The installments can be given only when the purchase is priced at once (a spot price or a contract), and their total must equal the purchase's net value, its value minus the taxes withheld (`DomainError::Rule` with code `installments_total_mismatch`). Without them, the payable is as in Titles.
 - If `inventory` can't move the grain (e.g., the producer no longer has it), it answers `PurchaseRejected`: the purchase becomes `Canceled` and its payable is removed, or, if the payable already has settlements, both stay, marked `Reverted`. The purchase keeps the answer's code as its `rejection_code`. Its withholdings follow it (see Undoing in `docs/withholdings.md`), and its commission is undone (see Commissions in `docs/brokerage.md`).
 
+> **Proposed, not built (ADR 0013):** the purchase `register` no longer refuses with `insufficient_stock`: below the producer's balance it answers 422 `negative_balance_unconfirmed` unless the body has `confirm_negative_balance: true`, and the producer's balance goes negative. The harvest position's `owners` include negative balances, with `owing_total` and a net `silo_total`.
+
 ## Applying a movement
 
 `ApplyMovementUseCase` handles each `MovementRegistered`, whose payload has `movement_id`, `company_id`, `product_id`, `category`, `kind`, `transfer_purpose`, `counterparty_id`, `source_ticket_id`, `input_purchase_id`, `purchase_id`, `reverses_id`, `occurred_at`, and `changes`: each balance the movement changed, with `company_id`, `product_id`, `owner_id`, `harvest_id`, and the signed `delta` in grams.

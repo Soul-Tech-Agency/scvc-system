@@ -39,6 +39,8 @@ The owner is always the producer: the scale always sends a `Producer` participan
 - `inventory`'s answers change a ticket only in the status that waits for them (`Requested` or `ReversalRequested`); any other answer is ignored.
 - **A harvest closing's sobra técnica.** An outbound ticket of the company's own stock beyond its balance is `Rejected` with `insufficient_stock`: the grain left beyond what the ledger held. When the owner closes the harvest, `finance` takes those tickets as the sobra técnica (see `crates/finance/docs/harvest-position.md`), and once `inventory` records it (`HarvestSurplusRecorded`), `RepostSurplusTicketsUseCase` (`System`) reposts each of the event's tickets that is still `Rejected` and not removed, with the event's `harvest_id`, as `repost` does, each with its event and its `ActionPerformed`, all in the subscriber's transaction. The others are left as they are.
 
+> **Proposed, not built (ADR 0013, `docs/adr/0013-negative-producer-balance.md` at the repository root):** a producer's outbound ticket is no longer `Rejected` with `insufficient_stock` for grain; it is `Posted` and keeps the balance it left below zero (`ticket_stock.negative_balance_grams`, `negative_balance_harvest_id`; API `stock_negative_balance`). The tickets refused that way before the release are flagged `repost_due` by the migration and reposted once, oldest first, by `RepostDueTicketsUseCase` (`System`). Own-stock refusals stay (sobra técnica).
+
 ## Alerts
 
 Every scale has a responsible member (`responsible_user_id`), who is told when a ticket waits for a link. `AWAITING_ALERT_MODE` (`hourly`, the default, or `immediate`; see ADR 0009) chooses the mechanism; the router takes it as `AwaitingAlertMode`.

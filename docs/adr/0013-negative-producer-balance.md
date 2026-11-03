@@ -1,0 +1,214 @@
+# ADR 0013: A producer's grain balance may go negative (warning instead of `insufficient_stock`)
+
+**Status:** proposed (2026-11-04, Software Architect with Database Architect duties), not built · **Spec:** [negative-producer-balance](../product/features/negative-producer-balance.md) (#72, Bússola, branch `build/po-discovery-1103` `fc6b1a0`; AC numbers cited below are that draft's) · **User decisions:** [decisions](../delivery/decisions.md), 2026-11-04 00:35 (1 to 5) · **Related:** [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md), [inventory tickets and purchases](../../backend/crates/inventory/docs/tickets-and-purchases.md), [inventory concurrency](../../backend/crates/inventory/docs/integration.md#concurrency), [weighing stock](../../backend/crates/weighing/docs/stock.md), [finance stock and pricing](../../backend/crates/finance/docs/stock-and-pricing.md), [finance harvest position](../../backend/crates/finance/docs/harvest-position.md), [harvest-close](../product/features/harvest-close.md)
+
+## Context
+
+Today no balance is ever negative. `inventory` decreases a balance with `UPDATE … WHERE quantity >= $q` (`movement_repository.rs::decrease`); no row means `Registration::InsufficientStock`, and `stock_balances` has `CHECK (quantity >= 0)` and `CHECK (value >= 0)` as a safety net. Who refuses today, and how:
+
+| Flow | Where | What the user sees |
+|---|---|---|
+| Outbound ticket (producer or own stock) | `PostTicketStockUseCase`: the harvest pick (`Harvest::InsufficientStock` when no harvest has enough) and the repository | `TicketStockRejected{insufficient_stock}` → ticket `Rejected` ("Recusado pelo estoque") |
+| Revert of an inbound ticket | `ReverseTicketStockUseCase` | `TicketStockReversalRejected` → ticket stays `Posted` with `stock_rejection` |
+| Grain purchase / fixation (finance) | `RegisterPurchaseUseCase` checks `StockDirectory.quantity` (422) and then `RegisterPurchaseTransferUseCase` (async `PurchaseRejected` → purchase `Canceled` with `rejection_code`) | 422 on the form (AC-8 of `contract-payment-modalities`, `purchase-form.md`) |
+| Manual exit, loss, adjustment decrease, transfer origin | `RegisterMovementUseCase` (`POST /movements`) | 422 "Saldo insuficiente." |
+| Reversal of a Sale/Purchase transfer or of an input purchase | `ReverseMovementUseCase` | 422 |
+| Field application (farm's own inputs) | `PostFieldApplicationStockUseCase` | application `Rejected` |
+
+Readers that assume `>= 0`: `GET /stock-balances` hides `quantity <= 0` unless `include_zero` (`b.quantity > 0`, so a negative balance would be **hidden**); `find_grain_balances` (`b.quantity > 0`) feeds the harvest position `owners` and totals, the closing's `owners`, and receiving capacity; `harvest_position.rs:170` and `receiving_capacity.rs:127` filter `> 0` again; the fakes do the same. Nothing in `fiscal` reads balances. MCP only passes the list through.
+
+**The company's own stock depends on the refusal.** The harvest closing's sobra técnica is *defined* as the own-stock outbound tickets refused with `insufficient_stock` (`find_refused_own_stock_exits`, `harvest-close.md` "chosen"). Inputs (non-grain) carry a weighted average cost `value / quantity`, which has no meaning below zero.
+
+## Decision
+
+### D1. The rule: which balances may go negative, from which flows
+
+A line may take its balance below zero only when **all** hold (one pure domain function, `enterprise::stock_policy::may_go_negative(movement, line, product_category) -> bool`, the only place this is decided):
+
+1. the balance belongs to a **partner** (`owner_id IS NOT NULL`: producers and sócios), and
+2. the product is **`Grain`** (so `value` is always 0 and no average cost is involved), and
+3. the movement is one of:
+   - an `Exit` with origin `Ticket` (outbound weighing ticket, user decision 1);
+   - an `Exit` with origin `Manual` (a withdrawal typed by hand, decision 1);
+   - the origin line of a `Transfer` with purpose `Purchase` (a grain purchase or a fixation from `finance`, decision 1).
+
+Everything else **keeps refusing with `insufficient_stock`**, unchanged:
+
+| Still refuses | Why |
+|---|---|
+| The company's own stock (`owner_id` NULL), any product, any flow | the sobra técnica is the set of own-stock exits refused for lack of balance; allowing negative would silently change the harvest closing. A `Sale` transfer that covers a producer must also come from grain the company holds, otherwise the cover is fictitious (and it becomes a sale for `finance`/`fiscal`). |
+| Non-grain products of any owner | average cost (`value / quantity`) is undefined below zero. |
+| Loss, adjustment decrease, `Correction` and `Sale` transfer origin lines, reversals of anything (incl. the revert of an inbound ticket) | not in decision 1 ("purchases/withdrawals"); a `Correction` that covers producer A must not push producer B below zero (PO, Q-B recommendation). Widening this later is a one-line change of D1.3; see Open question 2. |
+
+`may_go_negative` is called by the repository, inside `apply_lines`, with the product category it already locks in `lock_references` (the query gains `category`). So every usecase, present and future, gets the same rule and no usecase can forget it. The fake repository calls the same function.
+
+**Concurrency stays one atomic statement per line** ([integration.md, Concurrency](../../backend/crates/inventory/docs/integration.md#concurrency)), in the same key order:
+
+- refused line (today): `UPDATE … SET quantity = quantity - $q WHERE … AND quantity >= $q RETURNING …`;
+- negative-allowed line (new): `INSERT INTO inventory.stock_balances (…, quantity, value) VALUES (…, -$q, 0) ON CONFLICT (key) DO UPDATE SET quantity = b.quantity - $q WHERE b.quantity::numeric - $q >= -9223372036854775808 RETURNING b.quantity` (upsert: a producer with no row at all can also go negative; the `WHERE` gives `Registration::Overflow` as the increase does). `value` stays 0 (grain) and the line's `cost` is 0.
+
+The repository reports, per registered movement, the balances it **left below zero** (`NegativeBalance { company_id, product_id, owner_id, harvest_id, quantity }`, `quantity` < 0, after the movement). `Registration::Registered` carries them next to the movements (shape is the backend's choice).
+
+### D2. The outbound ticket's harvest when no harvest has enough
+
+`PostTicketStockUseCase::harvest` keeps its order and only replaces the final `InsufficientStock` for a negative-allowed line (partner + grain): (a) the most recent started harvest with enough (as today); (b) sem safra with enough (as today); **(c) the most recent started harvest where the owner has a balance above 0; (d) sem safra if above 0; (e) the most recent harvest started on or before the date; (f) sem safra.** This keeps the negative as small as possible and on a harvest the owner actually has. A ticket with a harvest chosen by the user goes there, whatever its balance. For the company's own stock and non-grain the pick still ends in `insufficient_stock`.
+
+### D3. Database (Database Architect)
+
+One inventory migration `2026110410xxxx_allow_negative_partner_grain.up.sql`, transactional, `SET LOCAL lock_timeout = '5s'`:
+
+```sql
+ALTER TABLE inventory.stock_balances
+  DROP CONSTRAINT stock_balances_quantity_check,
+  ADD CONSTRAINT stock_balances_quantity_check
+    CHECK (quantity >= 0 OR (owner_id IS NOT NULL AND value = 0));
+CREATE INDEX stock_balances_negative_idx
+  ON inventory.stock_balances (company_id) WHERE quantity < 0;
+```
+
+- The new `CHECK` is weaker than the old one, so existing rows pass; validation is a scan of a small table (one row per company × product × owner × harvest). `CHECK (value >= 0)` stays. The DB keeps the own stock strictly non-negative; "only `Grain`" is enforced by D1 (the category lives on `products`; no trigger), with a repository test per refused case.
+- The index is built plainly in the same transaction (the table is small; if the pre-deploy count below exceeds 1 million rows, move it to a no-transaction `CONCURRENTLY` file as in weighing `20261031120000`).
+- **Down migration:** restores `CHECK (quantity >= 0)` and drops the index; it fails while any negative balance exists, which is intended (resolve them first). It is documented as one-way once negatives exist.
+
+One weighing migration (D5, D6):
+
+```sql
+ALTER TABLE weighing.ticket_stock
+  ADD COLUMN negative_balance_grams BIGINT CHECK (negative_balance_grams < 0),
+  ADD COLUMN negative_balance_harvest_id UUID,
+  ADD COLUMN repost_due BOOLEAN NOT NULL DEFAULT false,
+  ADD CONSTRAINT ticket_stock_negative_check CHECK (
+    negative_balance_grams IS NULL OR stock_status IN ('posted', 'reversal_requested'));
+CREATE INDEX ticket_stock_repost_due_idx ON weighing.ticket_stock (ticket_id) WHERE repost_due;
+UPDATE weighing.ticket_stock k SET repost_due = true
+FROM weighing.tickets t
+JOIN weighing.ticket_participants pp ON pp.ticket_id = t.id AND pp.partner_type = 'producer'
+JOIN weighing.participant_aliases pra ON pra.id = pp.alias_id
+WHERE k.ticket_id = t.id AND t.direction = 'outbound' AND t.deleted_at IS NULL
+  AND NOT t.third_party AND NOT pra.own_stock
+  AND k.stock_status = 'rejected' AND k.stock_rejection = 'insufficient_stock';
+```
+
+The `UPDATE` freezes the set of tickets refused **before** the rule (decision 5) at deploy time; it touches only weighing's own tables. `repost_due` is dropped in a later release once no row is `true`.
+
+**Pre-deploy read-only checks** (run on production by DevOps/SRE, results to the Maestro; no writes):
+
+```sql
+-- 1. the constraint names the migration drops
+SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
+WHERE conrelid = 'inventory.stock_balances'::regclass AND contype = 'c';
+-- 2. table size and that nothing is negative yet (expect 0)
+SELECT count(*), count(*) FILTER (WHERE quantity < 0) FROM inventory.stock_balances;
+-- 3. the tickets the rollout will repost, per company, with age (the same WHERE as the UPDATE above)
+SELECT t.company_id, count(*), min(t.second_weighing_at), max(t.second_weighing_at) FROM … GROUP BY 1;
+-- 4. of those, linked to a non-grain product (they will be refused again, once): join weighing.product_aliases pa → inventory.products p, p.category <> 'grain'
+-- 5. tickets whose revert was refused (stay as they are; the user reverts again if wanted)
+SELECT count(*) FROM weighing.ticket_stock WHERE stock_status = 'posted' AND stock_rejection = 'insufficient_stock';
+-- 6. purchases canceled for insufficient_stock (not re-sent; they stay canceled)
+SELECT count(*) FROM finance.purchases WHERE rejection_code = 'insufficient_stock';
+```
+
+### D4. How "negative" is surfaced: a read-model predicate, not a stored flag
+
+A balance is negative when `quantity < 0`; it stops being negative the moment a movement brings it to 0 or above. Nothing else is stored in `inventory`, so "until resolved" (decision 2) needs no job, no event, and cannot drift.
+
+| Surface | Contract |
+|---|---|
+| Stock screen ("Saldos", filtered by producer) | `GET /stock-balances` returns negative balances by default (the hidden set becomes `quantity = 0`, i.e. `b.quantity <> 0` unless `include_zero`); new filter `negative=true` (only `quantity < 0`; with `company_stock=true` it is simply empty). Each balance gains `negative: bool` (= `quantity < 0`), so clients and MCP need no sign logic. Badge "Saldo negativo" is drawn from it. Permission unchanged: owner or `stock_balance:read`. |
+| Home card ("Resumo" `/`) | no new route: `GET /stock-balances?negative=true&per_page=1`, reading `meta.total` (the pattern of the "Contratos sem via assinada" card). Visible to owner or `stock_balance:read`; the "Resumo" entry's visibility becomes `contract:read` **or** `stock_balance:read` (designer). Count is of balances (producer × product × harvest). |
+| Ticket | D5. |
+| Hand flows | D7. |
+
+### D5. The ticket's answer and its warning
+
+- `TicketStockPosted` (shared_kernel) gains `negative_balance: Option<{ harvest_id: Option<Uuid>, quantity: i64 }>` (`#[serde(default)]`, so events already in the outbox still parse): present when the posting left the producer's balance below zero, with the balance after it.
+- `weighing` stores it on `Posted` in `ticket_stock.negative_balance_grams` / `negative_balance_harvest_id`, and clears both when the ticket leaves `Posted`/`ReversalRequested` (revert, repost). It is the fact *at posting*; it is not recomputed.
+- `GET /tickets/{id}` and `GET /tickets` add `stock_negative_balance: { harvest_id, harvest_name, quantity_kg } | null`. `quantity_kg` (negative, 3 decimals like `stock_weight_kg`) is `null` unless the caller is owner or has `stock_balance:read` (a ticket reader without it learns only that the balance went negative, as the refusal text told him before). `GET /tickets` takes `negative_balance=true` (designer may use it; cheap).
+- **Live state** ("already resolved?") is read by the screen, for a caller with `stock_balance:read`, with `GET /stock-balances?owner_id=&product_id=&harvest_id=&include_zero=true` (it has the producer's `partner_id`, the product's `product_id`, and `harvest_id` above). No weighing→inventory port.
+- **Own-stock refusal text.** After this ADR, a ticket `Rejected` with `insufficient_stock` is the company's own stock (or a partner's non-grain product). The ticket screen's text changes by `own_stock` of the producer alias (D9 texts).
+
+### D6. Automatic re-send of the tickets refused before the rule (decision 5)
+
+- **Which:** exactly the rows the weighing migration flags `repost_due` (outbound, producer not `own_stock`, not removed, not a pesagem avulsa, `Rejected` with `insufficient_stock`, at deploy time). Own-stock tickets are never flagged (they are the sobra). Revert refusals and canceled purchases are not re-sent (check 5 and 6 report them).
+- **How:** `RepostDueTicketsUseCase` (`System`), run by `app` every minute next to `request_ticket_stock`, **first run ≥ 5 minutes after startup** (so an old container that may still consume events during a rolling swap cannot refuse them again under the old rule). Per run: up to 100 flagged rows, `FOR UPDATE SKIP LOCKED`, ordered by `second_weighing_at, id` (balances evolve in weighing order). For each, in its own transaction: if still `Rejected` with `insufficient_stock` and not removed, do exactly what `repost` does with `{}` (keep the ticket's harvest choice) — `Requested` + `TicketStockRequested`, or `AwaitingLinks`/`Skipped` — with `ActionPerformed` `weighing.ticket.repost` (actor `System`, `after.cause = "negative_balance_rollout"`); in every case clear `repost_due`.
+- **Idempotent by construction:** the flag is cleared in the same transaction as the repost; a ticket changed by a user meanwhile is skipped and unflagged; the set never grows. A non-grain partner ticket is refused again once and is not retried (no loop).
+- **Harvest already closed:** not excluded. A closing never blocks tickets of its harvest ("The closing never blocks anything", `harvest-position.md`) and producer tickets are not part of the sobra; the closing's stored `owners` are history and do not change. If the user wants the PO's Q-C exclusion, see Open question 1 (costs a finance port).
+
+### D7. Hand flows: confirmation before, warning after
+
+- **Grain purchase / fixation (`finance`).** `RegisterPurchaseUseCase` keeps its `StockDirectory.quantity` read but no longer refuses: when `balance < quantity` and the request lacks `"confirm_negative_balance": true`, it answers 422 `negative_balance_unconfirmed`; with it, it registers. `PurchaseRejected{insufficient_stock}` can no longer happen for a purchase (D1.3). The check is advisory (a ticket may land in between; no limit, decision 4).
+- **Manual exit (`inventory`, `POST /movements`).** Same: an `Exit` that would leave a partner's grain balance below zero needs `confirm_negative_balance: true`, else 422 `negative_balance_unconfirmed`; refused cases (D1 table) still answer `insufficient_stock`. The usecase computes it from `StockBalanceRepository` before registering (advisory, same as finance).
+- **Answer after.** `POST /movements` and `POST /movements/{id}/reverse` answers add `negative_balances: [{ product_id, owner_id, harvest_id, quantity }]` (empty when none). The movement's `ActionPerformed` `after` carries the same list (audit of who made a balance negative).
+- Why server-side: the form can only compute the projection with `stock_balance:read`, and MCP writes go through the same route; the confirmation must not depend on the client (PO AC-3a). MCP: the `preview_write` of these operations shows the 422 text and the apply needs the flag, so the assistant has to say it before it writes.
+
+### D8. Effects on other modules
+
+- **finance, harvest position** (`find_grain_balances` → `b.quantity <> 0`; `harvest_position.rs:170` `!= 0`): `owners` includes negative balances, `group` unchanged (`house`/`third_party`); new total `owing_total` (sum of the negatives, ≤ 0; also in the harvest's `totals` when the owners come); `house_total` and `third_party_total` sum only positives (what is held for owners, unchanged meaning); **`silo_total` = house + third party + owing (net)**, because grain that left beyond a producer's balance is no longer in the silo. This is the PO's "Devendo, not netted against the others" (Q-D) with a net physical total; the label is the PO's.
+- **finance, harvest closing:** the preview and the stored `harvest_closing_owners` take the same `owners` (no `CHECK` on its quantity; negatives stored as history). The sobra is unchanged (own stock only).
+- **finance, receiving capacity:** `third_party` keeps only positive balances (`receiving_capacity.rs:127` unchanged): a producer who owes grain adds no capacity and removes none (conservative; the debt is not cash).
+- **finance, withdrawals:** an `Exit` of a producer balance is a `Withdrawal` with its fee, negative or not; nothing changes. A `Sale` transfer that covers him is a sale at the lousa plus the markup, as today.
+- **inventory, farm's balance at a linked cerealista:** the sum includes negatives (shown as negative, PO Q-D).
+- **inventory, product/harvest removal:** "blocked while a balance is not zero" already uses `<> 0`; a negative blocks it, correctly.
+- **fiscal:** no read changes. While a producer is negative, grain left without a sale; the covering `Sale` transfer becomes a `finance` sale and its NF-e as any sale. The return-of-deposit note (pending in `crates/fiscal/docs/pending.md`) will be on the physical quantity, whatever the balance. Risk recorded: a negative not resolved is grain out without a sale note; the home card is the control.
+- **data export / MCP reads:** quantities are already `i64`; negatives export as is; `inventory_stock_balance_list` gains `negative` (filter) and `negative` (field) from the OpenAPI.
+- **Events:** `MovementRegistered` unchanged. No new event; no WhatsApp notification (not asked; can be added later from the `negative_balance` of `TicketStockPosted`).
+
+### D9. API contract summary and pt-BR texts (proposals for the designer)
+
+| Change | Shape |
+|---|---|
+| `GET /stock-balances` | default hides only `quantity = 0`; `?negative=true`; each item `negative: bool` |
+| `POST /movements` | body `confirm_negative_balance?: bool`; answer `negative_balances: []`; 422 `negative_balance_unconfirmed` |
+| `POST /movements/{id}/reverse` | answer `negative_balances: []` (always empty under D1, kept for symmetry) |
+| `POST /purchases` (also a purchase-contract fixation, which is a purchase) | body `confirm_negative_balance?: bool`; 422 `negative_balance_unconfirmed` replaces `insufficient_stock` |
+| `GET /tickets`, `GET /tickets/{id}` | `stock_negative_balance: { harvest_id, harvest_name, quantity_kg \| null } \| null`; `GET /tickets?negative_balance=true` |
+| `TicketStockPosted` | `negative_balance?: { harvest_id, quantity }` |
+| `GET /finance/reports/harvest-position`, closing preview | `owners` may hold negatives; new `owing_total`; `silo_total` net |
+
+| Code / place | Text (pt-BR) |
+|---|---|
+| 422 `negative_balance_unconfirmed` (message) | "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo." |
+| 422 `insufficient_stock` on own stock (message, inventory) | "Saldo insuficiente no estoque da companhia." (non-grain partner keeps "Saldo insuficiente.") |
+| Confirmation dialog (form, with `stock_balance:read`) | "O saldo de {produtor} em {produto} na safra {safra} vai ficar em −{x} sc. Lançar assim? Depois, faça uma transferência para ele." Buttons "Lançar assim" / "Voltar" |
+| Ticket, Posted with `stock_negative_balance` | title "Saldo do produtor negativo"; "Este ticket deixou o saldo de {produtor} em −{x} sc de {produto} na safra {safra}. Registre uma transferência para ele: de outro produtor ou do estoque da companhia (venda)." (without `quantity_kg`: "Este ticket deixou o saldo de {produtor} negativo…"); buttons "Registrar transferência", "Ver saldo"; live resolved: "O saldo de {produtor} já foi acertado." |
+| Ticket refused, own stock (`insufficient_stock`, `own_stock`) | "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra." |
+| Stock screen | badge "Saldo negativo"; filter "Só saldos negativos"; row action "Registrar transferência" |
+| Home card | title "Saldos negativos"; "{n} saldos de produtores abaixo de zero"; link "Ver saldos" (`/estoque/saldos?negativo=sim`); zero: "Nenhum produtor com saldo negativo." |
+| Toast after a hand movement with `negative_balances` | "Movimento registrado. O saldo de {produtor} ficou em −{x} sc." |
+
+The "Registrar transferência" link opens the movement form as a transfer to the producer, product and harvest prefilled and the quantity = |balance|, origin chosen by the user: another producer (`Correction`) or the company's own stock (`Sale`). Both already exist; no new transfer purpose.
+
+## Options considered
+
+- **Allow negative for every partner balance and every flow (uniform).** Simplest code, but a `Correction` covering one producer would push another below zero and a loss typed by mistake would pass; rejected for D1's narrow set, which a one-line change can widen.
+- **Allow negative also on the company's own stock.** Breaks the sobra técnica definition and the average cost; rejected.
+- **A stored `negative` flag or a `NegativeBalanceDetected` event + projection.** Duplicates `quantity < 0`, can drift, needs "resolved" events; rejected for the predicate + partial index.
+- **Re-send by a SQL migration that moves tickets to `awaiting_links`.** Reuses the minute job but writes no audit of the repost and depends on the links still being complete; rejected for the flagged `RepostDueTicketsUseCase`.
+- **Re-send on every startup / permanent sweep of `insufficient_stock` tickets.** Loops on non-grain partner tickets and would repost own-stock sobra candidates; rejected.
+- **Weighing reads the live balance through an inventory port.** One more cross-module read for a value the screen can read itself with the right permission; rejected.
+
+## Consequences
+
+- Producer withdrawals and purchases no longer stop at the scale or on the form; the company carries "grain owed by producers" until a transfer resolves it. The control is the home card, the badge and the ticket warning.
+- Totals that summed only positives keep their meaning; the harvest position gains `owing` and a net silo total.
+- `insufficient_stock` remains for own stock, non-grain, and the movements outside D1.3; its frontend texts must say "estoque da companhia" where that is now the only case (ticket, field application unchanged).
+- The down migration is one-way once a negative exists.
+
+## Slices and owners (for the Maestro)
+
+| # | Slice | Owner (suggested tier) | Depends on | Gates |
+|---|---|---|---|---|
+| A | inventory: `stock_policy::may_go_negative`, repository upsert path + `NegativeBalance` report, D2 harvest pick, migration D3 (inventory), `GET /stock-balances` (`<> 0`, `negative` filter/field), `POST /movements` confirm + `negative_balances`, own-stock message, `TicketStockPosted.negative_balance` (shared_kernel, first commit so B can build), `find_grain_balances <> 0`, at-grain-merchants sum, OpenAPI | Backend Developer (inventory), **top tier** (stock/money invariant, concurrency) | this ADR | QA Backend, Code Reviewer, QA Security (company isolation of the new filter, money flow), Database Architect review of the migration |
+| B | weighing: migration D3 (weighing), store/clear the negative fact, ticket API fields + filter, `RepostDueTicketsUseCase` + scheduling (≥ 5 min delay) | Backend Developer (weighing), top tier (job writing production state) | A's first commit (event field) | QA Backend, Code Reviewer, QA Security (cross-company job), Database Architect review |
+| C | finance: purchase confirm flow (`negative_balance_unconfirmed`), harvest position `owners`/`owing_total`/net `silo_total`, closing preview, fakes `!= 0` | Backend Developer (finance), fast tier (follows patterns) | A's `find_grain_balances` change (contract only) | QA Backend, Code Reviewer |
+| D | design: ticket warning, refusal text by own stock, badge/filter/row action, home card + "Resumo" visibility, confirmation dialogs (movement form, purchase form, fixation), harvest position "Devendo" | Product Designer, fast tier | spec + this ADR | PO acceptance of copy |
+| E | frontend: D on MSW against D9, generated types after A/B/C OpenAPI | Frontend Developer, fast tier | D (copy), A–C contract | QA Frontend, Code Reviewer |
+| F | journey: refused ticket → rollout repost → negative → transfer (Sale and Correction) → badge and card clear | QA [Integration & E2E] | A–E integrated | — |
+
+A, B (after A's event commit), C and D run in parallel; `backend/openapi.json` has one owner per wave (A's developer), B and C send their route deltas through the Maestro. DevOps runs the pre-deploy checks (D3) before the release that carries A+B; deployment needs the user's go.
+
+## Open questions
+
+1. **Exclude tickets of a closed harvest from the automatic re-send (PO Q-C)?** Recommendation: **no** (the closing never blocks tickets; producer tickets are not sobra). If yes: `weighing` needs a `HarvestClosingDirectory` port to `finance`, and an unpinned ticket's harvest must be guessed by date and crop before inventory picks it; one more slice in B.
+2. **Widen D1.3 (PO Q-B)?** Today: ticket exit, manual exit, purchase/fixation. Candidates: loss, adjustment decrease, `Correction` origin, revert of an inbound ticket. Recommendation: keep as is.
+3. **Q-A (own stock keeps refusing)** is answered here as a technical constraint (sobra técnica, average cost, a real cover); the PO records it as such, or the user is told why it can't change without redesigning the closing.

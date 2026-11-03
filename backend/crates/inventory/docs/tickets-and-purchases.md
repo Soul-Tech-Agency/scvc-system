@@ -18,6 +18,8 @@ The movements other modules ask for: `weighing`'s tickets, `finance`'s grain pur
 
 An answer without a movement changes no data: it writes only the inbox entry and the event, with `outbox::enqueue_events` and no `ActionPerformed`. `weighing` records the result on the ticket.
 
+> **Proposed, not built (ADR 0013):** a producer's outbound ticket never answers `insufficient_stock` for a `Grain` product: the exit is posted even below zero (harvest pick fallback in ADR 0013 D2) and `TicketStockPosted` carries `negative_balance: { harvest_id, quantity }` when it ended below zero. Own-stock tickets are refused as above (they are the sobra técnica). A purchase transfer likewise never answers `insufficient_stock`.
+
 ## Purchases
 
 A grain purchase is registered in `finance`, with its price and payment, which publishes `PurchaseRegistered`. `RegisterPurchaseTransferUseCase` carries it out: a `Transfer` with purpose `Purchase`, origin `Purchase(purchase_id)`, and the event's `occurred_at`, whose lines take the event's `quantity` from `(producer_id, harvest_id)` and add it to the company's own stock in the same harvest.
