@@ -84,7 +84,7 @@ The API now sends negative owners and `owing_total`; `house_total` and `third_pa
 ## Accessibility
 
 - The ticket alert is `role="status"` only when it appears after "Atualizar"; on load it is plain content. The sign is "−" (U+2212) with the hidden word "negativo"; the badge has text. Nothing depends on color.
-- The card's count and the call are one `section`; "Ver saldos" has the name "Ver saldos negativos". The confirm dialog is a `alertdialog`-free `Dialog` (6.4) with the focus on "Voltar" and returned to "Quantidade".
+- The card's count and the call are one `section`; "Ver saldos" has the name "Ver saldos negativos". The confirm dialog is the standard `ConfirmDialog` (6.4) with the focus on "Voltar" and returned to "Quantidade".
 - Targets 44 px; the new switch has a visible label; 360 px has no sideways scroll.
 
 ## Open points
