@@ -1,6 +1,6 @@
 # ADR 0004: The assistant's full access (amends ADR 0001)
 
-**Amended by:** [ADR 0005](0005-mcp-multi-company-connection.md) (several companies per connection, accepted 2026-10-28), [Amendment 1](#amendment-1-2026-11-01-when-the-preview-says-it-cannot-be-recovered) (2026-11-01) · **Status:** accepted (2026-10-28; user: Q-14 to Q-17, Q-A, Q-B, Q-C, Q-E; provisional, Maestro: Q-13, Q-18, Q-D, Q-19), not built · **Author:** Software Architect · **Backlog:** #57 · **Amends:** [ADR 0001](0001-mcp-server.md) (Decisions 3, 4, 6, 7, 8 and the deny-list) · **Behavior spec:** [mcp-assistant](../product/features/mcp-assistant.md) (Product Owner, a3fa296: P-1 to P-7, R-1, R-2, AC-31 to AC-42, Q-13 to Q-19) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "the assistant (MCP) can do everything the connecting member can do … except a hard delete" and "MCP full access questions (spec a3fa296)" (Q-14 to Q-17; Q-13 and Q-18 provisional, Maestro), and the answers on this ADR (Q-A, Q-B, Q-C, Q-E; Q-D and Q-19 provisional, Maestro)
+**Amended by:** [ADR 0005](0005-mcp-multi-company-connection.md) (several companies per connection, accepted 2026-10-28), [Amendment 1](#amendment-1-2026-11-01-when-the-preview-says-it-cannot-be-recovered) (2026-11-01), [Amendment 2](#amendment-2-2026-11-03-nf-e-issue-retry-and-cancel-through-the-assistant-f8) (2026-11-03, NF-e) · **Status:** accepted (2026-10-28; user: Q-14 to Q-17, Q-A, Q-B, Q-C, Q-E; provisional, Maestro: Q-13, Q-18, Q-D, Q-19), not built · **Author:** Software Architect · **Backlog:** #57 · **Amends:** [ADR 0001](0001-mcp-server.md) (Decisions 3, 4, 6, 7, 8 and the deny-list) · **Behavior spec:** [mcp-assistant](../product/features/mcp-assistant.md) (Product Owner, a3fa296: P-1 to P-7, R-1, R-2, AC-31 to AC-42, Q-13 to Q-19) · **User decisions:** [decisions](../delivery/decisions.md), 2026-10-28 "the assistant (MCP) can do everything the connecting member can do … except a hard delete" and "MCP full access questions (spec a3fa296)" (Q-14 to Q-17; Q-13 and Q-18 provisional, Maestro), and the answers on this ADR (Q-A, Q-B, Q-C, Q-E; Q-D and Q-19 provisional, Maestro)
 
 Rules this proposal keeps: [authorization](../../backend/docs/authorization.md), [middleware](../../backend/app/docs/middleware.md) (items 12 and 13), [assistant confirmations](../../backend/crates/auth/docs/assistant-confirmations.md), [mcp](../../backend/mcp/CLAUDE.md), [production data](../../backend/docs/production-data.md), [fiscal issuing](../../backend/crates/fiscal/docs/issuing.md).
 
@@ -247,3 +247,103 @@ The wording is the PO's (final text lives in the PO report, not here). What is l
 **Consequences.** Two preview texts change; no route, scope, confirmation, or schema changes. The classification test (Decision 1) gains a case per rule: the warning appears for a null-profile body and not for a set-profile body; the two `undo_*` previews contain their note and not "não poderá ser recuperado". AC-34 gets one line (warning only for physical removals); the cancel's own note ("O pedido fica guardado, mas não pode mais ser comprado nem mudar.") is a separate PO question, not decided here.
 
 **Open (optional refinement, not decided): naming the destination status in the preview.** Architect's answer to the PO: **yes, it is a plain read**, with two conditions. The destination comes from the same `before` the generic preview already fetches (`GET` of the request): `undo_buy` → Aprovado if the approval decision is `Approved`, else Em cotação if it has quotes, else Aguardando; `undo_choice` → Em cotação if it has quotes, else Aguardando (from Aprovado it also loses the approval). This is the rule in `PurchaseRequest::undo_buy`/`undo_choice` (`status_without_choice`). Conditions: (i) the preview is a snapshot, and apply can find another state (a quote added meanwhile), so the text must say "volta para …" from the preview time and the real result is the apply's answer; (ii) the rule is copied into `mcp`, so a test must pin it to the entity's tests, or the GET must expose the fields it needs (approval decision, quote count). If either is costly, keep the generic note above; a wrong status is worse than none.
+
+## Amendment 2 (2026-11-03): NF-e issue, retry and cancel through the assistant (F8)
+
+**Status:** accepted (Software Architect, 2026-11-03), not built · **Refines:** Decision 6 (and F8 of the slicing) · **Behavior spec:** AC-36, AC-14, AC-24 to AC-27, AC-42 · **User decisions:** 2026-10-28 "NF-e issuing allowed, always through the preview", Q-17 (cancel through the preview) · **Rules kept:** [issuing](../../backend/crates/fiscal/docs/issuing.md), [assistant confirmations](../../backend/crates/auth/docs/assistant-confirmations.md), [middleware](../../backend/app/docs/middleware.md) items 5, 9, 13.
+
+**Why an amendment and not ADR 0012.** Decision 6 already chose the shape (a read-only preview route in `fiscal`, an optional hash on the issue, an enricher in `mcp`). Nothing changes in the boundaries, the scopes, the confirmation tables or the classification rule; this amendment pins the contract Decision 6 left open (what is hashed, the retry, the cancel's line, the checks, the time a SEFAZ call takes) so one developer can build F8.
+
+### 1. Preview routes in `fiscal` (read-only)
+
+| Route | operationId | Class | Permission | Body |
+|---|---|---|---|---|
+| `POST /invoices/issue/preview` | `fiscal_invoice_issue_preview` | `full_read` | owner or `invoice:create` | `{ sale_id, additional_info? }` (`deny_unknown_fields`, the issue's body without `document_sha256`) |
+| `POST /invoices/{id}/retry/preview` | `fiscal_invoice_retry_preview` | `full_read` | owner or `invoice:create` | optional `{ additional_info? }`, empty body as on the retry |
+
+`full_read`, not `read`: it only serves a write, and only a `full` company writes. A non-`GET` of a non-write class already passes the confirmation gate without a token (`assistant_confirmation.rs`: only `is_write` classes are claimed), counts as a call (60/min), never as a write. Timeout: 30 s (no SEFAZ call). The screens may use them later; nothing in the web changes now.
+
+**Usecase `PreviewInvoiceUseCase`** (`application/usecases/invoice/preview.rs`), input `Issue { sale_id, additional_info }` or `Retry { id, additional_info }`. It runs, in the issue's (or the retry's) order and with the same codes, every check of steps 1 and 2: `ready_profile`, `priced_sale`, `already_invoiced`, `prepare`, `gateway.validate`; for the retry first `find_by_id` and `invoice_not_rejected`, with the stored number, series, environment and text, exactly as `RetryInvoiceUseCase`. It **never** calls `issued_number`, `register_issued`, `save`, `certificate` (no decryption), `sign`, `transmit`, `danfe`, nor writes audit. One change in the shared `prepare`: a `mode: Issue | Preview`; in `Preview` it skips `ensure_defaults` (which writes the system tax profiles) and a missing system profile answers `tax_rule_missing` (what the issue answers in that case, since no rule can point at a profile that doesn't exist yet), never 404.
+
+**200 answer** (`InvoicePreviewBody`, `{ data }`):
+
+```
+data: {
+  operation: "issue" | "retry",
+  sale_id, invoice_id (retry; else null),
+  environment: "homologation" | "production",
+  series, expected_number,            // informative: the number is taken only at issue (retry: the note's own)
+  buyer_name,                          // the real name; in homologation the document carries HOMOLOGATION_RECIPIENT
+  tax_rule: { id, name },
+  document: {                          // NfeDocument without `number` and `issued_at`
+    environment, series, nature, destination,
+    emitter:   { document, legal_name, trade_name, state_registration, tax_regime, address },
+    recipient: { document, name, state_registration, registration_indicator, address },
+    items: [{ product_code, description, ncm, unit, cfop, quantity_grams, unit_price, value, taxes }],
+    transport: { mode, carrier: { document, name, state_registration, address } | null, plates },
+    installments: [{ number, due_on, amount }],
+    total, additional_info
+  },
+  notes: [ "A placa do caminhão ainda não vai na nota." (when the sale has a ticket), the rule note of the screen ],
+  document_sha256                      // hex, see 2
+}
+```
+
+Amounts in cents, quantities in grams, as the API everywhere. **A failing check is the issue's own error** (422 with its code and message, 404 `not_found`, 502 `gateway_error`), so the preview and the issue can't disagree on a rule; the preview stops at the first failing check, in the issue's order, as the screen does.
+
+### 2. The fingerprint and the 409
+
+- `document_sha256` = SHA-256 (hex) of the canonical JSON (keys sorted at every level, no spaces, the rule of `assistant-confirmations.md`) of `{ company_id, operation, sale_id, invoice_id, tax_rule_id, document }`, where `document` is the very object the preview answers (one serializer, `preview_document(&Prepared)`, used by the preview and by the issue). So it changes when anything that goes to SEFAZ changes: the sale (items, prices, installments, freight, buyer), the partner (name, document, IE, address), the tax rule chosen or its content (CFOP, taxes, nature, text), the product tax (NCM, unit), the fiscal profile (emitter data, series, regime) and the **environment** (the recipient's name and `environment` differ). It ignores the number and the emission time, which only the issue decides, and edits that change nothing in the note (a partner's phone). Content hash, not per-input `version`s: not every input has a version across `finance`, `party` and `fiscal`, and versions would refuse edits that don't touch the note.
+- `POST /invoices/issue` and `POST /invoices/{id}/retry` gain an optional `document_sha256` (64 lowercase hex; anything else 422 `invalid`, `field: document_sha256`). When present, the usecase computes the fingerprint of the document it built, **after `validate` and before taking the number** (issue) or before `invoice.retry` (retry), and on a mismatch answers **409 `invoice_preview_changed`** (`UseCaseError::Conflict`), "A nota mudou depois da prévia. Gere uma nova prévia.", nothing numbered, saved or sent. A changed rule that makes a check fail answers that check's 422 instead (the check runs first). When absent, behavior is today's: the web and integration keys keep working unchanged.
+- **Required for an assistant caller.** `app`'s class gate (`assistant_gate::check_write`, at registration and on the write, like Decision 7's rules) refuses a `fiscal_invoice_issue` or `fiscal_invoice_retry` item whose body has no valid `document_sha256`: 403 `forbidden`, "Gere a prévia da nota antes de emitir.". So a confirmation registered at the API without the MCP's enricher can't issue an unpreviewed note.
+- The hash travels in the confirmed item's body, which `item_sha256` binds: the model can't change it after the preview without "O lote mudou depois da prévia.". The enricher always **overwrites** a `document_sha256` the model put in the body with the preview's.
+
+### 3. Enrichers in `mcp` (`fiscal_invoice_issue`, `fiscal_invoice_retry`, `fiscal_invoice_cancel`)
+
+Classes move from `closed` to `write_s` (with the preview lines added to `assistant-operations.txt`, the three ids leave `PENDING` in `src/tests/generic.rs` and enter `ENRICHED`; `fiscal_invoice_correct` stays pending). As every `write_s`: alone in their confirmation (Q-D), never batched. `Enriched` gains two fields: `body: Option<Value>` (replaces the item's body before it is hashed and registered) and `blocked: Option<Value>` (the preview answers without registering a confirmation).
+
+**Issue and retry.** The enricher calls the preview route with the item's `sale_id`/`id` and `additional_info`, then:
+
+- **200:** sets `body.document_sha256`; `detail` = the preview's `data` minus `document_sha256`; `lines`, in this order: "Empresa: {nome}" (already), "Emitir nota fiscal da venda para {buyer_name}" (retry: "Reenviar a nota {series}-{number} rejeitada"), the environment line ("Ambiente: produção. A nota tem valor fiscal." or the screen's "Ambiente de homologação: a nota é de teste e não tem valor fiscal."), one line per item ("{description}: {kg} kg a {R$/kg}, {valor}; CFOP {cfop}, NCM {ncm}"), "Total: {brl}", the installments ("Parcela 001: {brl} em {dd/mm/aaaa}"), the freight, "Regra fiscal: {name}", the additional information, the preview's `notes`, and **last** "Emitir envia a nota à SEFAZ" (retry: "Reenviar envia a nota à SEFAZ"). Taxes go in `detail` (their fields are Pending 1), not in lines.
+- **422 from the preview** (any code): **no confirmation is registered**; the tool answers normally (not a tool error) `{ summary, items: [{ …, ready: false, check: { code, message, hint } }], apply: null }`, with the line "A nota não pode ser emitida agora: {message}" and the hint of the table below. The model reports it; it can't confirm anything.
+- **404/502/other:** a tool error with the API's message, as any enricher read.
+
+| Check code | Hint (pt-BR, PO to confirm) |
+|---|---|
+| `fiscal_profile_incomplete` | O perfil fiscal da empresa ou o certificado A1 precisa ser completado na tela Perfil fiscal (o certificado nunca passa pelo assistente). |
+| `sale_not_priced` | Defina o preço da venda antes de emitir. |
+| `sale_already_invoiced` | Consulte as notas desta venda. |
+| `recipient_incomplete` | Complete o cadastro do cliente (pode ser feito pelo assistente, com prévia). |
+| `product_without_ncm` | Informe a tributação do produto (NCM). |
+| `tax_rule_missing` | Cadastre a regra fiscal para este tipo de cliente e destino. |
+| `nfe_data_pending` | Os dados fiscais ainda dependem do contador; não há o que fazer pelo assistente. |
+| `nfe_not_buildable`, `series_exhausted`, `invoice_not_rejected`, `invalid` | (the message alone) |
+
+**Cancel.** No document is rebuilt. The enricher uses the generic `before` (`GET /invoices/{id}`): when `issue.status` is not `authorized`, `blocked` with the usecase's own message ("Só uma nota autorizada pela SEFAZ pode ser cancelada."); otherwise lines "Cancelar a nota {series}-{number} de {recipient_name}, {brl total}, emitida em {issued_on}", "Chave de acesso: {access_key}", the environment line, "Motivo: {reason}", and last **"O cancelamento é enviado à SEFAZ e não pode ser desfeito"**. The reason's 15-to-255 rule and the SEFAZ deadline stay the usecase's (`invalid`, `cancel_rejected` at apply). The generic `SOFT_REMOVED` line ("fica registrado, mas não volta para as telas") is **not** shown for `fiscal_invoice_cancel`: a canceled note stays on the screens (Amendment 1's rule, the line follows the effect); the `delete` column stays `soft` and `enrichers` gets the exception, with a test.
+
+**Apply (`apply_confirmed`) for these three operations.**
+
+- Time: the MCP's API client keeps 30 s for every call but these writes, which get a per-request timeout of **170 s** (under the API's 3 minutes for these routes, middleware item 5).
+- Once and only once, by what exists: the confirmation item (`pending → running`, a repeat while running is 409 `confirmation_running`, after 2 minutes `confirmation_unconfirmed`, a finished one is replayed, never run again), then the usecase (`sale_already_invoiced` re-checked after the numbering `UPDATE`, the partial unique index on the sale's processing/authorized notes, the retry's status-compare save). An MCP timeout, a dropped connection or a 5xx leaves the item `running`, answered `unconfirmed`, and the SEFAZ task in the API goes on (`tokio::spawn`); a second preview of the same sale then fails at `sale_already_invoiced` or at the fingerprint. No new idempotency key is needed.
+- On `done`, the MCP reads `GET /invoices/{data.id}` (the stored replay summary is only `{ data: { id } }`) and answers status, number and series, access key, environment and SEFAZ's last answer: `authorized` "Nota autorizada."; `processing` "Nota enviada. Aguardando a SEFAZ; o sistema confere a cada 5 minutos. Consulte a nota em instantes."; `rejected` "A SEFAZ rejeitou a nota: {code} · {message}. O número {number} continua reservado; corrija o que a SEFAZ apontou e use Reenviar nota fiscal rejeitada."; `denied` "A SEFAZ denegou a nota: {code} · {message}. Esta nota não pode ser enviada de novo. Fale com o seu contador." (texts from the issue dialog).
+- On `unconfirmed`, for issue and retry the message adds: "A nota pode ter sido enviada. Consulte as notas da venda antes de gerar outra prévia." with the read to use (`fiscal_invoice_list`, `operation=sale`, `operation_id={sale_id}`).
+- 409 `invoice_preview_changed` and any 422 are an ordinary `failed` item with the usecase's code and message.
+
+### 4. Permissions, isolation, limits
+
+Unchanged: issue and retry (and their previews) owner or `invoice:create`, cancel owner or `invoice:update`, checked by the usecases and by the registration gate (`app/src/fixtures/assistant-requirements.txt` gains `fiscal_invoice_issue invoice:create`, `fiscal_invoice_retry invoice:create`, `fiscal_invoice_cancel invoice:update`). Company: the `Actor`'s company from `X-Company-Id`, and the fingerprint includes `company_id`, so a preview of A never confirms in B (already refused by the token, AC-25). Limits A4 (Q-18): the preview is one call, the confirmed item one write, the follow-up read one call. "Always allow" changes nothing: the API refuses the write without a token, the token exists only after a preview, and the preview exists only when every check passed (I-1 stays the accepted risk).
+
+### 5. Tests (the developer writes them) and the SEFAZ rule
+
+**Rule: no test, manual check or demo ever talks to SEFAZ production.** Unit and API tests use `FakeNfeGateway` (and the app's test wiring of it); a manual run goes only to **homologação**, with a test company whose profile is in `homologation`, and the tester checks the preview's environment line before confirming. Any test that builds `FiscalCrateGateway` uses `NfeEnvironment::Homologation`.
+
+- `fiscal` (unit, fakes): the preview answers the document and calls only `validate` (no `issued_number`, `register_issued`, `save`, `sign`, `transmit`, `danfe`, cipher `open`, audit); it writes no tax profile when the system ones are missing and answers `tax_rule_missing`; each check code in the issue's order (same code and message as the issue); the retry preview keeps the note's number, series, environment and text; the hash is stable for the same inputs and ignores number and emission time; it changes for each of: a sale item's quantity or price, an installment, the buyer's address, the tax rule's CFOP, the product's NCM, the profile's legal name, the environment; the issue with the preview's hash issues; with a changed hash 409 `invoice_preview_changed` and no number taken (`next_number` unchanged, no gateway call); without the hash, today's behavior (existing tests untouched); the retry with a stale hash is refused before `invoice.retry`.
+- `fiscal` (HTTP/router): both preview routes need their permission before anything else (the existing "every invoice route needs its permission" test), `deny_unknown_fields`, an invalid `document_sha256` is 422 `invalid`.
+- `app`: classification test for the four new/changed lines; the gate refuses an assistant `fiscal_invoice_issue`/`_retry` item without `document_sha256` at registration and at the write (a confirmation registered directly at the API); the preview routes need no token for a `full` company and are 403 for a `read` company; a session caller issues without the hash.
+- `mcp`: issue preview with the SEFAZ line last and the environment line (both environments); a model-sent `document_sha256` is overwritten; a 422 preview registers no confirmation and answers `ready: false` with code, message and hint; cancel preview has its SEFAZ line, no `SOFT_REMOVED`, and is blocked for a non-authorized note; issue alone in its confirmation (refused with another item); apply uses the long timeout for these routes only; `done` reads the note and reports `processing`/`rejected`; a timeout answers `unconfirmed` with the sale-notes hint; a replayed confirm runs nothing twice (mock API sees one write); the `PENDING` test updated.
+
+### 6. Consequences
+
+- **Good:** the note sent is byte-for-byte the content the member saw (or nothing is sent); no dry run in the issue path, no new table, the web untouched.
+- **Costs:** one extra full build of the document per issue (milliseconds, all local); a correct note can be refused by an edit made in the 10 minutes, which is the intent.
+- **Known limit:** while Pending 1 (the accountant's tax data) is open, the real engine answers `nfe_data_pending` at the preview, so the assistant can issue nothing in a real environment until then; the feature is testable with the fake gateway now.
