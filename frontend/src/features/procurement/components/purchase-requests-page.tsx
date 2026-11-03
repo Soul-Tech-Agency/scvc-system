@@ -204,8 +204,8 @@ function PersonFilter({ value, onChange, me }: { value: string | null; onChange:
     placeholderData: keepPreviousData,
   });
   const options = [
-    ...(me && term.trim() === "" ? [{ value: me, label: `Meus pedidos (${me})` }] : []),
-    ...(names.data ?? []).filter((name) => name !== me || term.trim() !== "").map((name) => ({ value: name, label: name })),
+    ...(me && term === "" ? [{ value: me, label: `Meus pedidos (${me})` }] : []),
+    ...(names.data ?? []).filter((name) => name !== me || term !== "").map((name) => ({ value: name, label: name })),
   ];
   return (
     <OptionCombobox
@@ -215,12 +215,12 @@ function PersonFilter({ value, onChange, me }: { value: string | null; onChange:
       value={value}
       onChange={onChange}
       options={options}
-      onSearch={setTerm}
+      onSearch={(next) => setTerm(next.trim())}
       selectedLabel={value}
       searchLabel="Buscar quem pediu"
       emptyText="Nenhum nome encontrado."
       countText={(count) => (count === 1 ? "1 nome" : `${count} nomes`)}
-      isLoading={names.isPending}
+      isLoading={names.isPending || names.isPlaceholderData}
       isError={names.isError}
       onRetry={() => void names.refetch()}
     />
