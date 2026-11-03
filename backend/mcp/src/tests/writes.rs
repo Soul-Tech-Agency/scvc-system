@@ -35,7 +35,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
-async fn write(
+pub(super) async fn write(
     ledger: Shared,
     headers: HeaderMap,
     method: &str,

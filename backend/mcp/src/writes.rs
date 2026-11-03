@@ -5,8 +5,9 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::api::{Identity, TOO_MANY, ToolFailure};
+use crate::api::{Identity, SEFAZ_TIMEOUT, TIMEOUT, TOO_MANY, ToolFailure};
 use crate::catalog::{OPENAPI, inline};
+use crate::enrichers;
 use crate::privacy::{self, Employees};
 use crate::tools::Assistant;
 
@@ -331,6 +332,55 @@ impl Assistant {
         Ok(shown)
     }
 
+    async fn invoice_outcome(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        operation_id: &str,
+        done: &mut Value,
+    ) {
+        let read = match done["data"]["id"]
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok())
+        {
+            Some(id) => self
+                .state
+                .api
+                .get_json(identity, &format!("/invoices/{id}"))
+                .await
+                .ok(),
+            None => None,
+        };
+        let note = read.and_then(|mut note| {
+            privacy::apply("", &mut note, employees)
+                .ok()
+                .map(|()| note["data"].take())
+        });
+        let Some(note) = note.filter(Value::is_object) else {
+            done["message"] = json!(NOTE_UNREAD);
+            return;
+        };
+        let issue = &note["issue"];
+        let answer = issue["answers"]
+            .as_array()
+            .and_then(|answers| answers.last())
+            .cloned()
+            .unwrap_or(Value::Null);
+        let status = issue["status"].as_str().unwrap_or_default();
+        done["invoice"] = json!({
+            "id": note["id"],
+            "status": status,
+            "number": note["number"],
+            "series": note["series"],
+            "access_key": note["access_key"],
+            "environment": issue["environment"],
+            "answer": if answer.is_null() { Value::Null } else {
+                json!({ "code": answer["code"], "message": answer["message"] })
+            },
+        });
+        done["message"] = json!(outcome_message(operation_id, status, &note, &answer));
+    }
+
     async fn current(
         &self,
         identity: &Identity,
@@ -422,17 +472,18 @@ impl Assistant {
                 continue;
             }
             let header = format!("{confirmation}; item={index}; batch={batch}");
+            let invoice = invoice_write(&method, path);
+            let timeout = write_timeout(&method, path);
+            let unconfirmed = || unconfirmed_item(index, invoice, path, &item["body"]);
             let response = match self
                 .state
                 .api
-                .write(identity, method, path, &item["body"], &header)
+                .write(identity, method, path, &item["body"], &header, timeout)
                 .await
             {
                 Ok(response) => response,
                 Err(_) => {
-                    results.push(
-                        json!({ "index": index, "status": "unconfirmed", "message": UNCONFIRMED }),
-                    );
+                    results.push(unconfirmed());
                     continue;
                 }
             };
@@ -443,7 +494,12 @@ impl Assistant {
                     Ok(()) => body["data"].take(),
                     Err(_) => Value::Null,
                 };
-                results.push(json!({ "index": index, "status": "done", "data": data }));
+                let mut done = json!({ "index": index, "status": "done", "data": data });
+                if let Some(operation_id) = invoice {
+                    self.invoice_outcome(identity, &employees, operation_id, &mut done)
+                        .await;
+                }
+                results.push(done);
                 continue;
             }
             let (code, message) = response.error();
@@ -470,14 +526,10 @@ impl Assistant {
                     stopped = Some(message);
                 }
                 (_, Some("confirmation_unconfirmed")) => {
-                    results.push(
-                        json!({ "index": index, "status": "unconfirmed", "message": UNCONFIRMED }),
-                    );
+                    results.push(unconfirmed());
                 }
                 (status, _) if status.is_server_error() => {
-                    results.push(
-                        json!({ "index": index, "status": "unconfirmed", "message": UNCONFIRMED }),
-                    );
+                    results.push(unconfirmed());
                 }
                 (_, code) => {
                     results.push(json!({ "index": index, "status": "failed", "code": code, "message": message }));
@@ -485,6 +537,80 @@ impl Assistant {
             }
         }
         Ok(json!({ "items": results }))
+    }
+}
+
+const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
+const MAY_HAVE_BEEN_SENT: &str =
+    "A nota pode ter sido enviada. Consulte as notas da venda antes de gerar outra prévia.";
+
+fn invoice_write(method: &Method, path: &str) -> Option<&'static str> {
+    if method != Method::POST {
+        return None;
+    }
+    let path = path.split_once('?').map_or(path, |(path, _)| path);
+    if path == "/invoices/issue" {
+        return Some(enrichers::INVOICE_ISSUE);
+    }
+    let rest = path.strip_prefix("/invoices/")?;
+    let (id, action) = rest.split_once('/')?;
+    Uuid::parse_str(id).ok()?;
+    match action {
+        "retry" => Some(enrichers::INVOICE_RETRY),
+        "cancel" => Some(enrichers::INVOICE_CANCEL),
+        _ => None,
+    }
+}
+
+pub fn write_timeout(method: &Method, path: &str) -> std::time::Duration {
+    if invoice_write(method, path).is_some() {
+        SEFAZ_TIMEOUT
+    } else {
+        TIMEOUT
+    }
+}
+
+fn unconfirmed_item(index: usize, invoice: Option<&str>, path: &str, body: &Value) -> Value {
+    let mut item = json!({ "index": index, "status": "unconfirmed", "message": UNCONFIRMED });
+    let check = match invoice {
+        Some(enrichers::INVOICE_ISSUE) => json!({
+            "operation_id": "fiscal_invoice_list",
+            "query": { "operation": "sale", "operation_id": body["sale_id"] },
+        }),
+        Some(enrichers::INVOICE_RETRY) => json!({
+            "operation_id": "fiscal_invoice_get",
+            "path_params": {
+                "id": path.trim_start_matches("/invoices/").split('/').next().unwrap_or_default(),
+            },
+        }),
+        _ => return item,
+    };
+    item["message"] = json!(format!("{UNCONFIRMED} {MAY_HAVE_BEEN_SENT}"));
+    item["check"] = check;
+    item
+}
+
+fn outcome_message(operation_id: &str, status: &str, note: &Value, answer: &Value) -> String {
+    let said = format!(
+        "{} · {}",
+        answer["code"].as_str().unwrap_or("?"),
+        answer["message"].as_str().unwrap_or("?")
+    );
+    let number = note["number"].as_str().unwrap_or("?");
+    match (operation_id, status) {
+        (enrichers::INVOICE_CANCEL, "canceled") => "Nota cancelada.".to_owned(),
+        (enrichers::INVOICE_CANCEL, _) => {
+            format!("A SEFAZ não cancelou a nota: {said}.")
+        }
+        (_, "authorized") => "Nota autorizada.".to_owned(),
+        (_, "processing") => "Nota enviada. Aguardando a SEFAZ; o sistema confere a cada 5 minutos. Consulte a nota em instantes.".to_owned(),
+        (_, "rejected") => format!(
+            "A SEFAZ rejeitou a nota: {said}. O número {number} continua reservado; corrija o que a SEFAZ apontou e use Reenviar nota fiscal rejeitada."
+        ),
+        (_, "denied") => format!(
+            "A SEFAZ denegou a nota: {said}. Esta nota não pode ser enviada de novo. Fale com o seu contador."
+        ),
+        _ => NOTE_UNREAD.to_owned(),
     }
 }
 

@@ -367,13 +367,18 @@ impl Assistant {
         let mut writes = Vec::with_capacity(prepared.len());
         let mut shown = Vec::with_capacity(prepared.len());
         let mut enriched = Vec::with_capacity(prepared.len());
+        let mut ready = true;
         for (index, item) in prepared.iter_mut().enumerate() {
             let at = |failure: ToolFailure| ToolFailure {
                 status: failure.status,
                 message: format!("Item {index}: {}", failure.message),
             };
             let operation = item.operation;
-            let before = self.before(identity, item, &employees).await.map_err(at)?;
+            let before = if enrichers::reads_before(&operation.id) {
+                self.before(identity, item, &employees).await.map_err(at)?
+            } else {
+                None
+            };
             if operation.id == "finance_title_update"
                 && !full
                 && before
@@ -415,9 +420,15 @@ impl Assistant {
                 )
                 .await
                 .map_err(at)?;
+            if let Some(body) = &extra.body {
+                item.body = body.clone();
+            }
             let mut lines = Vec::new();
             match operation.delete {
-                Delete::Soft => lines.push(SOFT_REMOVED.to_owned()),
+                Delete::Soft if enrichers::shows_soft_removal(&operation.id) => {
+                    lines.push(SOFT_REMOVED.to_owned());
+                }
+                Delete::Soft => {}
                 Delete::Physical if enrichers::removes(&operation.id, &item.body) => {
                     lines.push(PHYSICAL_REMOVED.to_owned());
                 }
@@ -458,6 +469,11 @@ impl Assistant {
             if !extra.detail.is_null() {
                 entry["detail"] = extra.detail.clone();
             }
+            if let Some(check) = &extra.blocked {
+                entry["ready"] = Value::Bool(false);
+                entry["check"] = check.clone();
+                ready = false;
+            }
             shown.push(entry);
             writes.push(json!({
                 "method": operation.method.to_uppercase(),
@@ -494,6 +510,10 @@ impl Assistant {
             if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {
                 return Err(ToolFailure::new(privacy::UNAVAILABLE));
             }
+        }
+        if !ready {
+            shown["apply"] = Value::Null;
+            return Ok(shown);
         }
         let issued = self
             .state
