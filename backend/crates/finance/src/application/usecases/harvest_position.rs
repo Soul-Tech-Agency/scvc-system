@@ -8,7 +8,6 @@ use crate::application::repositories::traits::contract_repository::ContractFilte
 use crate::application::repositories::traits::purchase_repository::PurchaseFilter;
 use crate::application::repositories::traits::sale_repository::SaleFilter;
 use crate::application::usecases::{Ports, Repositories, invalid};
-use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::Sale;
@@ -139,25 +138,24 @@ pub async fn compute(
             }
         }
     }
-    let contracts = contracts(repositories, company_id, harvest_id).await?;
-    let ids: Vec<Uuid> = contracts.iter().map(Contract::id).collect();
-    let totals = if ids.is_empty() {
-        Default::default()
-    } else {
-        repositories.contracts.totals(company_id, &ids).await?
-    };
-    for contract in &contracts {
-        let delivered = totals
-            .get(&contract.id())
-            .map_or(0, |totals| totals.delivered);
-        let remaining = (contract.quantity() - delivered).max(0);
-        let position = positions.entry(contract.product_id()).or_default();
-        match contract.kind() {
+    let groups = repositories
+        .contracts
+        .aggregate(
+            company_id,
+            &ContractFilter {
+                harvest_id: Some(harvest_id),
+                ..ContractFilter::default()
+            },
+        )
+        .await?;
+    for group in groups.iter().filter(|group| group.open) {
+        let position = positions.entry(group.product_id).or_default();
+        match group.kind {
             ContractKind::Sale => {
-                position.to_deliver = checked_sum([position.to_deliver, remaining])?
+                position.to_deliver = checked_sum([position.to_deliver, group.to_move.quantity])?
             }
             ContractKind::Purchase => {
-                position.to_receive = checked_sum([position.to_receive, remaining])?
+                position.to_receive = checked_sum([position.to_receive, group.to_move.quantity])?
             }
         }
     }
@@ -345,32 +343,6 @@ async fn sales(
     Ok(all)
 }
 
-async fn contracts(
-    repositories: &Repositories,
-    company_id: Uuid,
-    harvest_id: Uuid,
-) -> Result<Vec<Contract>, UseCaseError> {
-    let filter = ContractFilter {
-        harvest_id: Some(harvest_id),
-        open: Some(true),
-        ..ContractFilter::default()
-    };
-    let mut all = Vec::new();
-    for number in 1.. {
-        let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
-        let found = repositories
-            .contracts
-            .list(company_id, &filter, &page)
-            .await?;
-        let last = found.items.is_empty();
-        all.extend(found.items);
-        if last || all.len() as i64 >= found.total {
-            break;
-        }
-    }
-    Ok(all)
-}
-
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
@@ -493,6 +465,67 @@ mod tests {
             (response.bought, response.sold),
             (sacks(4_000), sacks(3_000))
         );
+    }
+
+    async fn remainders_by_the_old_loop(kit: &Kit) -> (i64, i64) {
+        let filter = ContractFilter {
+            harvest_id: Some(kit.harvest.id),
+            open: Some(true),
+            ..ContractFilter::default()
+        };
+        let contracts = kit
+            .repositories
+            .contracts
+            .list(
+                kit.company_id,
+                &filter,
+                &PageRequest::new(Some(1), Some(100)).unwrap(),
+            )
+            .await
+            .unwrap()
+            .items;
+        let ids: Vec<Uuid> = contracts.iter().map(|contract| contract.id()).collect();
+        let totals = kit
+            .repositories
+            .contracts
+            .totals(kit.company_id, &ids)
+            .await
+            .unwrap();
+        let (mut to_deliver, mut to_receive) = (0, 0);
+        for contract in &contracts {
+            let remaining = (contract.quantity() - totals[&contract.id()].delivered).max(0);
+            match contract.kind() {
+                ContractKind::Sale => to_deliver += remaining,
+                ContractKind::Purchase => to_receive += remaining,
+            }
+        }
+        (to_deliver, to_receive)
+    }
+
+    #[tokio::test]
+    async fn the_aggregate_gives_the_figures_of_the_old_loop_over_the_same_fixtures() {
+        use crate::application::usecases::contracts_totals::testing::{
+            close, delivered_purchase, delivered_sale_at, purchase_contract, remove, sale_contract,
+        };
+
+        let kit = Kit::new();
+        example(&kit);
+        let over = sale_contract(&kit, 100, Pricing::Fixed(12_000));
+        delivered_sale_at(&kit, &over, 130, 12_000);
+        let closed = purchase_contract(&kit, 400, Pricing::Fixed(11_000));
+        delivered_purchase(&kit, &closed, 100, Some(11_000));
+        close(&kit, &closed);
+        let removed = sale_contract(&kit, 900, Pricing::Fixed(12_000));
+        remove(&kit, &removed);
+        purchase_contract(&kit, 250, Pricing::ToBeFixed);
+
+        let (to_deliver, to_receive) = remainders_by_the_old_loop(&kit).await;
+        let figures = soybean(&position(&kit).await);
+
+        assert_eq!(figures.to_deliver, to_deliver);
+        assert_eq!(figures.to_receive, to_receive);
+        assert_eq!(figures.to_deliver, sacks(2_000));
+        assert_eq!(figures.to_receive, sacks(750));
     }
 
     #[tokio::test]

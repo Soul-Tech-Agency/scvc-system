@@ -1745,7 +1745,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 98);
+    assert_eq!(total, 99);
 }
 
 impl Api {
@@ -5846,4 +5846,157 @@ mod contract_attachments {
             (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
         );
     }
+}
+
+async fn totals_call(
+    api: &Api,
+    granted: Option<&[&str]>,
+    kind: Option<shared_kernel::value_objects::CompanyKind>,
+    query: &str,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/finance/reports/contracts-totals{query}"))
+        .body(Body::empty())
+        .unwrap();
+    let extensions = request.extensions_mut();
+    extensions.insert(Caller::new(None, CallerKind::User(api.user_id)));
+    extensions.insert(Actor::user(
+        None,
+        api.user_id,
+        api.company_id,
+        granted.is_none(),
+        granted
+            .unwrap_or_default()
+            .iter()
+            .map(|permission| permission.to_string())
+            .collect::<BTreeSet<_>>(),
+    ));
+    if let Some(kind) = kind {
+        extensions.insert(kind);
+    }
+    let response = api.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_contracts_totals_route_answers_the_agreed_shape_by_company_kind_and_permission(
+    pool: PgPool,
+) {
+    use shared_kernel::value_objects::CompanyKind::{Farm, GrainMerchant};
+
+    let api = api(&pool).await;
+    let (status, empty) = totals_call(&api, None, Some(GrainMerchant), "").await;
+    assert_eq!(status, StatusCode::OK, "{empty}");
+    assert_eq!(
+        empty,
+        json!({ "company_kind": "grain_merchant", "groups": [] })
+    );
+    api.contract(
+        "sale",
+        100,
+        json!({ "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery" }),
+    )
+    .await;
+    api.contract(
+        "purchase",
+        40,
+        json!({ "pricing": "fixed", "price_per_sack": 11_000, "payment_modality": "on_delivery" }),
+    )
+    .await;
+
+    let (status, body) = totals_call(&api, None, Some(GrainMerchant), "").await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let product = &body["groups"][0]["products"][0];
+    assert_eq!(body["groups"][0]["harvest_id"], json!(api.harvest));
+    assert_eq!(product["product_id"], json!(api.soybean));
+    assert_eq!(
+        product["open"]["sale"]["contracted"],
+        json!({ "quantity": 100 * SACK, "value": 1_200_000, "unpriced_quantity": 0 })
+    );
+    assert_eq!(
+        product["open"]["purchase"]["to_move"],
+        json!({ "quantity": 40 * SACK, "value": 440_000, "unpriced_quantity": 0 })
+    );
+    assert_eq!(
+        product["situation"]["contracted"],
+        json!({ "direction": "sale_over", "difference": 60 * SACK })
+    );
+    assert_eq!(
+        product["closed"],
+        json!({ "sale": { "quantity": 0, "value": 0, "unpriced_quantity": 0 }, "purchase": { "quantity": 0, "value": 0, "unpriced_quantity": 0 } })
+    );
+    assert_eq!(product["has_closed"], json!(false));
+    assert_eq!(product["situation_unavailable"], Value::Null);
+
+    let (_, open_only) = totals_call(&api, None, Some(GrainMerchant), "?status=open").await;
+    assert_eq!(
+        open_only["groups"][0]["products"][0]["closed"],
+        json!({ "sale": null, "purchase": null })
+    );
+    let (_, closed_only) = totals_call(&api, None, Some(GrainMerchant), "?status=closed").await;
+    let closed_group = &closed_only["groups"][0]["products"][0];
+    assert_eq!(
+        closed_group["open"],
+        json!({ "sale": null, "purchase": null })
+    );
+    assert_eq!(closed_group["situation"], Value::Null);
+    assert_eq!(closed_group["situation_unavailable"], "closed_only");
+    assert_eq!(closed_group["closed"]["sale"]["quantity"], json!(0));
+    assert_eq!(closed_group["has_closed"], json!(false));
+    let (_, farm) = totals_call(&api, None, Some(Farm), "").await;
+    assert_eq!(farm["company_kind"], "farm");
+    assert_eq!(
+        farm["groups"][0]["products"][0]["open"]["purchase"],
+        Value::Null
+    );
+    assert_eq!(
+        farm["groups"][0]["products"][0]["situation_unavailable"],
+        "farm"
+    );
+
+    let (status, _) = totals_call(
+        &api,
+        Some(&["finance_report:read"]),
+        Some(GrainMerchant),
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = totals_call(&api, Some(&["contract:read"]), Some(GrainMerchant), "").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, invalid) = totals_call(&api, None, Some(GrainMerchant), "?status=archived").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{invalid}");
+    assert_eq!(invalid["error"]["field"], "status");
+    let (status, _) = totals_call(
+        &api,
+        None,
+        Some(GrainMerchant),
+        &format!("?harvest_id={}", Uuid::now_v7()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = totals_call(
+        &api,
+        None,
+        Some(GrainMerchant),
+        &format!("?partner_id={}", Uuid::now_v7()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_contracts_totals_route_without_the_company_kind_is_an_internal_error(pool: PgPool) {
+    let api = api(&pool).await;
+
+    let (status, body) = totals_call(&api, None, None, "").await;
+
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
 }

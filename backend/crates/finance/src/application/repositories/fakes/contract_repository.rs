@@ -1,17 +1,18 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use super::{FakeFinance, average, paginate};
+use super::{FakeFinance, State, average, paginate};
 use crate::application::repositories::traits::contract_repository::{
-    ContractFilter, ContractRepository, ContractTotals,
+    AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
 };
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+use crate::enterprise::value_objects::pricing::Pricing;
 
 #[async_trait]
 impl ContractRepository for FakeFinance {
@@ -51,39 +52,7 @@ impl ContractRepository for FakeFinance {
             .contracts
             .iter()
             .filter(|contract| contract.company_id() == company_id && !contract.is_removed())
-            .filter(|contract| {
-                filter.kind.is_none_or(|kind| contract.kind() == kind)
-                    && filter
-                        .partner_id
-                        .is_none_or(|id| contract.partner_id() == id)
-                    && filter
-                        .product_id
-                        .is_none_or(|id| contract.product_id() == id)
-                    && filter
-                        .harvest_id
-                        .is_none_or(|id| contract.harvest_id() == id)
-                    && filter
-                        .payment_modality
-                        .is_none_or(|modality| contract.payment().modality() == modality)
-                    && filter.open.is_none_or(|open| contract.is_open() == open)
-                    && filter.number.as_deref().is_none_or(|number| {
-                        contract
-                            .number()
-                            .is_some_and(|stored| stored.same_as(number))
-                    })
-                    && filter.broker_id.is_none_or(|broker_id| {
-                        state.brokerages.iter().any(|brokerage| {
-                            brokerage.contract_id() == contract.id()
-                                && brokerage.is_current()
-                                && brokerage.broker_id() == broker_id
-                        })
-                    })
-                    && filter.signed.is_none_or(|signed| {
-                        state.contract_attachments.iter().any(|attachment| {
-                            attachment.contract_id() == contract.id() && !attachment.is_removed()
-                        }) == signed
-                    })
-            })
+            .filter(|contract| passes(&state, contract, filter))
             .cloned()
             .collect();
         drop(state);
@@ -178,6 +147,140 @@ impl ContractRepository for FakeFinance {
         Ok(totals)
     }
 
+    async fn aggregate(
+        &self,
+        company_id: Uuid,
+        filter: &ContractFilter,
+    ) -> Result<Vec<ContractGroupTotals>, RepositoryError> {
+        let filter = &ContractFilter {
+            open: None,
+            ..filter.clone()
+        };
+        let state = self.state();
+        let mut sums: BTreeMap<(Uuid, Uuid, bool, bool), [i128; 6]> = BTreeMap::new();
+        for contract in state.contracts.iter().filter(|contract| {
+            contract.company_id() == company_id
+                && !contract.is_removed()
+                && passes(&state, contract, filter)
+        }) {
+            let id = contract.id();
+            let quantity = i128::from(contract.quantity());
+            let is_sale = contract.kind() == ContractKind::Sale;
+            let allocated: Vec<(i128, Option<i128>)> = if is_sale {
+                state
+                    .sales
+                    .iter()
+                    .filter(|sale| {
+                        sale.contract_id() == Some(id)
+                            && sale.status() != CommercialStatus::Canceled
+                    })
+                    .flat_map(|sale| sale.items())
+                    .map(|item| {
+                        (
+                            i128::from(item.quantity()),
+                            item.price_per_sack().map(i128::from),
+                        )
+                    })
+                    .collect()
+            } else {
+                state
+                    .purchases
+                    .iter()
+                    .filter(|purchase| {
+                        purchase.contract_id() == Some(id)
+                            && purchase.status() != CommercialStatus::Canceled
+                    })
+                    .map(|purchase| {
+                        (
+                            i128::from(purchase.item().quantity()),
+                            purchase.item().price_per_sack().map(i128::from),
+                        )
+                    })
+                    .collect()
+            };
+            let delivered: i128 = allocated.iter().map(|(q, _)| q).sum();
+            let priced_quantity: i128 = allocated
+                .iter()
+                .filter(|(_, p)| p.is_some())
+                .map(|(q, _)| q)
+                .sum();
+            let priced_amount: i128 = allocated.iter().filter_map(|(q, p)| Some(q * (*p)?)).sum();
+            let (fixed_quantity, fixed_amount) = state
+                .fixations
+                .iter()
+                .filter(|fixation| fixation.contract_id() == id)
+                .fold((0_i128, 0_i128), |(q, a), fixation| {
+                    let quantity = i128::from(fixation.quantity());
+                    (
+                        q + quantity,
+                        a + quantity * i128::from(fixation.price_per_sack()),
+                    )
+                });
+            let remainder = (quantity - delivered).max(0);
+            let share = |amount: i128, part: i128, whole: i128| {
+                if whole == 0 { 0 } else { amount * part / whole }
+            };
+            let (contracted_priced, contracted_amount, moving_priced, moving_amount) =
+                match contract.pricing() {
+                    Pricing::Fixed(price) => {
+                        let price = i128::from(price);
+                        (quantity, quantity * price, remainder, remainder * price)
+                    }
+                    Pricing::ToBeFixed if is_sale => {
+                        let priced = fixed_quantity.min(quantity);
+                        let moving = (fixed_quantity - priced_quantity).max(0).min(remainder);
+                        (
+                            priced,
+                            share(fixed_amount, priced, fixed_quantity),
+                            moving,
+                            share(fixed_amount, moving, fixed_quantity),
+                        )
+                    }
+                    Pricing::ToBeFixed => {
+                        let priced = priced_quantity.min(quantity);
+                        (priced, share(priced_amount, priced, priced_quantity), 0, 0)
+                    }
+                };
+            let sum = sums
+                .entry((
+                    contract.harvest_id(),
+                    contract.product_id(),
+                    is_sale,
+                    contract.is_open(),
+                ))
+                .or_default();
+            sum[0] += quantity;
+            sum[1] += quantity - contracted_priced;
+            sum[2] += contracted_amount;
+            sum[3] += remainder;
+            sum[4] += remainder - moving_priced;
+            sum[5] += moving_amount;
+        }
+        let money = |amount: i128| i64::try_from((amount + 30_000) / 60_000).ok();
+        Ok(sums
+            .into_iter()
+            .map(|((harvest_id, product_id, is_sale, open), sum)| {
+                let figure = |quantity: i128, unpriced: i128, amount: i128| AggregateFigure {
+                    quantity: i64::try_from(quantity).unwrap_or(i64::MAX),
+                    unpriced_quantity: i64::try_from(unpriced).unwrap_or(i64::MAX),
+                    value: money(amount),
+                };
+                ContractGroupTotals {
+                    harvest_id,
+                    product_id,
+                    kind: if is_sale {
+                        ContractKind::Sale
+                    } else {
+                        ContractKind::Purchase
+                    },
+                    open,
+                    contracted: figure(sum[0], sum[1], sum[2]),
+                    to_move: figure(sum[3], sum[4], sum[5]),
+                }
+            })
+            .collect())
+    }
+
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         let state = self.state();
         Ok(state.purchases.iter().any(|purchase| {
@@ -225,6 +328,40 @@ impl ContractRepository for FakeFinance {
                     .is_some_and(|stored| stored.same_as(number.as_str()))
         }))
     }
+}
+
+fn passes(state: &State, contract: &Contract, filter: &ContractFilter) -> bool {
+    filter.kind.is_none_or(|kind| contract.kind() == kind)
+        && filter
+            .partner_id
+            .is_none_or(|id| contract.partner_id() == id)
+        && filter
+            .product_id
+            .is_none_or(|id| contract.product_id() == id)
+        && filter
+            .harvest_id
+            .is_none_or(|id| contract.harvest_id() == id)
+        && filter
+            .payment_modality
+            .is_none_or(|modality| contract.payment().modality() == modality)
+        && filter.open.is_none_or(|open| contract.is_open() == open)
+        && filter.number.as_deref().is_none_or(|number| {
+            contract
+                .number()
+                .is_some_and(|stored| stored.same_as(number))
+        })
+        && filter.broker_id.is_none_or(|broker_id| {
+            state.brokerages.iter().any(|brokerage| {
+                brokerage.contract_id() == contract.id()
+                    && brokerage.is_current()
+                    && brokerage.broker_id() == broker_id
+            })
+        })
+        && filter.signed.is_none_or(|signed| {
+            state.contract_attachments.iter().any(|attachment| {
+                attachment.contract_id() == contract.id() && !attachment.is_removed()
+            }) == signed
+        })
 }
 
 pub fn highest_sequence(
