@@ -918,6 +918,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_harvest_or_product_the_catalog_no_longer_returns_keeps_its_group_with_empty_names() {
+        use std::sync::Arc;
+
+        use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
+        use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+
+        // Both inventory catalogs filter `deleted_at IS NULL`, so a soft-deleted harvest or
+        // product still referenced by a live contract is missing from `find`; the contract
+        // keeps counting and the names are empty (the contracts carry only ids).
+        let kit = Kit::new();
+        sale_contract(&kit, 100, Pricing::Fixed(12_000));
+        let mut ports = kit.ports.clone();
+        ports.harvests = Arc::new(FakeHarvestCatalog::default());
+        ports.products = Arc::new(FakeProductCatalog::default());
+
+        let response = ContractsTotalsUseCase::new(kit.repositories.clone(), ports)
+            .handle(
+                &kit.owner(),
+                ContractsTotalsRequest {
+                    company_kind: CompanyKind::GrainMerchant,
+                    filter: input(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.groups.len(), 1);
+        assert_eq!(response.groups[0].harvest_name, "");
+        let product = soybean(&response);
+        assert_eq!(product.product_name, "");
+        assert_eq!(
+            product.open.sale.unwrap().contracted,
+            figure(100, 1_200_000, 0)
+        );
+    }
+
+    #[tokio::test]
     async fn another_companys_harvest_product_or_partner_is_not_found() {
         let kit = Kit::new();
         for filter in [
