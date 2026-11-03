@@ -51,7 +51,8 @@ describe("ContractCoverage", () => {
 
   it.each(["sale", "purchase"] as const)("above the contract, %s, warns with text and icon", (kind) => {
     const { container, bar } = renderIt(sacks(1200), kind);
-    expect(plain(container)).toBe("Ligado acima do contrato1.200,00 de 1.000,00 sc");
+    const parts = Array.from(container.querySelectorAll("[aria-hidden='true'] > span")).map(plain);
+    expect(parts).toEqual(["Ligado acima do contrato", "1.200,00 de 1.000,00 sc"]);
     expect(bar).toHaveAccessibleName("Ligado acima do contrato: 1.200,00 de 1.000,00 sacas");
     expect(screen.getByTestId("coverage-fill")).toHaveClass("bg-warning");
     expect(container.querySelector("svg")).not.toBeNull();
@@ -59,6 +60,12 @@ describe("ContractCoverage", () => {
 
   it.each(["sale", "purchase"] as const)("shows a dash and no bar without a quantity, %s", (kind) => {
     const { container } = render(<ContractCoverage covered={0} quantity={0} kind={kind} />);
+    expect(plain(container)).toBe("—");
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("shows a dash instead of a too-large figure", () => {
+    const { container } = render(<ContractCoverage covered={sacks(5)} quantity={2 ** 60} kind="sale" />);
     expect(plain(container)).toBe("—");
     expect(screen.queryByRole("img")).toBeNull();
   });

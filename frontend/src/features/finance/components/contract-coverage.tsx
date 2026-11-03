@@ -1,6 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 
-import { formatQuantity } from "@/lib/units";
+import { formatQuantity, isQuantityTooLarge } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 import { CONTRACT_KIND_TEXTS, type ContractKind } from "../lib/contracts";
@@ -15,13 +15,12 @@ const MIN_FILL_PX = 4;
 export type CoverageState = "empty" | "partial" | "full" | "above" | "none";
 
 export function coverageState(covered: number, quantity: number): CoverageState {
-  if (!(quantity > 0)) return "none";
+  if (!(quantity > 0) || isQuantityTooLarge(quantity) || isQuantityTooLarge(covered)) return "none";
   if (covered <= 0) return "empty";
   if (covered > quantity) return "above";
   return covered === quantity ? "full" : "partial";
 }
 
-/** Whole percent rounded down, so 99,6% reads 99% and the bar is never full while something is uncovered. */
 export function coveragePercent(covered: number, quantity: number): number {
   if (!(quantity > 0) || covered <= 0) return 0;
   return Number((BigInt(covered) * BigInt(100)) / BigInt(quantity));
@@ -59,7 +58,7 @@ function describe(kind: ContractKind, covered: number, quantity: number, unit: C
     case "above":
       return { state, percent: 100, text: figures, label: `${ABOVE_TEXT}: ${spoken}` };
     case "none":
-      return { state, percent: 0, text: "—", label: "Cobertura indisponível" };
+      return { state, percent: 0, text: "—" };
   }
 }
 
@@ -96,7 +95,7 @@ export function ContractCoverage({
         role="img"
         aria-label={view.label}
         className={cn(
-          "block h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-border",
+          "block h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-border forced-colors:border",
           align === "end" && "ml-auto",
         )}
       >
