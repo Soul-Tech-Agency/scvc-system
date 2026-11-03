@@ -122,3 +122,21 @@ The provider limits and terms in the spec come from search snippets and are **un
 ## Pending decisions the Maestro should log once the user answers
 
 Q1, Q3 (D2), Q6, Q7 to Q9 (D4), Q11 to Q14 (D5 text). Bússola will record the answers in the feature spec and mark the slices ready.
+
+---
+
+## Update 2026-11-03 (round 2): research of CNPJ services and the phones migration plan
+
+Incorporated into [the spec](../features/contract-and-partner-improvements.md) (D2 section, AC-16a to AC-16d, AC-22a to AC-22c, slice 3 row).
+
+**(b) CNPJ lookup.** The research changes the recommendation of option (a): chain BrasilAPI, then OpenCNPJ, then CNPJ.ws public (CNPJá open dropped to contingency), a shared cache of public company data (7 days found, 1 hour not found, up to 90 days old shown flagged when every source fails). All free sources share the monthly Receita dump, so "free" means data up to a month old and no guarantee. Paid options for Q3/Q4 (prices unverified): ReceitaWS Bronze about R$ 149/month; CNPJá by credit; Serpro official (needs e-CNPJ). **Proposed (waits for the user's Q3/Q4):** start free, and come back to the user if the main source fails over 20% for 15 minutes. **Proposed (Q5):** must fill razão social, fantasia, address, situação; phones and e-mail only as editable suggestions; partners/sócios never requested. New fact: alphanumeric CNPJ exists since 2026-07-31 and the kernel already accepts it (AC-16c). Still to confirm: provider terms and limits, alphanumeric support per provider, a live test from the production network.
+
+**(c) Several phones.** The plan (child table, max 5 and one principal by database constraints, three releases, the drop of the old column only with the user's approval) matches D3 and the ACs. Product decisions taken by the PO, no user dependency (the user can veto):
+- **Search the partner by phone: yes** (AC-22a), over all of a partner's phones, from 4 digits, no cross-partner uniqueness.
+- **CSV column "Outros telefones": yes** (AC-22b), one cell joined by "; ", principal stays in the existing column.
+- **Assistant never sees phones** (AC-22c).
+- **Label: proposed (Q6).** The column is created now at no cost; the screens show it only after the user says yes.
+
+**Impact on the questions for the user.** Q3 and Q4 now come with the price/benefit table above (free chain, R$ 149 plan, per-credit, Serpro); Q5 and Q6 stay as proposals with the recommendations written here; no new question. Q1, Q7 to Q9, Q11 unchanged.
+
+**Slices.** #65 stays ready and can start (the migration plan is delivered). #64 stays blocked by D2 (Q3/Q4) and by the provider checks above.
