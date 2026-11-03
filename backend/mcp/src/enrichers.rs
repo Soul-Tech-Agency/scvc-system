@@ -60,6 +60,13 @@ pub fn removes(operation_id: &str, body: &Value) -> bool {
     }
 }
 
+pub const PHONE_LABELS_KEPT: &str = "Os rótulos dos telefones que continuam na lista são mantidos.";
+
+pub fn body_note(operation_id: &str, body: &Value) -> Option<&'static str> {
+    (operation_id == "party_partner_update" && body.get("phones").is_some_and(Value::is_array))
+        .then_some(PHONE_LABELS_KEPT)
+}
+
 pub fn note(operation_id: &str) -> Option<&'static str> {
     match operation_id {
         "inventory_movement_reverse" => Some("Desfaz a entrada no estoque"),

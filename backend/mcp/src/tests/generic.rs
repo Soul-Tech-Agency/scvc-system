@@ -429,6 +429,17 @@ async fn the_generic_partner_update_preview_shows_the_current_phones_without_the
     let text = shown.to_string();
     assert!(!text.contains("Celular do João"), "{text}");
     assert!(!text.contains("Casa da mãe"), "{text}");
+    assert!(
+        item["lines"].as_array().unwrap().contains(&json!(
+            "Os rótulos dos telefones que continuam na lista são mantidos."
+        )),
+        "{item}"
+    );
+    assert!(
+        shown["apply"]["items"][0]["body"]["phones"][0]
+            .get("label")
+            .is_none()
+    );
 }
 
 #[test]

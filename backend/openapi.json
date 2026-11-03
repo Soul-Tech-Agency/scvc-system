@@ -25048,7 +25048,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change; `null` in `state_registration` or `address` clears it",
+          "description": "Only the fields that change; `null` in `state_registration` or `address` clears it. `phones` replaces the list; in each item, an omitted `label` keeps the label already stored for the same number of the partner (none for a new or changed number), `null` or blank clears it, text sets it",
           "content": {
             "application/json": {
               "schema": {
