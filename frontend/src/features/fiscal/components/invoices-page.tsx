@@ -265,6 +265,9 @@ function InvoicesList() {
     period.setValue({ preset: "30d", from: null, to: null });
   };
   const filterChips = [
+    ...(chip
+      ? [{ key: "operacao", label: chip, onRemove: () => setFilters({ operacao: null, operacao_id: null }) }]
+      : []),
     ...phoneChips([
       {
         key: "periodo",
@@ -299,9 +302,6 @@ function InvoicesList() {
         onRemove: () => setFilters({ documento: null }),
       },
     ]),
-    ...(chip
-      ? [{ key: "operacao", label: chip, onRemove: () => setFilters({ operacao: null, operacao_id: null }) }]
-      : []),
   ];
   const askRemove = (invoice: Invoice) => {
     setRemoved(false);

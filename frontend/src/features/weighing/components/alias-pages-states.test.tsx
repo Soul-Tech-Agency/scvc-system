@@ -651,6 +651,29 @@ describe("ProductAliasesPage states", () => {
     expect(lastQuery(served).get("no_stock")).toBe("false");
   });
 
+  it.each([
+    ["sem-estoque", "Vínculo: Não vão ao estoque", "true", "Vinculados a produto"],
+    ["todos", "Vínculo: Todos", null, "Todos"],
+  ])("with ?vinculado=%s, choosing a product %s the view", async (view, comboName, linked, label) => {
+    server.use(
+      http.get("/products", ({ response }) =>
+        response(200).json({ data: [aProduct({ id: "p1", name: "Milho" })], meta: { page: 1, per_page: 20, total: 1 } }),
+      ),
+    );
+    const served = serveProductAliases([soja]);
+    renderPage(<ProductAliasesPage />, { searchParams: `?vinculado=${view}` });
+
+    expect(await screen.findByRole("combobox", { name: comboName })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("combobox", { name: "Produto: Todos" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Milho/ }));
+
+    await waitFor(() => expect(lastQuery(served).get("product_id")).toBe("p1"));
+    expect(screen.getByRole("combobox", { name: `Vínculo: ${label}` })).toBeInTheDocument();
+    expect(lastQuery(served).get("linked")).toBe(linked);
+    if (linked === "true") expect(lastQuery(served).get("no_stock")).toBe("false");
+    else expect(lastQuery(served).get("no_stock")).toBeNull();
+  });
+
   it("offers the row actions of the spec and the audit link", async () => {
     serveProductAliases([soja]);
     renderPage(<ProductAliasesPage />, { searchParams: "?vinculado=todos" });
