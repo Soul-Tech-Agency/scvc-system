@@ -10,7 +10,9 @@ use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Address, AddressFields, PartnerType, Phone};
 
 use crate::enterprise::entities::partner::Partner;
-use crate::enterprise::value_objects::partner::phones::{PartnerPhone, PartnerPhones, PhoneLabel};
+use crate::enterprise::value_objects::partner::phones::{
+    MAX_PHONES, PartnerPhone, PartnerPhones, PhoneLabel,
+};
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
 const PERSONAL_FIELDS: [&str; 10] = [
@@ -62,6 +64,12 @@ pub struct PartnerPhoneInput {
 }
 
 fn phone_list(input: &[PartnerPhoneInput]) -> Result<PartnerPhones, DomainError> {
+    if input.len() > MAX_PHONES {
+        return Err(DomainError::Invalid {
+            field: "phones",
+            message: "Um parceiro pode ter até 5 telefones.".to_string(),
+        });
+    }
     let phones = input
         .iter()
         .map(|item| {
@@ -313,7 +321,17 @@ mod tests {
             is_main,
         };
 
+        let mut six_invalid: Vec<PartnerPhoneInput> =
+            (0..6).map(|_| item("abc", None, true)).collect();
+        match phone_list(&six_invalid) {
+            Err(DomainError::Invalid { message, .. }) => {
+                assert_eq!(message, "Um parceiro pode ter até 5 telefones.")
+            }
+            other => panic!("{other:?}"),
+        }
+        six_invalid.truncate(1);
         for list in [
+            six_invalid,
             vec![item("abc", None, true)],
             vec![item("14988887777", Some(&"a".repeat(31)), true)],
             vec![item("14988887777", None, false)],

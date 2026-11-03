@@ -44,6 +44,27 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
+    pub async fn wait_for_a_row_lock_wait(pool: &PgPool) {
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (
+                       SELECT 1 FROM pg_stat_activity
+                       WHERE datname = current_database() AND wait_event_type = 'Lock')",
+                )
+                .fetch_one(pool)
+                .await
+                .unwrap();
+                if waiting {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
     pub async fn outbox_types(pool: &PgPool) -> Vec<String> {
         sqlx::query_scalar("SELECT event_type FROM outbox.events ORDER BY event_type")
             .fetch_all(pool)

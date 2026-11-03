@@ -50193,7 +50193,9 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PartnerPhoneData"
-            }
+            },
+            "maxItems": 5,
+            "minItems": 1
           },
           "state_registration": {
             "type": [
@@ -50252,7 +50254,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 30
           },
           "phone": {
             "type": "string",
@@ -50275,7 +50278,8 @@
               "string",
               "null"
             ],
-            "example": "Celular"
+            "example": "Celular",
+            "maxLength": 30
           },
           "phone": {
             "type": "string",
@@ -53984,7 +53988,9 @@
             ],
             "items": {
               "$ref": "#/components/schemas/PartnerPhoneInput"
-            }
+            },
+            "maxItems": 5,
+            "minItems": 1
           },
           "state_registration": {
             "type": [
@@ -59751,7 +59757,9 @@
             ],
             "items": {
               "$ref": "#/components/schemas/PartnerPhoneInput"
-            }
+            },
+            "maxItems": 5,
+            "minItems": 1
           },
           "state_registration": {
             "type": [
