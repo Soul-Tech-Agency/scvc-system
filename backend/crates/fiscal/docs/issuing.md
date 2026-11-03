@@ -38,17 +38,28 @@
 - The SEFAZ calls of a request and the saves of their answers run in a task of their own (`tokio::spawn`), which the request awaits: when the request ends first (`app`'s timeout, or the client going away), the task goes on, so what SEFAZ answered is saved even if the request has ended, with its files and its audit record, and the note shows it on the next read. Cancel runs `cancel` and its save this way; issue and retry run everything from signing on (sign, save the signed XML, transmit, and save the answer), which can take about 150 seconds. The issue's numbering and first save, and the retry's first save, happen before the task, in the request: a request that ends between that save and the task leaves the note `Processing` without a signed XML, which the check resolves by signing and sending it. A panic in the task, or the runtime shutting down while it runs, answers 500 `internal`.
 - Saving an invoice compares its stored status with the one the change was made from: the save locks the invoice's row, then reads that status from `fiscal.issued_invoices` with a lock of its own, so a save that waited for another one sees the status that one left. When they differ, it answers `RepositoryError::Conflict` and writes nothing. So two retries at once send the note to SEFAZ once, and a refused cancellation (e.g., the second of two at once) never writes `authorized` over a note already `canceled`.
 
+## The preview of a note
+
+`PreviewInvoiceUseCase` (ADR 0004, Amendment 2) shows the note an issue or a retry would send, for the assistant, without changing anything.
+
+- `POST /invoices/issue/preview` `{ sale_id, additional_info? }` and `POST /invoices/{id}/retry/preview` (optional `{ additional_info? }`, an empty body as on the retry), owner or `invoice:create`, both `deny_unknown_fields`.
+- It runs the issue's checks (or the retry's, with the note's own number, series, environment, and kept text), in the same order and with the same codes and messages, plus `validate`, and stops at the first that fails. It never takes a number, saves, opens the certificate, signs, transmits, renders a DANFE, nor writes audit. `prepare` runs in `Preview` mode: it skips `ensure_defaults` (which writes the system tax profiles), and a missing system profile answers `tax_rule_missing`, as the issue would once the profiles exist.
+- The answer: `operation` (`issue` or `retry`), `sale_id`, `invoice_id` (the retry's note), `environment`, `series`, `expected_number` (informative: the number is taken only at the issue; a retry's is its own), `buyer_name` (the real name; in homologation the document carries the test recipient's), `tax_rule { id, name }`, `document` (the `NfeDocument` without `number` and `issued_at`, amounts in cents and quantities in grams), `notes` (the plates note when the sale has a ticket, then the rule note, the issue dialog's texts), and `document_sha256`.
+- `document_sha256`: SHA-256 (lowercase hex) of the canonical JSON (keys sorted at every level, no spaces) of `{ company_id, operation, sale_id, invoice_id, tax_rule_id, document }`, where `document` is built by the same serializer (`preview_document`) at the preview and at the issue. It changes with anything sent to SEFAZ (the sale, the partner, the rule, the product tax, the profile, the environment) and ignores the number and the emission time.
+- The issue and the retry take an optional `document_sha256` (64 lowercase hex characters, otherwise 422 `invalid` with `field: document_sha256`). When present, they compute the fingerprint of the note they built, after `validate` and before taking the number (issue) or changing the note (retry); on a mismatch they answer 409 `invoice_preview_changed` and nothing is numbered, saved, or sent. When absent, nothing changes: the screens and the integration keys issue as before. The assistant must send it: `app`'s gate refuses an assistant issue or retry without a valid one (403 "Gere a prévia da nota antes de emitir.").
+
 ## Usecases
 
 | Usecase | Who can | Rules |
 |---|---|---|
 | invoice issue / retry | owner or `invoice:create` | see Issuing a note for a sale |
+| invoice issue / retry preview | owner or `invoice:create` | see The preview of a note |
 | invoice cancel | owner or `invoice:update` | see Issuing a note for a sale |
 | check_processing | `System` only | `CheckProcessingInvoicesUseCase`, run every 5 minutes by `app` |
 
 ## Routes
 
-- The retry's body is read with `ApiJson` like the other routes; an empty body is a retry without a new text.
+- The retry's body is read with `ApiJson` like the other routes; an empty body is a retry without a new text. The retry's preview reads its body the same way.
 
 ## Errors
 
@@ -62,5 +73,6 @@
 | `nfe_data_pending` | 422 | Os impostos da regra fiscal (...) e o meio de pagamento das parcelas ainda não foram definidos com o contador. A nota não pode ser montada. | issue or retry while Pending 1 (`docs/pending.md`) is open; no number is taken |
 | `nfe_not_buildable` | 422 | a text over its NF-e limit: which one and the limit (see Issuing engine); the MEI regime: O motor de NF-e ainda não emite pelo regime MEI (CRT 4).; anything else the engine can't build: Não foi possível montar a nota com estes dados. | issue or retry |
 | `invoice_not_rejected` | 422 | Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada. | retry |
+| `invoice_preview_changed` | 409 | A nota mudou depois da prévia. Gere uma nova prévia. | issue or retry with a `document_sha256` that is no longer the note's; no number is taken |
 | `invoice_not_authorized` | 422 | Só uma nota autorizada pela SEFAZ pode ser cancelada. | cancel |
 | `cancel_rejected` | 422 | SEFAZ's message | cancel refused by SEFAZ |
