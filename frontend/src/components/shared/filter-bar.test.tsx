@@ -18,8 +18,12 @@ function Bar({
   count,
   onChange = vi.fn(),
   sheetFrom,
+  canApply,
+  onApplyBlocked,
 }: {
   count: 1 | 3;
+  canApply?: boolean;
+  onApplyBlocked?: () => void;
   onChange?: (values: Filters) => void;
   sheetFrom?: number;
 }) {
@@ -35,6 +39,8 @@ function Bar({
         }}
         filterCount={count}
         sheetFrom={sheetFrom}
+        canApply={canApply}
+        onApplyBlocked={onApplyBlocked}
         activeCount={active}
         isFiltered={active > 0}
         onClear={() => setValues(NONE)}
@@ -305,6 +311,36 @@ describe("FilterBar with Mais filtros", () => {
     await userEvent.click(screen.getByRole("button", { name: "Fechar" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+  });
+
+  it("refuses Aplicar in the phone sheet while canApply is false, keeping it open and reporting each click", async () => {
+    setViewportWidth(360);
+    const onChange = vi.fn();
+    const onApplyBlocked = vi.fn();
+    render(<Bar count={3} onChange={onChange} canApply={false} onApplyBlocked={onApplyBlocked} />);
+    await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    const sheet = screen.getByRole("dialog", { name: "Filtros" });
+    await userEvent.click(within(sheet).getByRole("combobox", { name: /^Dono:/ }));
+    await userEvent.click(screen.getByRole("option", { name: "Estoque da companhia" }));
+
+    const apply = within(sheet).getByRole("button", { name: "Aplicar" });
+    await userEvent.click(apply);
+    await userEvent.click(apply);
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onApplyBlocked).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("dialog", { name: "Filtros" })).toBeInTheDocument();
+  });
+
+  it("applies normally by default", async () => {
+    setViewportWidth(360);
+    const onApplyBlocked = vi.fn();
+    render(<Bar count={3} onApplyBlocked={onApplyBlocked} />);
+    await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
+    const apply = within(screen.getByRole("dialog", { name: "Filtros" })).getByRole("button", { name: "Aplicar" });
+    await userEvent.click(apply);
+    expect(onApplyBlocked).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("waits for Aplicar when the screen asks for a confirmed panel", async () => {
