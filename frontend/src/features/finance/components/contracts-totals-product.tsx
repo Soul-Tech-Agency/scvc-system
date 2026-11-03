@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 import type { TotalsFigure, TotalsProduct, TotalsSide } from "../api/contracts-totals";
 import {
+  REMOVED_HARVEST_LABEL,
   TOTALS_TEXTS,
   contractedSituation,
   hasClosedSection,
@@ -51,13 +52,17 @@ function rowsOf(product: TotalsProduct, farm: boolean): Row[] {
   return rows;
 }
 
+function harvestPhrase(harvest: string) {
+  return harvest === REMOVED_HARVEST_LABEL ? "em uma safra removida" : `na safra ${harvest}`;
+}
+
 function OpenTable({ product, harvest, rows, farm }: { product: TotalsProduct; harvest: string; rows: Row[]; farm: boolean }) {
   const situation = product.situation;
   return (
     <div className="hidden rounded-lg border md:block">
       <Table className="table-fixed">
         <TableCaption className="sr-only">
-          {`Totais de ${productLabel(product.product_name)} na safra ${harvest}: venda, compra e situação`}
+          {`Totais de ${productLabel(product.product_name)} ${harvestPhrase(harvest)}: venda, compra e situação`}
         </TableCaption>
         <TableHeader>
           <TableRow>

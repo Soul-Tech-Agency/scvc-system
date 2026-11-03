@@ -228,7 +228,7 @@ describe("ContractsTotalsPanel", () => {
     expect(await screen.findByRole("heading", { level: 3, name: /Safra removida/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 4, name: "Produto removido" })).toBeInTheDocument();
     expect(
-      screen.getByRole("table", { name: "Totais de Produto removido na safra Safra removida: venda, compra e situação" }),
+      screen.getByRole("table", { name: "Totais de Produto removido em uma safra removida: venda, compra e situação" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Produto removido, Safra removida" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ver posição da safra" })).not.toBeInTheDocument();
