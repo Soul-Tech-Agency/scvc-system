@@ -356,11 +356,13 @@ export function PlantingDialog({
           <>
             <DialogHeader>
               <DialogTitle>{mode.kind === "edit" ? PLANTING_DIALOG_TEXTS.edit : PLANTING_DIALOG_TEXTS.add}</DialogTitle>
-              <DialogDescription>
-                {loading ? <Skeleton data-testid="planting-dialog-skeleton" className="h-4 w-48" /> : description(mode)}
-                {mode.kind === "edit" ? (
-                  <span className="mt-1 block">{PLANTING_DIALOG_TEXTS.editNote}</span>
-                ) : null}
+              <DialogDescription asChild>
+                <div>
+                  {loading ? <Skeleton data-testid="planting-dialog-skeleton" className="h-4 w-48" /> : description(mode)}
+                  {mode.kind === "edit" ? (
+                    <span className="mt-1 block">{PLANTING_DIALOG_TEXTS.editNote}</span>
+                  ) : null}
+                </div>
               </DialogDescription>
             </DialogHeader>
             {loading ? null : <PlantingForm
