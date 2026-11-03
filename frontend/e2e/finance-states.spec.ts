@@ -709,7 +709,7 @@ test.describe("Configurações do financeiro: read-only and conflict", () => {
     await page.locator("form").filter({ has: markup }).getByRole("button", { name: "Salvar" }).click();
     await expect(page.getByText("Informe o acréscimo. Use R$ 0,00 se não houver.")).toBeVisible();
     await markup.fill("99999999999999999");
-    await expect(page.getByText("Valor grande demais. Confira o número.")).toBeVisible();
+    await expect(page.getByText("Informe um valor de até R$ 100.000.000.000,00.")).toBeVisible();
     await expectAccessible(page);
   });
 });

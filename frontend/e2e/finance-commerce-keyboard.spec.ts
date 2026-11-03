@@ -81,7 +81,8 @@ test.describe("Comercial with the keyboard only", () => {
     await tabTo(page, menu);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menu")).toBeVisible();
-    await page.keyboard.press("ArrowDown");
+    // The menu opens on its first item, "Ver compra"; "Definir preço" is the next one.
+    await expect(page.getByRole("menuitem", { name: "Ver compra" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitem", { name: "Definir preço" })).toBeFocused();
     await page.keyboard.press("Enter");
@@ -213,6 +214,7 @@ test.describe("Comercial with the keyboard only", () => {
   });
 
   test("shows a visible focus on every control of the lists and pages", async ({ page }) => {
+    test.slow(); // walks five pages and measures every control: ~25 s alone, over the 30 s default under load
     for (const path of ["/comercial/lousa", "/comercial/contratos", "/comercial/compras", "/comercial/vendas", "/comercial/retiradas"]) {
       await open(page, path, SHORT);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

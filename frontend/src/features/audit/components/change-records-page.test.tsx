@@ -151,6 +151,7 @@ describe("ChangeRecordsPage", () => {
     });
 
     await screen.findByRole("table", { name: "Registros de alterações" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const query = lastQuery(served);
     expect(query.get("actor_id")).toBe("u-ana");
     expect(query.get("entity")).toBe("partner");
@@ -242,6 +243,7 @@ describe("ChangeRecordsPage", () => {
     renderPage(<ChangeRecordsPage />);
 
     await screen.findByRole("table", { name: "Registros de alterações" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     expect(actors.queries).toHaveLength(0);
     await userEvent.click(screen.getByRole("combobox", { name: "Quem fez: Todos" }));
 
@@ -334,12 +336,14 @@ describe("ChangeRecordsPage", () => {
     expect(list).toHaveTextContent("Ana Souza");
     expect(list).toHaveTextContent("14/10/2026 14:30:07");
     expect(list).toHaveTextContent("João da Silva");
-    expect(screen.getByRole("button", { name: "Período: Últimos 7 dias" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Quem fez: Todos" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Período: Últimos 7 dias" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Quem fez: Todos" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Registro: Todos" })).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "Filtros" }));
     expect(await screen.findByRole("combobox", { name: "Registro: Todos" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Período: Últimos 7 dias" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Quem fez: Todos" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Ação: Todas" })).toBeInTheDocument();
   });
 
@@ -348,6 +352,7 @@ describe("ChangeRecordsPage", () => {
     serveChangeRecords(() => []);
     renderPage(<ChangeRecordsPage />, { searchParams: "?quem=01960000-0000-7000-8000-00000000dead" });
 
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     expect(await screen.findByRole("combobox", { name: "Quem fez: Pessoa não encontrada" })).toBeInTheDocument();
     expect(screen.queryByText(/00000000dead/)).toBeNull();
   });
@@ -371,6 +376,7 @@ describe("ChangeRecordsPage", () => {
     renderPage(<ChangeRecordsPage />);
 
     await screen.findByRole("table", { name: "Registros de alterações" });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     await userEvent.click(screen.getByRole("combobox", { name: "Quem fez: Todos" }));
 
     expect(await screen.findByRole("option", { name: /Zélia Martins/ })).toBeInTheDocument();

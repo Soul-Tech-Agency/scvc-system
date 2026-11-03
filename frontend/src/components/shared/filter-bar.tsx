@@ -1,8 +1,21 @@
 "use client";
 
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
+import { FilterChips, type FilterChip } from "@/components/shared/filter-chips";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Sheet,
   SheetContent,
@@ -15,11 +28,37 @@ import { useMediaQuery } from "@/lib/use-media-query";
 
 export const CLEAR_FILTERS_LABEL = "Limpar filtros";
 export const FILTERS_LABEL = "Filtros";
+export const MORE_FILTERS_LABEL = "Mais filtros";
+export const ACTIVE_FILTERS_SR = "filtros ativos";
+export const ACTIVE_FILTER_SR = "filtro ativo";
+export const MAIN_GROUP_LABEL = "Principais";
+export const OTHER_GROUP_LABEL = "Outros";
+export const BAR_LABEL = "Filtros da lista";
+export const CLOSE_LABEL = "Fechar";
 export const APPLY_LABEL = "Aplicar";
 export const CLEAR_LABEL = "Limpar";
 export const FILTERS_DESCRIPTION = "Escolha os filtros da lista.";
 
 export const SHEET_FROM = 3;
+export const MAX_VISIBLE_FILTERS = 4;
+
+export function needsMoreFilters(total: number, maxVisible: number = MAX_VISIBLE_FILTERS): boolean {
+  return total > maxVisible;
+}
+
+export type FilterSurface = "desktop-bar" | "phone-bar" | "popover" | "sheet";
+
+type FilterBarContextValue = {
+  surface: FilterSurface;
+  registerInline: () => () => void;
+};
+
+const NO_REGISTRATION = () => () => undefined;
+
+export const FilterBarContext = createContext<FilterBarContextValue>({
+  surface: "desktop-bar",
+  registerInline: NO_REGISTRATION,
+});
 
 const FilterSheetContext = createContext(false);
 
@@ -27,9 +66,11 @@ export function useInsideFilterSheet(): boolean {
   return useContext(FilterSheetContext);
 }
 
-export function filtersButtonText(activeCount: number): string {
-  return activeCount > 0 ? `${FILTERS_LABEL} (${activeCount})` : FILTERS_LABEL;
+export function filtersButtonText(activeCount: number, label: string = FILTERS_LABEL): string {
+  return activeCount > 0 ? `${label} (${activeCount})` : label;
 }
+
+export type MoreFiltersMode = "immediate" | "confirm";
 
 export type FilterBarProps<TValues extends object> = {
   search?: ReactNode;
@@ -39,8 +80,17 @@ export type FilterBarProps<TValues extends object> = {
     values: TValues,
     change: (patch: Partial<TValues>) => void,
   ) => ReactNode;
+  renderMore?: (
+    values: TValues,
+    change: (patch: Partial<TValues>) => void,
+  ) => ReactNode;
+  moreActiveCount?: number;
+  moreMode?: MoreFiltersMode;
+  chips?: readonly FilterChip[];
+  searchRef?: RefObject<HTMLElement | null>;
   filterCount: number;
   activeCount: number;
+  sheetActiveCount?: number;
   isFiltered: boolean;
   onClear: () => void;
   sheetFrom?: number;
@@ -51,53 +101,104 @@ export function FilterBar<TValues extends object>({
   values,
   onChange,
   renderFilters,
+  renderMore,
+  moreActiveCount = 0,
+  moreMode = "immediate",
+  chips = [],
+  searchRef,
   filterCount,
   activeCount,
+  sheetActiveCount,
   isFiltered,
   onClear,
   sheetFrom = SHEET_FROM,
 }: FilterBarProps<TValues>) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const [open, setOpen] = useState(false);
+  const surfaceKey = isDesktop ? "desktop" : "phone";
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const open = openOn === surfaceKey;
+  const setOpen = (next: boolean) => setOpenOn(next ? surfaceKey : null);
+  const [keptFor, setKeptFor] = useState<string | null>(null);
   const [draft, setDraft] = useState(values);
-  const filtersButton = useRef<HTMLButtonElement>(null);
-  const inSheet = !isDesktop && filterCount >= sheetFrom && renderFilters;
+  const [inlineCount, setInlineCount] = useState(0);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const group = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const hasMore = renderMore !== undefined;
+  const inSheet = !isDesktop && renderFilters && (hasMore || filterCount >= sheetFrom);
+
+  const registerInline = useCallback(() => {
+    setInlineCount((count) => count + 1);
+    return () => setInlineCount((count) => count - 1);
+  }, []);
+
+  const handleClear = () => {
+    const target =
+      searchRef?.current ??
+      group.current?.querySelector<HTMLElement>('[role="search"] input') ??
+      moreButton.current ??
+      group.current?.querySelector<HTMLElement>('button[role="combobox"], [role="combobox"], input');
+    setKeptFor(null);
+    onClear();
+    target?.focus();
+  };
 
   const clearButton = isFiltered ? (
-    <Button type="button" variant="ghost" onClick={onClear} className="self-start md:self-auto">
+    <Button type="button" variant="ghost" onClick={handleClear} className="self-start md:self-auto">
       {CLEAR_FILTERS_LABEL}
     </Button>
   ) : null;
 
+  const shownChips = chips.filter((chip) => chip.show === "always" || chip.show === undefined || (chip.show === "desktop") === isDesktop);
+  const chipRow = <FilterChips chips={shownChips} fallbackFocus={moreButton} />;
+
+  const wrap = (surface: FilterSurface, content: ReactNode) => (
+    <FilterBarContext.Provider value={{ surface, registerInline }}>{content}</FilterBarContext.Provider>
+  );
+
   if (inSheet) {
     const openSheet = () => {
       setDraft(values);
+      setKeptFor(null);
       setOpen(true);
     };
+    const changeDraft = (patch: Partial<TValues>) => setDraft((current) => ({ ...current, ...patch }));
+    const sheetCount = sheetActiveCount ?? activeCount;
+    const buttonLabel = inlineCount > 0 ? MORE_FILTERS_LABEL : FILTERS_LABEL;
     return (
-      <div className="flex flex-col gap-3">
+      <div ref={group} role="group" aria-label={BAR_LABEL} className="flex flex-col gap-3">
         {search}
+
+        {hasMore ? (
+          <div className="flex flex-col gap-3 empty:hidden">{wrap("phone-bar", renderFilters(values, (patch) => onChange({ ...values, ...patch })))}</div>
+        ) : null}
+
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            ref={filtersButton}
+            ref={moreButton}
             type="button"
             variant="outline"
             aria-haspopup="dialog"
             aria-expanded={open}
             onClick={openSheet}
           >
-            {filtersButtonText(activeCount)}
+            <SlidersHorizontal aria-hidden="true" data-icon="inline-start" />
+            {filtersButtonText(sheetCount, buttonLabel)}
           </Button>
+
           {clearButton}
         </div>
+
+        {chipRow}
+
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetContent
             side="bottom"
             className="max-h-svh"
             onCloseAutoFocus={(event) => {
-              if (!filtersButton.current) return;
+              if (!moreButton.current) return;
               event.preventDefault();
-              filtersButton.current.focus();
+              moreButton.current.focus();
             }}
           >
             <SheetHeader>
@@ -106,8 +207,26 @@ export function FilterBar<TValues extends object>({
             </SheetHeader>
             <FilterSheetContext.Provider value>
               <div className="flex flex-col gap-4 overflow-y-auto px-4">
-                {renderFilters(draft, (patch) =>
-                  setDraft((current) => ({ ...current, ...patch })),
+                {hasMore ? (
+                  <>
+                    <section
+                      aria-labelledby={`${titleId}-main`}
+                      className="hidden flex-col gap-3 has-[[data-slot=filter-field]]:flex"
+                    >
+                      <h3 id={`${titleId}-main`} className="text-sm font-medium">
+                        {MAIN_GROUP_LABEL}
+                      </h3>
+                      {wrap("sheet", renderFilters(draft, changeDraft))}
+                    </section>
+                    <section aria-labelledby={`${titleId}-other`} className="flex flex-col gap-3">
+                      <h3 id={`${titleId}-other`} className="text-sm font-medium">
+                        {OTHER_GROUP_LABEL}
+                      </h3>
+                      {wrap("sheet", renderMore(draft, changeDraft))}
+                    </section>
+                  </>
+                ) : (
+                  renderFilters(draft, changeDraft)
                 )}
               </div>
             </FilterSheetContext.Provider>
@@ -140,11 +259,92 @@ export function FilterBar<TValues extends object>({
     );
   }
 
+  const confirm = moreMode === "confirm";
+  const moreValues = confirm ? draft : values;
+  const changeMore = (patch: Partial<TValues>) => {
+    if (confirm) {
+      setDraft((current) => ({ ...current, ...patch }));
+      setKeptFor(JSON.stringify(values));
+    }
+    else onChange({ ...values, ...patch });
+  };
+  const changeOpen = (next: boolean) => {
+    if (next && keptFor !== JSON.stringify(values)) setDraft(values);
+    setOpen(next);
+  };
+
+  const moreTrigger = hasMore ? (
+    <Popover open={open} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          ref={moreButton}
+          type="button"
+          variant="outline"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+        >
+          <SlidersHorizontal aria-hidden="true" data-icon="inline-start" />
+          {MORE_FILTERS_LABEL}
+          {moreActiveCount > 0 ? (
+            <>
+              {" "}
+              <Badge variant="secondary">{moreActiveCount}</Badge>
+              {" "}
+              <span className="sr-only">
+                {moreActiveCount === 1 ? ACTIVE_FILTER_SR : ACTIVE_FILTERS_SR}
+              </span>
+            </>
+          ) : null}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-labelledby={titleId}
+        className="max-h-(--radix-popover-content-available-height) w-[min(36rem,calc(100vw-2rem))] overflow-y-auto"
+      >
+        <h2 id={titleId} className="text-sm font-medium">
+          {MORE_FILTERS_LABEL}
+        </h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {wrap("popover", renderMore(moreValues, changeMore))}
+        </div>
+        <div className="flex justify-end gap-2">
+          {confirm ? (
+            <Button
+              type="button"
+              onClick={() => {
+                onChange(draft);
+                setKeptFor(null);
+                setOpen(false);
+              }}
+            >
+              {APPLY_LABEL}
+            </Button>
+          ) : null}
+          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            {CLOSE_LABEL}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  ) : null;
+
   return (
-    <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
-      {search}
-      {renderFilters?.(values, (patch) => onChange({ ...values, ...patch }))}
-      {clearButton}
+    <div ref={group} role="group" aria-label={BAR_LABEL} className="flex flex-col gap-2">
+      <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center md:gap-2">
+        {search}
+
+        {wrap(
+          "desktop-bar",
+          renderFilters?.(values, (patch) => onChange({ ...values, ...patch })),
+        )}
+
+        {moreTrigger}
+
+        {clearButton}
+      </div>
+
+      {chipRow}
     </div>
   );
 }

@@ -588,15 +588,19 @@ describe("Commissions: the payment line and the layout (AC-14)", () => {
     expect(lastQuery(served).get("page") ?? "1").toBe("1");
   });
 
-  it("lists each commission as an item on a phone, with the period and the situation inline", async () => {
+  it("lists each commission as an item on a phone, with the period and the situation in the sheet", async () => {
     setViewportWidth(360);
     serveCommissions(() => [aCommission()], totals);
     servePartners([]);
     renderPage(<CommissionsPage />);
     await screen.findAllByText("Vinicius");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Período/ })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: /^Situação/ })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Situação/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("button", { name: /^Período/ })).toBeInTheDocument();
+    expect(within(sheet).getByRole("combobox", { name: /^Situação/ })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
     expect(screen.getAllByText("Ganha").length).toBeGreaterThan(0);
     expect(plain(screen.getByText("Ganho").closest("dl"))).toContain("GanhoR$ 95,75");
   });

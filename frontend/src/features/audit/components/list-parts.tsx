@@ -68,6 +68,7 @@ export function openPeriod(container: HTMLElement | null): void {
   const target = Array.from(container?.querySelectorAll("button") ?? []).find((button) =>
     button.textContent?.startsWith("Período"),
   );
-  target?.focus();
-  target?.click();
+  const fallback = target ?? container?.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+  fallback?.focus();
+  fallback?.click();
 }

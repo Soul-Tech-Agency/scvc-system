@@ -301,7 +301,7 @@ describe("ChangeRecordsPage period and paging", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Registro de alterações" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Período: Últimos 7 dias" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Quem fez: Todos" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Registro: Todos" })).toBeInTheDocument();
     expect(screen.getAllByTestId("loading-row")).toHaveLength(8);
     expect(await screen.findByRole("table", { name: TABLE })).toBeInTheDocument();
     expect(screen.queryAllByTestId("loading-row")).toHaveLength(0);

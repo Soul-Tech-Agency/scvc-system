@@ -310,7 +310,7 @@ describe("Contract number on the list (AC-10)", () => {
     renderPage(<ContractsPage />);
     await screen.findByRole("table", { name: "Lista de contratos de compra e venda" });
     const search = screen.getByRole("textbox", { name: "Buscar contratos pelo número" });
-    expect(search).toHaveAttribute("placeholder", "Buscar pelo número do contrato");
+    expect(search).toHaveAttribute("placeholder", "Número do contrato, ex.: 004/2026");
     const before = served.queries.length;
     await userEvent.type(search, "  004/2026  ");
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -343,7 +343,7 @@ describe("Contract number on the list (AC-10)", () => {
     serveContracts(() => [aSaleContract({ number: "004/2026" })]);
     renderPage(<ContractsPage />);
     expect(await screen.findByRole("textbox", { name: "Buscar contratos pelo número" })).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: /^Filtros/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByRole("combobox", { name: /^Corretor/ })).toBeInTheDocument();
     expect(within(sheet).queryByRole("textbox", { name: "Buscar contratos pelo número" })).not.toBeInTheDocument();

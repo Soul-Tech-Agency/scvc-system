@@ -27,6 +27,7 @@ test.describe("Códigos de produtos: não vai ao estoque", () => {
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
+    if ((page.viewportSize()?.width ?? 1280) < 768) await page.getByRole("button", { name: /^Filtros/ }).click();
     await page.getByRole("combobox", { name: /^Vínculo:/ }).click();
     for (const name of ["Sem vínculo", "Vinculados a produto", "Não vão ao estoque", "Todos"]) {
       await expect(page.getByRole("option", { name })).toBeVisible();

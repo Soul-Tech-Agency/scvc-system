@@ -76,6 +76,6 @@ describe("ContractsPage, numbers and brokers", () => {
     );
     serveContracts(() => []);
     renderPage(<ContractsPage />, { searchParams: "?corretor=gone" });
-    expect(await screen.findByText("Corretor: Parceiro não encontrado")).toBeInTheDocument();
+    expect(await screen.findByText("Corretor: não encontrado")).toBeInTheDocument();
   });
 });

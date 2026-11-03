@@ -7,6 +7,7 @@ import { useState } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { ProductCombobox } from "@/components/shared/product-combobox";
@@ -28,6 +29,7 @@ import {
   PRODUCT_LINK_FILTER_VALUES,
   ProductLinkFilterSelect,
   ScaleFilter,
+  type ProductLinkFilter,
   codeMenuLabel,
   productLinkParams,
   useScaleOptions,
@@ -54,7 +56,7 @@ const productFilters = {
   produto: parseAsString,
 };
 
-type FilterValues = { balanca: string | null; produto: string | null };
+type FilterValues = { vinculado: ProductLinkFilter; balanca: string | null; produto: string | null };
 
 function LinkState({ alias }: { alias: ProductAlias }) {
   const canOpen = useCan("product:read");
@@ -233,43 +235,48 @@ function ProductsList() {
       <div className="mb-4">
         <FilterBar<FilterValues>
           search={
-            <>
-              <SearchInput
-                value={filters.busca}
-                onSearch={(busca) => setFilters({ busca: busca || null })}
-                label="Buscar produtos"
-                placeholder="Buscar pelo nome ou código na balança"
-              />
-              <ProductLinkFilterSelect value={filters.vinculado} onChange={(vinculado) => setFilters({ vinculado })} />
-            </>
+            <SearchInput
+              value={filters.busca}
+              onSearch={(busca) => setFilters({ busca: busca || null })}
+              label="Buscar produtos"
+              placeholder="Buscar pelo nome ou código na balança"
+            />
           }
-          values={{ balanca: filters.balanca, produto: filters.produto }}
+          values={{ vinculado: filters.vinculado, balanca: filters.balanca, produto: filters.produto }}
           onChange={(next) =>
             setFilters({
               ...next,
-              ...(next.produto && next.produto !== filters.produto && (filters.vinculado === "false" || filters.vinculado === "sem-estoque")
+              ...(next.produto &&
+              next.produto !== filters.produto &&
+              (next.vinculado === "false" || next.vinculado === "sem-estoque")
                 ? { vinculado: "true" as const }
                 : {}),
             })
           }
           renderFilters={(draft, change) => (
             <>
+              <FilterField kind="select">
+                <ProductLinkFilterSelect value={draft.vinculado} onChange={(vinculado) => change({ vinculado })} />
+              </FilterField>
               {scales.show ? (
-                <ScaleFilter value={draft.balanca} options={scales.options} onChange={(balanca) => change({ balanca })} />
+                <FilterField kind="select">
+                  <ScaleFilter value={draft.balanca} options={scales.options} onChange={(balanca) => change({ balanca })} />
+                </FilterField>
               ) : null}
-              <ProductCombobox
-                variant="filter"
-                label="Produto"
-                allOptionLabel="Todos os produtos"
-                value={draft.produto}
-                onChange={(produto) => change({ produto })}
-                className="md:w-56"
-              />
+              <FilterField kind="combobox">
+                <ProductCombobox
+                  variant="filter"
+                  label="Produto"
+                  allOptionLabel="Todos os produtos"
+                  value={draft.produto}
+                  onChange={(produto) => change({ produto })}
+                />
+              </FilterField>
             </>
           )}
-          filterCount={scales.show ? 2 : 1}
+          filterCount={scales.show ? 3 : 2}
           sheetFrom={2}
-          activeCount={others.filter((key) => key !== "busca").length}
+          activeCount={activeKeys.filter((key) => key !== "busca").length}
           isFiltered={isFiltered}
           onClear={clearFilters}
         />

@@ -185,6 +185,7 @@ describe("RequestRecordsPage filters and period", () => {
     renderPage(<RequestRecordsPage />, { searchParams: "?pagina=2", onUrlUpdate });
 
     await screen.findByRole("table", { name: TABLE });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const input = screen.getByRole("textbox", { name: "Rota" });
     await userEvent.type(input, "/partners/{{id}{Enter}");
     await waitFor(() => expect(lastQuery(served).get("route")).toBe("/partners/{id}"));
@@ -201,6 +202,7 @@ describe("RequestRecordsPage filters and period", () => {
     renderPage(<RequestRecordsPage />);
 
     await screen.findByRole("table", { name: TABLE });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const calls = served.queries.length;
     await userEvent.type(screen.getByRole("textbox", { name: "Rota" }), "   {Enter}");
 
@@ -212,6 +214,7 @@ describe("RequestRecordsPage filters and period", () => {
     renderPage(<RequestRecordsPage />);
 
     await screen.findByRole("table", { name: TABLE });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const calls = served.queries.length;
     const input = screen.getByRole("textbox", { name: "Rota" });
     fireEvent.change(input, { target: { value: "/p" } });
@@ -229,6 +232,7 @@ describe("RequestRecordsPage filters and period", () => {
     renderPage(<RequestRecordsPage />, { searchParams: "?metodo=GET", onUrlUpdate });
 
     await screen.findByRole("table", { name: TABLE });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "Rota" }), { target: { value: "/tickets" } });
     await userEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
     await new Promise((resolve) => setTimeout(resolve, 900));
@@ -242,9 +246,13 @@ describe("RequestRecordsPage filters and period", () => {
     renderPage(<RequestRecordsPage />, { searchParams: "?rota=%2Ftickets&metodo=POST&resultado=500" });
 
     expect(await screen.findByRole("heading", { name: "Nada encontrado" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     expect(screen.getByRole("textbox", { name: "Rota" })).toHaveValue("/tickets");
     await userEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
 
+    if (!screen.queryByRole("textbox", { name: "Rota" })) {
+      await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
+    }
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Rota" })).toHaveValue(""));
     expect(screen.getByRole("combobox", { name: "Tipo: Todos" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Resultado: Todos" })).toBeInTheDocument();
@@ -269,6 +277,7 @@ describe("RequestRecordsPage filters and period", () => {
     renderPage(<RequestRecordsPage />);
 
     await screen.findByRole("table", { name: TABLE });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     await userEvent.click(screen.getByRole("combobox", { name: "Quem fez: Todos" }));
     await userEvent.click(await screen.findByRole("option", { name: /Ana Souza/ }));
     await waitFor(() => expect(lastQuery(served).get("actor_id")).toBe("u-ana"));
@@ -288,6 +297,7 @@ describe("RequestRecordsPage filters and period", () => {
     renderPage(<RequestRecordsPage />);
 
     await screen.findByRole("table", { name: TABLE });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     await userEvent.click(screen.getByRole("combobox", { name: "Quem fez: Todos" }));
     await userEvent.type(await screen.findByRole("combobox", { name: "Buscar quem fez" }), "alvares");
 
@@ -313,6 +323,7 @@ describe("RequestRecordsPage filters and period", () => {
     });
 
     await screen.findByRole("table", { name: TABLE });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     await userEvent.click(screen.getByRole("combobox", { name: "Quem fez: Todos" }));
     expect(await screen.findByRole("option", { name: /Ana Souza/ })).toHaveTextContent("Pessoa");
     expect(asked).toEqual(["/members"]);
@@ -334,6 +345,7 @@ describe("RequestRecordsPage filters and period", () => {
     renderPage(<RequestRecordsPage />, { membership: restrictedTo("request_record:read") });
 
     await screen.findByRole("table", { name: TABLE });
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     await userEvent.click(screen.getByRole("combobox", { name: "Quem fez: Todos" }));
     const options = await screen.findAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual(["Todos", "VocêPessoa"]);
@@ -345,6 +357,7 @@ describe("RequestRecordsPage filters and period", () => {
     serveActors();
     renderPage(<RequestRecordsPage />, { searchParams: "?quem=u-ana" });
 
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     expect(await screen.findByRole("combobox", { name: "Quem fez: Ana Souza" })).toBeInTheDocument();
   });
 });

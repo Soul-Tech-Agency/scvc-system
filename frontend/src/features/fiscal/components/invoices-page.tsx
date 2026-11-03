@@ -2,12 +2,13 @@
 
 import { FileText, Paperclip, Search, X } from "lucide-react";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from "react";
 
 import { AttentionButton, AttentionStrip, type AttentionLine } from "@/components/shared/attention-strip";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { FilterBar } from "@/components/shared/filter-bar";
+import { APPLY_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FieldErrorMessage } from "@/components/shared/form-field";
@@ -21,7 +22,7 @@ import { DOCUMENT_MESSAGES } from "@/lib/form-schemas";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { maskDocument, normalizeDocument } from "@/lib/masks";
-import { periodRange, todayInBrasilia, usePeriodParams } from "@/lib/period";
+import { periodLabel, periodRange, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import {
   INVOICE_STATUSES,
   type Invoice,
@@ -43,6 +44,7 @@ import {
 } from "../lib/labels";
 import { counterpartyOf, invoiceHref, invoiceLinkName, isIssued } from "../lib/invoice-view";
 import { isForbidden } from "../lib/page-errors";
+import { hiddenChips, phoneChips } from "@/lib/filter-chip-sources";
 import { InvoiceDirectionBadge, InvoiceKindBadge, InvoiceSituation } from "./fiscal-badges";
 import { InvoiceRowActions } from "./invoice-actions";
 import { OperationText, useOperationTarget } from "./operation-link";
@@ -77,10 +79,12 @@ const invoiceFilters = {
   operacao_id: parseAsString,
 };
 
-type SelectValues = {
+type FilterValues = {
+  period: PeriodValue;
   sentido: string | null;
   especie: string | null;
   situacao: string | null;
+  documento: string | null;
 };
 
 export function rejectedLine(count: number): string {
@@ -95,16 +99,41 @@ export function processingLine(count: number): string {
     : `${count} notas ainda esperam a resposta da SEFAZ.`;
 }
 
-function DocumentFilter({ value, onApply }: { value: string | null; onApply: (document: string | null) => void }) {
+function DocumentFilter({
+  value,
+  onApply,
+  onIncompleteChange,
+  blockedApplies,
+}: {
+  value: string | null;
+  onApply: (document: string | null) => void;
+  onIncompleteChange: (incomplete: boolean) => void;
+  blockedApplies: number;
+}) {
   const errorId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(value ?? "");
   const [shown, setShown] = useState(value);
   const [error, setError] = useState(false);
+  const [seenBlocked, setSeenBlocked] = useState(blockedApplies);
+
+  if (blockedApplies !== seenBlocked) {
+    setSeenBlocked(blockedApplies);
+    setError(true);
+  }
+
+  const mountedAt = useRef(blockedApplies);
+  useEffect(() => {
+    if (blockedApplies !== mountedAt.current) inputRef.current?.focus();
+  }, [blockedApplies]);
+
+  useEffect(() => () => onIncompleteChange(false), [onIncompleteChange]);
 
   if (value !== shown) {
     setShown(value);
     setText(value ?? "");
     setError(false);
+    onIncompleteChange(false);
   }
 
   const complete = (document: string) => document === "" || DOCUMENT_LENGTHS.includes(document.length);
@@ -112,6 +141,7 @@ function DocumentFilter({ value, onApply }: { value: string | null; onApply: (do
   const change = (raw: string) => {
     const document = normalizeDocument(raw);
     setText(document);
+    onIncompleteChange(!complete(document));
     if (complete(document)) {
       setError(false);
       if ((document || null) !== value) onApply(document || null);
@@ -121,12 +151,13 @@ function DocumentFilter({ value, onApply }: { value: string | null; onApply: (do
   const check = () => setError(!complete(text));
 
   return (
-    <div className="flex flex-col gap-1 md:w-56">
+    <div className="flex flex-col gap-1">
       <InputGroup className="max-md:h-11">
         <InputGroupAddon>
           <Search aria-hidden="true" />
         </InputGroupAddon>
         <InputGroupInput
+          ref={inputRef}
           aria-label={INVOICES_TEXTS.documentLabel}
           placeholder={INVOICES_TEXTS.documentPlaceholder}
           value={maskDocument(text)}
@@ -196,6 +227,18 @@ function InvoicesList() {
   const pagination = usePaginationParams();
   const period = usePeriodParams({ defaultPreset: "30d", allowAll: true });
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(invoiceFilters);
+  const documentIncomplete = useRef(false);
+  const [blockedApplies, setBlockedApplies] = useState(0);
+  const handleIncompleteChange = useCallback((incomplete: boolean) => {
+    documentIncomplete.current = incomplete;
+  }, []);
+  const handleApplyCapture = (event: MouseEvent<HTMLElement>) => {
+    if (!documentIncomplete.current || !(event.target instanceof Element)) return;
+    const button = event.target.closest("button");
+    if (button?.textContent?.trim() !== APPLY_LABEL || !button.closest('[role="dialog"]')) return;
+    event.stopPropagation();
+    setBlockedApplies((count) => count + 1);
+  };
   const operationTarget = useOperationTarget();
   const [removing, setRemoving] = useState<Invoice | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -229,6 +272,42 @@ function InvoicesList() {
     clearFilters();
     period.setValue({ preset: "30d", from: null, to: null });
   };
+  const filterChips = [
+    ...phoneChips([
+      {
+        key: "periodo",
+        label: "Período",
+        value: periodChanged ? periodLabel(period.value, "Período") : null,
+        onRemove: () => period.setValue({ preset: "30d", from: null, to: null }),
+      },
+      {
+        key: "situacao",
+        label: "Situação",
+        value: received || !filters.situacao ? null : INVOICE_STATUS_BADGES[filters.situacao].label,
+        onRemove: () => setFilters({ situacao: null }),
+      },
+      {
+        key: "sentido",
+        label: "Sentido",
+        value: filters.sentido ? INVOICE_DIRECTION_FILTER_LABELS[filters.sentido] : null,
+        onRemove: () => setFilters({ sentido: null, situacao: filters.situacao }),
+      },
+    ]),
+    ...hiddenChips([
+      {
+        key: "especie",
+        label: "Espécie",
+        value: filters.especie ? INVOICE_KIND_LABELS[filters.especie] : null,
+        onRemove: () => setFilters({ especie: null }),
+      },
+      {
+        key: "documento",
+        label: "Documento",
+        value: filters.documento ? maskDocument(filters.documento) : null,
+        onRemove: () => setFilters({ documento: null }),
+      },
+    ]),
+  ];
   const askRemove = (invoice: Invoice) => {
     setRemoved(false);
     setRemoving(invoice);
@@ -310,58 +389,86 @@ function InvoicesList() {
       />
       <AttentionStrip title={INVOICES_TEXTS.strip} lines={attention.lines} className="mb-4" />
       <div className="mb-4 flex flex-col gap-3">
-        <FilterBar<SelectValues>
-          search={
-            <div className="flex flex-col gap-3 md:flex-row md:items-start">
-              <PeriodFilter value={period.value} onChange={period.setValue} allowAll />
-              <DocumentFilter value={filters.documento} onApply={(documento) => setFilters({ documento })} />
-            </div>
-          }
-          values={{ sentido: filters.sentido, especie: filters.especie, situacao: filters.situacao }}
-          onChange={(values) =>
+        <div className="contents" onClickCapture={handleApplyCapture}>
+        <FilterBar<FilterValues>
+          values={{
+            period: period.value,
+            sentido: filters.sentido,
+            especie: filters.especie,
+            situacao: filters.situacao,
+            documento: filters.documento,
+          }}
+          onChange={({ period: nextPeriod, ...values }) => {
             setFilters({
               sentido: INVOICE_DIRECTIONS.find((item) => item === values.sentido) ?? null,
               especie: INVOICE_KINDS.find((item) => item === values.especie) ?? null,
               situacao: INVOICE_STATUSES.find((item) => item === values.situacao) ?? null,
-            })
-          }
+              documento: values.documento,
+            });
+            if (nextPeriod !== period.value) period.setValue(nextPeriod);
+          }}
           renderFilters={(values, change) => (
             <>
-              <FilterSelect
-                label="Sentido"
-                allLabel="Todas"
-                value={values.sentido}
-                onChange={(sentido) => change({ sentido })}
-                options={INVOICE_DIRECTIONS.map((value) => ({
-                  value,
-                  label: INVOICE_DIRECTION_FILTER_LABELS[value],
-                }))}
-              />
-              <FilterSelect
-                label="Espécie"
-                allLabel="Todas"
-                value={values.especie}
-                onChange={(especie) => change({ especie })}
-                options={INVOICE_KINDS.map((value) => ({ value, label: INVOICE_KIND_LABELS[value] }))}
-              />
-              <FilterSelect
-                label="Situação"
-                allLabel="Todas"
-                value={values.sentido === "received" ? null : values.situacao}
-                onChange={(situacao) => change({ situacao })}
-                options={INVOICE_STATUSES.map((value) => ({ value, label: INVOICE_STATUS_BADGES[value].label }))}
-                disabled={values.sentido === "received"}
-                description={values.sentido === "received" ? INVOICES_TEXTS.receivedHasNoSituation : undefined}
-              />
+              <FilterField kind="period">
+                <PeriodFilter value={values.period} onChange={(next) => change({ period: next })} allowAll />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Situação"
+                  allLabel="Todas"
+                  value={values.sentido === "received" ? null : values.situacao}
+                  onChange={(situacao) => change({ situacao })}
+                  options={INVOICE_STATUSES.map((value) => ({ value, label: INVOICE_STATUS_BADGES[value].label }))}
+                  disabled={values.sentido === "received"}
+                  description={values.sentido === "received" ? INVOICES_TEXTS.receivedHasNoSituation : undefined}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Sentido"
+                  allLabel="Todas"
+                  value={values.sentido}
+                  onChange={(sentido) => change({ sentido })}
+                  options={INVOICE_DIRECTIONS.map((value) => ({
+                    value,
+                    label: INVOICE_DIRECTION_FILTER_LABELS[value],
+                  }))}
+                />
+              </FilterField>
             </>
           )}
-          filterCount={3}
+          renderMore={(values, change) => (
+            <>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Espécie"
+                  allLabel="Todas"
+                  value={values.especie}
+                  onChange={(especie) => change({ especie })}
+                  options={INVOICE_KINDS.map((value) => ({ value, label: INVOICE_KIND_LABELS[value] }))}
+                />
+              </FilterField>
+              <FilterField kind="combobox">
+                <DocumentFilter
+                  value={values.documento}
+                  onApply={(documento) => change({ documento })}
+                  onIncompleteChange={handleIncompleteChange}
+                  blockedApplies={blockedApplies}
+                />
+              </FilterField>
+            </>
+          )}
+          moreActiveCount={(filters.especie ? 1 : 0) + (filters.documento ? 1 : 0)}
+          chips={filterChips}
+          filterCount={5}
           activeCount={
-            [filters.sentido, filters.especie, received ? null : filters.situacao].filter(Boolean).length
+            [filters.sentido, filters.especie, received ? null : filters.situacao, filters.documento].filter(Boolean)
+              .length + (periodChanged ? 1 : 0)
           }
           isFiltered={isFiltered}
           onClear={clearAll}
         />
+        </div>
         {chip ? (
           <Button
             type="button"

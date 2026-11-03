@@ -121,3 +121,7 @@ The screen specs that describe a bar (`screens/*/<list>.md`) carry the old wiref
 2. Desktop panel applies at once; the phone sheet keeps "Aplicar" (the draft of today). If the user wants one behavior, the sheet is the one to change.
 3. The choice of main filters per screen above is the designer's reading of what is most used; no usage data exists. The product owner or the user can swap any in a line of this table.
 4. No user validation was done: this is an audit of the code and a spec, not tested with users.
+
+## Check in the browser at each batch
+
+`AsyncCombobox`/`OptionCombobox`/`MemberCombobox` with `variant="filter"` now size to their content from 768 px (`fit`) instead of filling the row. Outside a `FilterField`, the filters of `assistant`/`actor-filter`, freights, harvest, area and sector pages change width: confirm each with a screenshot at 1280 and 768 px when its screen is migrated, and wrap it in `FilterField`.

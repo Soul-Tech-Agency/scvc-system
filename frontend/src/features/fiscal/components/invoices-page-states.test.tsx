@@ -193,8 +193,10 @@ describe("InvoicesPage filters", () => {
     await screen.findByRole("table");
     expect(screen.getByRole("button", { name: /Período: Últimos 30 dias/ })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Sentido: Todas" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Espécie: Todas" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Situação: Todas" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Espécie: Todas" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
+    expect(screen.getByRole("combobox", { name: "Espécie: Todas" })).toBeInTheDocument();
   });
 
   it("goes back to page 1 when a filter changes", async () => {
@@ -202,6 +204,7 @@ describe("InvoicesPage filters", () => {
     serveInvoices(() => [issued]);
     renderPage(<InvoicesPage />, { searchParams: "?pagina=3", onUrlUpdate });
 
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     await userEvent.click(await screen.findByRole("combobox", { name: "Espécie: Todas" }));
     await userEvent.click(await screen.findByRole("option", { name: "CT-e" }));
 
@@ -238,6 +241,8 @@ describe("InvoicesPage filters", () => {
     const record = serveInvoices(() => [issued]);
     renderPage(<InvoicesPage />);
 
+    await screen.findByRole("table");
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const document = await screen.findByRole("textbox", { name: "CPF ou CNPJ do cliente ou fornecedor" });
     await userEvent.type(document, "12abc34501de35");
 
@@ -249,6 +254,8 @@ describe("InvoicesPage filters", () => {
     const record = serveInvoices(() => [issued]);
     renderPage(<InvoicesPage />, { searchParams: "?documento=52998224725" });
 
+    await screen.findByRole("table");
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     const document = await screen.findByRole("textbox", { name: "CPF ou CNPJ do cliente ou fornecedor" });
     expect(document).toHaveValue("529.982.247-25");
     await userEvent.clear(document);

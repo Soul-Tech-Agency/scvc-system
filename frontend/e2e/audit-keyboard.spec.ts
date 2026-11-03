@@ -98,6 +98,9 @@ test.describe("Registro de alterações with the keyboard only", () => {
     await expect(page).toHaveURL(/periodo=30d/);
     await expect(page.getByRole("button", { name: "Período: Últimos 30 dias" })).toBeFocused();
 
+    await tabTo(page, page.getByRole("button", { name: /^Mais filtros/ }));
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Mais filtros" })).toBeVisible();
     await tabTo(page, page.getByRole("combobox", { name: "Quem fez: Todos" }));
     await page.keyboard.press("Enter");
     const search = page.getByRole("combobox", { name: "Buscar quem fez" });
@@ -110,6 +113,8 @@ test.describe("Registro de alterações with the keyboard only", () => {
     await expect(page).toHaveURL(/quem=u-ana/);
     await expect(page.getByRole("combobox", { name: "Quem fez: Ana Souza" })).toBeFocused();
     expect(queries.at(-1)).toContain("actor_id=u-ana");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Mais filtros" })).toHaveCount(0);
 
     await tabTo(page, page.getByRole("link", { name: "Alteração de parceiro" }));
     await page.keyboard.press("Enter");
@@ -133,7 +138,9 @@ test.describe("Registro de alterações with the keyboard only", () => {
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/auditoria\/alteracoes\?requisicao=rq1$/);
     await expect(page.getByText("Só esta requisição")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Período: Todo o período" }).first()).toBeVisible();
+    if (!isPhone(page)) {
+      await expect(page.getByRole("button", { name: "Período: Todo o período" }).first()).toBeVisible();
+    }
   });
 
   test("removes the chip with the keyboard and puts the focus on the page title", async ({ page }) => {
@@ -211,12 +218,17 @@ test.describe("Registro de requisições with the keyboard only", () => {
 
     const route = page.getByRole("textbox", { name: "Rota" });
     await startAtTitle(page);
+    await tabTo(page, page.getByRole("button", { name: /^Mais filtros/ }));
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Mais filtros" })).toBeVisible();
     await tabTo(page, route);
     await expect(route).toHaveAccessibleDescription("Use o caminho como aparece na lista.");
     await page.keyboard.type("/partners/{id}");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/rota=/);
     await expect.poll(() => new URLSearchParams(queries.at(-1) ?? "").get("route")).toBe("/partners/{id}");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Mais filtros" })).toHaveCount(0);
 
     await tabTo(page, page.getByRole("link", { name: "Alteração", exact: true }));
     await page.keyboard.press("Enter");

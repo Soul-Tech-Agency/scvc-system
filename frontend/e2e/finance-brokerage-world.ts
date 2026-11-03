@@ -245,6 +245,9 @@ export async function openSessionEnding(page: Page, path: string, dataset: Datas
   return world;
 }
 
+// Sale contracts have an optional barter step between Pagamento and Entrega.
+const BARTER_STEP = "Troca por insumos (opcional)";
+
 export async function continueTo(page: Page, step: string): Promise<void> {
   await page.getByRole("button", { name: "Continuar" }).click();
   await expect(page.getByRole("heading", { level: 2, name: step })).toBeVisible();
@@ -262,6 +265,7 @@ export async function walkToExtras(page: Page, kind: "Venda" | "Compra", harvest
   await page.getByRole("textbox", { name: /^Preço por saca/ }).fill("65,00");
   await continueTo(page, "Pagamento");
   await page.getByRole("radio", { name: "Sobre rodas" }).check();
+  if (kind === "Venda") await continueTo(page, BARTER_STEP);
   await continueTo(page, "Entrega");
   await continueTo(page, kind === "Venda" ? "Corretor e classificação (opcional)" : "Corretor (opcional)");
 }
@@ -291,6 +295,7 @@ export async function walkToDelivery(page: Page, harvest: string): Promise<void>
   await page.getByRole("textbox", { name: /^Preço por saca/ }).fill("65,00");
   await continueTo(page, "Pagamento");
   await page.getByRole("radio", { name: "Sobre rodas" }).check();
+  await continueTo(page, BARTER_STEP);
   await continueTo(page, "Entrega");
 }
 

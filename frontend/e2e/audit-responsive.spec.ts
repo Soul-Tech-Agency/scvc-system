@@ -117,8 +117,8 @@ test.describe("Registro de alterações at every width", () => {
     if (isPhone(page)) {
       await expect(page.getByRole("list", { name: "Registros de alterações" })).toBeVisible();
       await expect(page.getByRole("table")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Período: Últimos 7 dias" })).toBeVisible();
-      await expect(page.getByRole("combobox", { name: "Quem fez: Todos" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Período: Últimos 7 dias" })).toHaveCount(0);
+      await expect(page.getByRole("combobox", { name: "Quem fez: Todos" })).toHaveCount(0);
       await expect(page.getByRole("combobox", { name: "Registro: Todos" })).toHaveCount(0);
       await expect(page.getByRole("combobox", { name: "Ação: Todas" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Filtros", exact: true })).toBeVisible();
@@ -152,8 +152,10 @@ test.describe("Registro de alterações at every width", () => {
     await page.getByRole("button", { name: "Filtros", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Filtros" });
     await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Período: Últimos 7 dias" })).toBeVisible();
     await expect(sheet.getByRole("combobox", { name: "Registro: Todos" })).toBeVisible();
     await expect(sheet.getByRole("combobox", { name: "Ação: Todas" })).toBeVisible();
+    await expect(sheet.getByRole("combobox", { name: "Quem fez: Todos" })).toBeVisible();
     await expect(sheet.getByRole("button", { name: "Aplicar" })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
   });
@@ -163,9 +165,10 @@ test.describe("Registro de alterações at every width", () => {
   }) => {
     await open(page, "/auditoria/alteracoes");
 
+    if (isPhone(page)) await page.getByRole("button", { name: "Filtros", exact: true }).click();
     await page.getByRole("button", { name: "Período: Últimos 7 dias" }).click();
     await expect(page.getByRole("radiogroup", { name: "Período" })).toBeVisible();
-    if (isPhone(page)) await expect(page.getByRole("dialog")).toBeVisible();
+    if (isPhone(page)) await expect(page.getByRole("dialog").last()).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
   });
 
@@ -248,7 +251,8 @@ test.describe("Registro de requisições at every width", () => {
       await expect(page.getByRole("textbox", { name: "Rota" })).toHaveCount(0);
     } else {
       await expect(page.getByRole("table", { name: "Registros de requisições" })).toBeVisible();
-      await expect(page.getByRole("textbox", { name: "Rota" })).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Rota" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^Mais filtros/ })).toBeVisible();
     }
   });
 

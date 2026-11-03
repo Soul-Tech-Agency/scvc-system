@@ -146,7 +146,7 @@ for (const dataset of DATASETS) {
       await expect(page.getByRole("heading", { name: "Nada encontrado" })).toBeVisible();
       await expectAccessible(page);
       if (onPhone(page)) {
-        await page.getByRole("button", { name: /^Filtros/ }).click();
+        await page.getByRole("button", { name: /^Mais filtros/ }).click();
         const sheet = page.getByRole("dialog");
         await expect(sheet).toBeVisible();
         await expectReachable(page, sheet);
@@ -298,6 +298,7 @@ for (const dataset of DATASETS) {
         page.getByText("Se a data já tiver passado quando a entrega acontecer, a conta vence no dia da entrega."),
       ).toBeVisible();
       await expectAccessible(page);
+      await continueTo(page, "Troca por insumos (opcional)");
       await continueTo(page, "Entrega");
       await page.getByRole("textbox", { name: /Observações/ }).fill(dataset.notes);
       await expectAccessible(page);

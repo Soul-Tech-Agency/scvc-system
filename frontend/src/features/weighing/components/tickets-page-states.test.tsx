@@ -260,6 +260,7 @@ describe("TicketsPage states", () => {
       expect(screen.getByRole("button", { name: /Período: Últimos 7 dias/ })).toBeInTheDocument();
       expect(screen.getByRole("combobox", { name: "Situação: Todas" })).toBeInTheDocument();
       expect(screen.getByRole("combobox", { name: "Sentido: Todos" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
       expect(screen.getByRole("combobox", { name: "Balança: Todas" })).toBeInTheDocument();
       expect(screen.getByRole("combobox", { name: "Pesagem avulsa: Todas" })).toBeInTheDocument();
       expect(screen.getByRole("combobox", { name: "Correção: Todos" })).toBeInTheDocument();
@@ -287,6 +288,8 @@ describe("TicketsPage states", () => {
       serveTickets(() => [posted]);
       renderPage(<TicketsPage />);
 
+      await screen.findByRole("table");
+      await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
       await userEvent.click(await screen.findByRole("combobox", { name: "Pesagem avulsa: Todas" }));
       expect(
         within(await screen.findByRole("listbox")).getAllByRole("option").map((option) => option.textContent),
@@ -311,6 +314,7 @@ describe("TicketsPage states", () => {
       renderPage(<TicketsPage />);
 
       await screen.findByRole("table");
+      await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
       await userEvent.click(screen.getByRole("combobox", { name: "Produto: Todos" }));
       await userEvent.click(await screen.findByRole("option", { name: /Milho/ }));
       await waitFor(() => expect(lastQuery(served).get("product_id")).toBe("p1"));
@@ -341,6 +345,7 @@ describe("TicketsPage states", () => {
 
       await screen.findByRole("table");
       expect(lastQuery(served).get("partner_type")).toBe("driver");
+      await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
       await userEvent.click(screen.getByRole("combobox", { name: "Parceiro: Pedro Transportes" }));
       await userEvent.click(await screen.findByRole("option", { name: "Todos os parceiros" }));
 
@@ -476,6 +481,8 @@ describe("TicketsPage states", () => {
       serveScales([aScale(), aScale({ id: "s2", name: "Balança da filial" })]);
       serveTickets(() => [posted]);
       renderPage(<TicketsPage />);
+      await screen.findByRole("table");
+      await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
       expect(await screen.findByRole("combobox", { name: "Balança: Todas" })).toBeInTheDocument();
     });
 
@@ -484,6 +491,7 @@ describe("TicketsPage states", () => {
       renderPage(<TicketsPage />, { membership: restrictedTo("ticket:read", "scale:read") });
 
       await screen.findByRole("table");
+      await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
       expect(screen.getByText("Você não tem permissão para ver os produtos.")).toBeInTheDocument();
       expect(screen.getByText("Você não tem permissão para ver os parceiros.")).toBeInTheDocument();
       expect(screen.getByRole("combobox", { name: "Sentido: Todos" })).toBeInTheDocument();
@@ -765,13 +773,12 @@ describe("TicketsPage states", () => {
   describe("on a phone", () => {
     beforeEach(() => setViewportWidth(360));
 
-    it("keeps the search and the period inline and the others in a sheet counted on its button", async () => {
+    it("keeps only the search inline and the filters in a sheet counted on its button", async () => {
       serveTickets(() => [posted]);
       renderPage(<TicketsPage />, { searchParams: "?sentido=inbound&corrigido=true" });
 
       await screen.findByRole("list", { name: "Lista de tickets da balança" });
       expect(screen.getByRole("textbox", { name: "Buscar tickets" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Período: Últimos 7 dias/ })).toBeInTheDocument();
       expect(screen.queryByRole("combobox", { name: "Sentido: Saída" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Filtros (2)" })).toBeInTheDocument();
     });

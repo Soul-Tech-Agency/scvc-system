@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Document, EmptyValue } from "@/components/shared/formatted-values";
@@ -235,12 +236,14 @@ function PartnerTaxProfilesList() {
             values={{ perfil: values.perfil }}
             onChange={(next) => setFilters({ perfil: next.perfil })}
             renderFilters={(current, change) => (
-              <FilterSelect
-                label="Perfil"
-                value={current.perfil}
-                onChange={(perfil) => change({ perfil })}
-                options={profileOptions}
-              />
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Perfil"
+                  value={current.perfil}
+                  onChange={(perfil) => change({ perfil })}
+                  options={profileOptions}
+                />
+              </FilterField>
             )}
             filterCount={1}
             activeCount={values.perfil ? 1 : 0}

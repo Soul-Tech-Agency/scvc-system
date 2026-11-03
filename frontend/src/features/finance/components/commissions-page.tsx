@@ -9,6 +9,8 @@ import { useState, type ReactNode } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import type { FilterChip } from "@/components/shared/filter-chips";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, Money } from "@/components/shared/formatted-values";
@@ -23,8 +25,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
-import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
-import { useMediaQuery } from "@/lib/use-media-query";
+import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { cn } from "@/lib/utils";
 
 import { useCommissions, type Commission, type CommissionTotals } from "../api/commissions";
@@ -45,6 +46,7 @@ import { COMMERCIAL_PATHS, contractPath, partnerPath, purchasePath, salePath, ti
 import { BrokerDueDateDialog } from "./broker-due-date-dialog";
 import { CommissionStatusBadge, ContractKindBadge, OverdueBadge } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "./list-parts";
+import { usePartnerChipName } from "../lib/filter-names";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -297,7 +299,6 @@ function ChipButton({ text, onRemove }: { text: string; onRemove: () => void }) 
 
 function CommissionsList() {
   const canReadContracts = useCan("contract:read");
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(commissionFilters);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
@@ -315,6 +316,7 @@ function CommissionsList() {
   };
   const commissions = useCommissions(params);
   const brokerMissing = useMissingPartner(filters.corretor);
+  const brokerName = usePartnerChipName(filters.corretor);
   const rows = commissions.data?.data;
   const chipName = useContractChip(
     filters.contrato,
@@ -404,41 +406,75 @@ function CommissionsList() {
     if (nextPeriod !== period.value) period.setValue(nextPeriod);
   };
 
-  const periodControl = (value: PeriodValue, change: (next: PeriodValue) => void) => (
-    <PeriodFilter value={value} allowAll onChange={change} />
-  );
-  const statusControl = (value: FilterValues["situacao"], change: (next: FilterValues["situacao"]) => void) => (
-    <FilterSelect
-      label={COMMISSIONS_TEXTS.status}
-      allLabel="Todas"
-      options={STATUS_OPTIONS}
-      value={value}
-      onChange={(next) => change(COMMISSION_STATUSES.find((each) => each === next) ?? null)}
-    />
-  );
-  const brokerControl = (value: string | null, change: (next: string | null) => void) => (
-    <PartnerCombobox
-      variant="filter"
-      label={COMMISSIONS_TEXTS.broker}
-      typeFirst="broker"
-      allLabel={brokerMissing && value === filters.corretor ? MISSING_PARTNER_LABEL : undefined}
-      allOptionLabel={COMMISSIONS_TEXTS.allBrokers}
-      value={value}
-      onChange={(next) => change(next)}
-    />
-  );
+  const statusText = STATUS_OPTIONS.find((option) => option.value === filters.situacao)?.label ?? null;
+  const filterChips: FilterChip[] = [
+    ...(statusText
+      ? [
+          {
+            key: "situacao",
+            label: COMMISSIONS_TEXTS.status,
+            value: statusText,
+            show: "phone" as const,
+            onRemove: () => setFilters({ situacao: null }),
+          },
+        ]
+      : []),
+    ...(brokerName
+      ? [
+          {
+            key: "corretor",
+            label: COMMISSIONS_TEXTS.broker,
+            value: brokerMissing ? MISSING_PARTNER_LABEL : brokerName,
+            show: "phone" as const,
+            onRemove: () => setFilters({ corretor: null }),
+          },
+        ]
+      : []),
+    ...(periodChanged
+      ? [
+          {
+            key: "periodo",
+            label: "Período",
+            value: periodLabel(periodValue, "Período"),
+            show: "phone" as const,
+            onRemove: () => period.setValue({ preset: DEFAULT_COMMISSION_PERIOD, from: null, to: null }),
+          },
+        ]
+      : []),
+  ];
 
-  const filterArea: ReactNode = isDesktop ? (
+  const filterArea: ReactNode = (
     <FilterBar<FilterValues>
       values={values}
       onChange={apply}
       renderFilters={(draft, change) => (
         <>
-          {periodControl(draft.period, (next) => change({ period: next }))}
-          {brokerControl(draft.corretor, (corretor) => change({ corretor }))}
-          {statusControl(draft.situacao, (situacao) => change({ situacao }))}
+          <FilterField kind="period">
+            <PeriodFilter value={draft.period} allowAll onChange={(next) => change({ period: next })} />
+          </FilterField>
+          <FilterField kind="combobox">
+            <PartnerCombobox
+              variant="filter"
+              label={COMMISSIONS_TEXTS.broker}
+              typeFirst="broker"
+              allLabel={brokerMissing && draft.corretor === filters.corretor ? MISSING_PARTNER_LABEL : undefined}
+              allOptionLabel={COMMISSIONS_TEXTS.allBrokers}
+              value={draft.corretor}
+              onChange={(corretor) => change({ corretor })}
+            />
+          </FilterField>
+          <FilterField kind="select">
+            <FilterSelect
+              label={COMMISSIONS_TEXTS.status}
+              allLabel="Todas"
+              options={STATUS_OPTIONS}
+              value={draft.situacao}
+              onChange={(next) => change({ situacao: COMMISSION_STATUSES.find((each) => each === next) ?? null })}
+            />
+          </FilterField>
         </>
       )}
+      chips={filterChips}
       filterCount={3}
       activeCount={
         activeKeys.filter((key) => key !== "contrato" && key !== "corretagem").length + (periodChanged ? 1 : 0)
@@ -446,21 +482,6 @@ function CommissionsList() {
       isFiltered={isFiltered}
       onClear={clearAll}
     />
-  ) : (
-    <div className="flex flex-col gap-3">
-      {periodControl(period.value, (next) => period.setValue(next))}
-      {statusControl(filters.situacao, (situacao) => setFilters({ situacao }))}
-      <FilterBar<FilterValues>
-        values={values}
-        onChange={apply}
-        renderFilters={(draft, change) => <>{brokerControl(draft.corretor, (corretor) => change({ corretor }))}</>}
-        filterCount={1}
-        sheetFrom={1}
-        activeCount={filters.corretor ? 1 : 0}
-        isFiltered={isFiltered}
-        onClear={clearAll}
-      />
-    </div>
   );
 
   const chips = [

@@ -93,7 +93,7 @@ test.describe("Registro de alterações", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Registro de alterações" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Alteração de parceiro" })).toBeVisible();
     await expect(page.getByText("14/10/2026 14:30:07").first()).toBeVisible();
-    await expect(page.getByText("Sistema").first()).toBeVisible();
+    await expect(page.getByText("Sistema", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("Você").first()).toBeVisible();
     await expectAccessible(page);
   });
@@ -101,11 +101,15 @@ test.describe("Registro de alterações", () => {
   test("filters by who did it, with the filter in the URL", async ({ page }) => {
     await openAs(page, "/auditoria/alteracoes");
 
-    await page.getByRole("combobox", { name: "Quem fez: Todos" }).click();
+    const phone = (page.viewportSize()?.width ?? 1280) < 768;
+    await page.getByRole("button", { name: phone ? "Filtros" : /^Mais filtros/, exact: phone }).click();
+    const panel = page.getByRole("dialog", { name: phone ? "Filtros" : "Mais filtros" });
+    await panel.getByRole("combobox", { name: "Quem fez: Todos" }).click();
     await page.getByRole("option", { name: /Ana Souza/ }).click();
+    if (phone) await panel.getByRole("button", { name: "Aplicar" }).click();
 
     await expect(page).toHaveURL(/quem=u-ana/);
-    await expect(page.getByRole("combobox", { name: "Quem fez: Ana Souza" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Quem fez: Ana Souza (remover filtro)" })).toBeVisible();
     await expectAccessible(page);
   });
 
@@ -123,7 +127,9 @@ test.describe("Registro de alterações", () => {
     );
 
     await expect(page.getByText("Só este registro")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Período: Todo o período" }).first()).toBeVisible();
+    if ((page.viewportSize()?.width ?? 1280) >= 768) {
+      await expect(page.getByRole("button", { name: "Período: Todo o período" }).first()).toBeVisible();
+    }
     expect(calls.at(-1)).toContain("entity_id=p1");
     expect(calls.at(-1)).not.toContain("from=");
     await expectAccessible(page);

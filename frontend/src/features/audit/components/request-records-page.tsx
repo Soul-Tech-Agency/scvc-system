@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime } from "@/components/shared/formatted-values";
@@ -18,7 +19,8 @@ import { useCan } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
 import { isApiError } from "@/lib/api/api-error";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
-import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { hiddenChips, phoneChips } from "@/lib/filter-chip-sources";
 
 import { useRequestRecords } from "../api/request-records";
 import type { RequestRecordListParams, RequestRecordSummary } from "../api/types";
@@ -38,6 +40,7 @@ import {
 } from "../lib/request-labels";
 import { FILTER_WIDTH, NOTHING_FOUND, optionCountText } from "../lib/audit-labels";
 import { ActorFilter } from "./actor-filter";
+import { useActorChipName, useAssistantChipName } from "./audit-chip-names";
 import { AssistantFilter } from "./assistant-filter";
 import { ActorName } from "./actor-name";
 import { Duration, RequestStatusBadge } from "./request-parts";
@@ -48,9 +51,16 @@ import { TextLink } from "@/components/shared/text-link";
 const DESCRIPTION =
   "Tudo o que foi aberto ou enviado ao sistema, por pessoas e por programas. Consultar esta página também fica registrado.";
 const DEFAULT_PERIOD = "hoje";
-const SHEET_KEYS = ["metodo", "resultado", "rota"] as const;
+const SHEET_KEYS = ["metodo", "resultado", "rota", "quem", "assistente"] as const;
 
-type SheetValues = { metodo: Method | null; resultado: number | null; rota: string | null };
+type FilterValues = {
+  period: PeriodValue;
+  quem: string | null;
+  assistente: string | null;
+  metodo: Method | null;
+  resultado: number | null;
+  rota: string | null;
+};
 
 function RequestLink({ record }: { record: RequestRecordSummary }) {
   return (
@@ -84,13 +94,16 @@ function RequestRecordsList() {
     ...(filters.rota ? { route: filters.rota } : {}),
   };
   const records = useRequestRecords(params);
+  const actorChipName = useActorChipName(filters.quem, meId, records.data?.data ?? []);
+  const assistantChipName = useAssistantChipName(filters.assistente);
 
   if (isApiError(records.error) && records.error.status === 403) return <ForbiddenState />;
 
   const rows = records.data?.data;
   const periodChanged = period.value.preset !== DEFAULT_PERIOD;
   const isFiltered = activeKeys.length > 0 || periodChanged;
-  const sheetActive = activeKeys.filter((key) => (SHEET_KEYS as readonly string[]).includes(key)).length;
+  const sheetActive =
+    activeKeys.filter((key) => (SHEET_KEYS as readonly string[]).includes(key)).length + (periodChanged ? 1 : 0);
 
   const change = (patch: Partial<typeof filters>) => {
     setAnnounce(true);
@@ -106,6 +119,38 @@ function RequestRecordsList() {
     clearFilters();
     void setPeriodKeys(null);
   };
+
+  const apply = ({ period: next, ...rest }: FilterValues) => {
+    change(rest);
+    if (next !== period.value) changePeriod(next);
+  };
+  const filterChips = [
+    ...phoneChips([
+      {
+        key: "periodo",
+        label: "Período",
+        value: periodChanged ? periodLabel(period.value, "Período") : null,
+        onRemove: () => changePeriod({ preset: DEFAULT_PERIOD, from: null, to: null }),
+      },
+      {
+        key: "metodo",
+        label: "Tipo",
+        value: METHOD_OPTIONS.find((option) => option.value === filters.metodo)?.label ?? null,
+        onRemove: () => change({ metodo: null }),
+      },
+      {
+        key: "resultado",
+        label: "Resultado",
+        value: filters.resultado === null ? null : statusText(filters.resultado),
+        onRemove: () => change({ resultado: null }),
+      },
+    ]),
+    ...hiddenChips([
+      { key: "quem", label: "Quem fez", value: actorChipName, onRemove: () => change({ quem: null }) },
+      { key: "assistente", label: "Assistente", value: assistantChipName, onRemove: () => change({ assistente: null }) },
+      { key: "rota", label: "Rota", value: filters.rota, onRemove: () => change({ rota: null }) },
+    ]),
+  ];
 
   const helper = createDataTableColumnHelper<RequestRecordSummary>();
   const columns = helper.columns([
@@ -169,46 +214,62 @@ function RequestRecordsList() {
         description={DESCRIPTION}
       />
       <div ref={filtersRef} className="mb-4 flex flex-col gap-3">
-        <FilterBar<SheetValues>
-          search={
-            <div className="flex flex-col gap-3 md:contents">
-              <PeriodFilter value={period.value} onChange={changePeriod} />
-              <ActorFilter
-                value={filters.quem}
-                onChange={(quem) => change({ quem })}
-                meId={meId}
-                rows={rows}
-              />
-              <AssistantFilter value={filters.assistente} onChange={(assistente) => change({ assistente })} />
-            </div>
-          }
-          values={{ metodo: filters.metodo, resultado: filters.resultado, rota: filters.rota }}
-          onChange={(next) => change(next)}
+        <FilterBar<FilterValues>
+          values={{
+            period: period.value,
+            quem: filters.quem,
+            assistente: filters.assistente,
+            metodo: filters.metodo,
+            resultado: filters.resultado,
+            rota: filters.rota,
+          }}
+          onChange={apply}
           renderFilters={(draft, update) => (
             <>
-              <FilterSelect
-                label="Tipo"
-                options={METHOD_OPTIONS}
-                value={draft.metodo}
-                onChange={(next) => update({ metodo: next !== null && isMethod(next) ? next : null })}
-              />
-              <OptionCombobox
-                variant="filter"
-                label="Resultado"
-                searchLabel="Buscar resultado"
-                emptyText={NOTHING_FOUND}
-                countText={optionCountText}
-                className={FILTER_WIDTH}
-                allLabel="Todos"
-                value={draft.resultado === null ? null : String(draft.resultado)}
-                options={STATUS_OPTIONS}
-                selectedLabel={draft.resultado === null ? null : statusText(draft.resultado)}
-                onChange={(next) => update({ resultado: next === null ? null : Number(next) })}
-              />
-              <RouteFilter key={clears} value={draft.rota} onChange={(rota) => update({ rota })} />
+              <FilterField kind="period">
+                <PeriodFilter value={draft.period} onChange={(next) => update({ period: next })} />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Tipo"
+                  options={METHOD_OPTIONS}
+                  value={draft.metodo}
+                  onChange={(next) => update({ metodo: next !== null && isMethod(next) ? next : null })}
+                />
+              </FilterField>
+              <FilterField kind="combobox">
+                <OptionCombobox
+                  variant="filter"
+                  label="Resultado"
+                  searchLabel="Buscar resultado"
+                  emptyText={NOTHING_FOUND}
+                  countText={optionCountText}
+                  className={FILTER_WIDTH}
+                  allLabel="Todos"
+                  value={draft.resultado === null ? null : String(draft.resultado)}
+                  options={STATUS_OPTIONS}
+                  selectedLabel={draft.resultado === null ? null : statusText(draft.resultado)}
+                  onChange={(next) => update({ resultado: next === null ? null : Number(next) })}
+                />
+              </FilterField>
             </>
           )}
-          filterCount={5}
+          renderMore={(draft, update) => (
+            <>
+              <FilterField kind="combobox">
+                <ActorFilter value={draft.quem} onChange={(quem) => update({ quem })} meId={meId} rows={rows} />
+              </FilterField>
+              <FilterField kind="combobox">
+                <AssistantFilter value={draft.assistente} onChange={(assistente) => update({ assistente })} />
+              </FilterField>
+              <FilterField kind="combobox">
+                <RouteFilter key={clears} value={draft.rota} onChange={(rota) => update({ rota })} />
+              </FilterField>
+            </>
+          )}
+          moreActiveCount={(filters.quem ? 1 : 0) + (filters.assistente ? 1 : 0) + (filters.rota ? 1 : 0)}
+          chips={filterChips}
+          filterCount={6}
           activeCount={sheetActive}
           isFiltered={isFiltered}
           onClear={clearAll}

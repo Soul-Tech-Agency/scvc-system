@@ -112,6 +112,7 @@ describe("StockBalancesPage filters and formats", () => {
 
     await screen.findByRole("table", { name: "Saldos de estoque" });
     expect(lastQuery(served).has("include_zero")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
     expect(screen.getByRole("switch", { name: "Mostrar saldos zerados" })).not.toBeChecked();
   });
 
@@ -120,6 +121,7 @@ describe("StockBalancesPage filters and formats", () => {
     serveBalances(() => [diesel], 90);
     renderPage(<StockBalancesPage />, { searchParams: "?pagina=3", onUrlUpdate });
 
+    await userEvent.click(await screen.findByRole("button", { name: /^Mais filtros/ }));
     await userEvent.click(await screen.findByRole("switch", { name: "Mostrar saldos zerados" }));
 
     await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled());
@@ -144,6 +146,7 @@ describe("StockBalancesPage filters and formats", () => {
       expect(query.has(key)).toBe(false);
     }
     expect(query.get("page")).toBe("1");
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
     expect(screen.getByRole("switch", { name: "Mostrar saldos zerados" })).not.toBeChecked();
   });
 
@@ -152,6 +155,7 @@ describe("StockBalancesPage filters and formats", () => {
     renderPage(<StockBalancesPage />);
 
     await screen.findByRole("table", { name: "Saldos de estoque" });
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
     const type = screen.getByRole("combobox", { name: "Tipo: Todos" });
     expect(type).toBeDisabled();
     expect(type).toHaveAccessibleDescription("Escolha uma categoria.");
@@ -254,6 +258,7 @@ describe("StockBalancesPage filters and formats", () => {
     renderPage(<StockBalancesPage />, { searchParams: "?categoria=fuel" });
 
     await screen.findByRole("table", { name: "Saldos de estoque" });
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
     await userEvent.click(screen.getByRole("switch", { name: "Mostrar saldos zerados" }));
 
     await waitFor(() => expect(lastQuery(served).get("include_zero")).toBe("true"));

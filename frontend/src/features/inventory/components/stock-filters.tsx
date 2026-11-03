@@ -13,8 +13,6 @@ import { CROPS, PRODUCT_CATEGORIES, productCategory } from "@/lib/product-catego
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL, optionCountText } from "../lib/labels";
 import { COMPANY_OWNER, WITHOUT_HARVEST } from "../lib/stock-params";
 
-const FILTER_WIDTH = "md:w-56";
-
 export const CHOOSE_CATEGORY_FIRST = "Escolha uma categoria.";
 
 type FilterProps = {
@@ -30,7 +28,6 @@ export function ProductFilter({ value, onChange }: FilterProps) {
       allOptionLabel="Todos os produtos"
       value={value}
       onChange={(next) => onChange(next)}
-      className={FILTER_WIDTH}
     />
   );
 }
@@ -44,7 +41,6 @@ export function OwnerFilter({ value, onChange }: FilterProps) {
       leadingOptions={[{ value: COMPANY_OWNER, label: COMPANY_STOCK_LABEL }]}
       value={value}
       onChange={(next) => onChange(next)}
-      className={FILTER_WIDTH}
     />
   );
 }
@@ -66,7 +62,6 @@ export function HarvestFilter({
       }
       value={value}
       onChange={(next) => onChange(next)}
-      className={FILTER_WIDTH}
     />
   );
 }
@@ -87,7 +82,6 @@ export function CategoryFilter({ value, onChange }: FilterProps) {
       options={CATEGORY_OPTIONS}
       value={value}
       onChange={onChange}
-      className={FILTER_WIDTH}
     />
   );
 }
@@ -122,7 +116,6 @@ export function SubcategoryFilter({
         onChange={onChange}
         disabled={disabled}
         aria-describedby={category === null ? hintId : undefined}
-        className={FILTER_WIDTH}
       />
       {category === null ? (
         <p id={hintId} className="text-sm text-muted-foreground">
@@ -149,7 +142,6 @@ export function CropFilter({ value, onChange }: FilterProps) {
       options={CROP_OPTIONS}
       value={value}
       onChange={onChange}
-      className={FILTER_WIDTH}
     />
   );
 }

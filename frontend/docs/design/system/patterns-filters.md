@@ -35,6 +35,7 @@ Filtros aplicados: chips, wrapping
 ## On phones
 
 - The search is always visible. Controls marked **phone inline** in the screen's spec stay inline (at most 2; the contracts list keeps "Situação" and "Via assinada"). Every other filter, main or not, goes into the `Sheet` (side `bottom`) of 6.2 with its draft, "Aplicar" and "Limpar" in the footer, opened by an `outline` button: **"Filtros (n)"** when nothing is inline, **"Mais filtros (n)"** when something is. `n` counts the active filters inside the sheet.
+- **Inside the sheet no field applies on its own**, the period included: every change stays in the draft until "Aplicar", and "Limpar" or closing the sheet without "Aplicar" leaves the list as it was. Only the **phone inline** controls (outside the sheet) apply at once. A screen that wants a filter to be instant on phones marks it **phone inline** in its spec; it never applies it from inside the sheet. (The "applies at once" rule above is the desktop panel's.)
 - A list with 2 filters or fewer and nothing hidden keeps them inline, stacked, as today. The sheet's title is "Filtros", with the same focus return as 6.2. The sheet is grouped: "Principais" (the desktop's visible ones that are not inline) then "Outros" (the desktop's "Mais filtros"), each an `h3`, so the sheet has the same shape as the desktop.
 
 ## Active chips
@@ -42,7 +43,7 @@ Filtros aplicados: chips, wrapping
 - Every active filter that is **not visible in the bar** is a chip under it: a `secondary` `sm` `Button` with the text "{filtro}: {valor}" and an `X` (`aria-hidden`), in a `ul` named "Filtros aplicados" (`li` per chip). The button's name is "{texto} (remover filtro)" ("Safra: 2025/26 (remover filtro)"), as the chips of 6.2.
 - Visible filters do not repeat as chips: their trigger already says the value ("Situação: Abertos").
 - Removing a chip takes the filter off, goes back to page 1, and moves focus to the next chip, or the previous one, or the "Mais filtros" button when none is left (this differs from the chips of 6.2 that came from a link, where focus goes to the heading: there the chip was the whole filter, here the bar is still on screen). The result count announcement of the list (`role="status"`) says the new total.
-- The values that arrive from a link with no control of their own (6.2 chips: ticket, contract, movement) are the same component and the same row.
+- The values that arrive from a link with no control of their own (6.2 chips: ticket, contract, movement, talhão, origem) are the same component and the same row, placed **first** (they are the whole scope of the list), then the chips of hidden filters. A chip with no `value` shows only its text ("Só deste movimento"), and its name is "{texto} (remover filtro)". If the bar has no filter button at that width (for example a list with no "Mais filtros" on desktop), focus goes to the heading, as in 6.2; if it has one (the "Filtros" button of the phone sheet included), focus goes to that button.
 
 ## "Limpar filtros"
 
@@ -58,7 +59,7 @@ Evolve `components/shared/filter-bar.tsx` (the `FilterBar` of 6.2, which also ow
 | `renderFilters(values, change)` | **Main** filters (as today, now meaning "visible in the bar"). |
 | `renderMore?(values, change)` | The filters of "Mais filtros". Absent: there is no button. |
 | `moreActiveCount` | How many of those are active (the badge). |
-| `chips?` | `{ key, label, value, onRemove }[]` for the active hidden filters; the screen builds them from the values it already reads (including the "not found" texts of Q99/Q106). |
+| `chips?` | `{ key, label, value?, onRemove }[]` for the link values and the active hidden filters (`value` omitted for link chips such as "Só deste movimento"); the screen builds them from the values it already reads (including the "not found" texts of Q99/Q106). |
 | `values`, `onChange`, `isFiltered`, `onClear` | As today. |
 | `filterCount`, `activeCount`, `sheetFrom` | Kept while screens migrate; the new rule (sheet from 3 on phones when anything is hidden) is built in, so `sheetFrom` is dropped at the end. |
 

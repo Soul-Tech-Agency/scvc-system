@@ -1,0 +1,78 @@
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+
+import { useCan } from "@/lib/account/active-company-context";
+import { harvestQueryOptions } from "@/lib/records/harvests";
+import { partnerQueryOptions } from "@/lib/records/partners";
+import { plantingName, plantingQueryOptions } from "@/lib/records/plantings";
+import { productQueryOptions } from "@/lib/records/products";
+
+import { useCategory } from "../api/categories";
+import { useMissingHarvest, useMissingPartner, useMissingProduct } from "./missing-records";
+
+export const CHIP_NAME_LOADING = "…";
+export const CHIP_NAME_UNKNOWN = "não encontrado";
+export const CHIP_NAME_HIDDEN = "selecionado";
+
+type NamedQuery = Pick<UseQueryResult<{ name: string }>, "data" | "isPending">;
+
+export function chipNameOf(
+  id: string | null,
+  canRead: boolean,
+  missing: boolean,
+  query: NamedQuery,
+): string | null {
+  if (id === null) return null;
+  if (!canRead) return CHIP_NAME_HIDDEN;
+  if (missing) return CHIP_NAME_UNKNOWN;
+  if (query.data) return query.data.name;
+  return query.isPending ? CHIP_NAME_LOADING : CHIP_NAME_UNKNOWN;
+}
+
+export function usePartnerChipName(id: string | null): string | null {
+  const canRead = useCan("partner:read");
+  const missing = useMissingPartner(id);
+  const query = useQuery({
+    ...partnerQueryOptions(id ?? ""),
+    enabled: canRead && id !== null && !missing,
+    retry: false,
+  });
+  return chipNameOf(id, canRead, missing, query);
+}
+
+export function useProductChipName(id: string | null): string | null {
+  const canRead = useCan("product:read");
+  const missing = useMissingProduct(id);
+  const query = useQuery({
+    ...productQueryOptions(id ?? ""),
+    enabled: canRead && id !== null && !missing,
+    retry: false,
+  });
+  return chipNameOf(id, canRead, missing, query);
+}
+
+export function useHarvestChipName(id: string | null): string | null {
+  const canRead = useCan("harvest:read");
+  const missing = useMissingHarvest(id);
+  const query = useQuery({
+    ...harvestQueryOptions(id ?? ""),
+    enabled: canRead && id !== null && !missing,
+    retry: false,
+  });
+  return chipNameOf(id, canRead, missing, query);
+}
+
+export function useCategoryChipName(id: string | null): string | null {
+  const query = useCategory(id, { enabled: id !== null });
+  return chipNameOf(id, true, query.isError, query);
+}
+
+export function usePlantingChipName(id: string | null): string | null {
+  const canRead = useCan("field:read");
+  const query = useQuery({
+    ...plantingQueryOptions(id ?? ""),
+    enabled: canRead && id !== null,
+    retry: false,
+  });
+  const named = query.data ? { data: { name: plantingName(query.data) }, isPending: false } : query;
+  return chipNameOf(id, canRead, query.isError, named);
+}
