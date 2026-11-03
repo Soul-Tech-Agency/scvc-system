@@ -15,18 +15,18 @@ Find a partner fast, and open, remove, or register one. Partners are the people 
 | Parceiros                                               [ + Novo parceiro ]  |
 | 134 parceiros                                                                |
 |                                                                              |
-| [ (lupa) Buscar por nome ou documento           (x) ]  [ Tipo: Todos v ]     |
+| [ (lupa) Buscar por nome, documento ou telefone (x) ]  [ Tipo: Todos v ]     |
 | +--------------------------------------------------------------------------+ |
 | | Nome              Documento           Telefone          Tipos        [..]| |
 | |--------------------------------------------------------------------------| |
-| | João da Silva     123.456.789-09      (14) 99999-1111   [Produtor]   [..]| |
+| | João da Silva     123.456.789-09      (14) 99999-1111 +2 [Produtor]  [..]| |
 | | Transportes Alfa  12.345.678/0001-95  (14) 3333-2222    [Transportadora] [Cerealista] [..]| |
 | +--------------------------------------------------------------------------+ |
 | 1–20 de 134        Linhas por página [20 v]      < Anterior 1 2 3 Próxima >  |
 +------------------------------------------------------------------------------+
 ```
 
-Phone (360 px): search full width, the type `Select` below, then list rows: name as a link, document and phone below in `text-muted-foreground`, type badges at the end, actions button at the top right.
+Phone (360 px): search full width, the type `Select` below, then list rows: name as a link, document and phone below in `text-muted-foreground` (the principal followed by the "+N" badge on the same line), type badges at the end, actions button at the top right.
 
 ## Components
 
@@ -36,12 +36,12 @@ Phone (360 px): search full width, the type `Select` below, then list rows: name
 
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
-| Search | placeholder "Buscar por nome ou documento"; hidden label "Buscar parceiros" | free text, 300 ms debounce | `busca` | `search` |
+| Search | placeholder "Buscar por nome, documento ou telefone"; hidden label "Buscar parceiros" | free text, 300 ms debounce | `busca` | `search` |
 | Type | trigger shows "Tipo: Todos" | Todos os tipos; Cliente (`customer`), Produtor (`producer`), Transportadora (`carrier`), Cerealista (`grain_merchant`), Motorista (`driver`), Corretor (`broker`), Fornecedor (`supplier`), Funcionário (`employee`) | `tipo` | `type` |
 
 The default view is every partner, newest first (the API's order), 20 per page. `pagina` and `por_pagina` complete the URL. A change of search or type goes back to page 1.
 
-The search finds names containing the term ("joao" finds "JOÃO") and documents that start with it, typed with or without punctuation; the screen sends the text as typed.
+The search finds names containing the term ("joao" finds "JOÃO") and documents that start with it, typed with or without punctuation; and, from 4 digits (with or without the leading 55 and punctuation: "1432", "(14) 3222-1"), partners with **any** phone starting with those digits (AC-22a). A mixed term ("joao 1499") searches names only; fewer than 4 digits do not search phones. The screen sends the text as typed. A partner found by a phone that is not its principal shows the principal in the row (the API does not say which phone matched); the partner's page shows all of them.
 
 ## Columns
 
@@ -49,7 +49,7 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 |---|---|---|---|
 | Nome | a link to `/parceiros/{id}` | left | `name` |
 | Documento | `Document` (masked) | left, `tabular-nums` | `document` |
-| Telefone | `Phone` (masked) | left, `tabular-nums` | `phone` |
+| Telefone | the principal `Phone` (masked) and, when the partner has more phones, an outline `Badge` "+N" after it (N = the other phones, 1 to 4) with the hidden words "e mais N telefones"; not a control, the other numbers are on the partner's page | left, `tabular-nums` | `phone` (the principal) and `phones` (length minus 1) |
 | Tipos | one outline `Badge` per type, in the partner's order, wrapping | left | `types` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
