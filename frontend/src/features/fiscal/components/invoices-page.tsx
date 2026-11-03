@@ -2,12 +2,12 @@
 
 import { FileText, Paperclip, Search } from "lucide-react";
 import { parseAsString, parseAsStringLiteral } from "nuqs";
-import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { AttentionButton, AttentionStrip, type AttentionLine } from "@/components/shared/attention-strip";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { APPLY_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { FilterBar } from "@/components/shared/filter-bar";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -126,13 +126,16 @@ function DocumentFilter({
     if (blockedApplies !== mountedAt.current) inputRef.current?.focus();
   }, [blockedApplies]);
 
-  useEffect(() => () => onIncompleteChange(false), [onIncompleteChange]);
+  const incomplete = !(text === "" || DOCUMENT_LENGTHS.includes(text.length));
+  useEffect(() => {
+    onIncompleteChange(incomplete);
+    return () => onIncompleteChange(false);
+  }, [incomplete, onIncompleteChange]);
 
   if (value !== shown) {
     setShown(value);
     setText(value ?? "");
     setError(false);
-    onIncompleteChange(false);
   }
 
   const complete = (document: string) => document === "" || DOCUMENT_LENGTHS.includes(document.length);
@@ -140,7 +143,6 @@ function DocumentFilter({
   const change = (raw: string) => {
     const document = normalizeDocument(raw);
     setText(document);
-    onIncompleteChange(!complete(document));
     if (complete(document)) {
       setError(false);
       if ((document || null) !== value) onApply(document || null);
@@ -226,18 +228,9 @@ function InvoicesList() {
   const pagination = usePaginationParams();
   const period = usePeriodParams({ defaultPreset: "30d", allowAll: true });
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(invoiceFilters);
-  const documentIncomplete = useRef(false);
+  const [documentIncomplete, setDocumentIncomplete] = useState(false);
   const [blockedApplies, setBlockedApplies] = useState(0);
-  const handleIncompleteChange = useCallback((incomplete: boolean) => {
-    documentIncomplete.current = incomplete;
-  }, []);
-  const handleApplyCapture = (event: MouseEvent<HTMLElement>) => {
-    if (!documentIncomplete.current || !(event.target instanceof Element)) return;
-    const button = event.target.closest("button");
-    if (button?.textContent?.trim() !== APPLY_LABEL || !button.closest('[role="dialog"]')) return;
-    event.stopPropagation();
-    setBlockedApplies((count) => count + 1);
-  };
+  const handleApplyBlocked = useCallback(() => setBlockedApplies((count) => count + 1), []);
   const operationTarget = useOperationTarget();
   const [removing, setRemoving] = useState<Invoice | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -391,8 +384,9 @@ function InvoicesList() {
       />
       <AttentionStrip title={INVOICES_TEXTS.strip} lines={attention.lines} className="mb-4" />
       <div className="mb-4 flex flex-col gap-3">
-        <div className="contents" onClickCapture={handleApplyCapture}>
         <FilterBar<FilterValues>
+          canApply={!documentIncomplete}
+          onApplyBlocked={handleApplyBlocked}
           values={{
             period: period.value,
             sentido: filters.sentido,
@@ -454,7 +448,7 @@ function InvoicesList() {
                 <DocumentFilter
                   value={values.documento}
                   onApply={(documento) => change({ documento })}
-                  onIncompleteChange={handleIncompleteChange}
+                  onIncompleteChange={setDocumentIncomplete}
                   blockedApplies={blockedApplies}
                 />
               </FilterField>
@@ -470,7 +464,6 @@ function InvoicesList() {
           isFiltered={isFiltered}
           onClear={clearAll}
         />
-        </div>
       </div>
       <DataTable<Invoice>
         caption={INVOICES_TEXTS.caption}

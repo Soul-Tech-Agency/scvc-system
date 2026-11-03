@@ -94,6 +94,8 @@ export type FilterBarProps<TValues extends object> = {
   isFiltered: boolean;
   onClear: () => void;
   sheetFrom?: number;
+  canApply?: boolean;
+  onApplyBlocked?: () => void;
 };
 
 export function FilterBar<TValues extends object>({
@@ -112,6 +114,8 @@ export function FilterBar<TValues extends object>({
   isFiltered,
   onClear,
   sheetFrom = SHEET_FROM,
+  canApply = true,
+  onApplyBlocked,
 }: FilterBarProps<TValues>) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const surfaceKey = isDesktop ? "desktop" : "phone";
@@ -246,6 +250,10 @@ export function FilterBar<TValues extends object>({
                 type="button"
                 className="flex-1"
                 onClick={() => {
+                  if (!canApply) {
+                    onApplyBlocked?.();
+                    return;
+                  }
                   onChange(draft);
                   setOpen(false);
                 }}
@@ -313,6 +321,10 @@ export function FilterBar<TValues extends object>({
             <Button
               type="button"
               onClick={() => {
+                if (!canApply) {
+                  onApplyBlocked?.();
+                  return;
+                }
                 onChange(draft);
                 setKeptFor(null);
                 setOpen(false);
