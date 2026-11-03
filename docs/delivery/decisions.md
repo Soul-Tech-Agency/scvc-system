@@ -246,3 +246,9 @@ Append-only log of user decisions.
 
 ## 2026-11-01 — int-wave3 integration
 - **User decision (2026-11-01, morning), int-wave3:** merge build/int-wave3 (3a8e640: MCP full follow-ups, AC-34 undo, ADR 0004 Amendment 1, compose env contract test) into build/first-round and push. Canonical record: docs/delivery/log/2026-11-01-int-wave3.md.
+
+## 2026-11-02 — #70 Contracts totals and situation
+
+- **Standing approvals.** Branches with every gate approved are integrated into `build/first-round` without asking each time; the user is notified when a deploy is needed.
+- **#70 answers (Q-1..Q-7).** Totals in sacas. Separated by safra (one block per product inside a safra; products are never summed). Open and closed contracts both shown: open ones in the situation, closed ones apart under "Encerrados". The situation shows all three bases side by side: contracted, still to deliver/receive, and R$ (partial for a-fixar contracts). Shown on the contracts list and as a home card. Grain merchant: totals and situation; farm: sale total only, no situation of its own (it has the harvest position, #58). Open for the Software Architect and the user to see: the R$ rule is the PO's proposal within the decision (quantity × effective price only where there is a price). Canonical doc: [contracts-totals](../product/features/contracts-totals.md), Product Owner.
+- **#70 follow-up answers (2026-11-03).** A: the R$ base shows the sale value and the purchase value side by side with no difference line; the difference is shown only in sacas (prices cover different quantities on each side). B: the harvest position (#21/#58) adopts the same aggregate as the contracts totals, in its own commit with an equivalence test, so "a entregar/receber" has one definition. C: every filter of the contracts list narrows the totals, Tipo and Pagamento included (what is filtered is what is summed). Canonical docs: [contracts-totals](../product/features/contracts-totals.md), ADR 0011.

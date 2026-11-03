@@ -6,6 +6,7 @@ mod common;
 mod contract;
 mod contract_attachment;
 mod contract_link;
+mod contracts_totals;
 mod employee_payment;
 mod fixation;
 mod freight;
@@ -96,6 +97,10 @@ pub fn router(
                 .delete(category::remove),
         )
         .route("/finance/reports/categories", get(category::report))
+        .route(
+            "/finance/reports/contracts-totals",
+            get(contracts_totals::totals),
+        )
         .route(
             "/finance/reports/harvest-position",
             get(harvest_position::position),
@@ -309,6 +314,7 @@ pub fn router(
         input_purchase::register,
         input_purchase::list,
         input_purchase::get,
+        contracts_totals::totals,
         harvest_position::position,
         harvest_closing::preview,
         harvest_closing::close,
@@ -453,6 +459,15 @@ pub fn router(
         input_purchase::InputPurchaseData,
         input_purchase::InputPurchaseBody,
         input_purchase::InputPurchaseListBody,
+        contracts_totals::TotalsFigureData,
+        contracts_totals::TotalsSideData,
+        contracts_totals::TotalsOpenData,
+        contracts_totals::TotalsClosedData,
+        contracts_totals::TotalsBasisData,
+        contracts_totals::TotalsSituationData,
+        contracts_totals::TotalsProductData,
+        contracts_totals::TotalsGroupData,
+        contracts_totals::ContractsTotalsBody,
         harvest_position::OwnerBalanceData,
         harvest_position::ProductPositionData,
         harvest_position::HarvestPositionTotals,

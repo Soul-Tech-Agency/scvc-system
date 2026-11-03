@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::contract_repository::{
-    ContractFilter, ContractRepository, ContractTotals,
+    AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
 };
 use crate::enterprise::entities::contract::{Contract, ContractRecord};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -47,6 +47,114 @@ macro_rules! filter_contracts {
               SELECT 1 FROM finance.contract_attachments a
               WHERE a.contract_id = finance.contracts.id AND a.removed_at IS NULL) = $10)"
     };
+}
+
+macro_rules! aggregate_contracts {
+    () => {
+        concat!(
+            "WITH f AS (
+               SELECT id, harvest_id, product_id, kind, closed_at, quantity, pricing, price_per_sack
+               FROM finance.contracts",
+            filter_contracts!(),
+            "), alloc AS (
+               SELECT p.contract_id, i.quantity, i.price_per_sack
+               FROM finance.purchases p JOIN finance.purchase_items i ON i.purchase_id = p.id
+               WHERE p.company_id = $1 AND p.status <> 'canceled'
+                 AND p.contract_id IN (SELECT id FROM f)
+               UNION ALL
+               SELECT s.contract_id, i.quantity, i.price_per_sack
+               FROM finance.sales s JOIN finance.sale_items i ON i.sale_id = s.id
+               WHERE s.company_id = $1 AND s.status <> 'canceled'
+                 AND s.contract_id IN (SELECT id FROM f)
+             ), delivered AS (
+               SELECT contract_id, SUM(quantity)::numeric AS dl,
+                      COALESCE(SUM(quantity) FILTER (WHERE price_per_sack IS NOT NULL), 0)::numeric AS pq,
+                      COALESCE(SUM(quantity::numeric * price_per_sack)
+                        FILTER (WHERE price_per_sack IS NOT NULL), 0) AS pa
+               FROM alloc GROUP BY contract_id
+             ), fixed AS (
+               SELECT contract_id, SUM(quantity)::numeric AS fq,
+                      SUM(quantity::numeric * price_per_sack) AS fa
+               FROM finance.fixations
+               WHERE company_id = $1 AND contract_id IN (SELECT id FROM f)
+               GROUP BY contract_id
+             ), base AS (
+               SELECT f.harvest_id, f.product_id, f.kind, (f.closed_at IS NULL) AS is_open,
+                      f.pricing = 'fixed' AS is_fixed, f.price_per_sack::numeric AS price,
+                      f.quantity::numeric AS q,
+                      GREATEST(f.quantity::numeric - COALESCE(d.dl, 0), 0) AS r,
+                      COALESCE(d.pq, 0) AS pq, COALESCE(d.pa, 0) AS pa,
+                      COALESCE(x.fq, 0) AS fq, COALESCE(x.fa, 0) AS fa
+               FROM f
+               LEFT JOIN delivered d ON d.contract_id = f.id
+               LEFT JOIN fixed x ON x.contract_id = f.id
+             ), priced AS (
+               SELECT harvest_id, product_id, kind, is_open, q, r,
+                 CASE WHEN is_fixed THEN q
+                      WHEN kind = 'sale' THEN LEAST(fq, q)
+                      ELSE LEAST(pq, q) END AS c_pq,
+                 CASE WHEN is_fixed THEN q * price
+                      WHEN kind = 'sale' THEN COALESCE(fa * LEAST(fq, q) / NULLIF(fq, 0), 0)
+                      ELSE COALESCE(pa * LEAST(pq, q) / NULLIF(pq, 0), 0) END AS c_pa,
+                 CASE WHEN is_fixed THEN r
+                      WHEN kind = 'sale' THEN LEAST(GREATEST(fq - pq, 0), r)
+                      ELSE 0 END AS m_pq,
+                 CASE WHEN is_fixed THEN r * price
+                      WHEN kind = 'sale'
+                        THEN COALESCE(fa * LEAST(GREATEST(fq - pq, 0), r) / NULLIF(fq, 0), 0)
+                      ELSE 0 END AS m_pa
+               FROM base
+             ), grouped AS (
+               SELECT harvest_id, product_id, kind, is_open,
+                      SUM(q) AS c_qty, SUM(q - c_pq) AS c_unpriced,
+                      ROUND(SUM(c_pa) / 60000) AS c_value,
+                      SUM(r) AS m_qty, SUM(r - m_pq) AS m_unpriced,
+                      ROUND(SUM(m_pa) / 60000) AS m_value
+               FROM priced GROUP BY harvest_id, product_id, kind, is_open
+             )
+             SELECT harvest_id, product_id, kind, is_open,
+                    c_qty::bigint AS c_qty, c_unpriced::bigint AS c_unpriced,
+                    CASE WHEN abs(c_value) <= 9223372036854775807 THEN c_value::bigint END AS c_value,
+                    m_qty::bigint AS m_qty, m_unpriced::bigint AS m_unpriced,
+                    CASE WHEN abs(m_value) <= 9223372036854775807 THEN m_value::bigint END AS m_value
+             FROM grouped"
+        )
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct GroupRow {
+    harvest_id: Uuid,
+    product_id: Uuid,
+    kind: String,
+    is_open: bool,
+    c_qty: i64,
+    c_unpriced: i64,
+    c_value: Option<i64>,
+    m_qty: i64,
+    m_unpriced: i64,
+    m_value: Option<i64>,
+}
+
+impl GroupRow {
+    fn into_totals(self) -> Result<ContractGroupTotals, RepositoryError> {
+        Ok(ContractGroupTotals {
+            harvest_id: self.harvest_id,
+            product_id: self.product_id,
+            kind: self.kind.parse::<ContractKind>().map_err(corrupt)?,
+            open: self.is_open,
+            contracted: AggregateFigure {
+                quantity: self.c_qty,
+                unpriced_quantity: self.c_unpriced,
+                value: self.c_value,
+            },
+            to_move: AggregateFigure {
+                quantity: self.m_qty,
+                unpriced_quantity: self.m_unpriced,
+                value: self.m_value,
+            },
+        })
+    }
 }
 
 pub async fn highest_sequence(
@@ -331,6 +439,29 @@ impl ContractRepository for PgContractRepository {
             );
         }
         Ok(totals)
+    }
+
+    async fn aggregate(
+        &self,
+        company_id: Uuid,
+        filter: &ContractFilter,
+    ) -> Result<Vec<ContractGroupTotals>, RepositoryError> {
+        sqlx::query_as::<_, GroupRow>(aggregate_contracts!())
+            .bind(company_id)
+            .bind(filter.kind.map(|kind| kind.as_str()))
+            .bind(filter.partner_id)
+            .bind(filter.product_id)
+            .bind(filter.harvest_id)
+            .bind(filter.payment_modality.map(|modality| modality.as_str()))
+            .bind(None::<bool>)
+            .bind(filter.number.as_deref())
+            .bind(filter.broker_id)
+            .bind(filter.signed)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(GroupRow::into_totals)
+            .collect()
     }
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {

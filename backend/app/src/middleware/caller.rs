@@ -262,6 +262,7 @@ pub async fn identify(State(state): State<Identify>, mut request: Request, next:
             request.extensions_mut().insert(actor.clone());
             request.extensions_mut().insert(actor_use.clone());
             request.extensions_mut().insert(ActiveCompanyKind(kind));
+            request.extensions_mut().insert(kind);
             Some((actor, actor_use))
         }
     };
@@ -371,6 +372,7 @@ impl Assistant {
         request.extensions_mut().insert(actor.clone());
         request.extensions_mut().insert(actor_use.clone());
         request.extensions_mut().insert(ActiveCompanyKind(kind));
+        request.extensions_mut().insert(kind);
         run(next, request, caller, Some((actor, actor_use))).await
     }
 
