@@ -14,6 +14,7 @@ export type TitleListParams = ListParams<"finance_title_list">;
 export type SettlementListParams = ListParams<"finance_settlement_list">;
 export type BoardPriceListParams = ListParams<"finance_board_price_list">;
 export type ContractListParams = ListParams<"finance_contract_list">;
+export type ContractsTotalsParams = ListParams<"finance_contracts_totals">;
 export type ContractLinkListParams = ListParams<"finance_contract_link_list">;
 export type FixationListParams = ListParams<"finance_fixation_list">;
 export type PurchaseListParams = ListParams<"finance_purchase_list">;
@@ -50,6 +51,10 @@ export const titleKeys = resourceKeys<TitleListParams>("titles");
 export const settlementKeys = resourceKeys<SettlementListParams>("settlements");
 export const boardPriceKeys = resourceKeys<BoardPriceListParams>("board-prices");
 export const contractKeys = resourceKeys<ContractListParams>("contracts");
+export const contractsTotalsKeys = {
+  all: [FINANCE_SCOPE, "contracts-totals"] as const,
+  list: (params: ContractsTotalsParams) => [FINANCE_SCOPE, "contracts-totals", params] as const,
+};
 export const contractLinkKeys = resourceKeys<ContractLinkListParams>("contract-links");
 export const fixationKeys = resourceKeys<FixationListParams>("fixations");
 export const purchaseKeys = resourceKeys<PurchaseListParams>("purchases");

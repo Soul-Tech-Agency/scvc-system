@@ -1396,6 +1396,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/finance/reports/contracts-totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_contracts_totals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/finance/reports/harvest-position": {
         parameters: {
             query?: never;
@@ -5069,6 +5085,10 @@ export interface components {
             contract_pricing: string | null;
             /** Format: int64 */
             contract_quantity: number | null;
+        };
+        ContractsTotalsBody: {
+            company_kind: components["schemas"]["CompanyKind"];
+            groups: components["schemas"]["TotalsGroupData"][];
         };
         CostItemData: {
             /** Format: uuid */
@@ -9096,6 +9116,67 @@ export interface components {
             redirect_uri?: string | null;
             refresh_token?: string | null;
             resource?: string | null;
+        };
+        TotalsBasisData: {
+            /**
+             * Format: int64
+             * @example 3600000
+             */
+            difference: number;
+            /** @example sale_over */
+            direction: string;
+        };
+        TotalsClosedData: {
+            purchase: components["schemas"]["TotalsFigureData"] | null;
+            sale: components["schemas"]["TotalsFigureData"] | null;
+        };
+        TotalsFigureData: {
+            /**
+             * Format: int64
+             * @example 270000000
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @example 24000000
+             */
+            unpriced_quantity: number;
+            /**
+             * Format: int64
+             * @example 49080000
+             */
+            value: number | null;
+        };
+        TotalsGroupData: {
+            /** Format: uuid */
+            harvest_id: string;
+            /** @example Soja 2025/26 */
+            harvest_name: string;
+            products: components["schemas"]["TotalsProductData"][];
+        };
+        TotalsOpenData: {
+            purchase: components["schemas"]["TotalsSideData"] | null;
+            sale: components["schemas"]["TotalsSideData"] | null;
+        };
+        TotalsProductData: {
+            closed: components["schemas"]["TotalsClosedData"];
+            has_closed: boolean;
+            open: components["schemas"]["TotalsOpenData"];
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string;
+            situation: components["schemas"]["TotalsSituationData"] | null;
+            /** @example farm */
+            situation_unavailable: string | null;
+        };
+        TotalsSideData: {
+            contracted: components["schemas"]["TotalsFigureData"];
+            to_move: components["schemas"]["TotalsFigureData"];
+        };
+        TotalsSituationData: {
+            contracted: components["schemas"]["TotalsBasisData"];
+            to_move: components["schemas"]["TotalsBasisData"];
         };
         TransactionBody: {
             data: components["schemas"]["TransactionData"];
@@ -20367,6 +20448,99 @@ export interface operations {
                 };
             };
             /** @description The period ends before it starts (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contracts_totals: {
+        parameters: {
+            query?: {
+                /** @example sale */
+                kind?: string;
+                partner_id?: string;
+                product_id?: string;
+                harvest_id?: string;
+                /** @example on_fixation */
+                payment_modality?: string;
+                /** @example open */
+                status?: string;
+                /** @example 004/2026 */
+                number?: string;
+                broker_id?: string;
+                /** @example false */
+                signed?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The totals of **all** the contracts the filters select (not a page), one group per safra (`starts_on` descending, then name) and, inside it, one block per product (by name); sacas and reais of different products are never added. Takes exactly the filters of `GET /contracts` except paging; `status` decides the sections, not the groups: a safra and product appears when any of its contracts passes the other filters, `open` is `null` with `status=closed`, `closed` is `null` with `status=open`, and `has_closed` says whether a closed contract passes every filter but `status`. Each `Figure` is `quantity` and `unpriced_quantity` in grams and `value` in cents of the priced part only, rounded once per group, side and basis (`null` when it does not fit a 64-bit integer); the figure is partial while `unpriced_quantity` is above 0. `open.*.contracted` is the contracted quantity and `open.*.to_move` what is still to deliver (sale) or receive (purchase), the same as `to_deliver`/`to_receive` of the harvest position; a contract delivered above its quantity counts 0 in `to_move`. `closed.*` carries the contracted figure only. `situation` compares the open sale and purchase in grams (`direction` and a non-negative `difference`), never in reais; it is `null` with `situation_unavailable` `farm`, `closed_only` (`status=closed`) or `kind_filter` (`kind` set). A farm sees only sale (`purchase` is `null` everywhere). Removed contracts never count. Nothing is written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractsTotalsBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `contract:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A `harvest_id`, `product_id`, `partner_id` or `broker_id` that is not the company's (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid kind, modality, status or signed (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
