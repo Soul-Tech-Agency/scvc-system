@@ -8,7 +8,7 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · 
 
 A buyer group (the example: Frangos Pioneiro) buys under **one contract** (one number, one price, one total), but each of its CNPJs wants its own invoice for the part it receives. Today a sale contract has **one** partner (`partner_id`), a sale takes the contract "of the buyer", the invoice's recipient is the sale's buyer and the receivable is generated per sale to that buyer. So the clerk either opens one contract per CNPJ (the group's total, coverage and price are then split across contracts) or issues every note to the contract's CNPJ (the other CNPJs cannot book it).
 
-**Numbers in the example do not add up:** 10.000 + 17.000 + 8.000 = 35.000, the header says 25.000 (Q1, still open). Units are not stated (I read sacas).
+**The example (answered 2026-11-03 23:00):** the contract total (25.000) is the limit; the CNPJ figures (10.000, 17.000, 8.000) are not a split: they accumulate as notes are issued. If they pass the total (35.000 > 25.000) the excess rule of section 5 applies (AC-25). Units: sacas (my reading).
 
 ## What exists (grounded in the docs)
 
@@ -25,7 +25,7 @@ A buyer group (the example: Frangos Pioneiro) buys under **one contract** (one n
 4. **Payment goes through the CNPJ of the note** ("por roda, através daquele CNPJ"). *My reading, to confirm (Q-C): "roda" = one load/trip, so each load is invoiced to and paid by the CNPJ its note names.*
 5. **Sale contracts only** for now.
 6. **(clarification 2026-11-03 22:55)** Sale notes are issued **per load (ticket)**; the payment is **not per note**: it is at the end of the delivery or on a specific date, and goes through the invoiced CNPJ.
-7. **Purchase and sale differ on quantity.** *Purchase:* notes on the transfer or when the agreed quantity is reached; the quantity **can be exceeded**: "Compra 300 sc a R$ 100; Ticket 1: 200 sc; Ticket 2: 200 sc: os 100 sc que passam ficam no valor da lousa ou podem ser vinculados a outro contrato do produtor". *Sale:* **must be precise** ("Venda 300 sc a R$ 100 = R$ 3.000; Ticket 1: 100 sc; Ticket 2: 200 sc"); it may go slightly over only **with the buyer's knowledge**. *(The money in the sale example does not match: 300 sc × R$ 100 = R$ 30.000, not R$ 3.000; asked of the user. This spec reasons in sacas.)*
+7. **Purchase and sale differ on quantity.** *Purchase:* notes on the transfer or when the agreed quantity is reached; the quantity **can be exceeded**: "Compra 300 sc a R$ 100; Ticket 1: 200 sc; Ticket 2: 200 sc: os 100 sc que passam ficam no valor da lousa ou podem ser vinculados a outro contrato do produtor". *Sale:* **must be precise** ("Venda 300 sc a R$ 100 = R$ 3.000; Ticket 1: 100 sc; Ticket 2: 200 sc"); it may go slightly over only **with the buyer's knowledge**. *(Confirmed by the user at 23:00: the money was missing a zero: 300 sc × R$ 100 = R$ 30.000; Ticket 1 R$ 10.000, Ticket 2 R$ 20.000.)*
 
 ## Recommended model (proposal, after the answers)
 
@@ -35,7 +35,7 @@ The contract keeps its **principal buyer** and gains the **buyers allowed to rec
 
 ## Questions still open for the user (short, one line each)
 
-Q1. **Which total is right in the example, 25.000 or 35.000** (10.000 + 17.000 + 8.000)? Sacas? *(still open; no longer affects the rules, since there is no split, but it sets the contract's quantity in the example)*
+Q1. *(answered 2026-11-03 23:00: the contract total is the limit and the CNPJ figures accumulate; no longer asked.)*
 Q2. **When is the sale paid?** The system already has *a prazo* (days after each delivery, or **one fixed date** for the whole contract) and *sobre rodas* (each load on its own date). Is "no fim da entrega ou em data específica" the same as *a prazo with a fixed date*? For "end of the delivery": may the system suggest the contract's delivery end date as that date? *(recommendation: yes, reuse; nothing new to build)*
 Q3. **Group:** when you add a group to the contract, may **any** branch of the group receive notes (recommended), or do you pick the branches one by one?
 Q4. **Before the note** (grain delivered, note not issued yet): is it fine that the money owed shows against the **contract's main buyer** until the note names the CNPJ? *(recommendation: yes, and it moves to the CNPJ at issue)*
@@ -50,7 +50,7 @@ Answered and no longer asked: any partner or only the same root (answered: both 
 
 | # | Slice | Depends on | State |
 |---|---|---|---|
-| 1 | **Buyers allowed on a sale contract** (separate partners): the list on the contract, the per-CNPJ invoiced figure (AC-1 to AC-9) | a contract schema delta (Database Architect, through the Maestro) | **ready** (decided by the user; Q1 only sets the example) |
+| 1 | **Buyers allowed on a sale contract** (separate partners): the list on the contract, the per-CNPJ invoiced figure (AC-1 to AC-9) | a contract schema delta (Database Architect, through the Maestro) | **ready** (decided by the user) |
 | 2 | **The note's recipient chosen at issue**, and the receivable following it (AC-10 to AC-15) | slice 1; the Software Architect's answer on the receivable; Q2, Q4, Q5 | specified; **blocked by Q4 and the architect** |
 | 5 | **Quantity beyond the contract**: warning on a purchase, mark on a sale, payment on a fixed date (AC-23 to AC-29); independent of the several-CNPJs slices | Q2, Q7, Q8; the Software Architect confirms where the warning lives | specified; blocked by Q2, Q7, Q8 |
 | 3 | **Printed contract and per-CNPJ view** (AC-16 to AC-19) | slices 1 and 2; #67 for the print; Q6 | specified; blocked by slices 1 and 2 |
