@@ -92,12 +92,12 @@ Read only: nothing to submit, cancel, or confirm.
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the home; get focus | reads the card | the totals read of `contracts-totals.md` (premise P-1) with `status=open` and no other filter (the card needs only `to_move` per safra and product, AC-4; if the Architect makes a lighter read, the screen does not change) |
+| Open the home; get focus | reads the card | `GET /finance/reports/contracts-totals?status=open` (ADR 0011, the same read as the panel; the card uses `open.*.to_move`, `situation.to_move`, and `harvest_id`/`product_id` for the link) |
 | Ver contratos (row) | goes to the list filtered | `/comercial/contratos?safra={id}&produto={id}` |
 | Ver todos os contratos | goes to the list | `/comercial/contratos` |
 | Tentar de novo | reloads the card | same call |
 
-**Premises for the Architect:** the card uses the **same read** as the panel (one definition of "a entregar" and "a receber", equal to the position's AC-6), the situation sign is computed by the server (P-3), the safra order is newest first, and the harvest and product ids are in the answer so the link can filter. The "6 rows" limit is applied by the screen; if the Architect prefers to cap it on the server, the footer note keeps its text only when the answer says rows were cut.
+**From the answer (ADR 0011):** one read for the panel and the card, so "a entregar" and "a receber" are the position's AC-6 figures. The row's sentence comes from `situation.to_move`: `sale_over` → "Mais venda do que compra" with "faltam {difference} sc"; `purchase_over` → "Mais compra do que venda" with "{difference} sc sem venda"; `balanced` → "Equilibrado". A farm gets `situation: null` (`farm`) and the row shows only "A entregar nas vendas". No group (`groups: []`) is "Nenhum contrato aberto." The 6-row limit is applied by the screen to the answer's order (safra newest first, product by name).
 
 ## Acceptance criteria covered
 

@@ -66,8 +66,19 @@ Desktop, grain merchant, the example of the feature with **"Situação: Todos"**
 
   In the R$ column there is **no situation and no difference** (decision A of the user, 2026-11-03): the sale value and the purchase value stand side by side in their own rows, each with its "parcial" mark, and the comparison exists only in sacas. The colors of the sacas bases follow the harvest position (6.9: "Faltam X sc para cobrir as vendas" is `warning`, "X sc sem destino" is `info`), so the owner reads one language. **Color is never the signal**: the sentence and the icon are. The two sacas cells may point in different directions (AC-6); each is its own sentence and none replaces another, and the R$ cell is a note, not a third sentence. For a screen reader the Situação cell reads in order: "Mais venda do que compra", "faltam 500,00 sc" (QA tests these texts, which are AC-3 to AC-5 without the colon).
 - **"Encerrados"** (Q-3), under the table inside the product block: heading `text-sm font-medium text-muted-foreground` "Encerrados", the helper "Não entram na situação." and two lines "Venda {x} sc · R$ {y}" and "Compra {x} sc · R$ {y}" (the contracted quantity and its value). Same partial rule: a closed contract still a fixar shows "parcial" and "{x} sc sem preço" there too. A zero is written ("0,00 sc · R$ 0,00"), as AC-1 shows.
-- **The line about the sections** (shown only with "Situação: Abertos" and at least one closed contract in the other filters' result, which the totals read tells through the closed count; premise P-8): `text-sm text-muted-foreground`, "Os contratos encerrados aparecem em «Situação: Todos» ou «Situação: Encerrados»." It states a fact and carries no link.
+- **The line about the sections** (shown while the filter is "Situação: Abertos", the default; **no data needed**, it is a static text): `text-sm text-muted-foreground`, "Mostrando só os contratos abertos. Os encerrados aparecem em «Situação: Todos» ou «Situação: Encerrados»." It states a fact and carries no link. (The server does not say whether closed contracts exist under `status=open`, ADR 0011, so the line never claims they do.)
 - **The note "R$ parcial"** (below the table; a plain `text-sm` line with `AlertCircle` in `text-warning`, not an `Alert`, to avoid an alert box per block) appears **only when some figure of that block is partial**: "R$ parcial: conta só as sacas que já têm preço. O que está «sem preço» fica de fora das duas pontas e muda quando o preço é fixado." It is the visible text behind the `title` of every "parcial" word. One line "Os valores são brutos: sem Funrural, frete, secagem nem comissões." closes the **panel** once (as 6.24's note), not each block.
+
+### Why there is no situation (`situation_unavailable`, one text per reason)
+
+When the server answers `situation: null`, the Situação row is not drawn and the reason decides the note under the table:
+
+| `situation_unavailable` | Note (plain `text-sm text-muted-foreground`, icon `Info`) |
+|---|---|
+| `kind_filter` | **"Situação indisponível com o filtro de tipo"** (the text of AC-8(a)) |
+| `closed_only` (Situação: Encerrados) | **"Situação indisponível: o filtro mostra só contratos encerrados."** |
+| `farm` | **no note**: the farm never had a situation (AC-14), so there is nothing to explain; see "Farm" |
+| `null` | the Situação row is drawn |
 
 ### Farm (AC-14)
 
@@ -134,8 +145,8 @@ The block reads the **same filter state as the list** (the URL parameters of `co
 | Control of the list | Narrows the totals? |
 |---|---|
 | Número (search), Safra, Produto, Parceiro, Corretor, Via assinada | **Yes** (AC-8) |
-| Situação | **Yes, by section** (AC-17, no exception): *Abertos* (the list's default) shows the open figures and the situation **and no "Encerrados" lines**; *Encerrados* shows only the "Encerrados" lines and no situation (nothing open is counted); *Todos* shows both. The default of the list stays "Abertos" (the designer's pick under AC-17: `contracts.md` does not change), so on arrival the closed history is one filter click away, and the panel says so in its helper line (below) |
-| Tipo (cerealista), Pagamento | **Yes** (decision C, 2026-11-03: every filter of the list narrows the totals; what is filtered is what is summed). Pagamento narrows both sides and the situation is computed over the filtered contracts. **Tipo narrows to one side**: with `tipo=venda` the block shows only the Venda row, with `tipo=compra` only the Compra row, and **no Situação row** (a situation needs both sides). In that case a plain line `text-sm text-muted-foreground` with `Info` under the table says "Situação indisponível com o filtro de tipo" (the one text, the spec's AC-8(a); it replaces the longer sentence of the earlier draft) It is a note, not an `Alert`, and nothing says the filter is ignored |
+| Situação | **Yes, by section** (AC-17, no exception): *Abertos* (the list's default) shows the open figures and the situation **and no "Encerrados" lines**; *Encerrados* shows only the "Encerrados" lines and no situation (nothing open is counted); *Todos* shows both. The default of the list stays "Abertos" (the designer's pick under AC-17: `contracts.md` does not change), so on arrival the closed history is one filter click away, and the panel says so in the line above |
+| Tipo (cerealista), Pagamento | **Yes** (decision C, 2026-11-03: every filter of the list narrows the totals; what is filtered is what is summed). Pagamento narrows both sides and the situation is computed over the filtered contracts. **Tipo narrows to one side**: with `tipo=venda` the block shows only the Venda row, with `tipo=compra` only the Compra row (the server answers the other side as `null`), and **no Situação row** (`situation_unavailable = kind_filter`). A plain line `text-sm text-muted-foreground` with `Info` under the table says **"Situação indisponível com o filtro de tipo"**. It replaces the old `Alert` that said Tipo did not narrow; nothing says the filter is ignored |
 
 Safra and Produto: when the `Safra` filter is on, the block shows that group; when `Produto` is on, the safra group shows only that product block. "Sem filtro, toda safra com contrato aparece" (AC-8). The filter chips (6.26) are unchanged; the totals do not add chips of their own. An unknown `safra` id is dropped as in `contracts.md` (Q106); an unknown product or partner id leaves the block in its "Nenhum contrato" state with the list.
 
@@ -146,14 +157,14 @@ Safra and Produto: when the `Safra` filter is on, the block shows that group; wh
 | Loading, first | the real heading and the helper line; **one** `Skeleton` product block shaped like the table (3 rows, 3 columns; on a phone, three short `dl` skeletons). The list's own skeleton runs beside it. No layout shift when data arrives (6.6) |
 | Loading, again | the old block at `opacity-60`, `aria-busy="true"` |
 | Success | the groups as above. The update is **not announced** by the block (the list's `role="status"` already announces the new count; one announcement per change) |
-| Empty, nothing in the filter (AC-13) | the section stays, with the single line "Nenhum contrato" and, in `tabular-nums`, "Venda 0,00 sc · Compra 0,00 sc" (a farm: "Venda 0,00 sc"). **Never an error, never a situation badge.** When the company has **no contract at all** and no filter is active, the block is not drawn: the list's `Empty` ("Nenhum contrato cadastrado") is the whole page's answer, so two empty states do not stack |
-| Only closed contracts match and "Situação: Abertos" (AC-17) | the group says "Nenhum contrato aberto" in place of the table, **and shows no closed lines**; the helper line below tells where they are |
-| "Situação: Encerrados" | each product block shows only its "Encerrados" lines (Venda, Compra; a farm: Venda), no table of bases and no Situação row; none matching: "Nenhum contrato encerrado" |
+| Empty, nothing in the filter (AC-13) | the section stays, with the single line "Nenhum contrato" (`groups: []`; with "Abertos" and with "Encerrados" the lines of those two rows below apply) and, in `tabular-nums`, "Venda 0,00 sc · Compra 0,00 sc" (a farm: "Venda 0,00 sc"). **Never an error, never a situation badge.** When the company has **no contract at all** and no filter is active, the block is not drawn: the list's `Empty` ("Nenhum contrato cadastrado") is the whole page's answer, so two empty states do not stack |
+| Nothing matches and "Situação: Abertos" (AC-17; includes the case where only closed contracts match: the server answers `groups: []` and no closed line shows) | the section stays with the single line **"Nenhum contrato aberto"** and the line about the sections above |
+| "Situação: Encerrados" | each product block shows only its "Encerrados" lines (Venda, Compra; a farm: Venda), no table of bases and no Situação row, with the note of `closed_only`; none matching: "Nenhum contrato encerrado" |
 | Error | `Alert` `destructive` **inside the block** with the API's message and "Tentar de novo" (retries only the totals, never reloads the page). The list keeps working. Text when the network failed: "Não foi possível carregar os totais." |
 | No permission | the member without `contract:read` never reaches the page (`ForbiddenState`, as the list); the block adds nothing. If the permission is revoked while the page is open and the totals answer 403, the page shows `ForbiddenState` as the list would on its next load (no half page) |
 | Another company's safra or product | 404 as in the list: the block shows "Nenhum contrato" for that filter, no data of the other company (AC-12) |
 | Partial R$ (AC-5) | the word "parcial", the line "{x} sc sem preço" and the note of the block (above) |
-| Too large to compute | **Valor muito grande** (7.12) in the figure, tooltip "O total passa do que o sistema consegue calcular."; the situation of that base says **Não calculado** (`outline`) |
+| Too large to compute | **Valor muito grande** (7.12) in the figure, tooltip "O total passa do que o sistema consegue calcular." (a `null` `value`; quantities and the situation never overflow). The "parcial" mark still follows `unpriced_quantity` |
 
 There is no action, so there is no submit to duplicate and nothing to cancel; "Tentar de novo" is idempotent and disabled while it runs ("Tentando…").
 
@@ -174,20 +185,31 @@ There is no action, so there is no submit to duplicate and nothing to cancel; "T
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list, change a filter, page | the block reloads with the filters (the page number is **not** sent: totals cover all pages) | the totals read (premise P-1), sent with the same filter parameters as `GET /contracts` |
+| Open the list, change a filter, page | the block reloads with the filters (the page number is **not** sent: totals cover all pages) | `GET /finance/reports/contracts-totals` (ADR 0011), sent with the same filter parameters as `GET /contracts`, without the page |
 | Tentar de novo | reloads only the block | same call |
 | Open or close a safra | local state only; remembered while the page is open, not in the URL | none |
 
-## Premises about the endpoint (for the Software Architect; nothing here is a decision)
+## The answer of the server (ADR 0011, `docs/adr/0011-contracts-totals.md`)
 
-- **P-1** A read `GET` with the list's filter parameters (all of them, `harvest_id`, `product_id`, `partner_id`, `status`, `broker_id`, `number`, `signed`, `kind` and `payment_modality`, decision C) that answers, per safra and per product, the structure below, **not** the page of contracts. Whether it is its own route or a part of the list response is the Architect's call; the screen needs it independent so that it can fail and retry alone.
-- **P-2** Per `(harvest, product)` and per `kind` (`sale`, `purchase`; a farm gets `sale` only): for the **open** contracts the contracted `quantity`, the quantity `to_move` (to deliver or to receive), and for R$: `contracted_value`, `to_move_value`, `contracted_unpriced`, `to_move_unpriced` (sacas without price); for the **closed** contracts `quantity`, `value`, `unpriced`. Quantities in grams (as the contracts) so kilos and sacas come from one source; money in cents as the module's strings. A value that does not fit comes as `null` (7.12).
-- **P-3** The **situation is computed by the server** with the same definition as the harvest position's AC-6, and returned as a signed difference **in sacas** per base (`sale − purchase`: positive means "mais venda"; contracted and to move) so the screen only chooses words. **No difference in R$** is asked of the read (decision A): R$ of sale and of purchase come as two values. The screen must not subtract by itself (one definition, not two). "Parcial" is derived from `unpriced > 0` of either side.
-- **P-4** Order: safras newest first (the harvest's start date), products by name; stable, because the first group opens by default.
-- **P-5** Closed contracts follow the R$ rule too (priced part only), so "Encerrados" can be partial; if the Architect prefers the closed value as "valor contratado" with no partial mark, the design drops that one line and nothing else changes.
-- **P-6** Contract counts ("{n} contratos") are **not** designed: they are not in the feature's ACs. If wanted, a short follow-up adds "{n} contratos" under Venda and Compra.
-- **P-7** The block reads on page load and on every filter change, and again when the page gets focus (as the home counter). It never polls.
-- **P-8** For the line about the sections the read says, per safra and product, whether closed contracts exist under the other filters (a boolean `has_closed`), even when the status filter leaves them out of the sums; without it the line is not drawn.
+`GET /finance/reports/contracts-totals` takes the list's filters (all of them, `kind` and `payment_modality` included; no `page`) and answers `{ company_kind, groups }`. The earlier premises P-1 to P-8 are **closed by the ADR**; the screen is built on the answer below and adds no other field.
+
+| In the answer | What the screen does |
+|---|---|
+| `groups[]` (safra, `starts_on` newest first) → `products[]` (by name) | one safra group, one product block; the first group opens |
+| `open.sale`, `open.purchase` (`Side`: `contracted`, `to_move`) | the rows Venda and Compra; `to_move` is "a entregar" (sale) or "a receber" (purchase). A side `null` is **not drawn** (farm: purchase; `kind` filter: the other kind); a side present with zeros shows zeros |
+| `Figure.quantity` (grams) | sacas first, kilos under (7.2); the screen only converts, never sums or compares |
+| `Figure.value` (cents, `null`) | `Money`; `null` is "Valor muito grande" |
+| `Figure.unpriced_quantity` (grams) | "parcial" and "{x} sc sem preço" when above 0; neither when 0 |
+| `closed.sale`, `closed.purchase` (one `Figure`, contracted only) | the "Encerrados" lines, only when the filter lets closed contracts in (AC-17); `null` side not drawn |
+| `situation.contracted`, `situation.to_move` (`direction`, `difference` ≥ 0 in grams) | the badge from `direction` (`sale_over` "Mais venda do que compra", `purchase_over` "Mais compra do que venda", `balanced` equilibrado), the figure from `difference` (never a subtraction by the screen) |
+| `situation: null` + `situation_unavailable` | the reasons table above |
+| `groups: []` | the empty states |
+
+- **No R$ situation:** the answer carries none (decision A); the screen draws none.
+- **Contract counts** ("{n} contratos") are not in the answer and are not designed; a later `count` per side would be additive.
+- **Reading:** on page load, on every filter change, and when the page gets focus (as the home counter); `Cache-Control: no-store`; no polling.
+- **Errors:** 403 → `ForbiddenState`; 404 of another company's safra, product, partner, or broker → the block shows "Nenhum contrato" for that filter (as the list); 422 on a malformed filter → the block's error `Alert` with the API's message.
+- **Section by filter:** `status=open` returns no closed figure, `status=closed` returns `situation_unavailable = closed_only`; the screen does not hide anything the server sent.
 
 ## Acceptance criteria covered
 
@@ -195,13 +217,13 @@ There is no action, so there is no submit to duplicate and nothing to cancel; "T
 |---|---|
 | AC-1 (open totals and "Encerrados") | the rows Venda and Compra of "Contratado"; "Encerrados" (with Todos or Encerrados) |
 | AC-17 (Situação decides the sections) | "The filters narrow the totals", Situação row; the empty states; the line about the sections |
-| AC-2 (a entregar / a receber, same as the position) | the column "A entregar / a receber"; P-3 |
+| AC-2 (a entregar / a receber, same as the position) | the column "A entregar / a receber"; the answer (`to_move`) |
 | AC-3, AC-4 (the situation in sacas), AC-5 (R$ of sale and of purchase side by side, partial; **no difference in R$**, decision A) | the row Situação; the table of cases; the "parcial" word, the "sem preço" line, the note |
 | AC-6 (three lines, each with its own label, may differ) | the row Situação; the phone's three lists |
 | AC-7 (products and safras apart) | groups by safra, one block per product |
-| AC-8 (filters narrow the totals of all pages) | "The filters narrow the totals"; P-1 |
-| AC-9 (recomputed on reload; closed leaves the situation) | P-7; "Situação" rules |
-| AC-10 (delivered above quantity counts 0) | the server's rule (P-3); the screen shows the figures it receives |
+| AC-8 (filters narrow the totals of all pages) | "The filters narrow the totals"; the answer takes every filter |
+| AC-9 (recomputed on reload; closed leaves the situation) | reads on load, filter change and focus; "Situação" rules |
+| AC-10 (delivered above quantity counts 0) | the server's rule (ADR 0011); the screen shows the figures it receives |
 | AC-12 (no permission, no totals, another company's data 404) | States: No permission, Another company's safra |
 | AC-13 (empty, zero totals, never an error) | State "Empty, nothing in the filter" |
 | AC-14 (farm: sale only) | "Farm" |
@@ -217,4 +239,4 @@ There is no action, so there is no submit to duplicate and nothing to cancel; "T
 - **D-3** (answered 2026-11-03, decision A) R$ is shown as the sale value and the purchase value side by side, for the contracted and for the to-move quantity, **without a difference line**; the difference exists only in sacas.
 - **D-4** Q-2's assumption (one number per product inside a safra) is kept; if the user wants one number per safra across products, only the grouping changes.
 
-**To the Architect:** P-1 to P-8. **To QA:** the example of the feature with the R$ figures of this spec (the "A entregar" R$ 310.800,00 and "A receber" R$ 57.500,00 come from the proposed R$ rule applied to V1, V2, C1, C2; confirm with the Architect), the kilos in the `title` and in the text, the phone lists, and axe on the open and closed groups.
+**Architect:** ADR 0011 answers the premises (see "The answer of the server"). **To QA:** the example of the feature with the R$ figures of this spec (the "A entregar" R$ 310.800,00 and "A receber" R$ 57.500,00 come from the proposed R$ rule applied to V1, V2, C1, C2; confirm with the Architect), the kilos in the `title` and in the text, the phone lists, and axe on the open and closed groups.
