@@ -43,6 +43,11 @@ export const TYPE_FIRST_TEXTS: Readonly<Partial<Record<string, TypeFirstTexts>>>
     createLabel: "Cadastrar fornecedor",
     allOptionLabel: "Todos os fornecedores",
   },
+  grain_merchant: {
+    emptyText: "Nenhuma cerealista cadastrada. Digite para buscar em todos os parceiros.",
+    createLabel: "Cadastrar cerealista",
+    allOptionLabel: "Todas as cerealistas",
+  },
 };
 
 export type TypeTexts = {

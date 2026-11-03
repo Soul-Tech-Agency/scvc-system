@@ -357,7 +357,7 @@ Step 5 is entirely optional ("Estes dados são opcionais. Continue se não tiver
 
 Decided by the user, 2026-10-26 (AC-4). When the active company's kind is `farm`:
 
-- The field "Tipo de contrato" is not drawn and `kind` is sent as `sale`; `tipo=compra` in the URL is ignored. In the stepped form (phones), step 1 starts at "Comprador".
+- The field "Tipo de contrato" is not drawn and `kind` is sent as `sale`; `tipo=compra` in the URL is ignored. In the stepped form (phones), step 1 starts at "Número do contrato" (the first field left once the kind is gone), followed by "Comprador", "Produto" and "Safra".
 - Labels that vary by kind use the sale words only ("Comprador", "Dias depois de cada venda", "venda" in the sentences), and the number suggestion asks `GET /contracts/next-number?kind=sale`.
 - "Padrão de classificação" and "Corretor (opcional)" stay.
 - Editing a purchase contract by address shows `NotAvailableState` (6.7).

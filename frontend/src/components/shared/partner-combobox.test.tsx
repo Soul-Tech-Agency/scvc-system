@@ -128,6 +128,30 @@ describe("PartnerCombobox", () => {
     ).toBeInTheDocument();
   });
 
+  it("with the cerealistas first, says there is no cerealista and offers to register one", async () => {
+    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([], 20))));
+    renderInCompany(<Picker typeFirst="grain_merchant" />);
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Dono" }));
+
+    expect(
+      await screen.findByText("Nenhuma cerealista cadastrada. Digite para buscar em todos os parceiros."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cadastrar cerealista" })).toHaveAttribute(
+      "href",
+      "/parceiros/novo?tipo=grain_merchant",
+    );
+  });
+
+  it("with the cerealistas first, a filter offers 'Todas as cerealistas'", async () => {
+    server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([cerealista], 20))));
+    renderInCompany(<Picker variant="filter" label="Destino" typeFirst="grain_merchant" />);
+
+    await userEvent.click(screen.getByRole("combobox", { name: /^Destino/ }));
+
+    expect(await screen.findByRole("option", { name: "Todas as cerealistas" })).toBeInTheDocument();
+  });
+
   it("links to registering a partner when nothing is found", async () => {
     server.use(http.get("/partners", ({ response }) => response(200).json(pageOf([], 20))));
     renderInCompany(<Picker />);

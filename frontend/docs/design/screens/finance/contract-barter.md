@@ -92,7 +92,7 @@ The sentence of "How the payment is told" gets a prefix when a troca is chosen a
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Compras de insumos da troca | the checklist above | no | none (new); the contract's purchases (edit) | "A troca passa da quantidade do contrato." · from the API, under the group: `barter_supplier_not_buyer` ("A troca só paga insumos comprados do próprio comprador do contrato."), `barter_purchase_linked` ("Esta compra de insumos já está em outro contrato de troca."), 404 `not_found` ("Uma das compras de insumos não existe mais ou foi cancelada. A lista foi atualizada.", and the list reloads), `pricing` on the field "Preço" ("A troca precisa de preço fixo no contrato."), the purchase contract's ("A troca só vale para contrato de venda.") | `barter.input_purchase_ids` |
+| Compras de insumos da troca | the checklist above | no | none (new); the contract's purchases (edit) | "A troca passa da quantidade do contrato." · from the API, under the group: `barter_supplier_not_buyer` ("A troca só paga insumos comprados do próprio comprador do contrato."), `barter_purchase_linked` ("Esta compra de insumos já está em outro contrato de troca."), `pricing` on the field "Preço" ("A troca precisa de preço fixo no contrato."), the purchase contract's ("A troca só vale para contrato de venda.") | `barter.input_purchase_ids` |
 
 **What is sent.** `POST /contracts`: `barter: { input_purchase_ids }` only when at least one is checked; else nothing. `PATCH /contracts/{id}`: `barter` only when the choice changed; an emptied choice sends `barter: null` (clears the troca).
 
@@ -189,6 +189,7 @@ Same flow as "Estornar a baixa", other texts, because it undoes two contas at on
 
 - Confirm `destructive` "Estornar compensação"; pending "Estornando…", both buttons disabled; the dialog closes only when the API answers.
 - Success: toast "Compensação estornada."; the conta reloads; focus on the "Baixas" heading.
+- **404 `not_found` on saving a contract with a troca:** the API answers it with no `field` and no entity, so the screen cannot say that it was an input purchase (it may as well be the partner, product, or safra). It shows no troca-specific text: the form-level `Alert` carries **the API's message**, the pickers and the troca's purchase list reload (`refreshPickers`, `refreshBarter`), and the person reviews the checked purchases (one that vanished is unchecked by the reload; the contract keeps what was typed). Any text naming the input purchase would be a guess.
 - Errors as "Estornar a baixa": 404 → toast "Essa compensação não existe mais." and reload; 409 `conflict` → `Alert` in the dialog with the API's message and "Atualizar"; any other → toast with the API's message, dialog stays open.
 - Call: `DELETE /settlements/{id}` (`finance_settlement_remove`) on either side; the API reverses both.
 
