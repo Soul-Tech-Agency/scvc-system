@@ -1,6 +1,6 @@
 # ADR 0011: Contracts totals and situation (one aggregate read in `finance`)
 
-**Status:** proposed (Software Architect, 2026-11-02), not approved, not built · **Spec:** [contracts-totals](../product/features/contracts-totals.md) (#70, AC-1 to AC-16) · **User decisions:** [decisions](../delivery/decisions.md), 2026-11-02 (Q-1 to Q-7) · **Related:** [harvest-position](../product/features/harvest-position.md) (#21, AC-6), [finance harvest-position](../../backend/crates/finance/docs/harvest-position.md), [contracts](../../backend/crates/finance/docs/contracts.md), `receiving_capacity` (`contracts_to_deliver`)
+**Status:** accepted (2026-11-03, user: A, B, C below; technical parameters by the Software Architect), not built · **Spec:** [contracts-totals](../product/features/contracts-totals.md) (#70, AC-1 to AC-16) · **User decisions:** [decisions](../delivery/decisions.md), 2026-11-02 (Q-1 to Q-7) and 2026-11-03 (A, B, C) · **Design:** `frontend/docs/design/screens/finance/contracts-totals.md` (branch `build/contracts-totals-design`, premises P-1 to P-7 answered below) · **Related:** [harvest-position](../product/features/harvest-position.md) (#21, AC-6), [finance harvest-position](../../backend/crates/finance/docs/harvest-position.md), [contracts](../../backend/crates/finance/docs/contracts.md), `receiving_capacity` (`contracts_to_deliver`)
 
 ## Context
 
@@ -17,16 +17,12 @@ A client-side sum of the list is impossible (pages); a new Rust loop would be a 
 ## Decision
 
 1. **Module and layer.** `finance` owns it. A new read-only usecase `ContractsTotalsUseCase` (application) over a new port method `ContractRepository::aggregate(company_id, &ContractFilter) -> Vec<ContractGroupTotals>` (infra: one SQL). No new crate, table, event, port, cache, or job. Nothing is stored; opening it writes nothing (AC-16).
-2. **One SQL aggregate is the single definition of the remainder.** Per contract (a subquery), the same inputs `totals()` uses: `quantity`, `delivered` (items of purchases/sales not `canceled`, as `totals()` does today), `priced_quantity` and `priced_amount = Σ quantity × price` (items with a price), `fixed_quantity`/`fixed_amount = Σ` over `fixations`. Then `GROUP BY harvest_id, product_id, kind, is_open`. Contracts are pre-aggregated by `contract_id` in separate subqueries and joined 1:1, so no row multiplication. It reuses `filter_contracts!()` for the WHERE, so **the totals follow exactly the contracts the list filters** (AC-8); `deleted_at IS NULL` always (removed never count).
-3. **The harvest position adopts it** (its `to_deliver`/`to_receive` loop is replaced by `aggregate` with `harvest_id` and `open = true`). Its existing tests (`harvest_position.rs`, e.g. `a_closed_or_removed_contract_adds_nothing…`) are the regression guard, plus one equivalence test (same fixtures through both). `receiving_capacity` is **not** touched here (it values by fixation, a different question); a note in its doc says it is a candidate for the same aggregate later.
-4. **Endpoint.** `GET /finance/reports/contracts-totals` (siblings of `harvest-position` under reports), query: the list's filters (`harvest_id`, `product_id`, `partner_id`, `status`, `broker_id`, `number`, `signed`; no `page`). `kind` is not a parameter (both kinds are the point). The same endpoint feeds the list panel (slice 1) and the home card (slice 2, called with `status=open`): one shape, no second route.
+2. **One SQL aggregate is the single definition of the remainder.** Per contract (a subquery), the same inputs `totals()` uses: `quantity`, `delivered` (items of purchases/sales not `canceled`, as `totals()` does today), `priced_quantity` and `priced_amount = Σ quantity × price` (items with a price), `fixed_quantity`/`fixed_amount = Σ` over `fixations`. Then `GROUP BY harvest_id, product_id, kind, is_open`. Contracts are pre-aggregated by `contract_id` in separate subqueries and joined 1:1, so no row multiplication. It reuses the **whole** `filter_contracts!()` for the WHERE (decision C: safra, product, partner, status, broker, number, signed, **kind and payment modality** too), so **the totals follow exactly the contracts the list filters** (AC-8); `deleted_at IS NULL` always (removed never count).
+3. **The harvest position adopts it (decision B, approved)** (its `to_deliver`/`to_receive` loop is replaced by `aggregate` with `harvest_id` and `open = true`). Its existing tests (`harvest_position.rs`, e.g. `a_closed_or_removed_contract_adds_nothing…`) are the regression guard, plus one equivalence test (same fixtures through both). `receiving_capacity` is **not** touched here (it values by fixation, a different question); a note in its doc says it is a candidate for the same aggregate later.
+4. **Endpoint.** `GET /finance/reports/contracts-totals` (siblings of `harvest-position` under reports), query: **exactly the list's filters** (`kind`, `partner_id`, `product_id`, `harvest_id`, `payment_modality`, `status`, `number`, `broker_id`, `signed`), parsed by the same code as `GET /contracts` (one helper, so they cannot drift); no `page`/`per_page`. The same endpoint feeds the list panel (slice 1) and the home card (slice 2, called with `status=open`): one shape, no second route.
 5. **Permission.** Owner or `contract:read`, the same as `GET /contracts` and `GET /contracts?signed=false&per_page=1` (the home already reads the list under it). **Not** `finance_report:read`: the figures are the contracts' own and the page already shows them row by row, so a stricter key would let a member see the rows but not their sum. Company isolation by `company_id` in every query; a `harvest_id`/`product_id` of another company answers 404 (`HarvestCatalog`/`ProductCatalog`), as the list.
 6. **Company kind.** The usecase reads the company's kind (same source the module's gating uses). `Farm`: forces `kind = Sale`, answers `purchase = null` and `situation = null` (AC-14); the R$ and "encerrados" of sale stay. `GrainMerchant`: everything. The backend, not the screen, withholds the purchase side.
-7. **Response (versioned, additive).** `{ groups: [{ harvest_id, harvest_name, products: [{ product_id, product_name, open: { sale, purchase }, closed: { sale, purchase }, situation }] }] }`. Each side (`sale`, `purchase`) has, in grams and cents: `contracted`, `to_settle` (to deliver or to receive), and per basis `value` + `unpriced_quantity`:
-   - `contracted: { quantity, value, unpriced_quantity }`
-   - `remaining: { quantity, value, unpriced_quantity }`
-   - `closed` blocks carry `contracted` only (spec Q-3: quantity and value, outside the situation).
-   - `situation` (grain merchant only): per basis `{ direction: sale_over | purchase_over | balanced, difference }`, with `partial: bool` on the R$ basis. Direction and difference are **computed server-side** so the list and the home card cannot disagree. Groups ordered by harvest `starts_on DESC` then name; products by name. Empty filter → `groups: []`, never an error (AC-13).
+7. **Response** — exact shape in [The response](#the-response) below (decision A: no R$ difference anywhere).
 8. **R$ rule: agree in principle, with three refinements** (below). Money is computed exact in `i128`/`numeric` and **rounded once, half up to the cent, per group/side/basis**, not per contract (as the position does); overflow gives `null` for that figure, as `margin_total`.
 
 ### The R$ rule: agreement and refinements
@@ -39,7 +35,61 @@ Agreed: value only where there is a price; the rest shown as "sc sem preço"; la
 
 Also (AC-10): per contract `remaining = max(quantity − delivered, 0)`; an over-delivered contract never reduces another's, because the clamp is inside the per-contract subquery before grouping.
 
-**Concern, not a blocker (for the PO/designer).** The R$ "difference" (AC-5: sale priced − purchase priced) subtracts values over **different priced quantities** (4.100 sc vs 1.500 sc in the example); the R$ 318.300,00 is mostly a quantity effect, and even marked partial it is easy to read as a margin. The API gives both sides' value and unpriced sacas plus the server-computed difference with `partial = true`; whether the screen shows the difference or only the two sides is the PO's/designer's call, and no backend change is needed either way.
+**Decision A (user, 2026-11-03):** in R$ the sale value and the purchase value are shown side by side, **with no difference**: the two sides cover different priced quantities. The response therefore carries no R$ difference field; the situation is computed in sacas only (contracted, to move). The screen shows no "Mais venda/Mais compra em R$" line.
+
+## The response
+
+`GET /finance/reports/contracts-totals` answers 200 `{ groups, applied }`. Plain JSON numbers like the rest of the module (quantities in grams, money in cents, `i64`); `null` where a figure does not fit `i64` (screen: "Valor muito grande").
+
+```
+{
+  "company_kind": "grain_merchant" | "farm",
+  "groups": [                                  // harvest.starts_on DESC, then harvest name, id
+    {
+      "harvest_id": uuid, "harvest_name": string,
+      "products": [                            // product_name ASC, id
+        {
+          "product_id": uuid, "product_name": string,
+          "open":   { "sale": Side | null, "purchase": Side | null },
+          "closed": { "sale": ClosedSide | null, "purchase": ClosedSide | null },
+          "situation": Situation | null,
+          "situation_unavailable": null | "farm" | "kind_filter" | "closed_only"
+        }
+      ]
+    }
+  ]
+}
+Side        = { "contracted": Figure, "to_move": Figure }   // to_move = to deliver (sale) / to receive (purchase)
+ClosedSide  = Figure                                         // contracted only (Q-3)
+Figure      = { "quantity": i64, "value": i64 | null, "unpriced_quantity": i64 }
+              // value = R$ of the priced part only; unpriced_quantity = grams without price;
+              // partial <=> unpriced_quantity > 0 (the screen derives it; value null = too large)
+Situation   = { "contracted": Basis, "to_move": Basis }
+Basis       = { "direction": "sale_over" | "purchase_over" | "balanced", "difference": i64 }
+              // grams, >= 0, |sale − purchase|; the screen only chooses words
+```
+
+Rules:
+- A **group exists** for each (safra, product) with at least one contract that survives the filters, open or closed (so a closed-only product still shows "Encerrados"). No contract: `groups: []` (AC-13), never an error.
+- `open.sale` / `open.purchase` / `closed.*` are **`null` only when the side cannot exist for this answer**: farm (purchase), or `kind` filter on the other kind. Otherwise they are present, zeros when the product has no contract of that kind.
+- `situation` is computed from the **open** contracts' `contracted` and `to_move` quantities of the two sides (never closed ones). It is `null`, with `situation_unavailable`, when it would be meaningless: `farm` (AC-14), `kind_filter` (one kind filtered out; the screen should say it, replacing the design's D-1 alert), or `closed_only` (`status=closed`).
+- `applied` is not part of the shape (no echo of the filters); the screen already knows them.
+- Over-delivered contracts count 0 in `to_move` (AC-10). `to_move` of a purchase `ToBeFixed` contract is all unpriced (see R$ rule). Field names are stable; additions are non-breaking, removals need a versioned delta through the Maestro.
+- Errors: 403 without `contract:read` (not owner); 404 `harvest_id`/`product_id`/`partner_id`/`broker_id` of another company; 422 `invalid` on a malformed filter, with the list's messages.
+
+Check against the spec's example (Soja 2025/26): `open.sale.contracted = {4.500 sc, R$ 490.800,00, unpriced 400 sc}`, `to_move = {3.000 sc, R$ 310.800,00, 400 sc}`; `open.purchase.contracted = {3.500 sc, R$ 172.500,00, 2.000 sc}`, `to_move = {2.500 sc, R$ 57.500,00, 2.000 sc}`; `closed.purchase = {800 sc, R$ 91.200,00, 0}`, `closed.sale = {0, 0, 0}`; `situation.contracted = sale_over 1.000 sc`, `situation.to_move = sale_over 500 sc`. (The R$ values for to-move follow refinement 3: V1 2.000 × 120 + V2's 600 fixed × 118 = 310.800; C1 500 × 115 = 57.500.)
+
+## Answers to the design's premises (P-1 to P-7)
+
+| # | Answer |
+|---|---|
+| P-1 | Agreed, its own route (above). **Divergence:** it takes **all** the list's filters, `kind` and `payment_modality` included (user decision C), so the design's D-1 ("Tipo and Pagamento do not narrow", with the info `Alert`) is **overruled**: they narrow, and with `kind` set the answer has no situation (`situation_unavailable = kind_filter`); the screen shows the one side and says why. |
+| P-2 | Agreed with renamed/regrouped fields: per kind, `contracted` and `to_move` carry `quantity`, `value`, `unpriced_quantity` (design: `contracted_value`, `to_move_value`, `*_unpriced`); closed carries one Figure. Grams and cents, as JSON **numbers** (the module does not use strings; design said "strings"). `null` value when too large. |
+| P-3 | Agreed in sacas, with a **divergence**: `direction` + non-negative `difference` instead of a signed number (same information, no sign convention to mis-read), and **no R$ situation** (decision A). Design lines "Situação" in the R$ column (R$ 318.300,00 / R$ 253.300,00) and the "Mais venda do que compra" badge in R$ **are removed**; the R$ column shows only the two sides' values. "Parcial" = `unpriced_quantity > 0` of that figure, as the design says. |
+| P-4 | Agreed: safras `starts_on DESC` then name, id; products by name, id. |
+| P-5 | Agreed: closed contracts follow the same R$ rule, so "Encerrados" may be partial (`unpriced_quantity`). For a closed contract not fully delivered, the quantity is its contracted `quantity` and the unpriced part is what has no price (e.g. a `ToBeFixed` purchase: `quantity − priced_quantity`). |
+| P-6 | Not built: no contract counts in slice 1. A later `count` per side is additive (non-breaking). |
+| P-7 | Agreed (reads on load, filter change and focus; no polling): a plain read, no cache headers beyond `Cache-Control: no-store`. |
 
 ## Options considered
 
@@ -55,21 +105,20 @@ Also (AC-10): per contract `remaining = max(quantity − delivered, 0)`; an over
 ## Consequences
 
 - **Performance.** One company-scoped read: `contracts` by `company_id` (`contracts_company_idx`), items by `contract_id` through `purchases_contract_idx`/`sales_contract_idx`/`fixations_contract_idx`. Cost grows with the contracts and their allocations of the company, not with pages. No scale is invented: expected tens of contracts per safra; if the home card is opened often and measured slow, restrict by `status=open` (already the card's call) before any cache. Re-measure with a realistic dataset before release (QA/SRE).
-- **Position change.** The adoption touches a released feature; guarded by its tests, an equivalence test, and shipped in its own commit so it can be reverted alone. If the user prefers zero risk to #21, step 3 can be deferred and replaced by a parity test; the cost is the second definition.
+- **Position change (decision B).** The adoption touches a released feature; guarded by its tests and an equivalence test (same fixtures, old loop's result vs the aggregate's `to_move`), shipped in its own commit so it can be reverted alone.
 - **Rounding.** A group's R$ may differ by cents from the sum of the rows' `effective_price × quantity`; documented as expected.
 - **Coverage bar (#63).** Untouched; the aggregate never reads `contract_links` (AC-15).
-- **Filters narrow everything, including "Encerrados"** (`status=open` hides them; `status=closed` empties the situation).
+- **Filters narrow everything, including "Encerrados"** (`status=open` hides them; `status=closed` has no situation). With a `kind` filter the situation is unavailable by design.
 - **Reversibility.** Read-only, no migration, no data change; removable by deleting the route and restoring the position's loop.
 
 ## Adoption plan and sequencing
 
 1. Docs (Tech Writer/PO): add the route and figures to `crates/finance/docs/contracts.md` (Routes) and a cross-reference in `harvest-position.md`.
 2. Backend (one owner): `aggregate` + usecase + route + OpenAPI, then, in a **separate commit**, the position adopting it. Tests: the spec's example (partial R$ included), farm (no purchase/situation), `contract:read` 403, other company 404, empty filter, over-delivery, pending purchase, fixed-vs-priced equivalence with `receiving_capacity`, position parity, filter parity with the list's total.
-3. Frontend (parallel after the response shape above is accepted): list panel (slice 1), home card (slice 2). They depend only on this contract; the designer's wording is independent.
+3. Frontend (parallel; the response shape above is the contract): list panel (slice 1), home card (slice 2). They depend only on this contract; the designer's wording is independent.
 4. QA: the example of the spec and the cross-check with the position; performance sanity.
 
 ## Decisions needed
 
-- **PO/user:** keep the R$ difference line, or show only the two sides' R$ (concern above). Confirms AC-10 against `contracts.md` (code already clamps at 0: `harvest_position.rs`, `receiving_capacity.rs`).
-- **User/Maestro:** approve adopting the aggregate in the harvest position (point 3) or defer it.
+- **Closed by the user (2026-11-03):** A (no R$ difference), B (position adopts the aggregate), C (all filters narrow). Still for the PO: update the spec's AC-5 (remove the R$ difference line) and AC-8 (kind and payment modality narrow); Designer: update D-1, the Situação row, and the `Alert`. AC-10 confirmed against `contracts.md` (code already clamps at 0: `harvest_position.rs`, `receiving_capacity.rs`).
 - **Assumption to verify at build:** the exact mechanism that already limits purchase contracts to grain merchants (point 6) is reused; not read in this pass.
