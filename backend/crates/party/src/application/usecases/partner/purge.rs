@@ -235,7 +235,7 @@ mod tests {
             assert!(
                 before
                     .pointer(pointer)
-                    .is_some_and(|value| value.is_string()),
+                    .is_some_and(|value| value.is_string() || value.is_array()),
                 "{pointer}"
             );
         }

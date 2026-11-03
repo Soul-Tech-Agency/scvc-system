@@ -50144,6 +50144,7 @@
           "id",
           "name",
           "phone",
+          "phones",
           "document",
           "types",
           "state_registration",
@@ -50188,6 +50189,12 @@
             "type": "string",
             "example": "+5514988887777"
           },
+          "phones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartnerPhoneData"
+            }
+          },
           "state_registration": {
             "type": [
               "string",
@@ -50229,6 +50236,53 @@
           "check",
           "cash"
         ]
+      },
+      "PartnerPhoneData": {
+        "type": "object",
+        "required": [
+          "phone",
+          "label",
+          "is_main"
+        ],
+        "properties": {
+          "is_main": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": "string",
+            "example": "+5514988887777"
+          }
+        }
+      },
+      "PartnerPhoneInput": {
+        "type": "object",
+        "required": [
+          "phone",
+          "is_main"
+        ],
+        "properties": {
+          "is_main": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Celular"
+          },
+          "phone": {
+            "type": "string",
+            "example": "(14) 98888-7777"
+          }
+        },
+        "additionalProperties": false
       },
       "PartnerPixData": {
         "type": "object",
@@ -53894,7 +53948,6 @@
         "type": "object",
         "required": [
           "name",
-          "phone",
           "document",
           "types"
         ],
@@ -53918,8 +53971,20 @@
             "example": "João da Silva"
           },
           "phone": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "(14) 98888-7777"
+          },
+          "phones": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PartnerPhoneInput"
+            }
           },
           "state_registration": {
             "type": [
@@ -59678,6 +59743,15 @@
               "string",
               "null"
             ]
+          },
+          "phones": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PartnerPhoneInput"
+            }
           },
           "state_registration": {
             "type": [

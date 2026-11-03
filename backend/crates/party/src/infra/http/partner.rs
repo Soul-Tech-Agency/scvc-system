@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::PartyState;
 use super::common::present;
+use crate::application::usecases::partner::PartnerPhoneInput as PhoneInput;
 use crate::application::usecases::partner::get::GetPartnerRequest;
 use crate::application::usecases::partner::list::ListPartnersRequest;
 use crate::application::usecases::partner::purge::PurgePartnerRequest;
@@ -18,6 +19,7 @@ use crate::application::usecases::partner::register::RegisterPartnerRequest;
 use crate::application::usecases::partner::remove::RemovePartnerRequest;
 use crate::application::usecases::partner::update::UpdatePartnerRequest;
 use crate::enterprise::entities::partner::Partner;
+use crate::enterprise::value_objects::partner::phones::PartnerPhone;
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -56,11 +58,39 @@ impl From<PartnerAddressInput> for AddressFields {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PartnerPhoneInput {
+    #[schema(example = "(14) 98888-7777")]
+    phone: String,
+    #[serde(default)]
+    #[schema(example = "Celular")]
+    label: Option<String>,
+    is_main: bool,
+}
+
+impl From<PartnerPhoneInput> for PhoneInput {
+    fn from(input: PartnerPhoneInput) -> Self {
+        Self {
+            phone: input.phone,
+            label: input.label,
+            is_main: input.is_main,
+        }
+    }
+}
+
+fn phone_inputs(input: Option<Vec<PartnerPhoneInput>>) -> Option<Vec<PhoneInput>> {
+    input.map(|phones| phones.into_iter().map(PhoneInput::from).collect())
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterPartnerBody {
     #[schema(example = "João da Silva")]
     name: String,
+    #[serde(default)]
     #[schema(example = "(14) 98888-7777")]
-    phone: String,
+    phone: Option<String>,
+    #[serde(default)]
+    phones: Option<Vec<PartnerPhoneInput>>,
     #[schema(example = "529.982.247-25")]
     document: String,
     types: Vec<PartnerType>,
@@ -76,6 +106,7 @@ pub struct RegisterPartnerBody {
 pub struct UpdatePartnerBody {
     name: Option<String>,
     phone: Option<String>,
+    phones: Option<Vec<PartnerPhoneInput>>,
     document: Option<String>,
     types: Option<Vec<PartnerType>>,
     #[serde(default, deserialize_with = "present")]
@@ -116,11 +147,31 @@ impl From<&Address> for PartnerAddressData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerPhoneData {
+    #[schema(example = "+5514988887777")]
+    phone: String,
+    #[schema(required = true)]
+    label: Option<String>,
+    is_main: bool,
+}
+
+impl From<&PartnerPhone> for PartnerPhoneData {
+    fn from(phone: &PartnerPhone) -> Self {
+        Self {
+            phone: phone.phone().as_str().to_string(),
+            label: phone.label().map(|label| label.as_str().to_string()),
+            is_main: phone.is_main(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct PartnerData {
     id: Uuid,
     name: String,
     #[schema(example = "+5514988887777")]
     phone: String,
+    phones: Vec<PartnerPhoneData>,
     #[schema(example = "52998224725")]
     document: String,
     types: Vec<PartnerType>,
@@ -139,6 +190,12 @@ impl From<&Partner> for PartnerData {
             id: partner.id(),
             name: partner.name().to_string(),
             phone: partner.phone().as_str().to_string(),
+            phones: partner
+                .phones()
+                .as_slice()
+                .iter()
+                .map(PartnerPhoneData::from)
+                .collect(),
             document: partner.document().as_str().to_string(),
             types: partner.types().to_vec(),
             state_registration: partner
@@ -215,6 +272,7 @@ pub async fn register(
             RegisterPartnerRequest {
                 name: body.name,
                 phone: body.phone,
+                phones: phone_inputs(body.phones),
                 document: body.document,
                 types: body.types,
                 state_registration: body.state_registration,
@@ -337,6 +395,7 @@ pub async fn update(
                 id,
                 name: body.name,
                 phone: body.phone,
+                phones: phone_inputs(body.phones),
                 document: body.document,
                 types: body.types,
                 state_registration: body.state_registration,
@@ -450,6 +509,63 @@ mod tests {
         let fields = AddressFields::from(body.address.unwrap().unwrap());
         assert_eq!(fields.city_code, "3506003");
         assert_eq!(fields.complement, None);
+    }
+
+    #[test]
+    fn a_phone_list_is_read_with_optional_labels_and_refuses_unknown_fields() {
+        let body = body(serde_json::json!({
+            "phones": [
+                { "phone": "(14) 98888-7777", "is_main": true },
+                { "phone": "(14) 3222-1111", "label": "Fazenda", "is_main": false }
+            ]
+        }));
+        let phones = phone_inputs(body.phones).unwrap();
+        assert_eq!(phones.len(), 2);
+        assert_eq!(phones[1].label.as_deref(), Some("Fazenda"));
+        assert!(phones[0].is_main);
+        assert!(
+            serde_json::from_value::<UpdatePartnerBody>(serde_json::json!({
+                "phones": [{ "phone": "1", "is_main": true, "whatsapp": true }]
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<UpdatePartnerBody>(serde_json::json!({
+                "phones": [{ "phone": "1" }]
+            }))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn the_partner_answers_the_main_phone_and_every_phone_main_first() {
+        use crate::application::usecases::fixtures::partner;
+        use crate::enterprise::value_objects::partner::phones::{PartnerPhones, PhoneLabel};
+        use shared_kernel::value_objects::Phone;
+
+        let mut stored = partner(Uuid::now_v7(), "João", "52998224725");
+        stored.change_phones(
+            PartnerPhones::new(vec![
+                PartnerPhone::new(Phone::new("1432221111").unwrap(), None, false),
+                PartnerPhone::new(
+                    Phone::new("14988887777").unwrap(),
+                    PhoneLabel::new("Celular").unwrap(),
+                    true,
+                ),
+            ])
+            .unwrap(),
+        );
+
+        let json = serde_json::to_value(PartnerData::from(&stored)).unwrap();
+
+        assert_eq!(json["phone"], "+5514988887777");
+        assert_eq!(
+            json["phones"],
+            serde_json::json!([
+                { "phone": "+5514988887777", "label": "Celular", "is_main": true },
+                { "phone": "+551432221111", "label": null, "is_main": false },
+            ])
+        );
     }
 
     #[test]

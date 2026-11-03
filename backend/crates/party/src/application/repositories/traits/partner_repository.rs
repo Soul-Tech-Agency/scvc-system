@@ -11,7 +11,10 @@ use crate::enterprise::value_objects::partner::normalized_name::NormalizedName;
 pub struct PartnerSearch {
     pub name: NormalizedName,
     pub document: Option<String>,
+    pub phone: Option<String>,
 }
+
+const MIN_PHONE_DIGITS: usize = 4;
 
 impl PartnerSearch {
     pub fn new(term: &str) -> Option<Self> {
@@ -29,7 +32,18 @@ impl PartnerSearch {
             && document.bytes().all(|byte| byte.is_ascii_alphanumeric()))
         .then_some(document);
 
-        Some(Self { name, document })
+        let phone_digits: String = term.chars().filter(char::is_ascii_digit).collect();
+        let phone = (phone_digits.len() >= MIN_PHONE_DIGITS
+            && term
+                .chars()
+                .all(|character| character.is_ascii_digit() || " ()-.+".contains(character)))
+        .then_some(phone_digits);
+
+        Some(Self {
+            name,
+            document,
+            phone,
+        })
     }
 }
 
@@ -109,6 +123,21 @@ mod tests {
         let search = PartnerSearch::new("529.982.247").unwrap();
 
         assert_eq!(search.document.as_deref(), Some("529982247"));
+    }
+
+    #[test]
+    fn a_phone_term_keeps_its_digits_from_four_on() {
+        assert_eq!(
+            PartnerSearch::new("(14) 98888-7").unwrap().phone.as_deref(),
+            Some("14988887")
+        );
+        assert_eq!(
+            PartnerSearch::new("+55 14 9").unwrap().phone.as_deref(),
+            Some("55149")
+        );
+        assert_eq!(PartnerSearch::new("149").unwrap().phone, None);
+        assert_eq!(PartnerSearch::new("joao 1499").unwrap().phone, None);
+        assert_eq!(PartnerSearch::new("1499%").unwrap().phone, None);
     }
 
     #[test]

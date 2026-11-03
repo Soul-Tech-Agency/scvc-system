@@ -2,16 +2,20 @@ use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{AddressFields, Document, PartnerType, Phone};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 
-use super::{PERSONAL_FIELDS, address, partner_json, state_registration};
+use super::{
+    PERSONAL_FIELDS, PartnerPhoneInput, address, partner_json, phones, state_registration,
+};
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::partner::Partner;
+use crate::enterprise::value_objects::partner::phones::PartnerPhones;
 
 pub struct RegisterPartnerRequest {
     pub name: String,
-    pub phone: String,
+    pub phone: Option<String>,
+    pub phones: Option<Vec<PartnerPhoneInput>>,
     pub document: String,
     pub types: Vec<PartnerType>,
     pub state_registration: Option<String>,
@@ -38,10 +42,20 @@ impl RegisterPartnerUseCase {
     ) -> Result<RegisterPartnerResponse, UseCaseError> {
         actor.require("partner:create")?;
 
+        let phones =
+            match phones(request.phone.as_deref(), request.phones.as_deref())? {
+                Some(phones) => phones,
+                None => PartnerPhones::single(Phone::new(request.phone.as_deref().ok_or_else(
+                    || DomainError::Invalid {
+                        field: "phone",
+                        message: "Informe o telefone.".to_string(),
+                    },
+                )?)?),
+            };
         let partner = Partner::new(
             actor.company_id(),
             &request.name,
-            Phone::new(&request.phone)?,
+            phones,
             Document::new(&request.document)?,
             request.types,
             state_registration(request.state_registration.as_deref())?,
@@ -71,7 +85,6 @@ impl RegisterPartnerUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
     use uuid::Uuid;
 
     use super::*;
@@ -83,7 +96,8 @@ mod tests {
     fn request() -> RegisterPartnerRequest {
         RegisterPartnerRequest {
             name: "João da Silva".to_string(),
-            phone: "(14) 98888-7777".to_string(),
+            phone: Some("(14) 98888-7777".to_string()),
+            phones: None,
             document: "529.982.247-25".to_string(),
             types: vec![PartnerType::Producer, PartnerType::Driver],
             state_registration: Some("110.042.490.114".to_string()),
@@ -187,7 +201,7 @@ mod tests {
             assert!(
                 after
                     .pointer(pointer)
-                    .is_some_and(|value| value.is_string()),
+                    .is_some_and(|value| value.is_string() || value.is_array()),
                 "{pointer}"
             );
         }
@@ -328,9 +342,95 @@ mod tests {
     #[tokio::test]
     async fn rejects_an_invalid_phone() {
         let mut request = request();
-        request.phone = "123".to_string();
+        request.phone = Some("123".to_string());
 
         rejects(request, "phone").await;
+    }
+
+    fn item(phone: &str, label: Option<&str>, is_main: bool) -> PartnerPhoneInput {
+        PartnerPhoneInput {
+            phone: phone.to_string(),
+            label: label.map(str::to_string),
+            is_main,
+        }
+    }
+
+    #[tokio::test]
+    async fn registers_several_phones_with_the_main_first_and_audits_them() {
+        let company = company_owned_by(Uuid::now_v7());
+        let repository = Arc::new(FakePartnerRepository::default());
+        let mut request = request();
+        request.phone = None;
+        request.phones = Some(vec![
+            item("(14) 3222-1111", Some("Fazenda"), false),
+            item("(14) 98888-7777", Some("Celular"), true),
+        ]);
+
+        let partner = RegisterPartnerUseCase::new(repository.clone())
+            .handle(&actor(&company), request)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(partner.phone().as_str(), "+5514988887777");
+        assert_eq!(partner.phones().others().len(), 1);
+        assert_eq!(
+            partner.phones().others()[0].phone().as_str(),
+            "+551432221111"
+        );
+        let after = repository.actions()[0].after.clone().unwrap();
+        assert_eq!(after["phone"], "+5514988887777");
+        assert_eq!(after["phones"][1]["label"], "Fazenda");
+        assert!(
+            repository.actions()[0]
+                .personal_fields
+                .contains(&"/phones".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn phone_with_phones_must_be_the_main_and_one_of_them_is_required() {
+        let mut both = request();
+        both.phones = Some(vec![item("(14) 3222-1111", None, true)]);
+        rejects(both, "phone").await;
+
+        let mut none = request();
+        none.phone = None;
+        rejects(none, "phone").await;
+
+        let mut agreeing = request();
+        agreeing.phones = Some(vec![
+            item("+5514988887777", None, true),
+            item("(14) 3222-1111", None, false),
+        ]);
+        let company = company_owned_by(Uuid::now_v7());
+        let partner = RegisterPartnerUseCase::new(Arc::new(FakePartnerRepository::default()))
+            .handle(&actor(&company), agreeing)
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(partner.phones().as_slice().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn rejects_an_invalid_phone_list_on_phones() {
+        for list in [
+            vec![],
+            vec![item("14988887777", None, false)],
+            vec![
+                item("14988887777", None, true),
+                item("(14) 98888-7777", None, false),
+            ],
+            vec![item("123", None, true)],
+            (1..=6)
+                .map(|index| item(&format!("1498888777{index}"), None, index == 1))
+                .collect(),
+        ] {
+            let mut request = request();
+            request.phone = None;
+            request.phones = Some(list);
+            rejects(request, "phones").await;
+        }
     }
 
     #[tokio::test]

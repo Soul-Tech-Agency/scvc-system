@@ -11,6 +11,8 @@ pub mod user_repository;
 #[cfg(test)]
 mod migration_tests;
 #[cfg(test)]
+mod partner_phone_migration_tests;
+#[cfg(test)]
 mod phone_migration_tests;
 
 use shared_kernel::value_objects::{Email, Permission};
@@ -410,7 +412,7 @@ mod tests {
             id: Uuid::now_v7(),
             company_id: partner.company_id(),
             name: name.to_string(),
-            phone: partner.phone().clone(),
+            phones: partner.phones().clone(),
             document: Document::new(document).unwrap(),
             types: vec![PartnerType::Producer],
             state_registration: None,

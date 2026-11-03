@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
@@ -11,6 +13,7 @@ use crate::application::repositories::traits::partner_repository::{
     PartnerFilter, PartnerRepository,
 };
 use crate::enterprise::entities::partner::{Partner, PartnerRecord};
+use crate::enterprise::value_objects::partner::phones::{PartnerPhone, PartnerPhones, PhoneLabel};
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
 macro_rules! select_partners {
@@ -29,7 +32,14 @@ macro_rules! filter_partners {
             AND ($2::text IS NULL OR $2 = ANY(p.types))
             AND ($3::text IS NULL
                  OR p.normalized_name LIKE '%' || $3 || '%'
-                 OR p.document LIKE $4 || '%')"
+                 OR p.document LIKE $4 || '%'
+                 OR ($5::text IS NOT NULL
+                     AND (p.phone LIKE '+' || $5 || '%' OR p.phone LIKE '+55' || $5 || '%'
+                          OR EXISTS (
+                            SELECT 1 FROM party.partner_phones ph
+                            WHERE ph.company_id = p.company_id AND ph.partner_id = p.id
+                              AND (ph.phone LIKE '+' || $5 || '%'
+                                   OR ph.phone LIKE '+55' || $5 || '%')))))"
     };
 }
 
@@ -105,13 +115,102 @@ pub(super) fn partner_types(values: &[String]) -> Result<Vec<PartnerType>, Repos
         .collect()
 }
 
+#[derive(sqlx::FromRow)]
+struct PhoneRow {
+    partner_id: Uuid,
+    phone: String,
+    label: Option<String>,
+    is_main: bool,
+}
+
+fn partner_phones(legacy: &str, rows: Vec<PhoneRow>) -> Result<PartnerPhones, RepositoryError> {
+    let legacy = Phone::new(legacy).map_err(corrupt)?;
+    let mut phones = rows
+        .into_iter()
+        .map(|row| {
+            let label = row
+                .label
+                .as_deref()
+                .map(PhoneLabel::new)
+                .transpose()
+                .map_err(corrupt)?
+                .flatten();
+            Ok(PartnerPhone::new(
+                Phone::new(&row.phone).map_err(corrupt)?,
+                label,
+                row.is_main,
+            ))
+        })
+        .collect::<Result<Vec<_>, RepositoryError>>()?;
+    if !phones
+        .iter()
+        .any(|phone| phone.is_main() && phone.phone() == &legacy)
+    {
+        phones.retain(|phone| !phone.is_main() && phone.phone() != &legacy);
+        phones.insert(0, PartnerPhone::new(legacy, None, true));
+    }
+    PartnerPhones::new(phones).map_err(corrupt)
+}
+
+async fn load_phones<'c>(
+    conn: impl sqlx::PgExecutor<'c>,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<PhoneRow>>, RepositoryError> {
+    let rows: Vec<PhoneRow> = sqlx::query_as(
+        "SELECT partner_id, phone, label, is_main FROM party.partner_phones
+         WHERE company_id = $1 AND partner_id = ANY($2)
+         ORDER BY partner_id, is_main DESC, position",
+    )
+    .bind(company_id)
+    .bind(partner_ids)
+    .fetch_all(conn)
+    .await?;
+    let mut grouped: HashMap<Uuid, Vec<PhoneRow>> = HashMap::new();
+    for row in rows {
+        grouped.entry(row.partner_id).or_default().push(row);
+    }
+    Ok(grouped)
+}
+
+impl PgPartnerRepository {
+    async fn with_phones(
+        &self,
+        company_id: Uuid,
+        rows: Vec<PartnerRow>,
+    ) -> Result<Vec<Partner>, RepositoryError> {
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        let mut phones = load_phones(&self.pool, company_id, &ids).await?;
+        rows.into_iter()
+            .map(|row| {
+                let listed = phones.remove(&row.id).unwrap_or_default();
+                row.into_partner(listed)
+            })
+            .collect()
+    }
+
+    async fn one(
+        &self,
+        company_id: Uuid,
+        row: Option<PartnerRow>,
+    ) -> Result<Option<Partner>, RepositoryError> {
+        Ok(self
+            .with_phones(company_id, row.into_iter().collect())
+            .await?
+            .pop())
+    }
+}
+
 impl PartnerRow {
-    fn into_partner(self) -> Result<Partner, RepositoryError> {
+    fn into_partner(self, phones: Vec<PhoneRow>) -> Result<Partner, RepositoryError> {
         Partner::restore(PartnerRecord {
             id: self.id,
             company_id: self.company_id,
             name: self.name,
-            phone: Phone::new(&self.phone).map_err(corrupt)?,
+            phones: partner_phones(&self.phone, phones)?,
             document: Document::new(&self.document).map_err(corrupt)?,
             types: partner_types(&self.types)?,
             state_registration: self
@@ -140,6 +239,33 @@ impl PgPartnerRepository {
 
 fn types_of(partner: &Partner) -> Vec<&'static str> {
     partner.types().iter().map(PartnerType::as_str).collect()
+}
+
+async fn write_phones(conn: &mut PgConnection, partner: &Partner) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM party.partner_phones WHERE company_id = $1 AND partner_id = $2")
+        .bind(partner.company_id())
+        .bind(partner.id())
+        .execute(&mut *conn)
+        .await?;
+    let created_at = Utc::now();
+    for (position, phone) in (1_i16..).zip(partner.phones().as_slice()) {
+        sqlx::query(
+            "INSERT INTO party.partner_phones
+               (id, company_id, partner_id, position, phone, label, is_main, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(partner.company_id())
+        .bind(partner.id())
+        .bind(position)
+        .bind(phone.phone().as_str())
+        .bind(phone.label().map(PhoneLabel::as_str))
+        .bind(phone.is_main())
+        .bind(created_at)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
 }
 
 async fn write_address(conn: &mut PgConnection, partner: &Partner) -> Result<(), RepositoryError> {
@@ -181,16 +307,15 @@ impl PartnerRepository for PgPartnerRepository {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Partner>, RepositoryError> {
-        sqlx::query_as::<_, PartnerRow>(concat!(
+        let row = sqlx::query_as::<_, PartnerRow>(concat!(
             select_partners!(),
             " WHERE p.company_id = $1 AND p.id = $2 AND p.deleted_at IS NULL"
         ))
         .bind(company_id)
         .bind(id)
         .fetch_optional(&self.pool)
-        .await?
-        .map(PartnerRow::into_partner)
-        .transpose()
+        .await?;
+        self.one(company_id, row).await
     }
 
     async fn find_any(
@@ -198,16 +323,15 @@ impl PartnerRepository for PgPartnerRepository {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Partner>, RepositoryError> {
-        sqlx::query_as::<_, PartnerRow>(concat!(
+        let row = sqlx::query_as::<_, PartnerRow>(concat!(
             select_partners!(),
             " WHERE p.company_id = $1 AND p.id = $2"
         ))
         .bind(company_id)
         .bind(id)
         .fetch_optional(&self.pool)
-        .await?
-        .map(PartnerRow::into_partner)
-        .transpose()
+        .await?;
+        self.one(company_id, row).await
     }
 
     async fn list(
@@ -224,23 +348,26 @@ impl PartnerRepository for PgPartnerRepository {
             .search
             .as_ref()
             .and_then(|search| search.document.as_deref());
+        let phone = filter
+            .search
+            .as_ref()
+            .and_then(|search| search.phone.as_deref());
 
-        let items = sqlx::query_as::<_, PartnerRow>(concat!(
+        let rows = sqlx::query_as::<_, PartnerRow>(concat!(
             select_partners!(),
             filter_partners!(),
-            " ORDER BY p.created_at DESC, p.id DESC LIMIT $5 OFFSET $6"
+            " ORDER BY p.created_at DESC, p.id DESC LIMIT $6 OFFSET $7"
         ))
         .bind(company_id)
         .bind(partner_type)
         .bind(name)
         .bind(document)
+        .bind(phone)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(PartnerRow::into_partner)
-        .collect::<Result<_, _>>()?;
+        .await?;
+        let items = self.with_phones(company_id, rows).await?;
 
         let total: i64 = sqlx::query_scalar(concat!(
             "SELECT count(*) FROM party.partners p",
@@ -250,6 +377,7 @@ impl PartnerRepository for PgPartnerRepository {
         .bind(partner_type)
         .bind(name)
         .bind(document)
+        .bind(phone)
         .fetch_one(&self.pool)
         .await?;
 
@@ -300,6 +428,7 @@ impl PartnerRepository for PgPartnerRepository {
         .execute(&mut *tx)
         .await?;
         write_address(&mut tx, partner).await?;
+        write_phones(&mut tx, partner).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -332,6 +461,7 @@ impl PartnerRepository for PgPartnerRepository {
             return Err(RepositoryError::Conflict("party.partners".to_string()));
         }
         write_address(&mut tx, partner).await?;
+        write_phones(&mut tx, partner).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -345,6 +475,11 @@ impl PartnerRepository for PgPartnerRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("DELETE FROM party.company_links WHERE partner_id = $1")
+            .bind(partner.id())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM party.partner_phones WHERE company_id = $1 AND partner_id = $2")
+            .bind(partner.company_id())
             .bind(partner.id())
             .execute(&mut *tx)
             .await?;
@@ -906,5 +1041,371 @@ mod tests {
                 .await
                 .contains(&"PartnerPurged".to_string())
         );
+    }
+
+    fn phone_set(numbers: &[(&str, Option<&str>, bool)]) -> PartnerPhones {
+        PartnerPhones::new(
+            numbers
+                .iter()
+                .map(|(number, label, is_main)| {
+                    PartnerPhone::new(
+                        Phone::new(number).unwrap(),
+                        label.and_then(|label| PhoneLabel::new(label).unwrap()),
+                        *is_main,
+                    )
+                })
+                .collect(),
+        )
+        .unwrap()
+    }
+
+    fn numbers(partner: &Partner) -> Vec<String> {
+        partner
+            .phones()
+            .as_slice()
+            .iter()
+            .map(|phone| phone.phone().as_str().to_string())
+            .collect()
+    }
+
+    async fn stored_rows(pool: &PgPool, partner_id: Uuid) -> Vec<(i16, String, bool)> {
+        sqlx::query_as(
+            "SELECT position, phone, is_main FROM party.partner_phones
+             WHERE partner_id = $1 ORDER BY position",
+        )
+        .bind(partner_id)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn legacy_phone(pool: &PgPool, partner_id: Uuid) -> String {
+        sqlx::query_scalar("SELECT phone FROM party.partners WHERE id = $1")
+            .bind(partner_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn writes_the_phones_with_the_main_also_in_the_partner_and_replaces_the_set(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut stored = partner(company.id(), "João", "52998224725");
+        stored.change_phones(phone_set(&[
+            ("(14) 3222-1111", Some("Fazenda"), false),
+            ("(14) 98888-7777", Some("Celular"), true),
+        ]));
+        repository
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            stored_rows(&pool, stored.id()).await,
+            [
+                (1, "+5514988887777".to_string(), true),
+                (2, "+551432221111".to_string(), false)
+            ]
+        );
+        assert_eq!(legacy_phone(&pool, stored.id()).await, "+5514988887777");
+        let loaded = repository
+            .find_by_id(company.id(), stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(loaded.phones(), stored.phones());
+        assert_eq!(
+            loaded.phones().others()[0].label().unwrap().as_str(),
+            "Fazenda"
+        );
+
+        stored.change_phones(phone_set(&[
+            ("(14) 3222-1111", None, true),
+            ("(14) 3222-2222", None, false),
+            ("(14) 3222-3333", None, false),
+        ]));
+        repository
+            .save(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            stored_rows(&pool, stored.id()).await,
+            [
+                (1, "+551432221111".to_string(), true),
+                (2, "+551432222222".to_string(), false),
+                (3, "+551432223333".to_string(), false)
+            ]
+        );
+        assert_eq!(legacy_phone(&pool, stored.id()).await, "+551432221111");
+        assert_eq!(
+            repository
+                .find_by_id(company.id(), stored.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .phones(),
+            stored.phones()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partner_without_phone_rows_or_with_a_legacy_phone_changed_reads_the_legacy_phone_as_main(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut stored = partner(company.id(), "João", "52998224725");
+        stored.change_phones(phone_set(&[
+            ("14988887771", Some("Celular"), true),
+            ("14988887772", None, false),
+            ("14988887773", None, false),
+        ]));
+        repository
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+
+        sqlx::query("UPDATE party.partners SET phone = '+5514988887773' WHERE id = $1")
+            .bind(stored.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let drifted = repository
+            .find_by_id(company.id(), stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(numbers(&drifted), ["+5514988887773", "+5514988887772"]);
+        assert_eq!(drifted.phones().main().label(), None);
+
+        sqlx::query("DELETE FROM party.partner_phones WHERE partner_id = $1")
+            .bind(stored.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let legacy = repository
+            .find_any(company.id(), stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(numbers(&legacy), ["+5514988887773"]);
+        assert!(legacy.phones().main().is_main());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_every_partner_with_its_own_phones_and_finds_him_by_any_phone(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut joao = partner(company.id(), "João", "52998224725");
+        joao.change_phones(phone_set(&[
+            ("(14) 98888-7777", None, true),
+            ("(18) 3222-1111", None, false),
+        ]));
+        let mut maria = partner(company.id(), "Maria", "11144477735");
+        maria.change_phones(phone_set(&[("(11) 97777-6666", None, true)]));
+        for stored in [&joao, &maria] {
+            repository
+                .register(stored, &action(stored.id()))
+                .await
+                .unwrap();
+        }
+
+        let listed = repository
+            .list(company.id(), &PartnerFilter::default(), &page())
+            .await
+            .unwrap()
+            .items;
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].phones(), maria.phones());
+        assert_eq!(listed[1].phones(), joao.phones());
+
+        for (term, expected) in [
+            ("1832", vec!["João"]),
+            ("(18) 3222-1", vec!["João"]),
+            ("+55 18 3222", vec!["João"]),
+            ("5518 3222", vec!["João"]),
+            ("1198", vec![]),
+            ("1197", vec!["Maria"]),
+            ("181", vec![]),
+            ("32221111", vec![]),
+        ] {
+            assert_eq!(
+                names(
+                    &repository,
+                    company.id(),
+                    PartnerFilter {
+                        partner_type: None,
+                        search: PartnerSearch::new(term)
+                    }
+                )
+                .await,
+                expected,
+                "{term}"
+            );
+        }
+        let page = repository
+            .list(
+                company.id(),
+                &PartnerFilter {
+                    partner_type: None,
+                    search: PartnerSearch::new("1832"),
+                },
+                &page(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.total, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_company_never_sees_finds_or_changes_the_phones(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let other_owner = crate::application::usecases::fixtures::confirmed_user(
+            "Carla",
+            "carla@example.com",
+            "+5514955555555",
+            "39053344705",
+        );
+        PgUserRepository::new(pool.clone())
+            .register(&other_owner, &action(other_owner.id()), &[])
+            .await
+            .unwrap();
+        let other = Company::new(
+            "Fazenda Outra",
+            Document::new("11444777000161").unwrap(),
+            shared_kernel::value_objects::CompanyKind::Farm,
+            other_owner.id(),
+        )
+        .unwrap();
+        PgCompanyRepository::new(pool.clone())
+            .register(&other, &action(other.id()))
+            .await
+            .unwrap();
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut joao = partner(company.id(), "João", "52998224725");
+        joao.change_phones(phone_set(&[("(14) 98888-7777", None, true)]));
+        let mut pedro = partner(other.id(), "Pedro", "52998224725");
+        pedro.change_phones(phone_set(&[
+            ("(14) 98888-7777", None, true),
+            ("(14) 3222-1111", None, false),
+        ]));
+        for stored in [&joao, &pedro] {
+            repository
+                .register(stored, &action(stored.id()))
+                .await
+                .unwrap();
+        }
+
+        assert!(
+            repository
+                .find_any(other.id(), joao.id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            names(
+                &repository,
+                company.id(),
+                PartnerFilter {
+                    partner_type: None,
+                    search: PartnerSearch::new("1432")
+                }
+            )
+            .await,
+            Vec::<String>::new()
+        );
+        let mut forged = joao.clone();
+        forged.change_phones(phone_set(&[("(14) 91111-1111", None, true)]));
+        let forged = Partner::restore(PartnerRecord {
+            id: joao.id(),
+            company_id: other.id(),
+            name: forged.name().to_string(),
+            phones: forged.phones().clone(),
+            document: forged.document().clone(),
+            types: forged.types().to_vec(),
+            state_registration: None,
+            address: None,
+            created_at: forged.created_at(),
+            deleted_at: None,
+        })
+        .unwrap();
+        assert!(repository.save(&forged, &action(joao.id())).await.is_err());
+        assert_eq!(
+            stored_rows(&pool, joao.id()).await,
+            [(1, "+5514988887777".to_string(), true)]
+        );
+        assert_eq!(stored_rows(&pool, pedro.id()).await.len(), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_saves_at_once_leave_one_whole_set_with_one_main(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let stored = partner(company.id(), "João", "52998224725");
+        repository
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        let mut first = stored.clone();
+        first.change_phones(phone_set(&[
+            ("14988887771", None, true),
+            ("14988887772", None, false),
+        ]));
+        let mut second = stored.clone();
+        second.change_phones(phone_set(&[
+            ("14988887773", None, false),
+            ("14988887774", None, true),
+            ("14988887775", None, false),
+        ]));
+
+        let (first_action, second_action) = (action(stored.id()), action(stored.id()));
+        let (a, b) = tokio::join!(
+            repository.save(&first, &first_action),
+            repository.save(&second, &second_action)
+        );
+        a.unwrap();
+        b.unwrap();
+
+        let rows = stored_rows(&pool, stored.id()).await;
+        assert_eq!(rows.iter().filter(|(_, _, is_main)| *is_main).count(), 1);
+        assert!(rows.len() == 2 || rows.len() == 3, "{rows:?}");
+        assert_eq!(legacy_phone(&pool, stored.id()).await, rows[0].1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_deletes_the_phones(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut stored = partner(company.id(), "João", "52998224725");
+        stored.change_phones(phone_set(&[
+            ("14988887771", None, true),
+            ("14988887772", Some("Casa"), false),
+        ]));
+        repository
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+
+        repository
+            .purge(&stored, &action(stored.id()), &[])
+            .await
+            .unwrap();
+
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM party.partner_phones")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
     }
 }
