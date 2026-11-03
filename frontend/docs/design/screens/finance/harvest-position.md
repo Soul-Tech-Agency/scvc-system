@@ -167,6 +167,7 @@ The sum is written so the owner can check it against his own sheet; it uses the 
 | "Total de terceiros" | | `third_party_total` |
 | "Total no silo" (bold, last row) | | `silo_total` |
 
+- **Owners who owe (#72):** a third group "Devendo" with "Total devendo", and a net "Total no silo": see `inventory/negative-balance.md`, section 5.
 - The order is the API's: the house first, the company first inside it, then by name. A group with no owner is left out with its total.
 - **Under the table:** "Da casa: a companhia e os sócios." and, for an owner of the company, the link "Mudar os sócios" (`/financeiro/configuracoes#socios`). The sócios are a setting (`Settings.shareholder_ids`), so this line is where the person learns why Marco is "da casa" and João is "terceiros". When `house` has only the company's own balance and the member is an owner, the line adds "Nenhum sócio informado." with the same link, because a harvest whose sócios were never told shows their grain as third parties' (the settings are empty for every company until the owner fills them).
 - **Without `stock_balance:read`** (AC-13) the group is absent (the API sends `owners` and the three totals as `null`), and in its place a single line in `text-muted-foreground`: "Quem tem grão no silo aparece para quem pode ver os saldos do estoque." The summary row of two products leaves "No silo" out. "Estoque da companhia na safra", which finance reads by itself, stays.

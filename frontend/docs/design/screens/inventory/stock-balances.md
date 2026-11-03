@@ -50,6 +50,8 @@ Phone (360 px): the filters in a "Filtros" sheet (six of them, the switch includ
 | Categoria | "Categoria: Todas" | the 14 categories (`product-form.md`), with the first option "Todas as categorias"; searchable ("Buscar categoria", texts in 6.12) | `categoria` | `category` |
 | Tipo | "Tipo: Todos" | the sub-items of the chosen category, with the first option "Todos os tipos"; searchable ("Buscar tipo"); disabled until a category is chosen, with the line "Escolha uma categoria." beside it | `tipo` | `subcategory` |
 
+**Negative balances (#72):** the list shows balances below zero, a "Saldo negativo" badge, the switch "Só saldos negativos" (`negativo=sim`) and the row action "Registrar transferência": see `negative-balance.md`.
+
 No default filter. Choosing a product clears nothing else. Changing the category clears "Tipo". Every change goes back to page 1. "Dono" and "Safra" each send one parameter or the other, never both (Q17): "Estoque da companhia" sends `company_stock=true` and no `owner_id`; "Sem safra" sends `without_harvest=true` and no `harvest_id`.
 
 The order is the API's: by product name, then owner and harvest. The API hides the balances that reached zero (Q19); with the switch on they come, with the quantity in `text-muted-foreground` and written ("0 kg"), and the helper under the title says "Saldos zerados aparecem em cinza." The switch sits inline in the filter bar on desktop (inside the "Filtros" sheet on a phone), so a person who looks for a product that "disappeared" finds the reason.
@@ -110,7 +112,7 @@ The page has no primary button: registering a movement is in the Movimentos area
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived: `list` shows each balance with its value and average cost and filters by `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory`; grain is kept per harvest (and "sem safra") and is not valued here; a balance is never negative.
+None (no feature spec). Derived: `list` shows each balance with its value and average cost and filters by `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory`; grain is kept per harvest (and "sem safra") and is not valued here; only a producer's grain can be negative (#72, `negative-balance.md`).
 
 ## Open points
 
