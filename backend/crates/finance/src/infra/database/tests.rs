@@ -7644,4 +7644,397 @@ mod contracts_totals {
             }
         }
     }
+
+    // QA: contracts of an exact quantity in grams, to hit rounding edges.
+    fn exact_contract(
+        pg: &Pg,
+        kind: ContractKind,
+        grams: i64,
+        price: i64,
+        company_id: Uuid,
+    ) -> Contract {
+        use crate::enterprise::entities::contract::ContractTerms;
+        use crate::enterprise::value_objects::payment_modality::PaymentModality;
+
+        let contract = Contract::new(
+            company_id,
+            ContractTerms {
+                kind,
+                partner_id: if kind == ContractKind::Sale {
+                    pg.kit.buyer
+                } else {
+                    pg.kit.producer
+                },
+                product_id: pg.kit.soybean.id,
+                harvest_id: pg.kit.harvest.id,
+                quantity: grams,
+                pricing: Pricing::Fixed(price),
+                premium: None,
+                payment_modality: PaymentModality::OnDelivery,
+                payment_term_days: None,
+                payment_due_on: None,
+                delivery_from: crate::application::usecases::fixtures::date("2026-01-01"),
+                delivery_until: crate::application::usecases::fixtures::date("2026-06-30"),
+                notes: None,
+            },
+        )
+        .unwrap();
+        pg.kit
+            .store
+            .seed(|state| state.contracts.push(contract.clone()));
+        contract
+    }
+
+    fn side(rows: &[ContractGroupTotals], kind: ContractKind) -> ContractGroupTotals {
+        *rows
+            .iter()
+            .find(|row| row.kind == kind && row.open)
+            .unwrap()
+    }
+
+    async fn both(pg: &Pg) -> (Vec<ContractGroupTotals>, Vec<ContractGroupTotals>) {
+        let filter = ContractFilter::default();
+        (
+            aggregate(&pg.repositories, pg.company_id(), &filter).await,
+            aggregate(&pg.kit.repositories, pg.company_id(), &filter).await,
+        )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn qa_money_is_rounded_half_up_once_per_group_not_per_contract(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        // 30_000 g (half a sack) at 1 cent/sack = 0.5 cent each; the group sums 1.0 cent.
+        exact_contract(&pg, ContractKind::Sale, 30_000, 1, pg.company_id());
+        exact_contract(&pg, ContractKind::Sale, 30_000, 1, pg.company_id());
+        // a single 0.5 cent purchase rounds up to 1 (half up).
+        exact_contract(&pg, ContractKind::Purchase, 30_000, 1, pg.company_id());
+        mirror(&pg).await;
+
+        let (real, fake) = both(&pg).await;
+
+        assert_eq!(side(&real, ContractKind::Sale).contracted.value, Some(1));
+        assert_eq!(side(&real, ContractKind::Sale).to_move.value, Some(1));
+        assert_eq!(
+            side(&real, ContractKind::Purchase).contracted.value,
+            Some(1)
+        );
+        assert_eq!(real, fake);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn qa_money_below_half_a_cent_rounds_down_and_one_and_a_half_rounds_up(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        // 29_999 g at 1 cent = 0.49998 -> 0 ; 3 x 0.5 = 1.5 -> 2.
+        exact_contract(&pg, ContractKind::Sale, 29_999, 1, pg.company_id());
+        for _ in 0..3 {
+            exact_contract(&pg, ContractKind::Purchase, 30_000, 1, pg.company_id());
+        }
+        mirror(&pg).await;
+
+        let (real, fake) = both(&pg).await;
+
+        assert_eq!(side(&real, ContractKind::Sale).contracted.value, Some(0));
+        assert_eq!(
+            side(&real, ContractKind::Purchase).contracted.value,
+            Some(2)
+        );
+        assert_eq!(real, fake);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn qa_a_value_above_i64_is_null_and_the_quantity_survives(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        exact_contract(
+            &pg,
+            ContractKind::Sale,
+            sacks(10),
+            i64::MAX,
+            pg.company_id(),
+        );
+        exact_contract(
+            &pg,
+            ContractKind::Purchase,
+            sacks(10),
+            10_000,
+            pg.company_id(),
+        );
+        mirror(&pg).await;
+
+        let (real, fake) = both(&pg).await;
+
+        let sale = side(&real, ContractKind::Sale);
+        assert_eq!(sale.contracted.value, None);
+        assert_eq!(sale.to_move.value, None);
+        assert_eq!(sale.contracted.quantity, sacks(10));
+        assert_eq!(
+            side(&real, ContractKind::Purchase).contracted.value,
+            Some(100_000)
+        );
+        assert_eq!(real, fake);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn qa_number_and_broker_filters_narrow_the_totals_like_the_list(pool: PgPool) {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::contract_number::ContractNumber;
+
+        let pg = Pg::new(&pool).await;
+        let numbered = sale_contract(&pg.kit, 100, Pricing::Fixed(10_000));
+        pg.kit.store.seed(|state| {
+            for stored in state.contracts.iter_mut() {
+                if stored.id() == numbered.id() {
+                    stored.set_number(ContractNumber::new("CT-77").unwrap());
+                }
+            }
+        });
+        let brokered = purchase_contract(&pg.kit, 40, Pricing::Fixed(9_000));
+        sale_contract(&pg.kit, 7, Pricing::Fixed(10_000));
+        pg.kit
+            .brokerage(&brokered, CommissionRate::Fixed(1_000), None);
+        mirror(&pg).await;
+        let (brokerages, commissions) = {
+            let state = pg.kit.store.state();
+            (state.brokerages.clone(), state.commissions.clone())
+        };
+        let mut changes = pg.audited(Uuid::now_v7());
+        changes
+            .brokerages
+            .extend(brokerages.into_iter().map(Stored::New));
+        changes
+            .commissions
+            .extend(commissions.into_iter().map(Stored::New));
+        pg.save(changes).await;
+
+        for (filter, expected) in [
+            (
+                ContractFilter {
+                    number: Some("ct-77".to_string()),
+                    ..ContractFilter::default()
+                },
+                sacks(100),
+            ),
+            (
+                ContractFilter {
+                    broker_id: Some(pg.kit.broker),
+                    ..ContractFilter::default()
+                },
+                sacks(40),
+            ),
+        ] {
+            let real = aggregate(&pg.repositories, pg.company_id(), &filter).await;
+            let fake = aggregate(&pg.kit.repositories, pg.company_id(), &filter).await;
+            let listed = pg
+                .repositories
+                .contracts
+                .list(
+                    pg.company_id(),
+                    &filter,
+                    &PageRequest::new(Some(1), Some(100)).unwrap(),
+                )
+                .await
+                .unwrap();
+
+            let summed: i64 = real.iter().map(|row| row.contracted.quantity).sum();
+            assert_eq!(summed, expected, "{filter:?}");
+            assert_eq!(listed.total, 1, "{filter:?}");
+            assert_eq!(real, fake, "{filter:?}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn qa_another_companys_contract_is_stored_but_never_counted(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        sale_contract(&pg.kit, 10, Pricing::Fixed(10_000));
+        let other_company = Uuid::now_v7();
+        exact_contract(&pg, ContractKind::Sale, sacks(999), 10_000, other_company);
+        mirror(&pg).await;
+
+        let mine = aggregate(
+            &pg.repositories,
+            pg.company_id(),
+            &ContractFilter::default(),
+        )
+        .await;
+        let stored: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM finance.contracts WHERE company_id = $1")
+                .bind(other_company)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        assert_eq!(stored, 1);
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].contracted.quantity, sacks(10));
+    }
+
+    /// Rough performance check (run on demand):
+    /// `cargo test -p finance qa_perf -- --ignored --nocapture`
+    #[sqlx::test(migrations = false)]
+    #[ignore = "manual performance check"]
+    async fn qa_perf_aggregate_over_a_few_thousand_contracts(pool: PgPool) {
+        use crate::application::usecases::contracts_totals::testing::{
+            delivered_purchase, delivered_sale_at,
+        };
+
+        let pg = Pg::new(&pool).await;
+        let total: i64 = std::env::var("QA_PERF_CONTRACTS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(4_000);
+        for i in 0..total {
+            let sale = i % 2 == 0;
+            let to_be_fixed = i % 5 == 0;
+            let pricing = if to_be_fixed {
+                Pricing::ToBeFixed
+            } else {
+                Pricing::Fixed(10_000 + i)
+            };
+            let contract = if i % 7 == 0 {
+                other_product_contract(
+                    &pg.kit,
+                    if sale {
+                        ContractKind::Sale
+                    } else {
+                        ContractKind::Purchase
+                    },
+                    100 + i % 50,
+                    9_000,
+                )
+            } else if sale {
+                sale_contract(&pg.kit, 100 + i % 50, pricing)
+            } else {
+                purchase_contract(&pg.kit, 100 + i % 50, pricing)
+            };
+            if i % 7 != 0 {
+                if sale && to_be_fixed {
+                    pg.kit.fixation(&contract, 40, 11_000 + i, "2026-03-01");
+                }
+                if i % 3 == 0 {
+                    if sale && !to_be_fixed {
+                        delivered_sale_at(&pg.kit, &contract, 30, 10_000 + i);
+                    } else if !sale && !to_be_fixed {
+                        delivered_purchase(&pg.kit, &contract, 30, Some(10_000 + i));
+                    }
+                }
+            }
+            if i % 4 == 0 {
+                close(&pg.kit, &contract);
+            }
+        }
+        mirror(&pg).await;
+        sqlx::query("ANALYZE").execute(&pool).await.unwrap();
+
+        let filter = ContractFilter::default();
+        let mut timings = Vec::new();
+        for _ in 0..5 {
+            let started = std::time::Instant::now();
+            let rows = pg
+                .repositories
+                .contracts
+                .aggregate(pg.company_id(), &filter)
+                .await
+                .unwrap();
+            timings.push((started.elapsed(), rows.len()));
+        }
+        let started = std::time::Instant::now();
+        let listed = pg
+            .repositories
+            .contracts
+            .list(
+                pg.company_id(),
+                &filter,
+                &PageRequest::new(Some(1), Some(100)).unwrap(),
+            )
+            .await
+            .unwrap();
+        println!(
+            "QA_PERF contracts={total} aggregate runs={timings:?} list(100)={:?} total={}",
+            started.elapsed(),
+            listed.total
+        );
+    }
+
+    /// Decision B on the real database: what the position used to compute
+    /// (list + `totals().delivered`, remainder clamped at 0, open contracts)
+    /// equals the aggregate's `to_move.quantity`, including over-delivery,
+    /// a canceled sale, closed and removed contracts.
+    #[sqlx::test(migrations = false)]
+    async fn qa_position_equivalence_old_loop_vs_aggregate_in_the_database(pool: PgPool) {
+        use crate::application::usecases::contracts_totals::testing::{
+            delivered_purchase, delivered_sale_at,
+        };
+
+        let pg = Pg::new(&pool).await;
+        example(&pg.kit);
+        let over = sale_contract(&pg.kit, 100, Pricing::Fixed(12_000));
+        delivered_sale_at(&pg.kit, &over, 130, 12_000);
+        let canceled_sale = sale_contract(&pg.kit, 200, Pricing::Fixed(12_000));
+        let sale = delivered_sale_at(&pg.kit, &canceled_sale, 50, 12_000);
+        let closed = purchase_contract(&pg.kit, 400, Pricing::Fixed(11_000));
+        delivered_purchase(&pg.kit, &closed, 100, Some(11_000));
+        close(&pg.kit, &closed);
+        let removed = sale_contract(&pg.kit, 900, Pricing::Fixed(12_000));
+        remove(&pg.kit, &removed);
+        purchase_contract(&pg.kit, 250, Pricing::ToBeFixed);
+        other_product_contract(&pg.kit, ContractKind::Purchase, 77, 9_000);
+        mirror(&pg).await;
+        // the domain cannot cancel a priced sale, so force the stored status
+        sqlx::query("UPDATE finance.sales SET status = 'canceled' WHERE id = $1")
+            .bind(sale.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let filter = ContractFilter {
+            harvest_id: Some(pg.kit.harvest.id),
+            ..ContractFilter::default()
+        };
+        let open = ContractFilter {
+            open: Some(true),
+            ..filter.clone()
+        };
+        let contracts = pg
+            .repositories
+            .contracts
+            .list(
+                pg.company_id(),
+                &open,
+                &PageRequest::new(Some(1), Some(100)).unwrap(),
+            )
+            .await
+            .unwrap()
+            .items;
+        let ids: Vec<Uuid> = contracts.iter().map(Contract::id).collect();
+        let totals = pg
+            .repositories
+            .contracts
+            .totals(pg.company_id(), &ids)
+            .await
+            .unwrap();
+        let (mut old_sale, mut old_purchase) = (0, 0);
+        for contract in &contracts {
+            let remaining = (contract.quantity() - totals[&contract.id()].delivered).max(0);
+            match contract.kind() {
+                ContractKind::Sale => old_sale += remaining,
+                ContractKind::Purchase => old_purchase += remaining,
+            }
+        }
+
+        let rows = aggregate(&pg.repositories, pg.company_id(), &filter).await;
+        let new_sale: i64 = rows
+            .iter()
+            .filter(|row| row.open && row.kind == ContractKind::Sale)
+            .map(|row| row.to_move.quantity)
+            .sum();
+        let new_purchase: i64 = rows
+            .iter()
+            .filter(|row| row.open && row.kind == ContractKind::Purchase)
+            .map(|row| row.to_move.quantity)
+            .sum();
+
+        assert_eq!((new_sale, new_purchase), (old_sale, old_purchase));
+        // v1 2000 + v2 1000 + over 0 + canceled sale keeps its full 200
+        assert_eq!(new_sale, sacks(3_200));
+        assert_eq!(new_purchase, sacks(2_750));
+    }
 }

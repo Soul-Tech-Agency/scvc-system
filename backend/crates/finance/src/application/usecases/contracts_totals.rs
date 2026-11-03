@@ -968,4 +968,78 @@ mod tests {
 
         assert!(matches!(result, Err(UseCaseError::Domain(_))));
     }
+
+    // QA additions.
+
+    #[tokio::test]
+    async fn qa_unavailable_precedence_is_farm_then_closed_only_then_kind_filter() {
+        let kit = Kit::new();
+        example(&kit);
+        let closed_sale = ContractFilterInput {
+            kind: Some("sale".to_string()),
+            status: Some("closed".to_string()),
+            ..input()
+        };
+        let closed_purchase = || ContractFilterInput {
+            kind: Some("purchase".to_string()),
+            status: Some("closed".to_string()),
+            ..input()
+        };
+
+        let farm = totals_for(&kit, CompanyKind::Farm, closed_purchase()).await;
+        let merchant_sale = totals(&kit, closed_sale).await;
+        let merchant_purchase = totals(&kit, closed_purchase()).await;
+
+        assert_eq!(
+            soybean(&farm).situation_unavailable,
+            Some(SituationUnavailable::Farm)
+        );
+        assert_eq!(
+            soybean(&merchant_sale).situation_unavailable,
+            Some(SituationUnavailable::ClosedOnly)
+        );
+        let product = soybean(&merchant_purchase);
+        assert_eq!(
+            product.situation_unavailable,
+            Some(SituationUnavailable::ClosedOnly)
+        );
+        assert_eq!(product.closed.sale, None);
+        assert_eq!(product.closed.purchase, Some(figure(800, 9_120_000, 0)));
+    }
+
+    #[tokio::test]
+    async fn qa_empty_status_equals_no_status_and_masking_is_null_not_zero() {
+        let kit = Kit::new();
+        example(&kit);
+
+        let all = totals(&kit, status("")).await;
+        let none = totals(&kit, input()).await;
+        let open = totals(&kit, status("open")).await;
+
+        assert_eq!(all, none);
+        assert_eq!(soybean(&open).closed.sale, None);
+        assert_ne!(soybean(&none).closed.sale, None);
+    }
+
+    #[tokio::test]
+    async fn qa_a_situation_is_per_product_and_never_offsets_across_products() {
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+        let kit = Kit::new();
+        sale_contract(&kit, 100, Pricing::Fixed(12_000));
+        other_product_contract(&kit, ContractKind::Purchase, 300, 6_000);
+
+        let response = totals(&kit, input()).await;
+
+        let products: Vec<_> = response.groups.iter().flat_map(|g| &g.products).collect();
+        assert_eq!(products.len(), 2);
+        for product in products {
+            let situation = product.situation.unwrap();
+            let expected = if product.product_name == "Soja" {
+                Direction::SaleOver
+            } else {
+                Direction::PurchaseOver
+            };
+            assert_eq!(situation.contracted.direction, expected);
+        }
+    }
 }
