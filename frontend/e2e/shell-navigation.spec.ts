@@ -163,9 +163,8 @@ test.describe("Menu and home by kind of company and permission", () => {
     await page.locator("header").getByRole("button", { name: /Cerealista Dona/ }).click();
     await page.getByRole("button", { name: /^Fazenda Dona/ }).click();
 
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Esta área não existe para a sua companhia" }),
-    ).toBeVisible();
+    await expect(page.locator("header").getByRole("button", { name: /Fazenda Dona/ })).toBeVisible();
+    await expect(page).not.toHaveURL(/\/balanca\/tickets/);
     await openMenu(page);
     expect(names(await groupsOf(page))).not.toContain("Balança");
     expect(await wcagViolations(page)).toEqual([]);
