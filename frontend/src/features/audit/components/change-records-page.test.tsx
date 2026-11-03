@@ -175,13 +175,13 @@ describe("ChangeRecordsPage", () => {
     expect(screen.getByRole("button", { name: "Período: Todo o período" })).toBeInTheDocument();
     expect(screen.getByText("Só este registro")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Remover o filtro: só este registro" }));
+    await userEvent.click(screen.getByRole("button", { name: "Só este registro (remover filtro)" }));
 
     await waitFor(() => expect(lastQuery(served).has("entity_id")).toBe(false));
     query = lastQuery(served);
     expect(query.get("from")).toBe("2026-10-09T00:00:00.000-03:00");
     expect(query.get("entity")).toBe("partner");
-    expect(screen.getByRole("heading", { level: 1, name: "Registro de alterações" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /^Mais filtros/ })).toHaveFocus();
   });
 
   it("opens the changes of one request", async () => {
@@ -191,7 +191,7 @@ describe("ChangeRecordsPage", () => {
     await screen.findByRole("table", { name: "Registros de alterações" });
     expect(lastQuery(served).get("request_id")).toBe("rq1");
     expect(lastQuery(served).has("from")).toBe(false);
-    expect(screen.getByRole("button", { name: "Remover o filtro: só esta requisição" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Só esta requisição (remover filtro)" })).toBeInTheDocument();
   });
 
   it("filters by kind of record, keeps only its actions, and goes back to page 1", async () => {

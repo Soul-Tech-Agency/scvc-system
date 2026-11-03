@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
 import { seriousAxeViolations } from "@/test/axe";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -169,6 +170,22 @@ describe("TasksPage", () => {
     await userEvent.click(within(list).getByRole("button", { name: "Prioridade: Alta (remover filtro)" }));
 
     await waitFor(() => expect(onUrlUpdate.mock.calls.at(-1)?.[0].queryString).not.toContain("prioridade"));
+  });
+
+  it("keeps Criada em in the sheet draft on a phone: closing without Aplicar sends no new request", async () => {
+    setViewportWidth(360);
+    const served = serveTasks(() => [late]);
+    renderPage(<TasksPage />);
+    await screen.findByText(late.title);
+    await userEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    const before = served.queries.length;
+    await userEvent.click(within(sheet).getByRole("button", { name: /^Criada em/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Hoje" }));
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filtros" })).not.toBeInTheDocument());
+    expect(served.queries.length).toBe(before);
   });
 
   it("says when the company has no task at all", async () => {

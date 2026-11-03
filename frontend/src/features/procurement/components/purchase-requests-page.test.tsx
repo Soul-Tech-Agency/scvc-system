@@ -182,6 +182,24 @@ describe("PurchaseRequestsPage", () => {
     await waitFor(() => expect(recorded.queries.at(-1)?.get("status")).toBeNull());
   });
 
+  it("keeps the Período in the sheet draft on a phone: closing without Aplicar sends no new request", async () => {
+    setViewportWidth(360);
+    serveSettings(false);
+    const recorded = serveList(ROWS);
+    renderPage(<PurchaseRequestsPage />, { membership: BUYER });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Filtros" }));
+    const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    const before = recorded.queries.length;
+    await userEvent.click(within(sheet).getByRole("button", { name: /^Período/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Hoje" }));
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filtros" })).not.toBeInTheDocument());
+    expect(recorded.queries.length).toBe(before);
+    expect(recorded.queries.at(-1)?.has("from")).toBe(false);
+  });
+
   it("shows the phone item with its money line", async () => {
     setViewportWidth(360);
     serveSettings(false);

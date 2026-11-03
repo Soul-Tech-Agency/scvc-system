@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
 import { useId, useState } from "react";
 import type { Control, FieldPath, FieldValues } from "react-hook-form";
 
@@ -9,7 +8,6 @@ import { FormField } from "@/components/shared/form-field";
 import { HARVEST_PAGE_SIZE, HarvestSelect } from "@/components/shared/harvest-select";
 import { PLANTING_CLEARED_TEXT, PlantingCombobox, pickHarvestInProgress } from "@/components/shared/planting-picker";
 import { TextLink } from "@/components/shared/text-link";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { todayInBrasilia } from "@/lib/period";
@@ -152,24 +150,6 @@ export function PlantingFilter({
       <p aria-live="polite" className="sr-only">
         {status}
       </p>
-    </div>
-  );
-}
-
-export function PlantingChip({ onRemove }: { onRemove: () => void }) {
-  return (
-    <div className="flex">
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        onClick={onRemove}
-        aria-label={`${PLANTING_TEXTS.chip} (remover filtro)`}
-        className="max-md:h-11"
-      >
-        {PLANTING_TEXTS.chip}
-        <X aria-hidden="true" data-icon="inline-end" />
-      </Button>
     </div>
   );
 }

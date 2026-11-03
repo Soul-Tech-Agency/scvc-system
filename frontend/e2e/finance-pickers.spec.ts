@@ -12,6 +12,7 @@ import { aPartner, aProduct, errorBody, pageOf } from "@/test/factories";
 
 import { waitForAnimations, wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
+import { applyFilters, openFilters } from "./support/phone-filters";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const posto = aPartner({ id: PARTNER_ID, name: "Posto Boa Estrada", document: "11222333000181", types: ["customer"] });
@@ -184,10 +185,16 @@ test.describe("Finance pickers", () => {
       "GET /transactions": () => ({ status: 200, body: pageOf([], 20) }),
     });
 
-    await expect(page.getByRole("combobox", { name: "Conta: Sicredi Principal" })).toBeVisible();
-    await page.getByRole("combobox", { name: "Conta: Sicredi Principal" }).click();
+    if (isPhone(page)) {
+      // On a phone the account is shown as the phone-only chip of the bar.
+      await expect(page.getByRole("button", { name: /Conta: Sicredi Principal/ })).toBeVisible();
+    }
+    const filters = await openFilters(page);
+    await expect(filters.getByRole("combobox", { name: "Conta: Sicredi Principal" })).toBeVisible();
+    await filters.getByRole("combobox", { name: "Conta: Sicredi Principal" }).click();
     await expect(page.getByRole("option").first()).toHaveText("Todas as contas");
     await page.getByRole("option", { name: "Todas as contas" }).click();
+    await applyFilters(page);
     await expect(page).not.toHaveURL(/conta=/);
   });
 });

@@ -143,15 +143,18 @@ test.describe("Registro de alterações with the keyboard only", () => {
     }
   });
 
-  test("removes the chip with the keyboard and puts the focus on the page title", async ({ page }) => {
+  test("removes the chip with the keyboard and puts the focus on the next chip (phone) or the Mais filtros button", async ({ page }) => {
     const queries = await open(page, "/auditoria/alteracoes?entidade=partner&registro=p1");
 
     await startAtTitle(page);
-    await tabTo(page, page.getByRole("button", { name: "Remover o filtro: só este registro" }));
+    await tabTo(page, page.getByRole("button", { name: "Só este registro (remover filtro)" }));
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Só este registro")).toHaveCount(0);
-    await expect(page.getByRole("heading", { level: 1, name: "Registro de alterações" })).toBeFocused();
+    const target = isPhone(page)
+      ? page.getByRole("button", { name: /^Registro: .* \(remover filtro\)$/ })
+      : page.getByRole("button", { name: /^Mais filtros/ });
+    await expect(target).toBeFocused();
     await expect.poll(() => queries.at(-1) ?? "").not.toContain("entity_id");
     expect(queries.at(-1)).toContain("from=");
   });

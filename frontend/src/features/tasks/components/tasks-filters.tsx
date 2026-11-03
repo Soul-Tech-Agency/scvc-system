@@ -112,6 +112,8 @@ function FormerCheckbox({ checked, onChange }: { checked: boolean; onChange: (ch
   );
 }
 
+type BarValues = TaskFilterValues & { period: PeriodValue };
+
 const ALL_PERIOD = { preset: "todos", from: null, to: null } as const;
 
 function useTaskChips(
@@ -209,7 +211,7 @@ export function TasksFilters({
     (values.responsavel === FORMER ? 1 : 0) +
     (period.value.preset !== "todos" ? 1 : 0);
   return (
-    <FilterBar<TaskFilterValues>
+    <FilterBar<BarValues>
       search={
         <SearchInput
           value={busca}
@@ -218,8 +220,11 @@ export function TasksFilters({
           placeholder="Buscar por número ou tarefa"
         />
       }
-      values={values}
-      onChange={onChange}
+      values={{ ...values, period: period.value }}
+      onChange={({ period: nextPeriod, ...rest }) => {
+        onChange(rest);
+        if (nextPeriod !== period.value) period.setValue(nextPeriod);
+      }}
       renderFilters={(draft, change) => (
         <>
           <FilterField kind="select">
@@ -290,9 +295,9 @@ export function TasksFilters({
           <FilterField kind="period">
             <PeriodFilter
               label="Criada em"
-              value={period.value}
+              value={draft.period}
               allowAll
-              onChange={(next: PeriodValue) => period.setValue(next)}
+              onChange={(next: PeriodValue) => change({ period: next })}
             />
           </FilterField>
           <FilterField kind="switch">

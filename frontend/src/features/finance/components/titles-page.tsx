@@ -1,6 +1,6 @@
 "use client";
 
-import { Coins, HandCoins, X } from "lucide-react";
+import { Coins, HandCoins } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState, type ReactNode } from "react";
 
@@ -8,6 +8,7 @@ import { AttentionButton, AttentionStrip } from "@/components/shared/attention-s
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import type { FilterChip } from "@/components/shared/filter-chips";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
@@ -15,7 +16,6 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { FilterField } from "@/components/shared/filter-field";
-import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCount, formatMoney } from "@/lib/formatters";
@@ -41,7 +41,7 @@ import { historyPath, newTitlePath, originPath, titleEditPath, titleHref } from 
 import { CategorySelect } from "./category-select";
 import { TitleBadges } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
-import { PLANTING_TEXTS, PlantingChip, PlantingFilter, useShowsPlanting } from "./planting-field";
+import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { SettlementDialog } from "./settlement-dialog";
@@ -417,26 +417,23 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   ];
   const originOptions = ORIGINS[kind].map((origin) => ({ value: origin, label: titleOriginLabel(origin) }));
 
-  const chip =
-    filters.origem && filters.origem_id ? (
-      <div className="flex">
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => setFilters({ origem_id: null })}
-          aria-label={`Só esta origem: ${titleOriginLabel(filters.origem)} (remover filtro)`}
-          className="max-md:h-11"
-        >
-          {`Só esta origem: ${titleOriginLabel(filters.origem)}`}
-          <X aria-hidden="true" data-icon="inline-end" />
-        </Button>
-      </div>
-    ) : null;
-  const plantingChip =
-    linkedPlanting && plantingFilter ? <PlantingChip onRemove={() => setFilters({ plantio: null })} /> : null;
 
   const originChipLabel = filters.origem ? titleOriginLabel(filters.origem) : null;
+  const linkChips: FilterChip[] = [
+    ...(filters.origem && filters.origem_id
+      ? [
+          {
+            key: "origem",
+            label: `Só esta origem: ${titleOriginLabel(filters.origem)}`,
+            onRemove: () => setFilters({ origem_id: null }),
+          },
+        ]
+      : []),
+    ...(linkedPlanting && plantingFilter
+      ? [{ key: "plantio", label: PLANTING_TEXTS.chip, onRemove: () => setFilters({ plantio: null }) }]
+      : []),
+  ];
+
   const filterChips = [
     ...phoneChips([
     {
@@ -544,7 +541,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
         </>
       )}
       moreActiveCount={moreActiveCount}
-      chips={filterChips}
+      chips={[...linkChips, ...filterChips]}
       filterCount={5 + (withPlanting ? 1 : 0)}
       activeCount={activeKeys.filter((key) => key !== "origem_id").length + (periodChanged ? 1 : 0)}
       isFiltered={isFiltered}
@@ -565,8 +562,6 @@ function TitlesList({ kind }: { kind: TitleKind }) {
       <AttentionStrip title={TITLES_COMMON_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
       <div className="mb-2 flex flex-col gap-3">
         {filterArea}
-        {chip}
-        {plantingChip}
       </div>
       {totals && total !== undefined && status !== "settled" ? (
         <p

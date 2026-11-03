@@ -16,7 +16,6 @@ import { PeriodFilter } from "@/components/shared/period-filter";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { useMe } from "@/lib/account/queries";
-import { focusPageHeading } from "@/lib/focus-page-heading";
 import { isApiError } from "@/lib/api/api-error";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
@@ -47,7 +46,7 @@ import { useActorChipName, useAssistantChipName } from "./audit-chip-names";
 import { AssistantFilter } from "./assistant-filter";
 import { ActorName } from "./actor-name";
 import { RecordNameValue } from "./field-value";
-import { FilterChip, FilteredEmpty, RecordCount, openPeriod } from "./list-parts";
+import { FilteredEmpty, RecordCount, openPeriod } from "./list-parts";
 import { TextLink } from "@/components/shared/text-link";
 
 const DESCRIPTION =
@@ -163,6 +162,12 @@ function ChangeRecordsList() {
       { key: "quem", label: "Quem fez", value: actorChipName, onRemove: () => change({ quem: null }) },
       { key: "assistente", label: "Assistente", value: assistantChipName, onRemove: () => change({ assistente: null }) },
     ]),
+    ...(filters.registro
+      ? [{ key: "registro", label: "Só este registro", onRemove: () => change({ registro: null }) }]
+      : []),
+    ...(filters.requisicao
+      ? [{ key: "requisicao", label: "Só esta requisição", onRemove: () => change({ requisicao: null }) }]
+      : []),
   ];
   const seenEntities = (rows ?? []).map((row) => row.entity);
   const seenActions = (rows ?? []).map((row) => ({
@@ -299,32 +304,6 @@ function ChangeRecordsList() {
           isFiltered={isFiltered}
           onClear={clearAll}
         />
-        {filters.registro || filters.requisicao ? (
-          <div className="flex flex-wrap gap-2">
-            {filters.registro ? (
-              <FilterChip
-                removeLabel="Remover o filtro: só este registro"
-                onRemove={() => {
-                  change({ registro: null });
-                  focusPageHeading();
-                }}
-              >
-                Só este registro
-              </FilterChip>
-            ) : null}
-            {filters.requisicao ? (
-              <FilterChip
-                removeLabel="Remover o filtro: só esta requisição"
-                onRemove={() => {
-                  change({ requisicao: null });
-                  focusPageHeading();
-                }}
-              >
-                Só esta requisição
-              </FilterChip>
-            ) : null}
-          </div>
-        ) : null}
       </div>
       <DataTable<ChangeRecord>
         caption="Registros de alterações"

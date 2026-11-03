@@ -143,12 +143,12 @@ describe("MovementsPage", () => {
     expect(query.has("from")).toBe(false);
     expect(screen.getByText("Origem: Ticket")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Remover o filtro: origem" }));
+    await userEvent.click(screen.getByRole("button", { name: "Origem: Ticket (remover filtro)" }));
 
     await waitFor(() => expect(lastQuery(served).has("origin")).toBe(false));
     query = lastQuery(served);
     expect(query.get("from")).toBe("2026-09-16T00:00:00.000-03:00");
-    expect(screen.getByRole("heading", { level: 1, name: "Movimentos" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /^Mais filtros/ })).toHaveFocus();
   });
 
   it("opens a harvest closing's movements", async () => {
