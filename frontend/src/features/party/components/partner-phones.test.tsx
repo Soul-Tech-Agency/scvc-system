@@ -150,6 +150,63 @@ describe("partner phones in the form", { timeout: 30_000 }, () => {
     });
   });
 
+  it("checks the clicked radio and follows the arrow keys", async () => {
+    servePartner();
+    await openEdit();
+    const second = screen.getByRole("radio", { name: "Principal, telefone 2" });
+    await userEvent.click(second);
+    expect(second).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Principal, telefone 1" })).not.toBeChecked();
+    screen.getByRole("radio", { name: "Principal, telefone 1" }).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(second).toBeChecked();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(screen.getByRole("radio", { name: "Principal, telefone 1" })).toBeChecked();
+  });
+
+  it("treats a blank stored label like no label when deciding if the list changed", async () => {
+    const spaced = aPartner({
+      id: "p1",
+      phones: [{ phone: "+5514999992222", label: "  ", is_main: true }],
+    });
+    servePartner(spaced);
+    const bodies = servePatch();
+    await openEdit();
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Salvando…" })).toBeNull());
+    expect(bodies).toEqual([]);
+  });
+
+  it("moves focus to the first radio on an API error about the phones", async () => {
+    servePartner();
+    server.use(
+      http.patch("/partners/{id}", ({ response }) =>
+        response(422).json(errorBody("invalid", "Telefone inválido.", "phones")),
+      ),
+    );
+    await openEdit();
+    await userEvent.click(screen.getByRole("radio", { name: "Principal, telefone 2" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await screen.findByText("Telefone inválido.");
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Principal, telefone 1" })).toHaveFocus());
+  });
+
+  it("drops the stored label of a row whose number was edited", async () => {
+    servePartner();
+    const bodies = servePatch();
+    await openEdit();
+    await userEvent.clear(field("Telefone 1"));
+    await userEvent.paste("14988887777");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({
+      phones: [
+        { phone: "+5514988887777", label: null, is_main: true },
+        { phone: "+551433332222", label: null, is_main: false },
+      ],
+    });
+  });
+
   it("removing the principal chooses nobody: asks to choose and does not save", async () => {
     servePartner(
       aPartner({

@@ -110,7 +110,11 @@ function defaultsOf(partner: Partner | null): PartnerInput {
 }
 
 function phoneBody(rows: PartnerValues["phones"]): PartnerPhoneInput[] {
-  return rows.map((row) => ({ phone: row.phone, label: row.label?.trim() ? row.label.trim() : null, is_main: row.is_main }));
+  return rows.map((row) => ({ phone: row.phone, label: cleanLabel(row.label), is_main: row.is_main }));
+}
+
+function cleanLabel(label: string | null | undefined): string | null {
+  return label?.trim() ? label.trim() : null;
 }
 
 function samePhones(next: PartnerPhoneInput[], current: Partner["phones"]): boolean {
@@ -120,7 +124,7 @@ function samePhones(next: PartnerPhoneInput[], current: Partner["phones"]): bool
       (row, index) =>
         row.phone === current[index]?.phone &&
         row.is_main === current[index]?.is_main &&
-        (row.label ?? null) === (current[index]?.label ?? null),
+        cleanLabel(row.label) === cleanLabel(current[index]?.label),
     )
   );
 }

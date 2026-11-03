@@ -2,7 +2,7 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { Controller, useFieldArray, useFormContext, useFormState } from "react-hook-form";
+import { Controller, useFieldArray, useFormContext, useFormState, useWatch } from "react-hook-form";
 
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { PhoneInput } from "@/components/shared/phone-input";
@@ -40,7 +40,19 @@ export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { lab
   const listError = typeof rawError === "string" ? rawError : undefined;
   const many = fields.length > 1;
   const atLimit = fields.length >= MAX_PARTNER_PHONES;
-  const mainIndex = (getValues("phones") ?? []).findIndex((row) => row.is_main);
+  const watched = useWatch({ control, name: "phones" });
+  const mainIndex = (watched ?? []).findIndex((row) => row.is_main);
+  const box = useRef<HTMLFieldSetElement>(null);
+  const apiError = errors.phones?.root?.type === "invalid" || errors.phones?.type === "invalid";
+
+  useEffect(() => {
+    if (!apiError) return;
+    const timer = window.setTimeout(() => {
+      const root = box.current;
+      (root?.querySelector<HTMLElement>('[role="radio"]') ?? root?.querySelector<HTMLElement>("input"))?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [apiError, errors.phones]);
 
   useEffect(() => {
     if (pendingFocus.current === null) return;
@@ -77,7 +89,7 @@ export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { lab
   };
 
   return (
-    <FieldSet aria-describedby={listError ? errorId : undefined} data-invalid={listError ? true : undefined}>
+    <FieldSet ref={box} aria-describedby={listError ? errorId : undefined} data-invalid={listError ? true : undefined}>
       <FieldLegend variant="label" id={legendId}>
         Telefones
       </FieldLegend>
@@ -104,6 +116,7 @@ export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { lab
                   autoComplete={index === 0 ? "tel-national" : "off"}
                   onChange={(value) => {
                     field.onChange(value);
+                    setValue(`phones.${index}.label`, null, { shouldDirty: true });
                     revalidate();
                   }}
                 />
