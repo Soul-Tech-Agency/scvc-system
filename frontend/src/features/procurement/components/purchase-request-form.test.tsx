@@ -7,6 +7,7 @@ import { seriousAxeViolations } from "@/test/axe";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
+import { DECIMAL_QUANTITY_MESSAGES } from "@/lib/units";
 
 import { aChoice, aRequest, quoting } from "../test/factories";
 import { BUYER, errorJson, renderPage, serveMe, serveNames, serveRequest } from "../test/helpers";
@@ -91,8 +92,33 @@ describe("NewPurchaseRequestPage", () => {
     const options = (await screen.findAllByRole("option")).map((option) => option.textContent);
     expect(options).toEqual([
       "Unidade", "Peça", "Par", "Jogo", "Caixa", "Pacote", "Fardo", "Saco", "Rolo", "Barra", "Lata",
-      "Galão", "Balde", "Metro", "m²", "m³", "Litro", "Quilo", "Tonelada", "Hora", "Diária", "Serviço",
+      "Galão", "Balde", "Metro linear", "m²", "m³", "Litro", "Quilo", "Tonelada", "Hora", "Diária", "Serviço",
     ]);
+  });
+
+  it.each([
+    ["m³", "cubic_meter"],
+    ["Tonelada", "ton"],
+  ])("registers Lenha without a stock product in %s (firewood AC-1, AC-2)", async (label, unit) => {
+    const bodies = serveWrite("post", { data: aRequest({ id: "new-id" }) }, 201);
+    const user = userEvent.setup();
+    renderPage(<NewPurchaseRequestPage />, { membership: BUYER });
+    await user.type(await screen.findByRole("textbox", { name: "Item ou serviço" }), "Lenha");
+    await user.type(screen.getByRole("textbox", { name: "Quantidade" }), "12,5");
+    await chooseUnit(user, label);
+    await user.click(screen.getByRole("button", { name: "Registrar pedido" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/comercial/compras/pedidos/new-id"));
+    expect(bodies[0]).toEqual({ item: "Lenha", quantity: "12.5", unit, requested_by: "Zé (oficina)" });
+  });
+
+  it("starts with no unit chosen, so each purchase picks m³ or Tonelada (firewood AC-2)", async () => {
+    const user = userEvent.setup();
+    renderPage(<NewPurchaseRequestPage />, { membership: BUYER });
+    await user.type(await screen.findByRole("textbox", { name: "Item ou serviço" }), "Lenha");
+    await user.type(screen.getByRole("textbox", { name: "Quantidade" }), "3");
+    await user.click(screen.getByRole("button", { name: "Registrar pedido" }));
+    expect(await screen.findByText(DECIMAL_QUANTITY_MESSAGES.unit)).toBeInTheDocument();
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("refuses a fourth decimal and a future date", async () => {

@@ -530,6 +530,7 @@ describe("TicketPage awaiting links", () => {
             name: "MILHO EM GRAO",
             product_id: body.product_id ?? null,
             product_name: "Milho",
+            no_stock: false,
             product_category: "grain",
             product_subcategory: "corn",
             product_unit: "kilogram",

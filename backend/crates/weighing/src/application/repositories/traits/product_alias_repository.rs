@@ -11,6 +11,7 @@ pub struct ProductAliasFilter {
     pub scale_id: Option<Uuid>,
     pub linked: Option<bool>,
     pub product_id: Option<Uuid>,
+    pub no_stock: Option<bool>,
     pub search: Option<NormalizedName>,
 }
 

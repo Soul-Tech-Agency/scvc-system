@@ -10,6 +10,8 @@ The scale software has its own list of products, each with a code: "MILHO" code 
 
 A ticket whose product code has no link cannot enter the stock, so **every code without a link is a blocker**; the default view is exactly that queue. Two codes for the same product (the operator writes it two ways) are two codes, both linked to the same product.
 
+A code can also be marked **"Não vai ao estoque"** (firewood by the metro, `docs/product/features/firewood-by-the-metro.md` AC-5 and AC-6): it counts as resolved, not as a blocker, and its tickets are "Fora do estoque" (`patterns-badges.md`, `skipped`) with no alert. A code is either linked to a product or marked, never both.
+
 Only products measured in kilograms can be linked, because the scale weighs in kilograms. The list does not create, rename, or remove a code: only the scale creates them.
 
 ## Layout
@@ -50,11 +52,11 @@ The default view is the codes without a link, in the API's order, 20 per page.
 | Control | Label / placeholder | Options | URL | API parameter |
 |---|---|---|---|---|
 | Search | placeholder "Buscar pelo nome ou código na balança"; hidden label "Buscar produtos"; matches part of the name or of the scale's code (`external_id`), without accents, capitals, or punctuation ("prd087" finds "PRD-087") (Q70) | free text, 300 ms debounce | `busca` | `search` |
-| Vínculo | "Vínculo: Sem vínculo" | Sem vínculo (`false`, the default); Só vinculados (`true`); Todos (`todos`: not sent) | `vinculado` | `linked` |
+| Vínculo | "Vínculo: Sem vínculo" | Sem vínculo (`false`, the default; `linked=false`); Vinculados a produto (`true`; `linked=true&no_stock=false`); Não vão ao estoque (`sem-estoque`; `no_stock=true`, `linked` not sent); Todos (`todos`: nothing sent). **One control, no separate "Estoque" select**: the API counts a marked code as linked, so a second select next to the default "Sem vínculo" would answer "Nada encontrado" for "Não vão ao estoque" | `vinculado` | `linked`, `no_stock` |
 | Balança | "Balança: Todas" | Todas as balanças; the company's scales by name. **Shown only when the member may read scales and the company has two or more** | `balanca` (the id) | `scale_id` |
 | Produto | "Produto: Todos" | `ProductCombobox`, first option "Todos os produtos"; the codes linked to that stock product | `produto` (the id) | `product_id` |
 
-A change goes back to page 1; "Limpar filtros" puts the default back. Choosing a product sets "Vínculo" to "Só vinculados" for the person (otherwise the result would always be empty).
+A change goes back to page 1; "Limpar filtros" puts the default back. Choosing a product sets "Vínculo" to "Vinculados a produto" for the person (otherwise the result would always be empty).
 
 ## Columns
 
@@ -62,7 +64,7 @@ A change goes back to page 1; "Limpar filtros" puts the default back. Choosing a
 |---|---|---|---|
 | Na balança | the name as the scale last sent it, plain text; below, "código {código}" in `text-muted-foreground`. A code the scale sent without a name reads "Código 3" in `text-muted-foreground` and has no second line (7.10) | left | `name`, `external_id` |
 | Balança | the scale's name | left | `scale_name` |
-| Vínculo | a linked code: the product's name (`product_name`) as a link to `/estoque/produtos/{product_id}` (plain text without `product:read`), with the inline button "Trocar vínculo" (`ghost`, `sm`); if `product_name` is `null` with `product_id` set the product was removed: "Produto removido" in `text-muted-foreground`, no link. An unlinked code: the badge "Sem vínculo" (`warning`, `Link2Off`) with the inline button "Vincular" (`outline`, `sm`). The inline buttons need `product_alias:update`. There is no "Categoria · Tipo · unidade" line under the name, though the API now gives `product_category`, `product_subcategory`, and `product_unit` with the code (Q69): the list shows the name alone, as built (Q94 asks whether to add the line) | left | `product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit` |
+| Vínculo | a linked code: the product's name (`product_name`) as a link to `/estoque/produtos/{product_id}` (plain text without `product:read`), with the inline button "Trocar vínculo" (`ghost`, `sm`); a marked code: the badge "Não vai ao estoque" (`outline`, icon `PackageX`: the neutral family of "Fora do estoque" with another icon, because one is the code's mark and the other a ticket's state) and **no inline button** (linking is refused while the mark exists; "Desmarcar" is in the menu); if `product_name` is `null` with `product_id` set the product was removed: "Produto removido" in `text-muted-foreground`, no link. An unlinked code: the badge "Sem vínculo" (`warning`, `Link2Off`) with the inline button "Vincular" (`outline`, `sm`). The inline buttons need `product_alias:update`. There is no "Categoria · Tipo · unidade" line under the name, though the API now gives `product_category`, `product_subcategory`, and `product_unit` with the code (Q69): the list shows the name alone, as built (Q94 asks whether to add the line) | left | `product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 ## Row actions
@@ -71,6 +73,8 @@ A change goes back to page 1; "Limpar filtros" puts the default back. Choosing a
 |---|---|---|
 | Vincular / Trocar vínculo | owner or `product_alias:update` | opens `link-alias-dialog.md` |
 | Desfazer vínculo | owner or `product_alias:update`, and the code is linked | the `simple` confirmation of `link-alias-dialog.md` |
+| Marcar «não vai ao estoque» | owner or `product_alias:update`, and code not marked. Disabled with the reason "Desfaça o vínculo antes." while it is linked | `ConfirmDialog` (default variant): title "Marcar «{nome}» como «não vai ao estoque»?" ("…o código {código}…" without a name); text "Os tickets deste código que esperam vínculo passam a «Fora do estoque», sem alerta, e ficam de fora do total de sacas; o peso líquido deles é mantido. Os próximos tickets chegam assim também. Os que já foram lançados no estoque não mudam."; buttons "Marcar" and "Cancelar"; toast "Código marcado como não vai ao estoque." |
+| Desmarcar «não vai ao estoque» | same permission, and code marked; first item of a marked code's menu ("Vincular" is not offered) | same dialog: title "Desmarcar «{nome}» de «não vai ao estoque»?"; text "Os próximos tickets deste código voltam a esperar um vínculo. Os que já ficaram «Fora do estoque» continuam como estão."; buttons "Desmarcar" and "Cancelar"; toast "Marca «não vai ao estoque» removida." |
 | Ver tickets | owner or `ticket:read` | goes to `/balanca/tickets?produto_balanca={id}&periodo=todos` |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=product_alias&registro={id}` |
 
@@ -80,9 +84,9 @@ The menu button is named "Ações de {nome} (código {código})".
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the list; search; filter; page | changes the URL, then the query | `GET /product-aliases?page=&per_page=&search=&linked=&scale_id=&product_id=` (`weighing_product_alias_list`) → `{ data: ProductAliasData[], meta }`, newest code first (`created_at DESC, id DESC`); an item is `id`, `scale_id`, `scale_name`, `external_id`, `name`, `product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `created_at` |
+| Open the list; search; filter; page | changes the URL, then the query | `GET /product-aliases?page=&per_page=&search=&linked=&no_stock=&scale_id=&product_id=` (`weighing_product_alias_list`) → `{ data: ProductAliasData[], meta }`, newest code first (`created_at DESC, id DESC`); an item is `id`, `scale_id`, `scale_name`, `external_id`, `name`, `product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `no_stock`, `created_at` |
 | Limpar filtros | as above | same list call |
-| Vincular, Trocar vínculo, Desfazer vínculo | as in the dialog's spec; the list is fetched again after each | `PATCH /product-aliases/{id}` (`weighing_product_alias_update`) |
+| Vincular, Trocar vínculo, Desfazer vínculo, Marcar, Desmarcar | as in the dialog's spec (the mark: the row actions above); the list is fetched again after each | `PATCH /product-aliases/{id}` (`weighing_product_alias_update`) |
 
 ## States and texts
 
@@ -97,6 +101,7 @@ The menu button is named "Ações de {nome} (código {código})".
 | No permission | `ForbiddenState` |
 | Not available (farm) | `NotAvailableState` |
 | A picker without permission | the field is replaced by "Você não tem permissão para ver os produtos."; the others keep working |
+| 422 `no_stock_with_product` (marking a linked code, or linking a marked one, changed in another tab) | the API's message in the dialog's `Alert`; the list is fetched again and the dialog stays open |
 | Success of a row action | the toast of the dialog and the refreshed list |
 
 ## Responsive
@@ -107,11 +112,12 @@ The menu button is named "Ações de {nome} (código {código})".
 
 - Table `caption` "Códigos de produtos da balança"; the actions column header is the hidden text "Ações"; the `SectionNav` is a `nav` with an `aria-label`.
 - The link status is a word in a badge with an icon; the inline button's name says which code ("Vincular o código 3, MILHO EM GRAO").
-- The result count is announced politely after a filter changes. Focus after an action that makes a row leave the list goes to the page heading.
+- The result count is announced politely after a filter changes. Focus after an action that makes a row leave the list goes to the page heading; marking or unmarking makes the row leave when the code no longer fits the chosen "Vínculo" (marking leaves "Sem vínculo"; unmarking leaves "Não vão ao estoque").
+- The mark is a word with an icon in a badge, never color alone; the menu is "Ações de {nome} (código {código})".
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived from `weighing`: `list` filters `scale_id`, linked or unlinked, `product_id`, and a search by name; `update` links the code to a product of the company measured in kilograms (`product_not_in_kilograms` otherwise) or unlinks it, and changes nothing else; a ticket is complete for the stock only when its product code is linked; aliases are created only by the scale.
+AC-5 and AC-6 of `firewood-by-the-metro.md` (the mark and what it does to the tickets; the sweep is the API's). Derived from `weighing`: `list` filters `scale_id`, linked or unlinked, `product_id`, and a search by name; `update` links the code to a product of the company measured in kilograms (`product_not_in_kilograms` otherwise) or unlinks it, and changes nothing else; a ticket is complete for the stock only when its product code is linked or marked "não vai ao estoque"; aliases are created only by the scale.
 
 ## Open points
 

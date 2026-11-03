@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{alias_json, labels};
@@ -14,6 +14,7 @@ use crate::enterprise::entities::product_alias::ProductAlias;
 pub struct UpdateProductAliasRequest {
     pub id: Uuid,
     pub product_id: Option<Option<Uuid>>,
+    pub no_stock: Option<bool>,
 }
 
 pub struct UpdateProductAliasResponse {
@@ -53,9 +54,30 @@ impl UpdateProductAliasUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("product_alias"))?;
         let previous = alias.clone();
+        if request.product_id.is_some() && request.no_stock.is_some() {
+            return Err(DomainError::Invalid {
+                field: "no_stock",
+                message: "Vincule um produto ou marque como não vai ao estoque, não os dois."
+                    .to_string(),
+            }
+            .into());
+        }
         let product_id = request.product_id.unwrap_or(alias.product_id());
 
-        if product_id != previous.product_id() {
+        if let Some(no_stock) = request.no_stock
+            && no_stock != previous.no_stock()
+        {
+            alias.mark_no_stock(no_stock)?;
+            let action = ActionPerformed::new(
+                actor,
+                "weighing.product_alias.update",
+                "product_alias",
+                alias.id(),
+            )
+            .before(alias_json(&previous))
+            .after(alias_json(&alias));
+            self.product_alias_repository.save(&alias, &action).await?;
+        } else if product_id != previous.product_id() {
             if let Some(product_id) = product_id {
                 let product = self
                     .product_catalog
@@ -71,7 +93,7 @@ impl UpdateProductAliasUseCase {
                     ));
                 }
             }
-            alias.relink(product_id);
+            alias.relink(product_id)?;
             let action = ActionPerformed::new(
                 actor,
                 "weighing.product_alias.update",
@@ -103,6 +125,9 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{World, member, owner};
+    use crate::enterprise::value_objects::participant_link::ParticipantLink;
+    use crate::enterprise::value_objects::stock_status::StockStatus;
+    use shared_kernel::value_objects::PartnerType;
 
     fn usecase(world: &World) -> UpdateProductAliasUseCase {
         UpdateProductAliasUseCase::new(
@@ -123,6 +148,7 @@ mod tests {
                 UpdateProductAliasRequest {
                     id: alias.id(),
                     product_id,
+                    no_stock: None,
                 },
             )
             .await
@@ -216,7 +242,8 @@ mod tests {
                     &member(world.company_id, &["product_alias:read"]),
                     UpdateProductAliasRequest {
                         id: alias.id(),
-                        product_id: Some(None)
+                        product_id: Some(None),
+                        no_stock: None
                     }
                 )
                 .await,
@@ -228,11 +255,195 @@ mod tests {
                     &owner(Uuid::now_v7()),
                     UpdateProductAliasRequest {
                         id: alias.id(),
-                        product_id: Some(None)
+                        product_id: Some(None),
+                        no_stock: None
                     }
                 )
                 .await,
             Err(UseCaseError::NotFound("product_alias"))
         ));
+    }
+
+    async fn mark(
+        world: &World,
+        alias: &ProductAlias,
+        no_stock: bool,
+    ) -> Result<UpdateProductAliasResponse, UseCaseError> {
+        usecase(world)
+            .handle(
+                &member(world.company_id, &["product_alias:update"]),
+                UpdateProductAliasRequest {
+                    id: alias.id(),
+                    product_id: None,
+                    no_stock: Some(no_stock),
+                },
+            )
+            .await
+    }
+
+    #[tokio::test]
+    async fn marking_skips_the_tickets_awaiting_links_keeps_the_posted_ones_and_audits() {
+        let world = World::new();
+        let waiting = world.import(&owner(world.company_id)).await;
+        let alias = world.product_alias_of("3");
+        world.store.update_product_alias(alias.id(), |alias| {
+            alias.relink(Some(world.soybean)).unwrap()
+        });
+        world
+            .store
+            .update_participant_alias(world.alias_of(PartnerType::Producer, "15").id(), |alias| {
+                alias.relink(ParticipantLink::OwnStock).unwrap()
+            });
+        let mut request = world.request();
+        request.external_id = "8000".to_string();
+        let posted = world.import_request(request).await;
+        world.store.update_ticket(posted.id(), |ticket| {
+            ticket.record_posted(Uuid::now_v7());
+        });
+        world
+            .store
+            .update_product_alias(alias.id(), |alias| alias.relink(None).unwrap());
+        let other_company = World::new();
+        let foreign = other_company.import(&owner(other_company.company_id)).await;
+        let alias = world.product_alias_of("3");
+
+        let response = mark(&world, &alias, true).await.unwrap();
+
+        assert!(response.data.no_stock());
+        let waiting = world.store.ticket(waiting.id()).unwrap();
+        assert_eq!(waiting.stock().status(), StockStatus::Skipped);
+        assert_eq!(waiting.net_weight_kg(), 18_000);
+        assert_eq!(
+            world.store.ticket(posted.id()).unwrap().stock().status(),
+            StockStatus::Posted
+        );
+        assert_eq!(
+            other_company
+                .store
+                .ticket(foreign.id())
+                .unwrap()
+                .stock()
+                .status(),
+            StockStatus::AwaitingLinks
+        );
+        let actions = world.store.actions();
+        let action = actions
+            .iter()
+            .find(|action| action.action == "weighing.product_alias.update")
+            .unwrap();
+        assert_eq!(action.before.as_ref().unwrap()["no_stock"], false);
+        assert_eq!(action.after.as_ref().unwrap()["no_stock"], true);
+    }
+
+    #[tokio::test]
+    async fn unmarking_leaves_the_skipped_tickets_as_they_are_and_repeating_is_a_no_op() {
+        let world = World::new();
+        let ticket = world.import(&owner(world.company_id)).await;
+        let alias = world.product_alias_of("3");
+        mark(&world, &alias, true).await.unwrap();
+        world.store.forget_writes();
+
+        let unmarked = mark(&world, &alias, false).await.unwrap();
+        let again = mark(&world, &alias, false).await.unwrap();
+
+        assert!(!unmarked.data.no_stock());
+        assert!(!again.data.no_stock());
+        assert_eq!(
+            world.store.ticket(ticket.id()).unwrap().stock().status(),
+            StockStatus::Skipped
+        );
+        assert_eq!(world.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_ticket_of_a_marked_code_arrives_skipped_even_with_the_links_complete() {
+        let world = World::new().linked();
+        world
+            .store
+            .update_product_alias(world.product_alias_of("3").id(), |alias| {
+                alias.relink(None).unwrap();
+                alias.mark_no_stock(true).unwrap();
+            });
+
+        let ticket = world.import(&owner(world.company_id)).await;
+
+        assert_eq!(ticket.stock().status(), StockStatus::Skipped);
+    }
+
+    #[tokio::test]
+    async fn marking_and_linking_exclude_each_other() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let alias = world.product_alias_of("3");
+        let rule = |result: Result<UpdateProductAliasResponse, UseCaseError>| {
+            matches!(
+                result,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "no_stock_with_product",
+                    ..
+                }))
+            )
+        };
+
+        relink(&world, &alias, Some(Some(world.soybean)))
+            .await
+            .unwrap();
+        assert!(rule(mark(&world, &alias, true).await));
+        relink(&world, &alias, Some(None)).await.unwrap();
+        mark(&world, &alias, true).await.unwrap();
+        assert!(rule(
+            relink(&world, &alias, Some(Some(world.soybean))).await
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &member(world.company_id, &["product_alias:update"]),
+                    UpdateProductAliasRequest {
+                        id: alias.id(),
+                        product_id: Some(Some(world.soybean)),
+                        no_stock: Some(false),
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "no_stock",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn marking_requires_the_permission_and_stays_in_the_company() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let alias = world.product_alias_of("3");
+
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &member(world.company_id, &["product_alias:read"]),
+                    UpdateProductAliasRequest {
+                        id: alias.id(),
+                        product_id: None,
+                        no_stock: Some(true),
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("product_alias:update"))
+        ));
+        assert!(matches!(
+            usecase(&world)
+                .handle(
+                    &owner(Uuid::now_v7()),
+                    UpdateProductAliasRequest {
+                        id: alias.id(),
+                        product_id: None,
+                        no_stock: Some(true),
+                    }
+                )
+                .await,
+            Err(UseCaseError::NotFound("product_alias"))
+        ));
+        assert!(!world.product_alias_of("3").no_stock());
     }
 }

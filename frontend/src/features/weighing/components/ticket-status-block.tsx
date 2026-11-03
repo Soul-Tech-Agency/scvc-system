@@ -52,6 +52,7 @@ export function productCode(ticket: Ticket): LinkCode | null {
     scale_name: ticket.scale_name,
     product_id: ticket.product.product_id,
     product_name: ticket.product.product_name,
+    no_stock: false,
   };
 }
 

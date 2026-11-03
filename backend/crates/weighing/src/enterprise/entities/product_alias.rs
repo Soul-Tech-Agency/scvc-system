@@ -14,6 +14,7 @@ pub struct ProductAlias {
     name: Option<String>,
     normalized_name: NormalizedName,
     product_id: Option<Uuid>,
+    no_stock: bool,
     created_at: DateTime<Utc>,
 }
 
@@ -24,7 +25,15 @@ pub struct ProductAliasRecord {
     pub external_id: String,
     pub name: Option<String>,
     pub product_id: Option<Uuid>,
+    pub no_stock: bool,
     pub created_at: DateTime<Utc>,
+}
+
+fn no_stock_with_product(message: &'static str) -> DomainError {
+    DomainError::Rule {
+        code: "no_stock_with_product",
+        message: message.to_string(),
+    }
 }
 
 impl ProductAlias {
@@ -43,6 +52,7 @@ impl ProductAlias {
             normalized_name: NormalizedName::new(name.as_deref().unwrap_or_default()),
             name,
             product_id: None,
+            no_stock: false,
             created_at: Utc::now(),
         })
     }
@@ -57,6 +67,7 @@ impl ProductAlias {
             normalized_name: NormalizedName::new(name.as_deref().unwrap_or_default()),
             name,
             product_id: record.product_id,
+            no_stock: record.no_stock,
             created_at: record.created_at,
         })
     }
@@ -89,6 +100,10 @@ impl ProductAlias {
         self.product_id
     }
 
+    pub fn no_stock(&self) -> bool {
+        self.no_stock
+    }
+
     pub fn created_at(&self) -> DateTime<Utc> {
         self.created_at
     }
@@ -101,8 +116,24 @@ impl ProductAlias {
         Ok(())
     }
 
-    pub fn relink(&mut self, product_id: Option<Uuid>) {
+    pub fn relink(&mut self, product_id: Option<Uuid>) -> Result<(), DomainError> {
+        if product_id.is_some() && self.no_stock {
+            return Err(no_stock_with_product(
+                "Desmarque \"não vai ao estoque\" antes de vincular a um produto.",
+            ));
+        }
         self.product_id = product_id;
+        Ok(())
+    }
+
+    pub fn mark_no_stock(&mut self, no_stock: bool) -> Result<(), DomainError> {
+        if no_stock && self.product_id.is_some() {
+            return Err(no_stock_with_product(
+                "Desvincule o produto antes de marcar como não vai ao estoque.",
+            ));
+        }
+        self.no_stock = no_stock;
+        Ok(())
     }
 }
 
@@ -136,9 +167,35 @@ mod tests {
             ProductAlias::new(Uuid::now_v7(), Uuid::now_v7(), "3", Some("Soja")).unwrap();
         let product_id = Uuid::now_v7();
 
-        alias.relink(Some(product_id));
+        alias.relink(Some(product_id)).unwrap();
         assert_eq!(alias.product_id(), Some(product_id));
-        alias.relink(None);
+        alias.relink(None).unwrap();
         assert_eq!(alias.product_id(), None);
+    }
+
+    #[test]
+    fn a_code_is_either_linked_to_a_product_or_marked_as_not_going_to_the_stock() {
+        let mut alias =
+            ProductAlias::new(Uuid::now_v7(), Uuid::now_v7(), "9", Some("Lenha")).unwrap();
+
+        alias.mark_no_stock(true).unwrap();
+        assert!(alias.no_stock());
+        assert!(matches!(
+            alias.relink(Some(Uuid::now_v7())),
+            Err(DomainError::Rule {
+                code: "no_stock_with_product",
+                ..
+            })
+        ));
+        alias.mark_no_stock(false).unwrap();
+        alias.relink(Some(Uuid::now_v7())).unwrap();
+        assert!(matches!(
+            alias.mark_no_stock(true),
+            Err(DomainError::Rule {
+                code: "no_stock_with_product",
+                ..
+            })
+        ));
+        assert!(!alias.no_stock());
     }
 }
