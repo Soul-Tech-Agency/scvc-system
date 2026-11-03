@@ -579,6 +579,14 @@ impl CompanyRepository for PgCompanyRepository {
         .bind(company.id())
         .execute(&mut *tx)
         .await?;
+        sqlx::query("SELECT id FROM party.partners WHERE company_id = $1 ORDER BY id FOR UPDATE")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM party.partner_phones WHERE company_id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM party.partners WHERE company_id = $1")
             .bind(company.id())
             .execute(&mut *tx)
@@ -1213,10 +1221,31 @@ mod tests {
             },
         );
 
-        let purged = repository
-            .purge(&exporting, &action(company.id()), &[event], &entry)
+        let mut saving = pool.begin().await.unwrap();
+        sqlx::query("SET LOCAL lock_timeout = '5s'")
+            .execute(&mut *saving)
             .await
             .unwrap();
+        sqlx::query("UPDATE party.partners SET name = name WHERE id = $1")
+            .bind(partner.id())
+            .execute(&mut *saving)
+            .await
+            .unwrap();
+        let purge_action = action(company.id());
+        let events = [event];
+        let (purged, saved) = tokio::join!(
+            repository.purge(&exporting, &purge_action, &events, &entry),
+            async {
+                crate::infra::database::testing::wait_for_a_row_lock_wait(&pool).await;
+                sqlx::query("DELETE FROM party.partner_phones WHERE partner_id = $1")
+                    .bind(partner.id())
+                    .execute(&mut *saving)
+                    .await?;
+                saving.commit().await
+            }
+        );
+        saved.unwrap();
+        let purged = purged.unwrap();
         let again = repository
             .purge(&exporting, &action(company.id()), &[], &entry)
             .await
@@ -1228,6 +1257,7 @@ mod tests {
             "party.companies WHERE id = $1",
             "party.members WHERE company_id = $1",
             "party.partners WHERE company_id = $1",
+            "party.partner_phones WHERE company_id = $1",
             "party.company_purge_requests WHERE company_id = $1",
         ] {
             let left: i64 =
