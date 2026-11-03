@@ -138,6 +138,12 @@ function ChangeRecordsList() {
   };
 
   const filterChips = [
+    ...(filters.registro
+      ? [{ key: "registro", label: "Só este registro", onRemove: () => change({ registro: null }) }]
+      : []),
+    ...(filters.requisicao
+      ? [{ key: "requisicao", label: "Só esta requisição", onRemove: () => change({ requisicao: null }) }]
+      : []),
     ...phoneChips([
       {
         key: "periodo",
@@ -162,12 +168,6 @@ function ChangeRecordsList() {
       { key: "quem", label: "Quem fez", value: actorChipName, onRemove: () => change({ quem: null }) },
       { key: "assistente", label: "Assistente", value: assistantChipName, onRemove: () => change({ assistente: null }) },
     ]),
-    ...(filters.registro
-      ? [{ key: "registro", label: "Só este registro", onRemove: () => change({ registro: null }) }]
-      : []),
-    ...(filters.requisicao
-      ? [{ key: "requisicao", label: "Só esta requisição", onRemove: () => change({ requisicao: null }) }]
-      : []),
   ];
   const seenEntities = (rows ?? []).map((row) => row.entity);
   const seenActions = (rows ?? []).map((row) => ({
