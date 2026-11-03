@@ -53,6 +53,7 @@ Also (AC-10): per contract `remaining = max(quantity − delivered, 0)`; an over
           "open":   { "sale": Side | null, "purchase": Side | null },
           "closed": { "sale": ClosedSide | null, "purchase": ClosedSide | null },
           "situation": Situation | null,
+          "has_closed": bool,                  // amendment 1 (P-8)
           "situation_unavailable": null | "farm" | "kind_filter" | "closed_only"
         }
       ]
@@ -122,3 +123,13 @@ Check against the spec's example (Soja 2025/26): `open.sale.contracted = {4.500 
 
 - **Closed by the user (2026-11-03):** A (no R$ difference), B (position adopts the aggregate), C (all filters narrow). Still for the PO: update the spec's AC-5 (remove the R$ difference line) and AC-8 (kind and payment modality narrow); Designer: update D-1, the Situação row, and the `Alert`. AC-10 confirmed against `contracts.md` (code already clamps at 0: `harvest_position.rs`, `receiving_capacity.rs`).
 - **Assumption to verify at build:** the exact mechanism that already limits purchase contracts to grain merchants (point 6) is reused; not read in this pass.
+
+## Amendment 1 (2026-11-03): the Situação filter sections (AC-17) and `has_closed` (P-8)
+
+Spec AC-17: the **Situação** filter (`status`) decides the sections: `open` shows the open figures and the situation only; `closed` only the closed figures, no situation; no filter ("Todos") both. AC-5 (two R$ values per side, contracted and to move, no difference) is already the `Figure` pairs above; nothing changes for it. For AC-17 the shape needed two precisions, no new endpoint:
+
+1. **Sections the filter excludes are `null`, not zeros.** `status=open`: every `closed.*` is `null`. `status=closed`: every `open.*` is `null` and `situation` is `null` with `situation_unavailable = "closed_only"`. No `status`: both present. (Supersedes "`null` only when the side cannot exist": a side is also `null` when its section is filtered out.)
+2. **Groups ignore `status`.** A (safra, product) appears when any contract of it survives the *other* filters, open or closed, so `status=open` over a product with only closed contracts still answers the group with open figures at zero ("Nenhum contrato aberto", AC-17) and `has_closed = true`. The figures themselves do respect `status`.
+3. **`has_closed: bool` per product (P-8, agreed).** True when at least one closed (not removed) contract of that safra and product survives every filter **except `status`** (so `kind`, `payment_modality`, partner, broker, number and `signed` still narrow it). It is also true when `status=closed` or none (closed figures then show anyway); the screen uses it only with `status=open` for the line "Os contratos encerrados aparecem em «Situação: Todos» ou «Situação: Encerrados»." No `has_open` is added (not asked).
+
+Cost: none beyond the query already grouping by open/closed: the WHERE drops `status`, the grouped rows are masked in the usecase, and `has_closed` is `count(closed) > 0` of the same groups. The aggregate and the list still share one filter parser; `status` is the only parameter the aggregate reads differently (it masks instead of filtering).
