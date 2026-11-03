@@ -49,7 +49,6 @@ import {
 export const SETTINGS_TEXTS = {
   title: "Configurações do financeiro",
   description: "Valores da retirada, quem são os sócios e os prazos de pagamento.",
-  descriptionFarm: "Valores da retirada e quem são os sócios.",
   feeTitle: "Taxa de secagem e limpeza",
   feeSentence:
     "Cobrada por saca quando o produtor tira do armazém o grão que é dele. Enquanto não houver taxa, as retiradas ficam esperando.",
@@ -354,7 +353,7 @@ export function FinanceSettingsPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl">
-      <PageHeader title={SETTINGS_TEXTS.title} description={grainMerchant ? SETTINGS_TEXTS.description : SETTINGS_TEXTS.descriptionFarm} />
+      <PageHeader title={SETTINGS_TEXTS.title} description={SETTINGS_TEXTS.description} />
       <div className="flex flex-col gap-8">
         {content}
         {settings.data ? <OtherSections settings={settings.data} isOwner={isOwner} /> : null}

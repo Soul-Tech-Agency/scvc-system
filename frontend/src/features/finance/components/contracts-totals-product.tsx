@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
+import { cn } from "@/lib/utils";
+
 import type { TotalsFigure, TotalsProduct, TotalsSide } from "../api/contracts-totals";
 import {
   TOTALS_TEXTS,
@@ -9,7 +11,9 @@ import {
   hasClosedSection,
   hasOpenContracts,
   hasOpenSection,
+  isRemovedName,
   productAnyPartial,
+  productLabel,
   situationNote,
   toMoveSituation,
 } from "../lib/contracts-totals";
@@ -53,7 +57,7 @@ function OpenTable({ product, harvest, rows, farm }: { product: TotalsProduct; h
     <div className="hidden rounded-lg border md:block">
       <Table className="table-fixed">
         <TableCaption className="sr-only">
-          {`Totais de ${product.product_name} na safra ${harvest}: venda, compra e situação`}
+          {`Totais de ${productLabel(product.product_name)} na safra ${harvest}: venda, compra e situação`}
         </TableCaption>
         <TableHeader>
           <TableRow>
@@ -238,8 +242,10 @@ export function ProductBlock({
   const showOpen = hasOpenSection(product);
   const emptyOpen = statusOpen && showOpen && !hasOpenContracts(product);
   return (
-    <section aria-label={`${product.product_name}, ${harvest}`} className="flex flex-col gap-3">
-      <h4 className="text-base font-medium">{product.product_name}</h4>
+    <section aria-label={`${productLabel(product.product_name)}, ${harvest}`} className="flex flex-col gap-3">
+      <h4 className={cn("text-base font-medium", isRemovedName(product.product_name) && "text-muted-foreground")}>
+        {productLabel(product.product_name)}
+      </h4>
       {showOpen && !emptyOpen ? (
         <>
           <OpenTable product={product} harvest={harvest} rows={rows} farm={farm} />

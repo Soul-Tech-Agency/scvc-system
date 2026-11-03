@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 import { useContractsTotals, type TotalsGroup } from "../api/contracts-totals";
 import type { ContractsTotalsParams } from "../api/keys";
-import { TOTALS_TEXTS, productSummary } from "../lib/contracts-totals";
+import { TOTALS_TEXTS, harvestLabel, isRemovedName, productLabel, productSummary } from "../lib/contracts-totals";
 import { isForbidden } from "../lib/page-errors";
 import { harvestPositionPath } from "../lib/paths";
 import { ProductBlock } from "./contracts-totals-product";
@@ -46,10 +46,12 @@ function GroupBlock({
               className="mt-1 size-4 shrink-0 transition-transform group-data-[state=open]:rotate-180"
             />
             <span className="flex min-w-0 flex-col items-start gap-1">
-              <span className="text-base font-semibold">{group.harvest_name}</span>
+              <span className={cn("text-base font-semibold", isRemovedName(group.harvest_name) && "text-muted-foreground")}>
+                {harvestLabel(group.harvest_name)}
+              </span>
               <span className="flex flex-col gap-0.5 text-sm font-normal text-muted-foreground group-data-[state=open]:hidden">
                 {group.products.map((product) => (
-                  <span key={product.product_id}>{`${product.product_name}: ${productSummary(product)}`}</span>
+                  <span key={product.product_id}>{`${productLabel(product.product_name)}: ${productSummary(product)}`}</span>
                 ))}
               </span>
             </span>
@@ -57,7 +59,7 @@ function GroupBlock({
         </CollapsibleTrigger>
       </h3>
       <CollapsibleContent className="flex flex-col gap-6 pl-2 md:pl-6">
-        {farm && canSeePosition ? (
+        {farm && canSeePosition && !isRemovedName(group.harvest_name) ? (
           <Button asChild variant="link" className="h-auto w-fit p-0 max-md:min-h-11">
             <Link href={harvestPositionPath(group.harvest_id)}>{TOTALS_TEXTS.positionLink}</Link>
           </Button>
@@ -66,7 +68,7 @@ function GroupBlock({
           <ProductBlock
             key={product.product_id}
             product={product}
-            harvest={group.harvest_name}
+            harvest={harvestLabel(group.harvest_name)}
             farm={farm}
             statusOpen={statusOpen}
           />

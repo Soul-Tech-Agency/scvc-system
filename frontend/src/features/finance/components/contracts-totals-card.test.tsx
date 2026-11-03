@@ -94,4 +94,26 @@ describe("ContractsTotalsCard", () => {
 
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Contratos: compra e venda" })).not.toBeInTheDocument());
   });
+
+  it("writes 'Produto removido' and 'Safra removida' on the row and draws no 'Ver contratos' link for it", async () => {
+    serveContractsTotals(() => ({
+      company_kind: "grain_merchant",
+      groups: [
+        aTotalsGroup({ products: [aTotalsProduct({ product_name: "" })] }),
+        aTotalsGroup({
+          harvest_id: "00000000-0000-4000-8000-0000000000b9",
+          harvest_name: "",
+          products: [aTotalsProduct()],
+        }),
+      ],
+    }));
+    renderPage(<ContractsTotalsCard />);
+
+    const first = (await screen.findByText("Produto removido · Soja 2025/26")).closest("li");
+    const second = screen.getByText("Soja · Safra removida").closest("li");
+    if (!first || !second) throw new Error("rows missing");
+    expect(within(first).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(second).queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver todos os contratos" })).toBeInTheDocument();
+  });
 });
