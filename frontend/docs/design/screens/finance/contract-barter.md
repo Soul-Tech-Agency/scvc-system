@@ -31,6 +31,8 @@ A buyer delivers fertilizer, seed, or agrochemicals before planting and is paid 
 
 ### Where and when
 
+- **With other buyers on the contract** (#71): the group shows the `Alert` (info) "A troca ainda não aceita mais de um comprador. Tire os outros compradores para montar a troca." and no fields (`barter_several_buyers`); see `contract-buyers.md`.
+
 A `Collapsible` "Troca por insumos (opcional)" between "Pagamento" and "Entrega", closed on a new contract; it opens by itself on a contract that has a troca, or when one of its fields has an error. It is a sale contract's part:
 
 - **On a farm** (always a sale): always drawn.
