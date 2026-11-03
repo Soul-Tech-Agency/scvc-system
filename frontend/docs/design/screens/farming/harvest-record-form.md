@@ -69,7 +69,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 | Safra | `HarvestSelect` (any crop) | yes | the safra in progress that started last, else the latest; the plantio's safra with `?plantio=`; the safra of `?safra=` (a safra id) when there is no `plantio` | "Escolha a safra." | (filters the talhões; not sent) |
 | Talhão | `PlantingCombobox` of the chosen safra (`application-form.md`); changing the safra clears it | yes | empty; the plantio with `?plantio=` | "Escolha o talhão." · from the API: `field_removed` | `planting_id` |
 | Data da colheita | `DateInput` | yes | today | "Informe a data da colheita." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `harvested_on` |
-| Destino (opcional) | `PartnerCombobox` with the cerealistas first (`typeFirst`, 6.12): where the grain went | no | empty | none | `destination_id` |
+| Destino (opcional) | `PartnerCombobox` with the cerealistas first (`typeFirst="grain_merchant"`, 6.12, texts in `system/patterns-pickers.md`): where the grain went; placeholder "Escolha o parceiro", clear option "Sem destino" | no | empty | none | `destination_id` |
 | Código do ticket (opcional) | `Input`, text, max 200 characters, `autocomplete="off"`, `inputMode="text"`; helper "O número que está no ticket da cerealista." | no | empty | "Use no máximo 200 caracteres." | `ticket_code` |
 | Peso líquido | `QuantityInput` with the unit `Select` "kg" (default) or "sc"; up to 3 decimals in kg, 2 in sc (7.2); helper "Antes dos descontos." | yes | empty | "Informe o peso." · "O peso deve ser maior que zero." · "Use até 3 casas decimais." (2 for sc) · "Quantidade grande demais. Confira o número." | `net_grams` (grams) |
 | Peso final | `QuantityInput` as above; helper "Depois dos descontos. É por ele que contamos as sacas." | yes | empty | "Informe o peso." · "O peso deve ser maior que zero." · "O peso final não pode passar do peso líquido." (also the API's message) | `final_grams` (grams) |
@@ -99,7 +99,7 @@ Phone (360 px): one column; the two weights stacked, each with its unit, 44 px; 
 | 422 `invalid` with `field` `planting_id`, `harvested_on`, `destination_id` | step 1, under that field ("A data não pode ser no futuro." under "Data da colheita") |
 | 422 `invalid` with `field` `net_grams`, `final_grams`, `ticket_code`, `notes` | step 2, under that field ("Informe o peso."; "O peso final não pode passar do peso líquido." under "Peso final") |
 | 422 `field_removed` | step 1, under "Talhão": the API's message, "Este talhão foi removido." |
-| 404 `not_found` with no `field` (the plantio or the destination was removed) | `"none"`: an `Alert` destructive at the top of step 2 with the API's message and "Atualizar listas" |
+| 404 `not_found` with no `field` (the plantio or the destination was removed) | `"none"`: an `Alert` destructive **above the step form** (over the step indicator, so it shows on whichever step the person is on: the plantio and the destination are chosen in step 1, the 404 arrives when step 2 submits) with the API's message and "Atualizar listas"; it stays until the lists are refreshed or the form is left. In edit, the same `Alert` sits above the page sections, and a 409 `conflict` uses it too, with "Atualizar" |
 | 403 `forbidden` | `"alert"`: destructive `Alert` at the top of step 2 |
 | 409 `conflict` | toast; in edit, `Alert` with "Atualizar" |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; everything typed stays |
