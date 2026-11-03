@@ -95,6 +95,10 @@ Which purchase contract covers which sale contract, and for how much: for planni
 - `Pricing`: `Fixed(price_per_sack)` or `ToBeFixed`. Stored as two columns: `pricing` (`fixed` / `to_be_fixed`) and `price_per_sack` (`NULL` for `to_be_fixed`).
 - `PaymentModality`: `Term` (a prazo), `OnFixation` (por fixação), or `OnDelivery` (sobre rodas). Stored as `term` / `on_fixation` / `on_delivery`.
 
+## Several buyers (proposed, not built)
+
+A sale contract with additional buyers (CNPJs) besides `partner_id`, the receivable following the CNPJ of the authorized note: `docs/adr/0012-sale-contract-several-buyers.md` (at the repository root), spec `docs/product/features/sale-contract-several-buyers.md` (#71).
+
 ## Barter
 
 A sale contract paid, in whole or in part, in inputs (the troca): the buyer delivers fertilizer, seed, or other inputs before the harvest, and the company pays them in sacas. Decided by the user, 2026-10-27 (backlog #60); spec: `docs/product/features/barter.md` (at the repository root). Both company kinds (see `docs/company-kinds.md`: sale contracts).
