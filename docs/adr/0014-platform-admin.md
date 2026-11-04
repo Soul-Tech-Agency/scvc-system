@@ -1,6 +1,6 @@
 # ADR 0014: Platform admin, slice 1 (the admin caller and TOTP, the `/admin` API boundary, the backup status)
 
-**Status:** proposed (2026-11-04, Software Architect), not built · **Spec:** [platform-admin](../product/features/platform-admin.md) (#23, branch `build/po-platform-admin` `bd429e89`, slice 1: AC-1 to AC-14; decisions D1 to D6) · **User decisions:** D1 to D6 of the spec (2026-11-04) · **Design:** `frontend/docs/design/screens/admin/` (`build/design-platform-admin` `3e38cd22`) · **Related:** [ADR 0001](0001-mcp-server.md) and [ADR 0004](0004-mcp-full-access.md) (how a caller that isn't a plain member is modelled), [authorization](../../backend/docs/authorization.md), [middleware](../../backend/app/docs/middleware.md), [caller and actor](../../backend/crates/shared_kernel/docs/caller-and-actor.md), [auth codes and security](../../backend/crates/auth/docs/codes-and-security.md), [auth login and sessions](../../backend/crates/auth/docs/login-and-sessions.md), [audit](../../backend/crates/audit/CLAUDE.md), [production data](../../backend/docs/production-data.md), [deploy](../deploy/easypanel.md) (the `backup` and `backup-files` services of `build/deploy-backup-r2`)
+**Status:** proposed (2026-11-04, Software Architect), amended 2026-11-05 with the QA [Security] conditions (review of `2d69ecef`: approved with conditions, 0 critical, 0 high, 1 medium, 6 low, 5 info; see "Security review conditions"), not built · **Spec:** [platform-admin](../product/features/platform-admin.md) (#23, branch `build/po-platform-admin` `bd429e89`, slice 1: AC-1 to AC-14; decisions D1 to D6) · **User decisions:** D1 to D6 of the spec (2026-11-04) · **Design:** `frontend/docs/design/screens/admin/` (`build/design-platform-admin` `3e38cd22`) · **Related:** [ADR 0001](0001-mcp-server.md) and [ADR 0004](0004-mcp-full-access.md) (how a caller that isn't a plain member is modelled), [authorization](../../backend/docs/authorization.md), [middleware](../../backend/app/docs/middleware.md), [caller and actor](../../backend/crates/shared_kernel/docs/caller-and-actor.md), [auth codes and security](../../backend/crates/auth/docs/codes-and-security.md), [auth login and sessions](../../backend/crates/auth/docs/login-and-sessions.md), [audit](../../backend/crates/audit/CLAUDE.md), [production data](../../backend/docs/production-data.md), [deploy](../deploy/easypanel.md) (the `backup` and `backup-files` services of `build/deploy-backup-r2`)
 
 ## Context
 
@@ -29,6 +29,12 @@ This follows ADR 0001's rule that a new kind of caller is a new `Caller`, not a 
 
 `CallerKind` is matched in about a hundred files; adding a variant forces an arm wherever a match is exhaustive. Those arms are mechanical (`Admin` behaves as "not a user, not System") and belong to the integration task B0 (below).
 
+**B0 rule, deny by default (security L-5):** every new `Admin` arm denies (the same answer as for an integration or an unknown caller), with exactly three exceptions: `Caller::require_admin`, the audit mapping (`ActorKind::Admin`, Decision 5), and the serialization of `CallerKind`. An `Admin` arm is never merged into a `System` arm (no `System | Admin` pattern, no `_ =>` that lets `Admin` reach a `System` branch). Tests:
+
+- Each module's `only_the_system_passes_require_system` test (party, notification, tasks, procurement, and every other module that has one) adds the `Admin` case and expects the refusal.
+- A `shared_kernel` test checks that `require_user`, `user_id()`, `require_system`, and every `Actor` constructor refuse an `Admin` caller, and that `require_admin` passes only `Admin`.
+- The Code Reviewer checks the B0 diff for `System | Admin` and for wildcard arms that now cover `Admin`.
+
 ## Decision 2: the admin list (`party`) and the console commands (`app`)
 
 **Table `party.platform_admins`** (D1): `id`, `user_id`, `granted_at`, `grant_reason` (10 to 500 characters), `revoked_at` (nullable), `revoke_reason` (nullable), `version`. A partial unique index on `user_id` where `revoked_at IS NULL`: at most one active grant per user; history is kept (a re-grant is a new row).
@@ -42,11 +48,11 @@ This follows ADR 0001's rule that a new kind of caller is a new `Caller`, not a 
 
 | Command | Does |
 |---|---|
-| `grant-admin --email <e> \| --phone <p> --reason "<text>"` | finds the user (`party::find_user_by_contact`; must be confirmed); for an already active admin, asks "Já é administrador. Trocar o aplicativo autenticador? (s/N)" and, on yes, re-enrolls (the recovery path, Decision 3); generates the TOTP secret, prints the `otpauth://` URI, the base32 secret, and a QR code drawn in the terminal; reads a current 6-digit code from stdin (3 tries); only when it verifies: grants in `party` (skipped for an active admin), then enrolls the factor in `auth` (Decision 3; a re-enrolment replaces the old factor and ends his elevations), and prints "Acesso administrativo concedido". A wrong code three times saves nothing |
-| `revoke-admin --email \| --phone --reason` | revokes in `party`, deletes the factor and ends the elevations in `auth` |
+| `grant-admin --email <e> \| --phone <p> --reason "<text>"` | finds the user by a **proven** contact only (security L-3: an e-mail or phone that was never proven is nobody's login channel, so it never matches; the user must be confirmed and not removed); prints the matched user's name and masked e-mail and phone and asks "Conceder acesso administrativo a este usuário? (s/N)", stopping with nothing saved unless the answer is yes; for an already active admin, asks "Já é administrador. Trocar o aplicativo autenticador? (s/N)" and, on yes, re-enrolls (the recovery path, Decision 3); generates the TOTP secret, prints the `otpauth://` URI, the base32 secret, and a QR code drawn in the terminal; reads a current 6-digit code from stdin (3 tries); only when it verifies: grants in `party` (skipped for an active admin), then enrolls the factor in `auth` (Decision 3; a re-enrolment replaces the old factor and ends his elevations), and prints "Acesso administrativo concedido". A wrong code three times saves nothing |
+| `revoke-admin --email \| --phone --reason` | finds the user by a proven contact only (L-3), as `grant-admin`; revokes in `party`, deletes the factor and ends the elevations in `auth` |
 | `list-admins` | active admins: name, masked e-mail and phone, granted at, factor confirmed, last elevation; never a secret |
 
-- The secret is written to the command's stdout only (an interactive `docker exec` session, which doesn't go to the container's logs), never through `tracing`. The `api` service's logs never carry it.
+- The secret is written to the command's stdout only (an interactive `docker exec` session, which doesn't go to the container's logs), never through `tracing`. The `api` service's logs never carry it. Note (security I-1): the deploy runbook (D1) tells the operator to clear the terminal and its scrollback after `grant-admin` and never to paste the output anywhere; EasyPanel's own 2FA stays a prerequisite (Risks).
 - The two writes are two transactions in two modules, orchestrated by `app` (only `app` depends on both). If the second fails, the user is listed without a factor: he can't elevate (the gate answers `second_factor_required` and the code is refused), and the operator runs `grant-admin` again. No partial state gives access.
 - No API route grants, revokes, or resets (AC-4); a test lists `openapi.json` and fails on any `/admin` write other than the ones of this ADR.
 
@@ -58,6 +64,10 @@ This follows ADR 0001's rule that a new kind of caller is a new `Caller`, not a 
 
 **Encryption at rest:** AES-256-GCM with the key in `ADMIN_TOTP_KEY` (base64 of exactly 32 random bytes, a key of its own, never `CERTIFICATE_KEY`). The sealed value follows `fiscal`'s format: a format version byte, a key id byte (for a later rotation), the 12-byte random nonce, the ciphertext. Associated data: `auth.admin_factor` + the factor's id + the user's id, so a sealed secret copied to another row doesn't open. Decrypted only to verify a code, never returned, logged, audited, or exported. Losing the key loses only the factors: each admin is re-enrolled by running `grant-admin` again.
 
+- **Fail closed when a sealed secret doesn't open (security L-4):** an unknown format version byte, an unknown key id, or a failed authentication tag (wrong key, tampered or moved row) is a server error (500 `internal`), never a pass. It is logged as an error with the factor id and the reason class only (never the secret, the sealed bytes, or the code). It is **not** recorded as a wrong try and doesn't count toward any cap (the user typed nothing wrong). The code screen shows the generic error; the admin asks the operator, who re-enrolls him with `grant-admin`.
+- The startup refuses an `ADMIN_TOTP_KEY` that isn't base64 of exactly 32 bytes; every seal draws a fresh 12-byte nonce from `OsRng` (a test seals the same secret twice and gets two different nonces).
+- **Rotation and leak response (runbook, D1):** rotation = set a new `ADMIN_TOTP_KEY` (with the next key id), restart, run `grant-admin` again for each admin (the re-enrolment seals with the new key and ends his elevations). After a suspected leak of the key: rotate the key at once, re-enroll every admin, which ends every live elevation, and check the admin request records since the suspected leak. Slice 1 keeps one key at a time (no dual-key reading); the key id byte keeps the door open.
+
 **Enrolment:** only in the console (Decision 2), confirmed by a first code there, so `confirmed_at` is set at creation. There is no enrolment screen: an attacker holding an admin's session can never register his own authenticator.
 
 **Recovery:** no recovery codes. A lost authenticator is solved by running `grant-admin` again in the console (it re-enrolls an active admin), which the platform owner reaches with his EasyPanel access (itself protected outside the system). Recovery codes would be one more long-lived secret to store, show, and steal, for a population of one to three people who already hold the console. (Question Q-1 to the user; the design, `admin-verify.md`, already assumes this.)
@@ -67,9 +77,11 @@ This follows ADR 0001's rule that a new kind of caller is a new `Caller`, not a 
 **Wrong tries and lockout** (AC-3): each try is recorded in `auth.admin_factor_attempts` (`user_id`, `factor_id`, `attempted_at`, `success`) under the same per-user lock the login codes take, in a fixed order with the user's tries.
 
 - At most **5 wrong tries in 15 minutes** per admin: then 429 `too_many_attempts` ("Muitas tentativas. Tente de novo mais tarde.") without checking the code, until the oldest of them is 15 minutes old.
-- The wrong tries also **count toward the user's existing cap of 20 wrong tries in 24 hours** (AC-3): the cap's count in `auth` sums `auth.login_code_attempts` and the wrong rows of `auth.admin_factor_attempts`; at the cap the elevation answers 429 `too_many_attempts` (the admin is logged in, so this isn't an oracle, as for the contact change). A guesser holding a stolen session gets at most 20 tries a day against 3 valid codes in 10⁶ per try: about 6·10⁻⁵ per day.
+- The wrong tries also **count toward the user's existing login cap of 20 wrong tries in 24 hours** (AC-3): the login cap's count in `auth` sums `auth.login_code_attempts` and the wrong rows of `auth.admin_factor_attempts`, so wrong TOTP codes can block code logins.
+- **The elevation's own refusal counts only TOTP tries** (security L-2, option (a)): the elevation answers 429 `too_many_attempts` after 5 wrong TOTP tries in 15 minutes or **20 wrong TOTP tries in 24 hours**; wrong login codes never count here. So an anonymous outsider who fills the user's login cap (auth's open risk R-01) doesn't lock the admin out of `/admin`: he would need the admin's session to make TOTP tries. A guesser holding a stolen session gets at most 20 tries a day against 3 valid codes in 10⁶ per try: about 6·10⁻⁵ per day. (Not an oracle: the admin is logged in, as for the contact change.)
+- **A correct code erases nothing:** a successful try is recorded as a success row; the earlier wrong rows stay and keep counting in both windows until they age out. Tests: 4 wrong + 1 right + 1 wrong is the 5th wrong in 15 minutes (429 on the next); 20 wrong login codes leave the elevation working; 20 wrong TOTP codes block both.
 - The cleanup job deletes tries older than 24 hours.
-- Accepted consequence: someone with an admin's stolen session can spend his 20 tries and block his code logins for 24 hours (the same lockout as the existing R-01 risk). The admin's other sessions keep working.
+- Accepted consequence: someone with an admin's stolen session can spend 20 TOTP tries and block his code logins and his elevation for 24 hours (the same lockout class as R-01). The admin's other sessions keep working, and the console can still act.
 
 **Errors:** a wrong, reused, or out-of-window code: 422 `invalid_admin_code`, "Código inválido." (AC-3; a code of its own, because `invalid_code`'s message speaks of codes sent by message).
 
@@ -77,20 +89,28 @@ This follows ADR 0001's rule that a new kind of caller is a new `Caller`, not a 
 
 **The elevation is separate from the session** and bound to it: `auth.admin_elevations` (`id`, `session_id`, `user_id`, `factor_id`, `created_at`, `expires_at` = created + 12 h, `ended_at`). No second cookie: the elevation lives on the server, keyed by the session, so the normal `session` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`) stays the only credential in the browser, and another device needs its own code.
 
+**A successful elevation rotates the session's credential (security M-1).** A session can be up to 30 days old, and a copy of its cookie taken before the elevation (a device, a browser profile, a backup) must not inherit the elevation. So `POST /admin/second-factor`, when the code verifies, in **one transaction** with the elevation insert:
+
+1. issues a new session token (`auth`'s usual generation) and moves the session row to the new token's hash, so the old token no longer resolves to any session (the session keeps its id, expiry, and device; "sair de todos os dispositivos" and logout still find it);
+2. inserts the elevation bound to that rotated session;
+3. the response sets the `session` cookie again with the new token (`HttpOnly`, `Secure`, `SameSite=Lax`, same path and max-age as at login) and `Cache-Control: no-store`.
+
+If the transaction fails, nothing changes (no elevation, the old token still valid) and the answer is 500. A wrong code rotates nothing. Rotation on `DELETE /admin/second-factor` is not done in slice 1 (optional in the review). Tests: after a successful elevation, the pre-elevation cookie gets 404 on every `/admin/*` and is anonymous on every other route (401 where a login is required); the new cookie works everywhere; two parallel successful submissions give one elevation and one rotation (the replay `UPDATE` of Decision 3 refuses the second).
+
 An elevation is live when: not ended, not expired, its session is live (not ended, not expired), and its `factor_id` is the user's live factor (a reset or revoke kills it). Public query `auth::find_admin_elevation(session_id, user_id) -> Option<AdminElevation>` checks all of it in one query. It ends on logout, "sair de todos os dispositivos", `DELETE /admin/second-factor`, a re-enrolment, a revoke, `UserRemoved`, and `UserPurged`. Never extended: after 12 hours the code is asked again, even mid-use (AC-3).
 
 **Routes of the elevation** (`auth`, `infra/http/admin`):
 
 | Route | Does |
 |---|---|
-| `POST /admin/second-factor` `{ code }` | checks the code (Decision 3) and creates the elevation; 200 `{ second_factor_expires_at }`; records `auth.admin_elevation.register` (actor `User`, no company); a wrong try records `auth.admin_elevation.attempt` (the code never) |
+| `POST /admin/second-factor` `{ code }` | checks the code (Decision 3), rotates the session token and creates the elevation in one transaction (M-1 above); 200 `{ second_factor_expires_at }` with a new `Set-Cookie: session=...`; records `auth.admin_elevation.register` (actor `User`, no company); a wrong try records `auth.admin_elevation.attempt` (the code never) |
 | `DELETE /admin/second-factor` | ends it ("Sair da administração") |
 
 And, behind the elevation like every admin route, `GET /admin/me` (`auth`, `require_admin`): 200 `{ name, second_factor_expires_at }` (the name through `auth`'s `UserDirectory`). It is the frontend's entry check (`admin-verify.md`): 404 not an admin, 403 `second_factor_required` ask the code, 200 draw the area. Names follow the design (`build/design-platform-admin` `3e38cd22`).
 
 **The admin gate** (`app`, a layer on the admin router only, after Authentication and CSRF, in place of Caller and Actor there):
 
-1. No `session` cookie (anonymous, an integration key, an assistant `sca_` token, any bearer): **404 `not_found`**. The admin area is reachable only from a browser session.
+1. **Browser session only, exactly (security L-1):** the gate passes only when the Authentication layer resolved the caller **from the `session` cookie** and the request carries **no `Authorization` header with a bearer at all** (valid or not). Anything else answers **404 `not_found`**: anonymous, an integration key, an assistant `sca_` token, any other bearer, and also a request with a cookie plus a bearer (where the middleware would use the key, item 7). The Authentication layer records in the request extensions which credential resolved the caller; the gate reads that mark, never the mere presence of a cookie.
 2. `party::find_platform_admin(user_id)` finds no active admin: **404 `not_found`** (AC-1), the kernel's body, the same answer as an unknown route.
 3. The two `/admin/second-factor` routes: `Caller` `User(user_id)` plus the session id in the extensions; the handler takes them.
 4. Every other `/admin/*` route: `auth::find_admin_elevation` must find a live elevation, else **403 `second_factor_required`** ("Digite o código do seu aplicativo autenticador."), which the frontend turns into the code screen. With it: `Caller` `Admin(user_id)`, no `Actor`, `X-Company-Id` ignored.
@@ -98,7 +118,7 @@ And, behind the elevation like every admin route, `GET /admin/me` (`auth`, `requ
 
 The order matters: an active admin's answers (403 `second_factor_required`) differ from a non-admin's (404), which tells only the admin himself that he is one.
 
-**Mounting:** each module exposes a separate `admin_router()` next to its company router; `app` nests them under `/admin` behind the gate, without the `COMPANY_KINDS` check (there is no company). A handler in an admin router takes the kernel's new `AdminCaller` extractor, which answers 404 unless the `Caller` is `Admin`, so a route mounted in the wrong router fails closed. A test walks the router: every `/admin/*` route except `/admin/second-factor` answers 404 to a non-admin session, 403 `second_factor_required` to an admin without elevation, and 404 to an integration key and to an assistant token.
+**Mounting:** each module exposes a separate `admin_router()` next to its company router; `app` nests them under `/admin` behind the gate, without the `COMPANY_KINDS` check (there is no company). A handler in an admin router takes the kernel's new `AdminCaller` extractor, which answers 404 unless the `Caller` is `Admin`, so a route mounted in the wrong router fails closed. A test walks the router: every `/admin/*` route except `/admin/second-factor` answers 404 to a non-admin session, 403 `second_factor_required` to an admin without elevation, and 404 to an integration key, to an assistant token, to an elevated admin's cookie sent together with an integration key, and to an elevated admin's cookie sent together with an assistant `sca_` token (L-1); `/admin/second-factor` follows the same step 1 and 2 answers.
 
 **What else stays as is:** CORS and CSRF (`Origin` in `ALLOWED_ORIGINS` on every write: the cookie is the credential), the response headers (`Cache-Control: no-store`), the 30-second timeout, `RequestHandled` for every request.
 
@@ -162,7 +182,13 @@ A new module crate `platform` (the platform's own operations, not a company's; `
 
 **Nothing runs a backup (AC-13):** no route triggers, restores, or changes a backup; the panel shows the console commands as text. No route returns a credential.
 
-**The read-only token:** a separate R2 API token, permission "Object Read only", restricted to the backup bucket. R2 has no list-only permission: this token can also download objects, which are encrypted with passphrases the API never has. So a full API compromise yields encrypted copies, not data; the write token stays only in the `backup` services. (Question Q-2 to the user.)
+**The read-only token:** a separate R2 API token, permission "Object Read only", restricted to the backup bucket. R2 has no list-only permission: this token can also download objects, which are encrypted with passphrases the API never has. So a full API compromise yields encrypted copies, not data; the write token stays only in the `backup` services. (Question Q-2 to the user.) That claim rests entirely on the passphrase vault, so the token is narrowed further (security L-6, deploy doc D1):
+
+- the token is created scoped to the backup bucket only (no account-wide or other-bucket permission);
+- where the Cloudflare plan allows it, the token's client IP address filter is limited to the server's egress IP;
+- the deploy doc writes down a rotation procedure: create the new read-only token, set `BACKUP_STATUS_*` on `api`, redeploy, check the panel reads, then revoke the old token in Cloudflare; rotate at once after any suspected leak of the `api` env.
+
+**Object keys are untrusted input:** the gateway and the snapshot logic parse keys, sizes, and marker stamps defensively (bounded length, the expected pattern or the item is skipped, a stamp that doesn't parse falls back to `last_modified`), and never echo a key or a raw listing error in a response or a user-facing message (logged with the bucket and prefix only).
 
 **Support contact (AC-14):** `GET /support-contact` (`platform`; public, no caller needed, so it also serves the login screens if the user picks design question 5's B: it is a contact the platform publishes anyway; limited by the per-IP budget of `/auth/*`), `{ whatsapp, email }` from env, each `null` when unset; the frontend hides what is `null`. One place to configure, no frontend rebuild.
 
@@ -210,7 +236,7 @@ Order follows the root `CLAUDE.md`: `ux-ui-designer` designs `/admin` (code scre
 | B4 | `platform` (new crate): gateway and fake, snapshots, job usecase, alerts, restore tests, `GET /support-contact` | `backend-dev`, Owns: `platform` | B0 |
 | B5 | `notification`: template `BackupLate`, `RecipientDirectory.platform_admins()` | `backend-dev`, Owns: `notification` | B0 |
 | B6 | `app`: env vars, the admin router and gate, the rate limits, the console commands, the job, the port adapters, `/me` `platform_admin`, the assistant classification (`closed`), `openapi.json` | `backend-dev`, Integration | B1 to B5 approved |
-| D1 | compose: pass the backup endpoint, bucket, prefixes, and the read-only token to `api`; `ADMIN_TOTP_KEY`, `SUPPORT_*`; the deploy doc (create the read-only token, grant the first admin, NTP) | DevOps, on top of `build/deploy-backup-r2` | B6 |
+| D1 | compose: pass the backup endpoint, bucket, prefixes, and the read-only token to `api`; `ADMIN_TOTP_KEY`, `SUPPORT_*`; the deploy doc (create the read-only token scoped to the backup bucket and, where possible, the server's IP, and its rotation (L-6); grant the first admin, then clear the terminal and scrollback (I-1); `ADMIN_TOTP_KEY` rotation and leak response (L-4); NTP) | DevOps, on top of `build/deploy-backup-r2` | B6 |
 | F1 | `frontend/src/features/admin/` and `src/app/admin/`: own layout (no company switcher), code screen, Companhias, Backups | `frontend-dev`, Owns: `admin` | design, B6 |
 | F2 | shell: "Administração" entry from `/me`, "Falar com o suporte" in the help menu, `schema.ts` | `frontend-dev`, Integration | B6 |
 
@@ -220,8 +246,9 @@ B1 to B5 run in parallel (at most 3 `backend-dev` at once: B1, B2, B4 first; B3 
 
 - **The console is the root of trust.** Whoever has the EasyPanel console can grant an admin; this is accepted (it also has the database). EasyPanel's own login should have 2FA (deploy checklist).
 - **Session theft plus code theft** (a phished TOTP code typed into a fake page) gives one 12-hour elevation. Mitigations: the elevation dies with the session ("sair de todos os dispositivos"), revocation is immediate, every request is recorded. WebAuthn would close it; not in slice 1.
-- **Lockout by a session thief** (Decision 3): 20 wrong codes block the admin's code logins for 24 hours. Same class as auth's R-01; the console can still act.
-- **`ADMIN_TOTP_KEY` lost or leaked:** lost means re-enrolling every admin; leaked plus a database copy gives the secrets (the backups contain the sealed secrets, so the key must not live next to the backup passphrases in the same vault entry).
+- **Copied session cookie** (security M-1): closed by rotating the session token on a successful elevation (Decision 4); a cookie copied before the elevation is dead afterwards.
+- **Lockout by a session thief** (Decision 3): 20 wrong TOTP codes block the admin's code logins and elevation for 24 hours. Same class as auth's R-01; the console can still act. An outsider without the session can still fill the login cap (R-01) but not block the elevation (L-2, option (a)).
+- **`ADMIN_TOTP_KEY` lost or leaked:** lost means re-enrolling every admin; leaked plus a database copy gives the secrets (the backups contain the sealed secrets, so the key must not live next to the backup passphrases in the same vault entry). A sealed secret that doesn't open fails closed (Decision 3); the runbook has the rotation and leak response (L-4).
 - **The read-only token can download** the encrypted backups (Decision 7, Q-2).
 - **Directory scraping by an elevated session:** contacts of every owner. Bounded by the per-admin limit, the 12-hour elevation, and the audit; the panel is the product's purpose (D2), so it can't be removed.
 - **Rollback:** an older binary can't decode an event whose actor is `{"kind": "admin"}` (it would fail in the outbox and wait for a newer version). Production only rolls forward; the failed events are re-queued after the fix.
@@ -240,6 +267,13 @@ B1 to B5 run in parallel (at most 3 `backend-dev` at once: B1, B2, B4 first; B3 
 8. Backups: the API env has no write token or passphrase (env contract test); the gateway only lists; no credential, endpoint account id, or passphrase in any response; restore-test notes are personal fields.
 9. Audit: every admin request recorded with the admin as actor and no company, refused ones included; company audit lists never show them.
 10. Dependencies added (`totp` or hand-written RFC 6238, `qrcode` for the console, the S3 client), audited.
+11. M-1: a successful elevation rotates the session token in the same transaction; the pre-elevation cookie is refused afterwards (test).
+12. L-1: the gate passes only a cookie-resolved caller with no bearer; cookie plus integration key and cookie plus `sca_` token answer 404 (router test).
+13. L-2: the elevation's 429 counts only TOTP tries; wrong login codes don't block it; a correct code erases no earlier wrong try.
+14. L-3: `grant-admin` and `revoke-admin` match only proven contacts; `grant-admin` shows the masked match and asks `s/N`.
+15. L-4: a sealed secret that doesn't open is a 500, logged without secret or code, not counted as a wrong try; fresh nonce per seal; runbook rotation and leak response.
+16. L-5: no `Admin` arm passes except `require_admin`, audit, and serialization; `require_system` tests refuse `Admin`; the kernel test.
+17. L-6: the deploy doc scopes the read token to the backup bucket (and the server IP where possible) with a rotation procedure; object keys parsed defensively and never echoed.
 
 ## Consequences
 
@@ -250,7 +284,7 @@ B1 to B5 run in parallel (at most 3 `backend-dev` at once: B1, B2, B4 first; B3 
 ## Alignment with the design (`build/design-platform-admin` `3e38cd22`)
 
 - **Confirmed as proposed:** `GET /admin/me` (with `second_factor_expires_at`), 403 `second_factor_required`, `POST /admin/second-factor` (plus `DELETE` to leave), `GET /admin/companies` (`search`, `kind`, `status`), `GET /admin/backups` (shape in Decision 7, extended with `not_configured`, `late_since`, `last_run_failed_at`, `restore_test_due`), `GET|POST /admin/restore-tests`, `GET /support-contact` (public), `/me` `platform_admin`, and no enrolment screen or recovery codes.
-- **Wrong TOTP codes:** 422 `invalid_admin_code` "Código inválido."; 429 `too_many_attempts` "Muitas tentativas. Tente de novo mais tarde." after 5 wrong in 15 minutes or the 20-per-24-hours cap (Decision 3). The screen shows the API's message as it comes, as designed.
+- **Wrong TOTP codes:** 422 `invalid_admin_code` "Código inválido."; 429 `too_many_attempts` "Muitas tentativas. Tente de novo mais tarde." after 5 wrong TOTP codes in 15 minutes or 20 wrong TOTP codes in 24 hours (Decision 3; wrong login codes never block the elevation). The screen shows the API's message as it comes, as designed.
 - **"Cópias guardadas" for files:** the successful daily runs kept (Decision 7); the files' size is `null` in slice 1, so its row is hidden.
 - **The files' manual-backup command** must end in `once`: `docker exec scvc-backup-files sh /backup-files.sh once`. Without an argument the script runs its schedule loop and never returns (`build/deploy-backup-r2`). The database's is `docker exec scvc-backup sh backup.sh`.
 - **The lost authenticator:** "the operator runs `grant-admin` again", as designed: the command re-enrolls an active admin after a confirmation (Decision 2).
@@ -261,7 +295,30 @@ B1 to B5 run in parallel (at most 3 `backend-dev` at once: B1, B2, B4 first; B3 
 - **AC-2:** the console also asks the first code before saving (enrolment confirmed in the console); the setup is still printed once.
 - **AC-10, AC-11:** the unreachable case uses its own sentence when no success is known (Decision 7); please confirm the texts.
 - **AC-9:** the files backup shows no size in slice 1 (Decision 7).
+- **Privacy notice (security I-4):** the notice should say that the platform's admins see company owners' contacts and documents (the D2 directory). A PO and LGPD item, no code.
+- **AC-3 (security L-2):** wrong TOTP codes still count toward the login cap, as AC-3 says; the elevation's own 429 counts only TOTP tries (Decision 3). Please reflect this in AC-3's wording.
 - Pending items: slice 1 resolves none of `auth` Pending 1, `audit` Pending 1, `party` Pending 1 (they are slices 3 and 4); the module docs get new topic files when built (`party/docs/platform-admins.md`, `auth/docs/admin-factor.md`, `platform`'s `CLAUDE.md`, plus the middleware, jobs, env, caller, events, and notification docs).
+
+## Security review conditions (2026-11-05)
+
+QA [Security] reviewed `2d69ecef`: approved with conditions. Where each finding is addressed:
+
+| Finding | Addressed in |
+|---|---|
+| M-1 (Medium) elevation reused an old session token | Decision 4, "A successful elevation rotates the session's credential"; route table; Risks; check 11 |
+| L-1 browser session only, exactly | Decision 4, gate step 1 and the router test; check 12 |
+| L-2 outsider blocks the elevation | Decision 3, "Wrong tries and lockout" (option (a)); Risks; PO note on AC-3; check 13 |
+| L-3 grant to a proven identity | Decision 2, `grant-admin` and `revoke-admin`; check 14 |
+| L-4 unreadable sealed secret, key rotation | Decision 3, "Encryption at rest"; D1; Risks; check 15 |
+| L-5 B0 `Admin` arms deny | Decision 1, "B0 rule"; check 16 |
+| L-6 narrow the R2 read token | Decision 7, "The read-only token"; D1; check 17 |
+| I-1 console output of `grant-admin` | Decision 2 note; D1 |
+| I-2 no recovery codes | supports Q-1 (a); the question stays with the user |
+| I-3 `/me` `platform_admin` | accepted as designed (Decision 4) |
+| I-4 privacy notice | Alignment notes for the PO |
+| I-5 alert rule | confirmed as designed (Decision 7) |
+
+The final `security-qa` gate checks M-1 and L-1 to L-5 implemented and tested, L-6 in the deploy doc, and the new dependencies audited (checks 10 to 17).
 
 ## Questions for the user
 
