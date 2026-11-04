@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const SRC = import.meta.dirname;
@@ -29,6 +30,83 @@ function offenders(files: string[], pattern: RegExp): string[] {
   return files
     .filter((path) => pattern.test(readFileSync(path, "utf8")))
     .map((path) => relative(ROOT, path));
+}
+
+const FRESH_PAGE_MODULE = "@/components/shared/fresh-page";
+
+function importsFreshPage(file: ts.SourceFile): boolean {
+  return file.statements.some(
+    (statement) =>
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === FRESH_PAGE_MODULE &&
+      statement.importClause?.namedBindings !== undefined &&
+      ts.isNamedImports(statement.importClause.namedBindings) &&
+      statement.importClause.namedBindings.elements.some((element) => element.name.text === "FreshPage"),
+  );
+}
+
+function isFreshPageElement(node: ts.Expression): boolean {
+  let expression = node;
+  while (ts.isParenthesizedExpression(expression)) expression = expression.expression;
+  return (
+    ts.isJsxElement(expression) &&
+    ts.isIdentifier(expression.openingElement.tagName) &&
+    expression.openingElement.tagName.text === "FreshPage"
+  );
+}
+
+type PageFunction = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction;
+
+function defaultExport(file: ts.SourceFile): PageFunction | null {
+  const declared = new Map<string, PageFunction>();
+  for (const statement of file.statements) {
+    if (ts.isFunctionDeclaration(statement)) {
+      const isDefault = statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword);
+      if (isDefault) return statement;
+      if (statement.name) declared.set(statement.name.text, statement);
+    }
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        const value = declaration.initializer;
+        if (ts.isIdentifier(declaration.name) && value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))) {
+          declared.set(declaration.name.text, value);
+        }
+      }
+    }
+  }
+  for (const statement of file.statements) {
+    if (!ts.isExportAssignment(statement)) continue;
+    const value = statement.expression;
+    if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return value;
+    if (ts.isIdentifier(value)) return declared.get(value.text) ?? null;
+  }
+  return null;
+}
+
+function returnsOf(page: PageFunction): (ts.Expression | undefined)[] {
+  const body = page.body;
+  if (!body) return [];
+  if (!ts.isBlock(body)) return [body];
+  const found: (ts.Expression | undefined)[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node)) found.push(node.expression);
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(body, visit);
+  return found;
+}
+
+function rendersFresh(source: string): boolean {
+  const file = ts.createSourceFile("page.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const page = defaultExport(file);
+  if (!page || !importsFreshPage(file)) return false;
+  const returned = returnsOf(page);
+  return (
+    returned.length > 0 &&
+    returned.every((expression) => expression !== undefined && isFreshPageElement(expression))
+  );
 }
 
 describe("conventions in the code", () => {
@@ -84,20 +162,40 @@ describe("conventions in the code", () => {
     expect([...names]).toEqual(["NEXT_PUBLIC_API_URL"]);
   });
 
-  it("starts every logged-in page fresh on a new navigation", () => {
+  it("tells a page wrapped in FreshPage from one that is not", () => {
+    const head = 'import { FreshPage } from "@/components/shared/fresh-page";\n';
+    const fresh = [
+      `${head}export default function Page() {\n  return <FreshPage><A /></FreshPage>;\n}`,
+      `${head}export default function Page() {\n  return (\n    <FreshPage>\n      <A />\n    </FreshPage>\n  );\n}`,
+      `${head}export default async function Page() {\n  const x = await y;\n  function f() { return 1; }\n  if (x) {\n      return (<FreshPage><A /></FreshPage>);\n  }\n  return <FreshPage><B /></FreshPage>;\n}`,
+      `${head}const Page = () => <FreshPage><A /></FreshPage>;\nexport default Page;`,
+    ];
+    const stale = [
+      "export default function Page() {\n  return <A />;\n}",
+      `${head}export default function Page() {\n  return x ? <FreshPage><A /></FreshPage> : <B />;\n}`,
+      `${head}export default function Page() {\n  return render();\n}`,
+      `${head}export default function Page() {\n    if (x) return <A />;\n  return <FreshPage><B /></FreshPage>;\n}`,
+      `${head}export default function Page() {\n  return <><FreshPage><A /></FreshPage></>;\n}`,
+      `${head}export default function Page() {\n  redirect("/");\n}`,
+      'import { FreshPage } from "./mine";\nexport default function Page() {\n  return <FreshPage><A /></FreshPage>;\n}',
+    ];
+
+    expect(fresh.map(rendersFresh)).toEqual(fresh.map(() => true));
+    expect(stale.map(rendersFresh)).toEqual(stale.map(() => false));
+  });
+
+  it("starts every page fresh on a new navigation", () => {
     const pages = sources.filter(
-      (path) => path.includes(join("app", "(app)")) && path.endsWith("page.tsx"),
+      (path) =>
+        (path.includes(join("app", "(app)")) || path.includes(join("app", "(public)"))) &&
+        path.endsWith("page.tsx"),
     );
     const stale = pages
-      .filter((path) => {
-        const text = readFileSync(path, "utf8");
-        const wrapped = text.match(/^ {2}return (?:\(\n {4})?<FreshPage>/gm)?.length ?? 0;
-        const rendered = text.match(/^ {2}return [(<]/gm)?.length ?? 0;
-        return rendered === 0 || wrapped !== rendered;
-      })
+      .filter((path) => !rendersFresh(readFileSync(path, "utf8")))
       .map((path) => relative(ROOT, path));
 
-    expect(pages.length).toBeGreaterThan(0);
+    expect(pages.some((path) => path.includes(join("app", "(public)")))).toBe(true);
+    expect(pages.length).toBeGreaterThan(100);
     expect(stale).toEqual([]);
   });
 
