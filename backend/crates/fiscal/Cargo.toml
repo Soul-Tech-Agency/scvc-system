@@ -39,6 +39,9 @@ uuid.workspace = true
 x509-cert.workspace = true
 zeroize.workspace = true
 
+[features]
+testing = []
+
 [dev-dependencies]
 tower.workspace = true
 

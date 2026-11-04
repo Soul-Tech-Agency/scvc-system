@@ -48,6 +48,8 @@
 - `document_sha256`: SHA-256 (lowercase hex) of the canonical JSON (keys sorted at every level, no spaces) of `{ company_id, operation, sale_id, invoice_id, tax_rule_id, document }`, where `document` is built by the same serializer (`preview_document`) at the preview and at the issue. It changes with anything sent to SEFAZ (the sale, the partner, the rule, the product tax, the profile, the environment) and ignores the number and the emission time.
 - The issue and the retry take an optional `document_sha256` (64 lowercase hex characters, otherwise 422 `invalid` with `field: document_sha256`). When present, they compute the fingerprint of the note they built, after `validate` and before taking the number (issue) or changing the note (retry); on a mismatch they answer 409 `invoice_preview_changed` and nothing is numbered, saved, or sent. When absent, nothing changes: the screens and the integration keys issue as before. The assistant must send it: `app`'s gate refuses an assistant issue or retry without a valid one (403 "Gere a prévia da nota antes de emitir.").
 
+- `fiscal::assistant_write_environment(pool, company_id, operation_id, invoice_id)` (public read for `app`'s confirmation gate, ADR 0004, Amendment 2, erratum 2): the environment an assistant's NF-e write goes to, the profile's for `fiscal_invoice_issue`, the note's own for `fiscal_invoice_retry` and `fiscal_invoice_cancel`; `None` when there is no profile or no note. `app` asks the member's approval on the screen for anything but homologation.
+
 ## Usecases
 
 | Usecase | Who can | Rules |
