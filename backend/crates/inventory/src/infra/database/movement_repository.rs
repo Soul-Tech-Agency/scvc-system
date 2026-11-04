@@ -371,43 +371,58 @@ fn usable(locked: &HashMap<Uuid, bool>, id: Uuid, needs_active: bool) -> bool {
         .is_some_and(|active| *active || !needs_active)
 }
 
+/// Locks the products of the lines by `(company_id, id)`, so a line can only
+/// use (and be classified as grain by) a product of its own company; a pair
+/// that does not exist is missing from the map and the line is refused as
+/// `product`.
 async fn lock_products(
     conn: &mut PgConnection,
-    ids: Vec<Uuid>,
-) -> Result<(HashMap<Uuid, bool>, HashSet<Uuid>), RepositoryError> {
-    let mut ids = ids;
-    ids.sort();
-    ids.dedup();
-    if ids.is_empty() {
+    keys: Vec<(Uuid, Uuid)>,
+) -> Result<(ProductLocks, HashSet<(Uuid, Uuid)>), RepositoryError> {
+    let mut keys = keys;
+    keys.sort_by_key(|(company_id, id)| (*id, *company_id));
+    keys.dedup();
+    if keys.is_empty() {
         return Ok((HashMap::new(), HashSet::new()));
     }
-    let rows: Vec<(Uuid, bool, bool)> = sqlx::query_as(
-        "SELECT id, deleted_at IS NULL, category = 'grain' FROM inventory.products
-         WHERE id = ANY($1) ORDER BY id FOR SHARE",
+    let (companies, ids): (Vec<Uuid>, Vec<Uuid>) = keys.into_iter().unzip();
+    let rows: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT p.company_id, p.id, p.deleted_at IS NULL, p.category = 'grain'
+         FROM inventory.products p
+         WHERE (p.company_id, p.id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))
+         ORDER BY p.id FOR SHARE",
     )
+    .bind(&companies)
     .bind(&ids)
     .fetch_all(&mut *conn)
     .await?;
     let grain = rows
         .iter()
-        .filter(|(_, _, grain)| *grain)
-        .map(|(id, _, _)| *id)
+        .filter(|(_, _, _, grain)| *grain)
+        .map(|(company_id, id, _, _)| (*company_id, *id))
         .collect();
     Ok((
         rows.into_iter()
-            .map(|(id, active, _)| (id, active))
+            .map(|(company_id, id, active, _)| ((company_id, id), active))
             .collect(),
         grain,
     ))
 }
 
+type ProductLocks = HashMap<(Uuid, Uuid), bool>;
+
 async fn lock_references(
     conn: &mut PgConnection,
     movements: &[Movement],
-) -> Result<Result<HashSet<Uuid>, &'static str>, RepositoryError> {
+) -> Result<Result<HashSet<(Uuid, Uuid)>, &'static str>, RepositoryError> {
     let lines = || movements.iter().flat_map(|movement| movement.lines());
-    let (products, grain) =
-        lock_products(conn, lines().map(MovementLine::product_id).collect()).await?;
+    let (products, grain) = lock_products(
+        conn,
+        lines()
+            .map(|line| (line.company_id(), line.product_id()))
+            .collect(),
+    )
+    .await?;
     let harvests = locked_rows(
         conn,
         "SELECT id, deleted_at IS NULL FROM inventory.harvests
@@ -421,11 +436,11 @@ async fn lock_references(
 
     for movement in movements {
         let needs_active = movement.needs_active_references();
-        if movement
-            .lines()
-            .iter()
-            .any(|line| !usable(&products, line.product_id(), needs_active))
-        {
+        if movement.lines().iter().any(|line| {
+            !products
+                .get(&(line.company_id(), line.product_id()))
+                .is_some_and(|active| *active || !needs_active)
+        }) {
             return Ok(Err("product"));
         }
         if movement
@@ -446,7 +461,7 @@ type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>);
 async fn apply_lines(
     conn: &mut PgConnection,
     movements: &[Movement],
-    grain: &HashSet<Uuid>,
+    grain: &HashSet<(Uuid, Uuid)>,
 ) -> Result<Result<Applied, Registration>, RepositoryError> {
     let mut order: Vec<(Key, usize, usize)> = movements
         .iter()
@@ -470,7 +485,11 @@ async fn apply_lines(
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
-        if stock_policy::may_go_negative(movement, line, grain.contains(&line.product_id())) {
+        if stock_policy::may_go_negative(
+            movement,
+            line,
+            grain.contains(&(line.company_id(), line.product_id())),
+        ) {
             let Some(left) = decrease_below_zero(conn, key, -line.quantity()).await? else {
                 return Ok(Err(Registration::Overflow(number)));
             };
@@ -817,6 +836,34 @@ mod tests {
             .fetch_one(pool)
             .await
             .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_line_with_another_companys_grain_is_refused_as_a_missing_product_and_writes_nothing(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let elsewhere = soybean(Uuid::now_v7());
+        stored(&pool, &[&elsewhere]).await;
+        let company_id = Uuid::now_v7();
+        let withdrawal = movement(
+            MovementKind::Exit,
+            MovementOrigin::Manual,
+            vec![MovementLine::new(
+                company_id,
+                elsewhere.id(),
+                Some(Uuid::now_v7()),
+                None,
+                -1_000,
+                LineCost::Average,
+            )],
+        );
+
+        let refused = register(&PgMovementRepository::new(pool.clone()), &withdrawal).await;
+
+        assert_eq!(refused, Registration::Unavailable("product"));
+        assert_eq!(count(&pool, "inventory.stock_balances").await, 0);
+        assert_eq!(count(&pool, "inventory.movements").await, 0);
     }
 
     #[sqlx::test(migrations = false)]
@@ -3338,9 +3385,7 @@ mod tests {
     const BEFORE_NEGATIVE_PARTNER_GRAIN: i64 = 20261027140000;
 
     #[sqlx::test(migrations = false)]
-    async fn the_negative_balance_migration_keeps_every_balance_and_adds_the_partial_index(
-        pool: PgPool,
-    ) {
+    async fn the_negative_balance_migration_keeps_every_balance_and_adds_no_index(pool: PgPool) {
         let migrator = sqlx::migrate!();
         migrator
             .run_to(BEFORE_NEGATIVE_PARTNER_GRAIN, &pool)
@@ -3362,22 +3407,26 @@ mod tests {
         .unwrap();
         let snapshot = "SELECT string_agg(concat_ws('|', company_id, product_id, owner_id, harvest_id, quantity, value), ',' ORDER BY product_id, owner_id NULLS FIRST) FROM inventory.stock_balances";
         let before: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
+        let before_indexes: Vec<String> = sqlx::query_scalar(
+            "SELECT indexname::text FROM pg_indexes
+             WHERE schemaname = 'inventory' AND tablename = 'stock_balances' ORDER BY 1",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
 
         migrator.run(&pool).await.unwrap();
 
         let after: String = sqlx::query_scalar(snapshot).fetch_one(&pool).await.unwrap();
         assert_eq!(after, before);
-        let index: String = sqlx::query_scalar(
-            "SELECT indexdef FROM pg_indexes
-             WHERE schemaname = 'inventory' AND indexname = 'stock_balances_negative_idx'",
+        let indexes: Vec<String> = sqlx::query_scalar(
+            "SELECT indexname::text FROM pg_indexes
+             WHERE schemaname = 'inventory' AND tablename = 'stock_balances' ORDER BY 1",
         )
-        .fetch_one(&pool)
+        .fetch_all(&pool)
         .await
         .unwrap();
-        assert!(
-            index.contains("(company_id) WHERE (quantity < 0)"),
-            "{index}"
-        );
+        assert_eq!(indexes, before_indexes);
         let check: String = sqlx::query_scalar(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint
              WHERE conrelid = 'inventory.stock_balances'::regclass
@@ -3423,12 +3472,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(kept, -1000);
-        let index: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_indexes WHERE indexname = 'stock_balances_negative_idx'",
+        let check: String = sqlx::query_scalar(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint
+             WHERE conrelid = 'inventory.stock_balances'::regclass
+               AND conname = 'stock_balances_quantity_check'",
         )
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(index, 1);
+        assert!(check.contains("owner_id IS NOT NULL"), "{check}");
     }
 }

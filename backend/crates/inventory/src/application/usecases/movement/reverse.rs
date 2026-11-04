@@ -25,6 +25,8 @@ pub struct ReverseMovementResponse {
     pub data: Movement,
     pub labels: Labels,
     pub negative_balances: Vec<NegativeBalance>,
+    /// Same rule as `RegisterMovementResponse::shows_balances`.
+    pub shows_balances: bool,
 }
 
 pub struct ReverseMovementUseCase {
@@ -142,6 +144,7 @@ impl ReverseMovementUseCase {
             data: movement,
             labels,
             negative_balances,
+            shows_balances: actor.has("stock_balance:read"),
         })
     }
 }

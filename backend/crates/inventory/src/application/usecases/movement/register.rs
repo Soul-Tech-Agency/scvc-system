@@ -51,6 +51,11 @@ pub struct RegisterMovementResponse {
     pub data: Movement,
     pub labels: Labels,
     pub negative_balances: Vec<NegativeBalance>,
+    /// Whether the actor may read the quantities in `negative_balances`: the
+    /// owner or a member with `stock_balance:read`, as for any balance
+    /// (ADR 0013 D9). Without it the answer only says which balances went
+    /// below zero.
+    pub shows_balances: bool,
 }
 
 pub struct RegisterMovementUseCase {
@@ -392,6 +397,7 @@ impl RegisterMovementUseCase {
             data: movement,
             labels,
             negative_balances,
+            shows_balances: actor.has("stock_balance:read"),
         })
     }
 
@@ -1139,6 +1145,33 @@ mod tests {
             after["negative_balances"][0]["owner_id"],
             world.joao.to_string()
         );
+    }
+
+    #[tokio::test]
+    async fn a_member_without_stock_balance_read_learns_a_balance_went_negative_but_not_the_figure()
+    {
+        let world = world();
+        stock_joao(&world, 1_000).await;
+        let clerk = member(world.company_id, &["movement:create"]);
+        let reader = member(world.company_id, &["movement:create", "stock_balance:read"]);
+
+        let hidden = world
+            .usecase
+            .handle(&clerk, joao_exit(&world, 1_500, true))
+            .await
+            .unwrap();
+        let shown = world
+            .usecase
+            .handle(&reader, joao_exit(&world, 100, true))
+            .await
+            .unwrap();
+
+        assert_eq!(hidden.negative_balances.len(), 1);
+        assert!(!hidden.shows_balances);
+        assert_eq!(shown.negative_balances[0].quantity, -600);
+        assert!(shown.shows_balances);
+        let after = world.movements.actions()[1].after.clone().unwrap();
+        assert_eq!(after["negative_balances"][0]["quantity"], -500);
     }
 
     #[tokio::test]

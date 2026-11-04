@@ -240,8 +240,10 @@ pub struct NegativeBalanceData {
     owner_id: Option<Uuid>,
     #[schema(required = true)]
     harvest_id: Option<Uuid>,
-    #[schema(example = -1_500_000)]
-    quantity: i64,
+    /// The balance after the movement, in grams (below zero); `null` unless
+    /// the caller is the owner or has `stock_balance:read`.
+    #[schema(example = -1_500_000, required = true)]
+    quantity: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -250,14 +252,17 @@ pub struct RegisteredMovementBody {
     negative_balances: Vec<NegativeBalanceData>,
 }
 
-fn negative_balances_data(negatives: &[NegativeBalance]) -> Vec<NegativeBalanceData> {
+fn negative_balances_data(
+    negatives: &[NegativeBalance],
+    shows_balances: bool,
+) -> Vec<NegativeBalanceData> {
     negatives
         .iter()
         .map(|negative| NegativeBalanceData {
             product_id: negative.product_id,
             owner_id: negative.owner_id,
             harvest_id: negative.harvest_id,
-            quantity: negative.quantity,
+            quantity: shows_balances.then_some(negative.quantity),
         })
         .collect()
 }
@@ -301,7 +306,7 @@ pub struct MovementListQuery {
         description = "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit` that would leave a partner's grain balance below zero needs `confirm_negative_balance: true` (the balance then goes negative)"
     ),
     responses(
-        (status = 201, description = "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's grain, `quantity` in grams after the movement), empty when none", body = RegisteredMovementBody),
+        (status = 201, description = "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's grain), empty when none; each `quantity` is the balance in grams after the movement for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero)", body = RegisteredMovementBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:create` here or in the destination company, a destination company that does not exist, or a transfer between companies by an integration key (`forbidden`)", body = ErrorBody),
@@ -348,7 +353,10 @@ pub async fn register(
         StatusCode::CREATED,
         Json(RegisteredMovementBody {
             data: MovementData::new(&response.data, &response.labels),
-            negative_balances: negative_balances_data(&response.negative_balances),
+            negative_balances: negative_balances_data(
+                &response.negative_balances,
+                response.shows_balances,
+            ),
         }),
     ))
 }
@@ -464,7 +472,10 @@ pub async fn reverse(
         .await?;
     Ok(Json(RegisteredMovementBody {
         data: MovementData::new(&response.data, &response.labels),
-        negative_balances: negative_balances_data(&response.negative_balances),
+        negative_balances: negative_balances_data(
+            &response.negative_balances,
+            response.shows_balances,
+        ),
     }))
 }
 
