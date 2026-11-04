@@ -8,21 +8,112 @@ Why (user request of 2026-10-30): some lists show 8 or 9 controls at once and th
 
 ```
 Desktop (>= 768 px)
-[ (lupa) Buscar por número…  ] [Situação: Abertos v] [Via assinada: Todos v] [Safra: Todas v] [ (sliders) Mais filtros (2) ] Limpar filtros
-Filtros aplicados: [Produto: Soja (remover filtro) x] [Corretor: Nome (remover filtro) x]
+[ (lupa) Buscar por número…  ] [Situação: Abertos v] [Via assinada: Todos v] [Safra: Todas v] [ (sliders) Mais filtros (2) ]
+Filtros aplicados: [Produto: Soja (remover filtro) x] [Corretor: Nome (remover filtro) x]  Limpar filtros
 
-Phone (< 768 px)
-[ (lupa) Buscar…                        x ]
-[Situação: Abertos v] [Via assinada: Todos v]        <- only the controls the spec marks "phone inline"
-[ (sliders) Filtros (3) ]   Limpar filtros
-Filtros aplicados: chips, wrapping
+Phone (< 768 px): see 6.26a "Phones"
+[ (lupa) Buscar…               ] [ (sliders) Filtros (3) ]
+[Situação: Abertos v] [Via assinada: Todos v] →       <- only the controls the spec marks "phone inline"
+[chips…] Limpar filtros →
 ```
 
-- **Order in the row:** search, main filters (in the order the spec lists), `Mais filtros`, `Limpar filtros`. The chip row is under the bar, only when a hidden filter is active.
+- **Order:** line 1 is search, main filters (in the order the spec lists), `Mais filtros`. Line 2 (only when the list is filtered) is the chips, then `Limpar filtros` (6.26a).
 - **How many are visible.** Up to 3 main filters beside the search. A screen with 4 filters or fewer shows them all and has no "Mais filtros". With 5 or more: 3 main + the rest in "Mais filtros". "Mais filtros" never holds a single filter: if only one would be left, it stays visible (so a screen shows at most 4). The search is not counted. The period is a filter and counts.
 - **Which are main:** the ones the person touches in most visits and the ones other screens link to (the home counter, the month summary, "Ver histórico"). The spec of each screen in `filters-rollout.md` names them; a new list picks the same way.
-- **Widths follow the content, never the row.** From 768 px no filter, alone or not, is wider than: select/status `w-auto` (min `9rem`, max `16rem`), period/month `w-auto`, combobox and harvest select `w-56`, search `w-72` (`lg:w-80`). Nothing in the bar is `w-full` from 768 px; below it every control is `w-full` in a column (touch target 44 px). A list with a single filter and no search shows that one filter at its natural width. The width is set by `FilterField` (below), not by each screen.
-- **Spacing:** `gap-2` in the row, `gap-2` for the chips, `mb-4` under the bar. Between 768 and 1023 px the row wraps; the order is kept.
+- **Widths follow the content, never the row.** From 768 px no filter, alone or not, is wider than its kind allows; the exact widths, the height budget, and the phone layout are in **6.26a** below (they replace the first widths of this section: combobox `w-56` and search `w-72`/`lg:w-80` made the row wrap at 1280 px). Nothing in the bar is `w-full` from 768 px. A list with a single filter and no search shows that one filter at its natural width. The width is set by `FilterField` (below), not by each screen.
+- **Spacing:** `gap-2` in the row, `gap-2` for the chips, `mb-4` under the filter area. The wrapping rules are in 6.26a.
+
+## 6.26a Density: how much of the screen the filters may take (2026-11-04)
+
+User request of 2026-11-04: "os filtros visualmente estão feios, preenchendo a tela inteira do usuário". The screenshots and measures behind these rules are in the report `inbox/reports/design-filters-layout.md`. The version before 6.26 stacked every picker as a full-width row (contracts: 6 rows, 324 px of filters before the first contract at 1440 × 900); 6.26 fixed that, and this section fixes what was still loose: the row wrapping at 1280 px, triggers wider than their text, "Limpar filtros" alone on a line, three different trigger looks in one row, and a phone bar that takes half the screen.
+
+### The two lines
+
+The filter area is at most **two lines** on desktop and tablet in the default state, and has a fixed anatomy:
+
+```
+Line 1, controls:  [ (lupa) Buscar…   ] [Situação: Abertos v] [Via assinada: Todos v] [Safra: Todas v] [(sliders) Mais filtros 2]
+Line 2, applied:   [Produto: Soja x] [Parceiro: Cooperativa Agrop… x]  Limpar filtros
+```
+
+- **Line 1** holds the search, the main filters, and "Mais filtros". Nothing else.
+- **Line 2 ("applied")** exists only when the list is filtered (`isFiltered`): the chips (link chips first, then hidden filters), then **"Limpar filtros" at the end of this line**. "Limpar filtros" moves out of line 1: on line 1 it was the item that wrapped alone. When only a visible filter changed (no chip), line 2 holds just "Limpar filtros".
+- The `ul` "Filtros aplicados" keeps its name; "Limpar filtros" sits after the `ul`, in the same flex row (`flex flex-wrap items-center gap-2`). The Tab order stays: search, main filters, "Mais filtros", chips, "Limpar filtros" (the chips before the clear button; update the order in "Accessibility" below accordingly).
+
+### Height budget (closed panel, measured from the top of line 1 to the bottom of the filter area)
+
+| Width | Default (nothing filtered) | Filtered | Never more than |
+|---|---|---|---|
+| ≥ 1280 px | 1 line: **40 px** | 2 lines: **80 px** (40 + 8 + 32) | 80 px, with chips truncated, not wrapped onto a 3rd line, up to 4 chips; a 5th+ chip may wrap once (120 px) |
+| 1024–1279 px | 1 line: 40 px for screens with search + 3 main; may be 2 control lines only when the screen's widest values are set | up to 128 px | 128 px |
+| 768–1023 px | up to 2 control lines (88 px) | up to 128 px | 128 px |
+| < 768 px (phone) | **44 px** (1 line) or 96 px when the screen has "phone inline" controls | + 1 line of chips (52 px) | **148 px** |
+
+`frontend-qa` checks these with `boundingBox()` of `role="group"` "Filtros da lista" on contracts, tickets, tasks, purchases, and audit at 1920 × 1080, 1440 × 900, 1280 × 720, 768 × 1024, and 360 × 800 (light and dark: the layout is the same, so dark is a visual check only).
+
+### Widths (from 768 px), set only by `FilterField`
+
+| Kind | Width | Notes |
+|---|---|---|
+| search | `md:w-60 xl:w-72` (240 / 288 px) | was `w-72`/`lg:w-80`; the placeholder is short ("Buscar por número", "Buscar por código, placa ou nome") and the hint under it is not used in the bar |
+| select (`FilterSelect`) | `w-auto`, `min-w-36` (9 rem), `max-w-64` (16 rem) | unchanged |
+| combobox (partner, product, member, option, field) **and harvest select** | `w-auto`, `min-w-36`, `max-w-64`, the name truncated with `title` | was a fixed `w-56`: "Safra: Todas" took 224 px with 100 px of empty border. The list that opens keeps `min-w-72` (its own width), so long names are readable in the list |
+| period / month | `w-auto` | unchanged |
+| "Mais filtros" | `w-auto` | unchanged |
+| chip | `max-w-64`, one line, `truncate`, the full text in the accessible name (already "{texto} (remover filtro)") and in `title` | was `whitespace-normal` with `wrap-anywhere`: a long partner made a two-line chip |
+
+With these widths the default state of every screen in `filters-rollout.md` fits one line at 1280 px with the sidebar open (976 px of content): contracts is 240 + 154 + 166 + 144 + 114 + 4 × 8 = 850 px.
+
+### Wrapping (768–1279 px)
+
+- Line 1 wraps (`flex-wrap`) but **"Mais filtros" never ends up alone on a line**: wrap it with the last main filter in an inline `div` (`flex gap-2`, no wrap), so the two go down together.
+- Line 2 wraps at most once on desktop; on phones it does not wrap (below).
+
+### Phones (< 768 px)
+
+Replaces the phone drawing of 6.26 Layout (the rules of the sheet itself, draft, "Aplicar", "Limpar", groups, do not change):
+
+```
+Line 1: [ (lupa) Buscar…              ] [(sliders) Filtros 3]     <- one row: search flex-1, button w-auto
+Line 2: [Situação: Abertos v] [Via assinada: Todos v] →            <- only "phone inline" controls; one row, scrolls sideways
+Line 3: [Produto: Soja x] [Parceiro: Coop… x]  Limpar filtros →     <- applied line; one row, scrolls sideways
+```
+
+- **Line 1 is one row**: the search takes the free width (`flex-1 min-w-0`), the "Filtros (n)"/"Mais filtros (n)" button sits at its right at natural width (44 px tall). On a screen with no search the button is alone, at natural width, not `w-full`.
+- **Phone inline controls** (at most 2, as before) are one row, `flex gap-2 overflow-x-auto` with each control at natural width (`w-auto`, 44 px tall), not one full-width row each. The row has `role="group"` from the bar, no extra name. When the two fit (most screens at 360 px do not), nothing scrolls.
+- **The applied line** is one row that scrolls sideways (`flex flex-nowrap gap-2 overflow-x-auto`, `scroll-padding-inline: 1rem`), chips `max-w-56` truncated, 44 px tall, "Limpar filtros" last. Removing a chip keeps the focus rule of "Active chips" (the focused chip scrolls into view).
+- Nothing in the closed bar is taller than 44 px; the closed bar never exceeds 148 px.
+- Reflow (320 px, 400 % zoom): the side scrolling is inside the component, not the page (`horizontalOverflow` stays 0); every control stays reachable by Tab.
+
+### One trigger look
+
+Every control in line 1 looks the same, so the row reads as one bar:
+
+- Height `h-10` from 768 px (`h-11` below), `border-input`, `bg-transparent` (`dark:bg-input/30`), `shadow-xs`, `rounded-md`, `px-2.5`, text `text-sm font-normal`, visible text "{Rótulo}: {valor}", and a `ChevronDown` (`size-4`, `text-muted-foreground`) at the end. That is the `SelectTrigger` of shadcn: the combobox in `variant="filter"` and the period button copy it.
+- Today three looks share the row: `FilterSelect` (border-input, regular, `ChevronDown`), the comboboxes (`Button outline`, lighter border, `ChevronsUpDown`), and the period (`Button outline`, **`font-medium`**, no visible "Período:"). The period keeps its value-only text ("Últimos 7 dias"; the label stays `sr-only`, as in 6.2) but drops `font-medium`.
+- "Mais filtros" stays a `Button outline` with its icon (it is a command, not a value).
+- An active value is not shown by color. A visible filter whose value differs from the screen's default may add `font-medium` to the value part only ("Situação: **Encerrados**"), never color alone.
+
+### "Mais filtros" panel position
+
+- `PopoverContent` gets `collisionPadding={16}` so the panel never touches the window edge (today, at 1280 and 1440 px, the 576 px panel ends exactly at the right edge of the window).
+- The panel width stays `w-[min(36rem,calc(100vw-2rem))]`; it is never inline in the page.
+
+### States
+
+| State | Line 1 | Line 2 |
+|---|---|---|
+| Default (screen's defaults, no search) | controls with their default values; "Mais filtros" without badge | absent |
+| Search typed or a visible filter changed | the trigger shows the value (optional `font-medium` on it) | only "Limpar filtros" |
+| A hidden filter active | "Mais filtros" with the `Badge` count | its chip(s), then "Limpar filtros" |
+| A link value (6.2 chips: ticket, contrato, movimento…) | unchanged | the link chip first, then the others, then "Limpar filtros" |
+| Loading a record name | the trigger "{Rótulo}: …" | the chip "{Rótulo}: …" (see `chipNameOf`) |
+| List busy after a change | unchanged (no spinner in the bar) | unchanged; the list shows its busy state |
+| Empty result | unchanged; the list's empty state says "Nenhum … com estes filtros" with "Limpar filtros" (6.2) | unchanged |
+
+### What does not belong in the filter area
+
+The bar is directly above the data it filters. Alerts ("Tickets que precisam de você"), totals, and descriptions are page content: they go above the bar (alerts) or are the screen's own decision (totals, see the contracts question in the report). The page header description is not part of the filter budget.
 
 ## "Mais filtros" on desktop
 
@@ -47,7 +138,7 @@ Filtros aplicados: chips, wrapping
 
 ## "Limpar filtros"
 
-One button for the whole bar, `ghost`, last in the row, only when the search or any filter is different from the screen's default. It clears the search, the main filters, and the hidden ones, going back to the defaults the spec names (the contracts list goes back to "Abertos"). Focus goes to the search box. This is the 6.2 button, unchanged; the sheet's "Limpar" does the same and closes the sheet.
+One button for the whole bar, `ghost`, last in the applied line (6.26a), only when the search or any filter is different from the screen's default. It clears the search, the main filters, and the hidden ones, going back to the defaults the spec names (the contracts list goes back to "Abertos"). Focus goes to the search box. This is the 6.2 button, unchanged; the sheet's "Limpar" does the same and closes the sheet.
 
 ## The component
 
@@ -105,11 +196,11 @@ Tests (`frontend-qa`): the four chip cases, with the member who cannot read the 
 
 - The bar is a `div role="group"` with `aria-label="Filtros da lista"`; the search keeps its own `role="search"`.
 - Names, contrast, and touch target: from the tokens; the trigger is 44 px on phones, 40 px from 768 px.
-- Keyboard: Tab order is the visual order (search, main filters, "Mais filtros", "Limpar filtros", the chips). Enter/Space opens the panel; Esc closes the innermost layer; nothing traps focus in the non-modal panel; the sheet is modal and returns focus to its button.
+- Keyboard: Tab order is the visual order (search, main filters, "Mais filtros", the chips, "Limpar filtros"; 6.26a). Enter/Space opens the panel; Esc closes the innermost layer; nothing traps focus in the non-modal panel; the sheet is modal and returns focus to its button.
 - The count of the list is announced (`role="status"`, polite) after a filter changes, like today; opening the panel is not announced as a result.
 - Reflow: at 320 px (400 % zoom) the bar is one column, the panel is full width, no horizontal scroll. Reduced motion: no slide on the sheet and no fade on the panel (the shadcn animation classes are already under `motion-safe`/the tokens of 2.4; the test checks it).
 - Color is never the only signal: an active hidden filter has the count in text and a chip with words.
 
 ## Tests for the migration (`frontend-qa`)
 
-Per migrated screen: the visible set is the spec's; every moved filter is still reachable and still sends the same API parameter; a hidden active filter shows its chip and the badge; removing the chip clears the URL parameter; "Limpar filtros" restores the default; axe on the closed and the open panel; at 360 px the sheet opens, applies, and returns focus; no control is wider than its kind from 768 px (the stretched-filter regression).
+Per migrated screen: the height budget and the one-line rule at 1280 px of 6.26a; the visible set is the spec's; every moved filter is still reachable and still sends the same API parameter; a hidden active filter shows its chip and the badge; removing the chip clears the URL parameter; "Limpar filtros" restores the default; axe on the closed and the open panel; at 360 px the sheet opens, applies, and returns focus; no control is wider than its kind from 768 px (the stretched-filter regression).
