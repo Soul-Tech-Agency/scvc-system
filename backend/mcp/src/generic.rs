@@ -155,46 +155,70 @@ fn omitted(count: usize) -> String {
     format!("({count} linhas omitidas)")
 }
 
+fn pinned(line: &str) -> bool {
+    line.starts_with("Total: ")
+}
+
+fn rendered(lines: &[String], keep: &[bool]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut gap = 0;
+    for (line, kept) in lines.iter().zip(keep) {
+        if *kept {
+            if gap > 0 {
+                out.push(omitted(gap));
+                gap = 0;
+            }
+            out.push(line.clone());
+        } else {
+            gap += 1;
+        }
+    }
+    if gap > 0 {
+        out.push(omitted(gap));
+    }
+    out
+}
+
+fn fits(lines: &[String]) -> bool {
+    lines.len() <= SUMMARY_LINES && lines.iter().map(String::len).sum::<usize>() <= SUMMARY_BYTES
+}
+
 /// The lines the member approves, within the API's 40 lines and 8 KiB per
-/// item. When they don't fit, the middle goes (installments, mostly) and a
-/// marker says how many lines went: the first lines (operation, recipient,
-/// environment) and the last ones (rule, notes, production, SEFAZ) stay.
+/// item. When they don't fit, middle lines (items, installments) go, each
+/// run replaced by "(N linhas omitidas)": the first lines (operation,
+/// recipient, environment, production), the "Total: …" line and the last
+/// ones (rule, notes, SEFAZ) always stay, then the others in order while
+/// they fit.
 pub(crate) fn fit_summary(lines: Vec<String>) -> Vec<String> {
     let lines: Vec<String> = lines.iter().map(|line| clipped(line)).collect();
-    let bytes = |lines: &[String]| lines.iter().map(String::len).sum::<usize>();
-    if lines.len() <= SUMMARY_LINES && bytes(&lines) <= SUMMARY_BYTES {
+    if fits(&lines) {
         return lines;
     }
     let total = lines.len();
+    let base = |head: usize, tail: usize| -> Vec<bool> {
+        (0..total)
+            .map(|index| index < head || index >= total - tail || pinned(&lines[index]))
+            .collect()
+    };
     let mut head = SUMMARY_HEAD.min(total);
     let mut tail = SUMMARY_TAIL.min(total - head);
-    let fits = |head: usize, tail: usize| {
-        let kept: Vec<String> = lines[..head]
-            .iter()
-            .chain(std::iter::once(&omitted(total - head - tail)))
-            .chain(&lines[total - tail..])
-            .cloned()
-            .collect();
-        bytes(&kept) <= SUMMARY_BYTES
-    };
-    while tail > 0 && !fits(head, tail) {
+    while tail > 0 && !fits(&rendered(&lines, &base(head, tail))) {
         tail -= 1;
     }
-    while head > 1 && !fits(head, tail) {
+    while head > 2 && !fits(&rendered(&lines, &base(head, tail))) {
         head -= 1;
     }
-    let middle = (SUMMARY_LINES - 1 - head - tail).min(total - head - tail);
-    let extra_head = (0..=middle)
-        .rev()
-        .find(|extra| fits(head + extra, tail))
-        .unwrap_or_default();
-    head += extra_head;
-    let mut kept: Vec<String> = lines[..head].to_vec();
-    if head + tail < total {
-        kept.push(omitted(total - head - tail));
+    let mut keep = base(head, tail);
+    for index in 0..total {
+        if keep[index] {
+            continue;
+        }
+        keep[index] = true;
+        if !fits(&rendered(&lines, &keep)) {
+            keep[index] = false;
+        }
     }
-    kept.extend_from_slice(&lines[total - tail..]);
-    kept
+    rendered(&lines, &keep)
 }
 
 fn summary_of(entry: &Value) -> Vec<Value> {
@@ -686,6 +710,92 @@ mod tests {
             1,
             "{kept:?}"
         );
+    }
+
+    fn note(items: usize, installments: usize) -> Vec<String> {
+        let data = json!({
+            "operation": "issue", "environment": "production", "series": 1,
+            "buyer_name": "João da Silva",
+            "tax_rule": { "name": "Venda a produtor" },
+            "document": {
+                "recipient": { "document": "52998224725" },
+                "items": (1..=items).map(|n| json!({ "description": format!("Produto {n}"), "quantity_grams": 1000, "unit_price": 1, "value": 1, "cfop": "5101", "ncm": "10059010" })).collect::<Vec<_>>(),
+                "installments": (1..=installments).map(|n| json!({ "number": format!("{n:03}"), "due_on": "2026-12-01", "amount": 100 })).collect::<Vec<_>>(),
+                "transport": { "mode": "no_freight" },
+                "total": 987_654,
+                "additional_info": "Pedido 1",
+            },
+            "notes": ["Nota da regra."],
+        });
+        let mut lines = vec!["Emitir nota fiscal".to_owned()];
+        lines.extend(enrichers::note_lines(enrichers::INVOICE_ISSUE, &data).unwrap());
+        lines
+    }
+
+    fn omitted_lines(kept: &[String]) -> usize {
+        kept.iter()
+            .filter_map(|line| {
+                line.strip_prefix('(')?
+                    .strip_suffix(" linhas omitidas)")?
+                    .parse::<usize>()
+                    .ok()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn the_total_always_stays_with_many_installments_or_many_items() {
+        for (items, installments) in [(1, 30), (60, 1), (45, 45), (3, 120)] {
+            let lines = note(items, installments);
+            assert!(lines.len() > 40);
+
+            let kept = fit_summary(lines.clone());
+
+            let label = format!("{items} itens, {installments} parcelas");
+            assert!(kept.len() <= 40, "{label}");
+            assert!(
+                kept.iter().map(String::len).sum::<usize>() <= 8 * 1024,
+                "{label}"
+            );
+            assert_eq!(kept[..4], lines[..4], "{label}");
+            assert!(
+                kept.contains(&"Total: R$ 9.876,54".to_owned()),
+                "{label} {kept:?}"
+            );
+            assert_eq!(
+                kept.last().unwrap(),
+                "Ao confirmar, a nota é enviada à SEFAZ.",
+                "{label}"
+            );
+            assert!(
+                kept.contains(&"Regra fiscal: Venda a produtor".to_owned()),
+                "{label}"
+            );
+            let shown = kept
+                .iter()
+                .filter(|line| !line.ends_with("linhas omitidas)"))
+                .count();
+            assert_eq!(shown + omitted_lines(&kept), lines.len(), "{label}");
+            let total_at = kept
+                .iter()
+                .position(|line| line.starts_with("Total: "))
+                .unwrap();
+            let in_order: Vec<&String> = kept
+                .iter()
+                .filter(|line| !line.ends_with("linhas omitidas)"))
+                .collect();
+            let original: Vec<usize> = in_order
+                .iter()
+                .map(|line| {
+                    lines
+                        .iter()
+                        .position(|candidate| candidate == *line)
+                        .unwrap()
+                })
+                .collect();
+            assert!(original.windows(2).all(|pair| pair[0] < pair[1]), "{label}");
+            assert!(total_at > 3, "{label}");
+        }
     }
 
     #[test]

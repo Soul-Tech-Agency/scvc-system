@@ -59,7 +59,7 @@ After the route answers, `auth::finish_confirmed_item(pool, actor, run, status, 
 
 | Table | What |
 |---|---|
-| `auth.assistant_confirmations` | one row per preview: token hash (unique), batch hash, member, company, connection, tool, item count, created, expires, and (`20261104120000`, additive) `summary` JSONB, `approval`, `decided_at`; its down first expires every confirmation still awaiting approval, so a rollback never leaves a production note the token alone can apply |
+| `auth.assistant_confirmations` | one row per preview: token hash (unique), batch hash, member, company, connection, tool, item count, created, expires, and (`20261104120000`, additive) `summary` JSONB, `approval`, `decided_at`; its down first expires every confirmation awaiting approval or refused, so a rollback never leaves a production note the token alone can apply |
 | `auth.assistant_confirmation_items` | primary key `(confirmation_id, index)`: `item_sha256`, `state`, `started_at`, `status`, `response` (JSONB), `finished_at` |
 
 Rows expired over 24 hours ago are deleted by the assistant's clean-up job, with the tokens.
