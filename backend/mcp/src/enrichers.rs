@@ -198,7 +198,8 @@ fn freight_line(transport: &Value) -> String {
     }
 }
 
-pub fn note_lines(operation_id: &str, data: &Value) -> Option<Vec<String>> {
+/// The note's preview lines and the index of its total among them.
+pub fn note_lines(operation_id: &str, data: &Value) -> Option<(Vec<String>, usize)> {
     let document = &data["document"];
     let environment = environment_line(&data["environment"])?;
     let mut lines = vec![if operation_id == INVOICE_RETRY {
@@ -219,9 +220,15 @@ pub fn note_lines(operation_id: &str, data: &Value) -> Option<Vec<String>> {
     if environment == PRODUCTION {
         lines.push(PRODUCTION_CONFIRMS.to_owned());
     }
-    for item in document["items"].as_array().into_iter().flatten() {
+    for (number, item) in document["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
         lines.push(format!(
-            "{}: {} a {}/kg, {}; CFOP {}, NCM {}",
+            "Item {}: {}: {} a {}/kg, {}; CFOP {}, NCM {}",
+            number + 1,
             text(&item["description"]),
             kilograms(cents(&item["quantity_grams"])),
             brl(cents(&item["unit_price"])),
@@ -230,6 +237,7 @@ pub fn note_lines(operation_id: &str, data: &Value) -> Option<Vec<String>> {
             text(&item["ncm"]),
         ));
     }
+    let total = lines.len();
     lines.push(format!("Total: {}", brl(cents(&document["total"]))));
     for installment in document["installments"].as_array().into_iter().flatten() {
         lines.push(format!(
@@ -260,7 +268,7 @@ pub fn note_lines(operation_id: &str, data: &Value) -> Option<Vec<String>> {
         }
         .to_owned(),
     );
-    Some(lines)
+    Some((lines, total))
 }
 
 pub fn approval_line(url: &str) -> String {
@@ -325,6 +333,7 @@ pub struct Enriched {
     pub amount: Option<i64>,
     pub body: Option<Value>,
     pub blocked: Option<Value>,
+    pub pinned: Option<usize>,
 }
 
 pub fn brl(cents: i64) -> String {
@@ -476,11 +485,12 @@ impl Assistant {
             _ => Map::new(),
         };
         sent.insert("document_sha256".to_owned(), hash);
-        let Some(lines) = note_lines(operation_id, &data) else {
+        let Some((lines, total)) = note_lines(operation_id, &data) else {
             return Ok(environment_unknown());
         };
         Ok(Enriched {
             lines,
+            pinned: Some(total),
             detail: data,
             body: Some(Value::Object(sent)),
             ..Enriched::default()
