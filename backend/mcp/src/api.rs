@@ -299,6 +299,11 @@ impl ApiResponse {
         (text("code"), text("message"))
     }
 
+    pub fn error_field(&self, key: &str) -> Option<String> {
+        let body: Value = serde_json::from_slice(&self.body).unwrap_or_default();
+        body["error"][key].as_str().map(str::to_owned)
+    }
+
     pub fn json(self) -> Result<Value, ToolFailure> {
         let status = self.status;
         if status.is_success() {

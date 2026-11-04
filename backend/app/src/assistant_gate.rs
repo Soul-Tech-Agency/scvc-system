@@ -20,7 +20,7 @@ const GRANT_MESSAGE: &str =
 const BODY_MESSAGE: &str = "Esta operação não recebe corpo.";
 const PREVIEW_MESSAGE: &str = "Gere a prévia da nota antes de emitir.";
 const PRODUCTION_MESSAGE: &str =
-    "O assistente não muda o ambiente fiscal para produção. Faça na tela Perfil fiscal.";
+    "O ambiente de produção só pode ser ativado na tela Perfil fiscal, pelo próprio usuário.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {

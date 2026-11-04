@@ -536,7 +536,7 @@ mod tests {
                 method: "POST".to_string(),
                 path: "/invoices/issue".to_string(),
                 body: json!({}),
-                summary: None,
+                summary: Some(vec!["Emitir".to_string()]),
             }],
             true,
             &secret(5),

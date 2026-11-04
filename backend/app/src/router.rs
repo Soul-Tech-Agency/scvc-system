@@ -6528,10 +6528,27 @@ mod tests {
             let (status, answer) = register_items(
                 &api,
                 &access,
-                json!([{ "method": "POST", "path": path, "body": body }]),
+                json!([{ "method": "POST", "path": path, "body": body, "summary": ["Emitir nota fiscal"] }]),
             )
             .await;
             assert_eq!(status, StatusCode::CREATED, "{path} {answer}");
+        }
+        for summary in [Value::Null, json!([])] {
+            let mut item = json!({
+                "method": "POST",
+                "path": "/invoices/issue",
+                "body": { "sale_id": sale, "document_sha256": hash },
+            });
+            if !summary.is_null() {
+                item["summary"] = summary.clone();
+            }
+            let (status, answer) = register_items(&api, &access, json!([item])).await;
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{summary} {answer}"
+            );
+            assert_eq!(answer["error"]["field"], "summary");
         }
     }
 
@@ -6682,6 +6699,10 @@ mod tests {
         let (status, answer) = apply_issue(&api, &access, &registered, sale).await;
         assert_eq!(status, StatusCode::CONFLICT, "{answer}");
         assert_eq!(answer["error"]["code"], "confirmation_awaiting_approval");
+        assert_eq!(
+            answer["error"]["url"],
+            format!("https://app.example.com/assistente/aprovar?c={id}")
+        );
         assert_eq!(
             answer["error"]["message"],
             format!(
@@ -6953,8 +6974,7 @@ mod tests {
     #[sqlx::test]
     async fn the_assistant_never_switches_the_fiscal_environment_to_production(pool: PgPool) {
         let Connected { api, access, .. } = connect_assistant_on(pool, "full", with_fiscal()).await;
-        let message =
-            "O assistente não muda o ambiente fiscal para produção. Faça na tela Perfil fiscal.";
+        let message = "O ambiente de produção só pode ser ativado na tela Perfil fiscal, pelo próprio usuário.";
         let item = |environment: &str| json!({ "method": "POST", "path": "/fiscal-profile/environment", "body": { "environment": environment } });
 
         let (status, answer) = register_items(&api, &access, json!([item("production")])).await;

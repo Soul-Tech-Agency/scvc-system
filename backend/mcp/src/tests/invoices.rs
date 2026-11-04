@@ -122,10 +122,15 @@ fn invoices(
                         match body["sale_id"].as_str().unwrap_or_default() {
                             BOOM_SALE => return StatusCode::BAD_GATEWAY.into_response(),
                             PRODUCTION_SALE => {
-                                return refusal(
-                                    "confirmation_awaiting_approval",
-                                    &format!("Aprove esta confirmação na tela do sistema antes de continuar: {APPROVAL_URL}"),
-                                );
+                                return (
+                                    StatusCode::CONFLICT,
+                                    Json(json!({ "error": {
+                                        "code": "confirmation_awaiting_approval",
+                                        "message": "Aprove esta confirmação na tela do sistema antes de continuar.",
+                                        "url": APPROVAL_URL,
+                                    } })),
+                                )
+                                    .into_response();
                             }
                             REFUSED_SALE => {
                                 return refusal(
@@ -478,8 +483,14 @@ async fn a_done_issue_reads_the_note_and_reports_what_sefaz_said() {
 
         let (error, again) = call(&server, "apply_confirmed", apply).await;
         assert!(!error, "{again}");
-        assert_eq!(again["items"][0]["status"], "done");
-        assert_eq!(ledger.lock().unwrap().runs, 1, "a replay runs nothing twice");
+        let again = &again["items"][0];
+        assert_eq!(again["status"], "unconfirmed", "{again}");
+        assert_eq!(
+            again["message"],
+            "Não foi possível confirmar o resultado com a SEFAZ. A nota pode ter sido enviada. Consulte as notas da venda antes de gerar outra prévia."
+        );
+        assert_eq!(again["check"]["operation_id"], "fiscal_invoice_list");
+        assert_eq!(ledger.lock().unwrap().runs, 1, "a used confirmation runs nothing twice");
     }
 }
 
@@ -603,7 +614,7 @@ async fn the_assistant_refuses_to_switch_the_fiscal_environment_to_production() 
     assert!(error, "{answer}");
     assert_eq!(
         answer,
-        "Item 0: O assistente não muda o ambiente fiscal para produção. Faça na tela Perfil fiscal."
+        "Item 0: O ambiente de produção só pode ser ativado na tela Perfil fiscal, pelo próprio usuário."
     );
     assert!(ledger.lock().unwrap().previews.is_empty());
 }

@@ -261,6 +261,17 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
             return (status, Json(response)).into_response();
         }
+        Ok(auth::ConfirmedItem::AwaitingApproval { message, url }) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({ "error": {
+                    "code": "confirmation_awaiting_approval",
+                    "message": message,
+                    "url": url,
+                } })),
+            )
+                .into_response();
+        }
         Ok(auth::ConfirmedItem::Run(run)) => run,
     };
     let response = next

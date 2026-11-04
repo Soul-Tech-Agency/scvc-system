@@ -12,7 +12,7 @@ Every write by the AI assistant is two calls: a preview, which writes nothing in
 | tool | text, at most 64 | the MCP tool that previewed it |
 | items | 1 to 100 | each: `index` (from 0), `item_sha256`, state |
 | expires_at | 10 minutes after creation | for the approval and the writes together |
-| summary | per item, optional text lines | at most 40 lines and 8 KiB per item (else 422 `invalid`, `field: summary`); what the preview showed, bound by `batch_sha256` (ADR 0004, Amendment 2, erratum 2, LOW-1) |
+| summary | per item, optional text lines | at most 40 lines and 8 KiB per item, and required (non-empty) on every item of a confirmation that needs approval (else 422 `invalid`, `field: summary`); what the preview showed, bound by `batch_sha256` (ADR 0004, Amendment 2, erratum 2, LOW-1) |
 | approval | `required`, `approved`, `refused`, or none | `required` when `app`'s gate says the batch needs the member's approval on the screen (a production NF-e); `decided_at` when approved or refused |
 
 - An item is one API write: `method` (POST, PUT, PATCH, or DELETE), `path` (with its query, as sent), and the JSON `body` (`null` when empty). `item_sha256` is the SHA-256 of the canonical JSON of `{ "method", "path", "body" }`, the method in upper case. Canonical JSON: object keys sorted at every level, no spaces, arrays in order, scalars as `serde_json` writes them (RFC 8785 for the integers and strings these bodies use).
@@ -32,7 +32,7 @@ The assistant sends each item with `Assistant-Confirmation: <token>; item=<index
 | refused by the member on the screen | 409 `confirmation_refused`, "Você recusou esta confirmação na tela do sistema. Nada foi enviado." (the token is spent) |
 | every item `done` or `failed` | 409 `confirmation_used`, "Esta confirmação já foi usada." |
 | `batch` differs from the stored one, unknown index, or the request hashes to another `item_sha256` | 409 `confirmation_changed`, "O lote mudou depois da prévia. Gere uma nova prévia." |
-| approval `required` (not yet approved) | 409 `confirmation_awaiting_approval`, "Aprove esta confirmação na tela do sistema antes de continuar: {app_url}/assistente/aprovar?c={id}"; the item stays `pending` and the token stays valid until `expires_at` |
+| approval `required` (not yet approved) | `ConfirmedItem::AwaitingApproval`, which `app` answers 409 `confirmation_awaiting_approval`, "Aprove esta confirmação na tela do sistema antes de continuar: {app_url}/assistente/aprovar?c={id}", with the link also in `error.url`; the item stays `pending` and the token stays valid until `expires_at` |
 | item `pending` | `ConfirmedItem::Run`: moved to `running`; the route runs as usual |
 | item `running` for less than 2 minutes (a concurrent repeat) | 409 `confirmation_running`, "Este item ainda está sendo gravado. Aguarde e confira na tela." |
 | item `running` for 2 minutes or more (interrupted by a failure) | 409 `confirmation_unconfirmed`, "Não confirmado; confira na tela."; never retried with that token |
@@ -59,7 +59,7 @@ After the route answers, `auth::finish_confirmed_item(pool, actor, run, status, 
 
 | Table | What |
 |---|---|
-| `auth.assistant_confirmations` | one row per preview: token hash (unique), batch hash, member, company, connection, tool, item count, created, expires, and (`20261104120000`, additive) `summary` JSONB, `approval`, `decided_at` |
+| `auth.assistant_confirmations` | one row per preview: token hash (unique), batch hash, member, company, connection, tool, item count, created, expires, and (`20261104120000`, additive) `summary` JSONB, `approval`, `decided_at`; its down first expires every confirmation still awaiting approval, so a rollback never leaves a production note the token alone can apply |
 | `auth.assistant_confirmation_items` | primary key `(confirmation_id, index)`: `item_sha256`, `state`, `started_at`, `status`, `response` (JSONB), `finished_at` |
 
 Rows expired over 24 hours ago are deleted by the assistant's clean-up job, with the tokens.

@@ -139,13 +139,70 @@ struct Prepared<'a> {
 }
 
 const SUMMARY_LINES: usize = 40;
+const SUMMARY_BYTES: usize = 8 * 1024;
+const SUMMARY_LINE_CHARS: usize = 1000;
+const SUMMARY_HEAD: usize = 4;
+const SUMMARY_TAIL: usize = 15;
+
+fn clipped(line: &str) -> String {
+    match line.char_indices().nth(SUMMARY_LINE_CHARS) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line.to_owned(),
+    }
+}
+
+fn omitted(count: usize) -> String {
+    format!("({count} linhas omitidas)")
+}
+
+/// The lines the member approves, within the API's 40 lines and 8 KiB per
+/// item. When they don't fit, the middle goes (installments, mostly) and a
+/// marker says how many lines went: the first lines (operation, recipient,
+/// environment) and the last ones (rule, notes, production, SEFAZ) stay.
+pub(crate) fn fit_summary(lines: Vec<String>) -> Vec<String> {
+    let lines: Vec<String> = lines.iter().map(|line| clipped(line)).collect();
+    let bytes = |lines: &[String]| lines.iter().map(String::len).sum::<usize>();
+    if lines.len() <= SUMMARY_LINES && bytes(&lines) <= SUMMARY_BYTES {
+        return lines;
+    }
+    let total = lines.len();
+    let mut head = SUMMARY_HEAD.min(total);
+    let mut tail = SUMMARY_TAIL.min(total - head);
+    let fits = |head: usize, tail: usize| {
+        let kept: Vec<String> = lines[..head]
+            .iter()
+            .chain(std::iter::once(&omitted(total - head - tail)))
+            .chain(&lines[total - tail..])
+            .cloned()
+            .collect();
+        bytes(&kept) <= SUMMARY_BYTES
+    };
+    while tail > 0 && !fits(head, tail) {
+        tail -= 1;
+    }
+    while head > 1 && !fits(head, tail) {
+        head -= 1;
+    }
+    let middle = (SUMMARY_LINES - 1 - head - tail).min(total - head - tail);
+    let extra_head = (0..=middle)
+        .rev()
+        .find(|extra| fits(head + extra, tail))
+        .unwrap_or_default();
+    head += extra_head;
+    let mut kept: Vec<String> = lines[..head].to_vec();
+    if head + tail < total {
+        kept.push(omitted(total - head - tail));
+    }
+    kept.extend_from_slice(&lines[total - tail..]);
+    kept
+}
 
 fn summary_of(entry: &Value) -> Vec<Value> {
-    std::iter::once(entry["label"].clone())
+    let lines: Vec<String> = std::iter::once(entry["label"].clone())
         .chain(entry["lines"].as_array().into_iter().flatten().cloned())
-        .filter(Value::is_string)
-        .take(SUMMARY_LINES)
-        .collect()
+        .filter_map(|line| line.as_str().map(str::to_owned))
+        .collect();
+    fit_summary(lines).into_iter().map(Value::String).collect()
 }
 
 fn with_query(path: &str, query: &[(String, String)]) -> String {
@@ -578,6 +635,81 @@ mod tests {
         assert!(validate(&schema, &json!({ "amount": 0 }), "body").is_err());
         assert!(validate(&schema, &json!({ "amount": 1, "kind": "c" }), "body").is_err());
         assert!(validate(&schema, &json!({ "amount": 1, "other": 1 }), "body").is_err());
+    }
+
+    #[test]
+    fn a_summary_that_fits_is_kept_whole() {
+        let lines: Vec<String> = (0..40).map(|n| format!("linha {n}")).collect();
+        assert_eq!(fit_summary(lines.clone()), lines);
+    }
+
+    #[test]
+    fn a_long_note_keeps_its_first_and_last_lines_and_says_how_many_went() {
+        let data = json!({
+            "operation": "issue", "environment": "production", "series": 1,
+            "buyer_name": "João da Silva",
+            "tax_rule": { "name": "Venda a produtor" },
+            "document": {
+                "recipient": { "document": "52998224725" },
+                "items": [{ "description": "Milho", "quantity_grams": 1000, "unit_price": 1, "value": 1, "cfop": "5101", "ncm": "10059010" }],
+                "installments": (1..=35).map(|n| json!({ "number": format!("{n:03}"), "due_on": "2026-12-01", "amount": 100 })).collect::<Vec<_>>(),
+                "transport": { "mode": "no_freight" },
+                "total": 3500,
+                "additional_info": "Pedido 1",
+            },
+            "notes": ["Nota da regra."],
+        });
+        let mut lines = vec!["Emitir nota fiscal".to_owned()];
+        lines.extend(enrichers::note_lines(enrichers::INVOICE_ISSUE, &data).unwrap());
+        let total = lines.len();
+        assert!(total > 40, "{total}");
+
+        let kept = fit_summary(lines.clone());
+
+        assert_eq!(kept.len(), 40);
+        assert_eq!(kept[..4], lines[..4]);
+        assert_eq!(kept[2], "Ambiente: produção. A nota tem valor fiscal.");
+        assert_eq!(
+            kept[3],
+            "Em produção, a nota só é emitida com a sua confirmação."
+        );
+        assert!(kept.contains(&"Total: R$ 35,00".to_owned()), "{kept:?}");
+        assert_eq!(
+            kept.last().unwrap(),
+            "Ao confirmar, a nota é enviada à SEFAZ."
+        );
+        assert!(kept.contains(&"Regra fiscal: Venda a produtor".to_owned()));
+        assert!(kept.contains(&"Nota da regra.".to_owned()));
+        let marker = format!("({} linhas omitidas)", total - 39);
+        assert_eq!(
+            kept.iter().filter(|line| **line == marker).count(),
+            1,
+            "{kept:?}"
+        );
+    }
+
+    #[test]
+    fn a_summary_over_8_kib_drops_middle_lines_and_clips_a_huge_one() {
+        let mut lines = vec!["Emitir nota fiscal".to_owned(), "Para João".to_owned()];
+        lines.extend((0..20).map(|n| format!("{n} {}", "é".repeat(400))));
+        lines.push(format!("Informações adicionais: {}", "ç".repeat(5000)));
+        lines.push("Ao confirmar, a nota é enviada à SEFAZ.".to_owned());
+
+        let kept = fit_summary(lines.clone());
+
+        assert!(kept.iter().map(String::len).sum::<usize>() <= 8 * 1024);
+        assert!(kept.len() <= 40);
+        assert_eq!(kept[..2], lines[..2]);
+        assert_eq!(
+            kept.last().unwrap(),
+            "Ao confirmar, a nota é enviada à SEFAZ."
+        );
+        assert!(kept.iter().any(|line| line.ends_with("linhas omitidas)")));
+        let info = kept
+            .iter()
+            .find(|line| line.starts_with("Informações"))
+            .unwrap();
+        assert!(info.ends_with('…') && info.chars().count() == 1001);
     }
 
     #[test]

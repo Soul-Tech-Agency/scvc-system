@@ -79,6 +79,13 @@ pub(super) async fn write(
             "O lote mudou depois da prévia. Gere uma nova prévia.",
         );
     }
+    if (0..items.as_array().map_or(0, Vec::len)).all(|index| ledger.answers.contains_key(&index)) {
+        return error(
+            StatusCode::CONFLICT,
+            "confirmation_used",
+            "Esta confirmação já foi usada.",
+        );
+    }
     if let Some((status, answer)) = ledger.answers.get(&index) {
         return (*status, Json(answer.clone())).into_response();
     }

@@ -32,6 +32,13 @@ pub struct ItemRun {
 pub enum ConfirmedItem {
     Run(ItemRun),
     Replay { status: u16, response: Value },
+    AwaitingApproval { message: String, url: String },
+}
+
+pub const AWAITING_APPROVAL: &str = "confirmation_awaiting_approval";
+
+pub fn awaiting_approval_message(url: &str) -> String {
+    format!("Aprove esta confirmação na tela do sistema antes de continuar: {url}")
 }
 
 pub struct ClaimConfirmedItemResponse {
@@ -71,10 +78,8 @@ fn refused(refusal: Refusal) -> UseCaseError {
 fn refused_at(refusal: Refusal, url: &str) -> UseCaseError {
     match refusal {
         Refusal::AwaitingApproval => UseCaseError::Conflict {
-            code: "confirmation_awaiting_approval",
-            message: format!(
-                "Aprove esta confirmação na tela do sistema antes de continuar: {url}"
-            ),
+            code: AWAITING_APPROVAL,
+            message: awaiting_approval_message(url),
         },
         Refusal::Refused => conflict(
             "confirmation_refused",
@@ -139,10 +144,18 @@ impl ClaimConfirmedItemUseCase {
             item_sha256: &hash,
         };
         let url = approval_url(&request.app_url, confirmation.id);
-        let data = match confirmation
-            .claim(owner, &claim, now)
-            .map_err(|refusal| refused_at(refusal, &url))?
-        {
+        let data = match confirmation.claim(owner, &claim, now) {
+            Err(Refusal::AwaitingApproval) => {
+                return Ok(ClaimConfirmedItemResponse {
+                    data: ConfirmedItem::AwaitingApproval {
+                        message: awaiting_approval_message(&url),
+                        url,
+                    },
+                });
+            }
+            other => other.map_err(|refusal| refused_at(refusal, &url))?,
+        };
+        let data = match data {
             Claim::Replay { status, response } => ConfirmedItem::Replay { status, response },
             Claim::Run => {
                 if !self

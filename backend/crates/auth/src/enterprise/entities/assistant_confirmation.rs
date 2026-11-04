@@ -268,6 +268,16 @@ impl AssistantConfirmation {
             .iter()
             .map(ItemInput::sha256)
             .collect::<Result<Vec<_>, _>>()?;
+        if approval_required
+            && items
+                .iter()
+                .any(|item| item.summary.as_ref().is_none_or(|lines| lines.is_empty()))
+        {
+            return Err(invalid(
+                "summary",
+                "Uma confirmação que o membro aprova na tela precisa do resumo de cada item.",
+            ));
+        }
         let summary = if items.iter().any(|item| item.summary.is_some()) {
             Some(
                 items
@@ -687,9 +697,44 @@ mod tests {
     }
 
     fn approval(items: &[ItemInput]) -> AssistantConfirmation {
-        AssistantConfirmation::issue(owner(), "preview_write", items, true, &secret(), now())
+        let items: Vec<ItemInput> = items
+            .iter()
+            .map(|item| ItemInput {
+                summary: Some(vec!["Emitir nota fiscal".to_string()]),
+                ..item.clone()
+            })
+            .collect();
+        AssistantConfirmation::issue(owner(), "preview_write", &items, true, &secret(), now())
             .unwrap()
             .1
+    }
+
+    #[test]
+    fn a_confirmation_the_member_approves_needs_every_item_s_summary() {
+        let issue = |items: &[ItemInput]| {
+            AssistantConfirmation::issue(owner(), "preview_write", items, true, &secret(), now())
+        };
+        for items in [
+            vec![item("Ana")],
+            vec![summarized("Ana", &[])],
+            vec![summarized("Ana", &["Emitir"]), item("Bia")],
+        ] {
+            assert!(
+                matches!(
+                    issue(&items),
+                    Err(DomainError::Invalid {
+                        field: "summary",
+                        ..
+                    })
+                ),
+                "{items:?}"
+            );
+        }
+        assert!(issue(&[summarized("Ana", &["Emitir"])]).is_ok());
+        assert!(
+            AssistantConfirmation::issue(owner(), "tool", &[item("Ana")], false, &secret(), now())
+                .is_ok()
+        );
     }
 
     #[test]

@@ -521,6 +521,7 @@ impl Assistant {
                 continue;
             }
             let (code, message) = response.error();
+            let url = response.error_field("url");
             let message = message.unwrap_or_else(|| UNCONFIRMED.to_owned());
             match (status, code.as_deref()) {
                 (StatusCode::UNAUTHORIZED, _) => {
@@ -532,6 +533,9 @@ impl Assistant {
                     results
                         .push(json!({ "index": index, "status": "pending", "message": TOO_MANY }));
                     stopped = Some(TOO_MANY.to_owned());
+                }
+                (_, Some("confirmation_used")) if invoice.is_some() => {
+                    results.push(unconfirmed());
                 }
                 (_, Some(code)) if STOPPING.contains(&code) => {
                     if index == 0 {
@@ -550,9 +554,6 @@ impl Assistant {
                     results.push(unconfirmed());
                 }
                 (_, Some("confirmation_awaiting_approval")) => {
-                    let url = message
-                        .find("http")
-                        .map(|start| message[start..].to_owned());
                     results.push(json!({
                         "index": index, "status": "waiting", "message": message, "url": url,
                     }));

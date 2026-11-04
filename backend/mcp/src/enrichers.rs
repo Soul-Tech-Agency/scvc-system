@@ -60,7 +60,7 @@ const RETRY_SENDS: &str = "Ao confirmar, a nota é reenviada à SEFAZ.";
 const CANCEL_SENDS: &str = "O cancelamento é enviado à SEFAZ e não pode ser desfeito.";
 const ENVIRONMENT_UNKNOWN: &str = "Não foi possível confirmar o ambiente da nota. Faça pela tela.";
 const NO_PRODUCTION: &str =
-    "O assistente não muda o ambiente fiscal para produção. Faça na tela Perfil fiscal.";
+    "O ambiente de produção só pode ser ativado na tela Perfil fiscal, pelo próprio usuário.";
 const SET_ENVIRONMENT: &str = "fiscal_profile_set_environment";
 const NOT_AUTHORIZED: &str = "Só uma nota autorizada pela SEFAZ pode ser cancelada.";
 
