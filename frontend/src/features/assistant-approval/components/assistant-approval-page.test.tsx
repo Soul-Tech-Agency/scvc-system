@@ -4,8 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveCompanyId, getActiveCompanyId } from "@/lib/active-company";
 import { seriousAxeViolations } from "@/test/axe";
-import { aUser } from "@/test/factories";
-import { http } from "@/test/msw/http";
+import { aUser, errorBody } from "@/test/factories";
+import { HttpResponse, http as rawHttp } from "msw";
+
+import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { APPROVAL_ID, anApproval, serveApproval } from "@/test/msw/assistant-approval";
 import { resetNavigation, setLocation } from "@/test/navigation";
@@ -149,5 +151,24 @@ describe("AssistantApprovalPage", { timeout: 30_000 }, () => {
     expect(headers.every((value) => value === null)).toBe(true);
     expect(getActiveCompanyId()).toBe("01960000-0000-7000-8000-0000000000c9");
     server.events.removeAllListeners();
+  });
+
+  it("shows the error with retry and no buttons when the reload after a 409 also fails", async () => {
+    let reads = 0;
+    serveApproval({ approveStatus: 409 });
+    server.use(
+      rawHttp.get(`${API_URL}/assistant/confirmations/:id`, () => {
+        reads += 1;
+        return reads === 1
+          ? HttpResponse.json({ data: anApproval() })
+          : HttpResponse.json(errorBody("internal", "Erro interno. Tente novamente."), { status: 500 });
+      }),
+    );
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Aprovar" }));
+    expect(await screen.findByText("Erro interno. Tente novamente.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Tentar/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Aprovar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Recusar" })).not.toBeInTheDocument();
   });
 });

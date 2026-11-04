@@ -65,10 +65,10 @@ describe("AssistantApprovalPage (QA gaps)", { timeout: 30_000 }, () => {
     expect(calls.approvals).toHaveLength(1);
   });
 
-  it("does not render the system domain (look-alike link check)", async () => {
+  it("shows the system domain near the title (look-alike link check)", async () => {
     serveApproval();
     renderPage();
     await screen.findByRole("heading", { level: 1 });
-    expect(document.body.textContent).not.toContain(window.location.host);
+    expect(screen.getByText(`Endereço: ${window.location.host}`)).toBeInTheDocument();
   });
 });

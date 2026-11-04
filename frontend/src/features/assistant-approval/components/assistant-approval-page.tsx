@@ -2,7 +2,7 @@
 
 import { CircleAlert, CircleCheck, CircleX, Info, TriangleAlert } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -53,6 +53,17 @@ function Heading({ children }: { children: ReactNode }) {
       {children}
     </h1>
   );
+}
+
+const subscribeToNothing = () => () => undefined;
+
+function SystemHost() {
+  const host = useSyncExternalStore(
+    subscribeToNothing,
+    () => window.location.host,
+    () => "",
+  );
+  return <p className="text-sm text-muted-foreground wrap-anywhere">Endereço: {host}</p>;
 }
 
 function ApprovalSkeleton() {
@@ -172,7 +183,10 @@ function Decide({ approval, id }: { approval: Approval; id: string }) {
 
   return (
     <ApprovalCard>
-      <Heading>{APPROVAL_TITLE}</Heading>
+      <div className="flex flex-col gap-1">
+        <Heading>{APPROVAL_TITLE}</Heading>
+        <SystemHost />
+      </div>
       <Summary approval={approval} />
       {result ? (
         <Result variant={result.variant}>{result.text}</Result>
@@ -235,7 +249,7 @@ function LoadedApproval({ id }: { id: string }) {
   const approval = useApproval(id);
   if (approval.isPending) return <ApprovalSkeleton />;
   if (isApiError(approval.error) && approval.error.status === 404) return <NotFound />;
-  if (!approval.data) {
+  if (!approval.data || approval.isRefetchError) {
     return (
       <ApprovalCard>
         <Heading>{APPROVAL_TITLE}</Heading>
