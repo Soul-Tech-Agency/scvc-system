@@ -26,7 +26,7 @@ import { useStockBalances } from "../api/stock-balances";
 import { NOT_FOR_GRAIN_TEXT, balanceCountText, harvestText, ownerText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { balanceQuery, harvestApiParams, ownerApiParams } from "../lib/stock-params";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { stockChip, useOwnerName } from "./stock-filter-chips";
 import {

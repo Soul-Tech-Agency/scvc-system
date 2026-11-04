@@ -64,7 +64,7 @@ import {
   harvestFieldName,
   harvestSeasonName,
 } from "./harvest-record-parts";
-import { PlantingDialog } from "./planting-dialog";
+import { PlantingDialog } from "@/components/shared/planting-dialog";
 
 export const HARVEST_FORM_TEXTS = {
   title: "Registrar colheita",

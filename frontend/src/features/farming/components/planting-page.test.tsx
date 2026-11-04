@@ -232,6 +232,7 @@ describe("PlantingPage", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Editar plantio" }));
     const dialog = await screen.findByRole("dialog", { name: "Editar plantio" });
     expect(within(dialog).getByTestId("planting-dialog-skeleton")).toBeInTheDocument();
+    expect(dialog.querySelector('[data-slot="dialog-description"]')?.tagName).toBe("DIV");
     expect(within(dialog).queryByRole("textbox", { name: "Área plantada" })).not.toBeInTheDocument();
     release();
     const area = await within(dialog).findByRole("textbox", { name: "Área plantada" });

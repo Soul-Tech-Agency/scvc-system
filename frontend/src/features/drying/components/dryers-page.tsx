@@ -24,7 +24,7 @@ import { auditHref, dryerShiftsHref } from "../lib/paths";
 import { DRYER_TEXTS, DryerDialog } from "./dryer-dialog";
 import { DryingNav } from "./drying-nav";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
-import { CreateButton, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateButton, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 
 export const DRYERS_TEXTS = {
   title: "Secadores",
@@ -115,7 +115,7 @@ function DryersList() {
       icon={Flame}
       title={DRYERS_TEXTS.emptyTitle}
       description={DRYERS_TEXTS.emptyDescription}
-      action={canCreate ? <CreateButton onClick={openCreate}>Cadastrar secador</CreateButton> : null}
+      action={canCreate ? <CreateButton onClick={openCreate} className="max-sm:h-11 max-sm:w-full">Cadastrar secador</CreateButton> : null}
     />
   );
 
@@ -125,7 +125,7 @@ function DryersList() {
         title={DRYERS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : dryerCountText(total)} />}
         description={DRYERS_TEXTS.description}
-        primaryAction={canCreate ? <CreateButton onClick={openCreate}>Novo secador</CreateButton> : null}
+        primaryAction={canCreate ? <CreateButton onClick={openCreate} className="max-sm:h-11 max-sm:w-full">Novo secador</CreateButton> : null}
       />
       <DryingNav />
       <div className="mb-4">

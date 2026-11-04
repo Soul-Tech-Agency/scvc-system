@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::required_name;
 use crate::enterprise::value_objects::partner::normalized_name::NormalizedName;
+use crate::enterprise::value_objects::partner::phones::PartnerPhones;
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,7 +16,7 @@ pub struct Partner {
     company_id: Uuid,
     name: String,
     normalized_name: NormalizedName,
-    phone: Phone,
+    phones: PartnerPhones,
     document: Document,
     types: Vec<PartnerType>,
     state_registration: Option<StateRegistration>,
@@ -28,7 +29,7 @@ pub struct PartnerRecord {
     pub id: Uuid,
     pub company_id: Uuid,
     pub name: String,
-    pub phone: Phone,
+    pub phones: PartnerPhones,
     pub document: Document,
     pub types: Vec<PartnerType>,
     pub state_registration: Option<StateRegistration>,
@@ -41,7 +42,7 @@ impl Partner {
     pub fn new(
         company_id: Uuid,
         name: &str,
-        phone: Phone,
+        phones: PartnerPhones,
         document: Document,
         types: Vec<PartnerType>,
         state_registration: Option<StateRegistration>,
@@ -55,7 +56,7 @@ impl Partner {
             company_id,
             normalized_name: NormalizedName::new(&name),
             name,
-            phone,
+            phones,
             document,
             types,
             state_registration,
@@ -74,7 +75,7 @@ impl Partner {
             company_id: record.company_id,
             normalized_name: NormalizedName::new(&name),
             name,
-            phone: record.phone,
+            phones: record.phones,
             document: record.document,
             types: record.types,
             state_registration: record.state_registration,
@@ -101,7 +102,11 @@ impl Partner {
     }
 
     pub fn phone(&self) -> &Phone {
-        &self.phone
+        self.phones.main().phone()
+    }
+
+    pub fn phones(&self) -> &PartnerPhones {
+        &self.phones
     }
 
     pub fn document(&self) -> &Document {
@@ -135,8 +140,13 @@ impl Partner {
         Ok(())
     }
 
-    pub fn change_phone(&mut self, phone: Phone) {
-        self.phone = phone;
+    pub fn change_phone(&mut self, phone: Phone) -> Result<(), DomainError> {
+        self.phones = self.phones.with_main(phone)?;
+        Ok(())
+    }
+
+    pub fn change_phones(&mut self, phones: PartnerPhones) {
+        self.phones = phones;
     }
 
     pub fn change_document(&mut self, document: Document) {
@@ -191,7 +201,7 @@ mod tests {
         Partner::new(
             Uuid::now_v7(),
             name,
-            Phone::new("+5514999999999").unwrap(),
+            PartnerPhones::single(Phone::new("+5514999999999").unwrap()),
             Document::new("52998224725").unwrap(),
             types,
             None,
@@ -278,7 +288,7 @@ mod tests {
         let partner = Partner::new(
             company_id,
             "João",
-            Phone::new("+5514999999999").unwrap(),
+            PartnerPhones::single(Phone::new("+5514999999999").unwrap()),
             Document::new("52998224725").unwrap(),
             vec![PartnerType::Customer],
             None,
@@ -364,7 +374,7 @@ mod tests {
             id: source.id(),
             company_id: source.company_id(),
             name: source.name().to_string(),
-            phone: source.phone().clone(),
+            phones: source.phones().clone(),
             document: source.document().clone(),
             types: source.types().to_vec(),
             state_registration: None,
@@ -386,7 +396,7 @@ mod tests {
                 id: source.id(),
                 company_id: source.company_id(),
                 name: source.name().to_string(),
-                phone: source.phone().clone(),
+                phones: source.phones().clone(),
                 document: source.document().clone(),
                 types: vec![],
                 state_registration: None,

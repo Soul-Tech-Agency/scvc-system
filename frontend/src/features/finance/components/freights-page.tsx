@@ -31,7 +31,7 @@ import { openPeriodControl } from "../lib/open-period";
 import { isForbidden } from "../lib/page-errors";
 import { OPERATION_PATHS, freightPath, historyPath, ticketPath, titleHref } from "../lib/paths";
 import { FreightTermsBadge } from "./finance-badges";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RemoveFreightDialog } from "./remove-freight-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";

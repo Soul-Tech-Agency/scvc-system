@@ -29,7 +29,7 @@ import {
 import { IDENTIFIER_COPIED, copyIdentifier } from "../lib/clipboard";
 import { isForbidden } from "../lib/page-errors";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
-import { CreateLink } from "./list-parts";
+import { CreateLink } from "@/components/shared/list-parts";
 import { RemoveScaleDialog } from "./remove-scale-dialog";
 import { ScaleProgramDownload } from "./scale-program-download";
 import { TextLink } from "@/components/shared/text-link";

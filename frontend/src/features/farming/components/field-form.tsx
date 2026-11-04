@@ -49,7 +49,8 @@ import { REMOVED_HARVEST_LABEL } from "../lib/labels";
 import { FARMING_PATHS, historyPath, plantingPath } from "../lib/paths";
 import { fieldFormSchema, type FieldFormInput, type FieldFormValues } from "../schemas/field-schemas";
 import { FieldRemoveDialog } from "./fields-page";
-import { PlantingDialog, PlantingRemoveDialog, cropLine, type PlantingDialogMode } from "./planting-dialog";
+import { PlantingDialog, cropLine, type PlantingDialogMode } from "@/components/shared/planting-dialog";
+import { PlantingRemoveDialog } from "./planting-remove-dialog";
 import { PropertyDialog } from "./property-dialog";
 
 export const FIELD_FORM_TEXTS = {

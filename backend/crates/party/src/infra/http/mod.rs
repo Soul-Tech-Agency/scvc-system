@@ -312,9 +312,11 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         member::MemberDetailsBody,
         member::MemberListBody,
         partner::PartnerAddressInput,
+        partner::PartnerPhoneInput,
         partner::RegisterPartnerBody,
         partner::UpdatePartnerBody,
         partner::PartnerAddressData,
+        partner::PartnerPhoneData,
         partner::PartnerData,
         partner::PartnerBody,
         partner::PartnerListBody,
@@ -1976,6 +1978,7 @@ mod tests {
             json!([
                 "/name",
                 "/phone",
+                "/phones",
                 "/document",
                 "/state_registration",
                 "/address/street",
@@ -2065,6 +2068,7 @@ mod tests {
                 [
                     "/name",
                     "/phone",
+                    "/phones",
                     "/document",
                     "/state_registration",
                     "/address/street",
@@ -2082,7 +2086,7 @@ mod tests {
                 }
                 for path in &paths {
                     let value = state.pointer_mut(path).unwrap();
-                    assert!(value.is_string(), "{key} {path}");
+                    assert!(value.is_string() || value.is_array(), "{key} {path}");
                     *value = json!("[anonymized]");
                 }
                 anonymized.push(state.to_string());

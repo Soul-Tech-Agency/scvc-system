@@ -31,7 +31,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { fieldQueryOptions } from "../api/fields";
 import { useHarvestComparison, type HarvestComparisonRow, type PlantingFigures } from "../api/harvest-comparison";
 import { newApplicationPath, newHarvestRecordPath, plantingPath } from "../lib/paths";
-import { PlantingDialog } from "./planting-dialog";
+import { PlantingDialog } from "@/components/shared/planting-dialog";
 
 export const HARVEST_COMPARISON_TEXTS = {
   title: "Comparação da safra",

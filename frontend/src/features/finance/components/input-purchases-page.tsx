@@ -42,7 +42,7 @@ import {
 } from "../lib/paths";
 import { InputPurchaseStatusBadge } from "./finance-badges";
 import { InputPurchaseReverse } from "./input-purchase-reverse";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 

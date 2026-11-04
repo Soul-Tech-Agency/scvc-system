@@ -47,7 +47,7 @@ import {
 } from "../schemas/withholding-tax-schema";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { TaxActiveBadge } from "./finance-badges";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { RemoveWithholdingTaxDialog } from "./withholding-tax-dialogs";
 
 const LIST_PATH = WITHHOLDING_PATHS.taxes;

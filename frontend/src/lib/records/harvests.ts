@@ -56,3 +56,13 @@ export function harvestQueryOptions(id: string, scope?: RecordScope) {
     queryFn: ({ signal }) => fetchHarvest(id, { ...scope, signal }),
   });
 }
+
+const SEASON_LABELS: Readonly<Record<string, string>> = {
+  first: "1ª safra (verão)",
+  second: "2ª safra (safrinha)",
+  third: "3ª safra (inverno)",
+};
+
+export function seasonLabel(season: string | null): string | null {
+  return season && Object.hasOwn(SEASON_LABELS, season) ? (SEASON_LABELS[season] ?? null) : null;
+}

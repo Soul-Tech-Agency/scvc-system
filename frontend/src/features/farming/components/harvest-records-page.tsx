@@ -31,7 +31,7 @@ import type { HarvestRecordListParams } from "../api/keys";
 import { harvestRecordCountText } from "../lib/labels";
 import { harvestRecordPath, historyPath, newHarvestRecordInHarvestPath, plantingPath } from "../lib/paths";
 import { ALL_HARVESTS, PropertyFilter, useDefaultHarvest } from "./farm-filters";
-import { FieldCombobox } from "./field-combobox";
+import { FieldCombobox } from "@/components/shared/field-combobox";
 import {
   HARVEST_RECORD_TEXTS,
   RemoveHarvestRecordDialog,

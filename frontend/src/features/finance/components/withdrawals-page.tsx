@@ -25,7 +25,7 @@ import { FINANCE_PATHS, historyPath, movementPath, ticketPath, titleHref, withdr
 import { NotChargeDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
 import { CommercialStatusBadge } from "./finance-badges";
-import { FilteredEmpty, ListCount } from "./list-parts";
+import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 import { WithdrawalFeeDialog } from "./withdrawal-fee-dialog";

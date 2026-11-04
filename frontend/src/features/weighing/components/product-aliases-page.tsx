@@ -42,7 +42,7 @@ import {
   productCodeOf,
   type ProductCode,
 } from "./link-alias-dialog";
-import { FilteredEmpty, FoundAnnouncement } from "./list-parts";
+import { FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { NotLinkedBadge } from "./ticket-badges";
 import { TextLink } from "@/components/shared/text-link";
 

@@ -11,6 +11,9 @@ export type PlantingListParams = NonNullable<operations["farming_planting_list"]
 
 export const PLANTING_PICKER_PAGE_SIZE = 100;
 
+export const REMOVED_FIELD_LABEL = "Talhão removido";
+export const REMOVED_HARVEST_LABEL = "Safra removida";
+
 export const plantingKeys = {
   all: ["plantings"] as const,
   lists: () => [...plantingKeys.all, "list"] as const,

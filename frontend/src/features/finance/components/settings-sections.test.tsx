@@ -169,11 +169,14 @@ describe("FinanceSettingsPage: sócios and prazos", () => {
     expect(screen.getByRole("combobox", { name: /^Adicionar sócio/ })).toBeDisabled();
   });
 
-  it("describes the page for a farm without the payment terms", async () => {
+  it("describes the page with the single text of the grain merchant, with no farm variant", async () => {
     serveSettings(someSettings());
-    renderInCompany(<FinanceSettingsPage />, { company: aCompany({ kind: "farm" }) });
+    renderInCompany(<FinanceSettingsPage />, { company: aCompany({ kind: "grain_merchant" }) });
 
-    expect(await screen.findByText("Valores da retirada e quem são os sócios.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Valores da retirada, quem são os sócios e os prazos de pagamento."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Valores da retirada e quem são os sócios.")).not.toBeInTheDocument();
   });
 
   it("leaves the terms out on a farm", async () => {

@@ -11,6 +11,8 @@ pub mod user_repository;
 #[cfg(test)]
 mod migration_tests;
 #[cfg(test)]
+mod partner_phone_migration_tests;
+#[cfg(test)]
 mod phone_migration_tests;
 
 use shared_kernel::value_objects::{Email, Permission};
@@ -40,6 +42,27 @@ pub(crate) mod testing {
         outbox.create_schema("outbox");
         outbox.run(pool).await.unwrap();
         crate::migrate(pool).await.unwrap();
+    }
+
+    pub async fn wait_for_a_row_lock_wait(pool: &PgPool) {
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (
+                       SELECT 1 FROM pg_stat_activity
+                       WHERE datname = current_database() AND wait_event_type = 'Lock')",
+                )
+                .fetch_one(pool)
+                .await
+                .unwrap();
+                if waiting {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
     }
 
     pub async fn outbox_types(pool: &PgPool) -> Vec<String> {
@@ -410,7 +433,7 @@ mod tests {
             id: Uuid::now_v7(),
             company_id: partner.company_id(),
             name: name.to_string(),
-            phone: partner.phone().clone(),
+            phones: partner.phones().clone(),
             document: Document::new(document).unwrap(),
             types: vec![PartnerType::Producer],
             state_registration: None,

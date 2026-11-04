@@ -197,7 +197,7 @@ fn is_employee(partner: &Value) -> bool {
 }
 
 fn is_personal(key: &str) -> bool {
-    ["document", "phone", "email", "address"]
+    ["document", "phone", "phones", "email", "address"]
         .iter()
         .any(|name| key == *name || key.ends_with(&format!("_{name}")))
         || matches!(key, "street" | "zip" | "state_registration")
@@ -273,6 +273,7 @@ mod tests {
             "name": "Produtor",
             "document": "52998224725",
             "phone": "+5514988887777",
+            "phones": [{ "phone": "+5514988887777", "label": "Celular", "is_main": true }],
             "email": "a@b.com",
             "address": { "street": "Rua" },
             "state_registration": "123",
@@ -285,6 +286,24 @@ mod tests {
         assert_eq!(
             body["data"],
             json!([{ "name": "Produtor", "nested": { "kept": 1 }, "document_kind": "cpf" }])
+        );
+    }
+
+    #[test]
+    fn partner_lists_never_show_any_phone() {
+        let mut body = json!({ "data": [{
+            "name": "Produtor",
+            "types": ["producer"],
+            "phone": "+5514988887777",
+            "phones": [
+                { "phone": "+5514988887777", "label": null, "is_main": true },
+                { "phone": "+551432221111", "label": "Fazenda", "is_main": false },
+            ],
+        }], "meta": {} });
+        apply("party_partner_list", &mut body, &Employees::default()).unwrap();
+        assert_eq!(
+            body["data"],
+            json!([{ "name": "Produtor", "types": ["producer"] }])
         );
     }
 

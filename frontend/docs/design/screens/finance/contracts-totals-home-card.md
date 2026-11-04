@@ -33,6 +33,7 @@ Desktop (grain merchant), up to 6 rows, newest safra first, then product name:
 - **Limit and order (the designer's call, AC-11):** at most **6 rows** (safra × product), ordered by safra newest first, then product name; the same order as the panel (P-4). The footer link always reads **"Ver todos os contratos"** (`/comercial/contratos`) and, when rows were cut, a line before it says "Mostrando as 6 safras e produtos mais recentes." Six fits a phone screen, and a typical cerealista has one to three safras open.
 - **A product with no open contract does not appear**: the read keeps a group that has only closed contracts (open figures at zero, `has_closed = true`, ADR 0011 amendment 1), so the card **skips every product whose `open.sale.contracted` and `open.purchase.contracted` are both zero** (a farm: sale only) and a safra left with no product. The rest of this bullet follows:
 - **A safra with no open contract does not appear** (the card speaks of open contracts only; AC-11). Closed contracts are not here.
+- **A removed safra or product** (empty name in the answer): the title reads "Produto removido · Soja 2025/26" or "… · Safra removida" and the row has **no "Ver contratos" link** (the list drops a removed id and would open unfiltered); the rule is in `contracts-totals.md`, "A safra or a product removed from the catalog".
 - No R$ and no "Parcial" in the card: R$ is partial by rule, and a partial number on a summary is easy to misread; the list carries it with its note.
 
 ### Farm (AC-14)

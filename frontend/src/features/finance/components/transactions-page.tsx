@@ -43,7 +43,7 @@ import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, historyPath, titlePath } from "../lib/paths";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { RemoveTransactionDialog } from "./remove-transaction-dialog";
 import { RowActions, type RowAction } from "./row-actions";

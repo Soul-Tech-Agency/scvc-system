@@ -167,6 +167,23 @@ Safra and Produto: when the `Safra` filter is on, the block shows that group; wh
 | Partial R$ (AC-5) | the word "parcial", the line "{x} sc sem preço" and the note of the block (above) |
 | Too large to compute | **Valor muito grande** (7.12) in the figure, tooltip "O total passa do que o sistema consegue calcular." (a `null` `value`; quantities and the situation never overflow). The "parcial" mark still follows `unpriced_quantity` |
 
+### A safra or a product removed from the catalog (empty name)
+
+A contract can keep a safra or a product that was later removed from the catalog. The totals still count it (the money and the sacas are real) and the server answers its name as an **empty string** (`harvest_name` or `product_name` equal to `""`; the id stays). The screen never draws an empty heading or an empty link:
+
+| Where | Rule |
+|---|---|
+| Safra heading (`h3`) and the trigger name | **"Safra removida"** in place of the empty name; same weight as a name, `text-muted-foreground`. The group is still a `Collapsible`, still ordered where the server put it, and the trigger name and summary lines read as for any safra ("Safra removida. Soja: Venda …") |
+| Product heading (`h4`), the table caption, the summary line, the `section` name | **"Produto removido"** in place of the empty name ("Totais de Produto removido na safra Soja 2025/26: venda, compra e situação") |
+| Both removed | "Safra removida" with "Produto removido" inside; nothing else changes |
+| Two removed products in one safra | two blocks, each "Produto removido" (the ids differ, so they are never merged; the figures tell them apart). Not worth a counter: it is a rare state of old data |
+| Links | **none**: "Ver posição da safra" (farm) is not drawn for a removed safra, because the position screen cannot open a safra that is not in the catalog. Nothing in the block links by a removed id |
+| Filters | the `Safra` and `Produto` filters list only the catalog, so a removed one can only be reached by the unfiltered panel (a saved link with a removed id is dropped, Q106, and the panel shows everything) |
+| Home card | the row title reads "Produto removido · Soja 2025/26" (or "… · Safra removida"); **the row has no "Ver contratos" link** (the list would drop the removed id and open unfiltered, which would not agree with the row's numbers); "Ver todos os contratos" in the footer stays. The row's badge and figures are unchanged |
+| Not an error | no `Alert`, no icon, no tooltip: the label is the whole message. "Removida" is for a safra (feminine) and "removido" for a product |
+
+The same words are the frontend's fallback in one place (a helper of the feature), so the panel, the summary line, the caption, and the card say the same thing. A later change in the backend (the name of the removed row) would simply make the label unnecessary.
+
 There is no action, so there is no submit to duplicate and nothing to cancel; "Tentar de novo" is idempotent and disabled while it runs ("Tentando…").
 
 ## Accessibility

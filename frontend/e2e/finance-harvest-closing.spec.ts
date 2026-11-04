@@ -125,6 +125,37 @@ test.describe("Posição da safra", () => {
   });
 });
 
+test.describe("Posição da safra em 360 px", () => {
+  test.use({ viewport: { width: 360, height: 800 } });
+
+  test("keeps explicit table roles on the stacked tables, for Safari and VoiceOver", async ({ page }) => {
+    await open(page, "/comercial/posicao-da-safra", finance());
+
+    const owners = page.getByRole("table", { name: /De quem é o grão de/ });
+    await expect(owners).toBeVisible();
+    await expect(owners.getByRole("rowheader", { name: "Da casa", exact: true })).toBeVisible();
+    await expect(owners.getByRole("rowheader", { name: "Total no silo", exact: true })).toBeVisible();
+    await expect(owners.getByRole("cell").first()).toBeVisible();
+
+    const bare = await page.evaluate(() => {
+      const tables = [...document.querySelectorAll("main table")];
+      const missing = (selector: string, role: string) =>
+        tables.flatMap((table) => [...table.querySelectorAll(selector)]).filter((el) => el.getAttribute("role") !== role).length;
+      return {
+        tables: tables.length,
+        table: tables.filter((table) => table.getAttribute("role") !== "table").length,
+        rows: missing("tr", "row"),
+        cells: missing("td", "cell"),
+        groups: missing("tbody, thead", "rowgroup"),
+        heads: tables.flatMap((table) => [...table.querySelectorAll("th")]).filter((th) => !th.getAttribute("role")).length,
+      };
+    });
+    expect(bare.tables).toBeGreaterThan(0);
+    expect(bare).toMatchObject({ table: 0, rows: 0, cells: 0, groups: 0, heads: 0 });
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+});
+
 test.describe("Fechar safra", () => {
   test("leaves a load out, confirms, and closes the harvest", async ({ page }) => {
     let body: unknown = null;

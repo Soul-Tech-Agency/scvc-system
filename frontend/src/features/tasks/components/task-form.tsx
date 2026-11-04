@@ -51,7 +51,7 @@ import {
   type TaskValues,
 } from "../schemas/task-schema";
 import { AreaSelect, SectorSelect } from "./area-select";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { TaskStatusBadge } from "./task-badges";
 
 export const TASK_FORM_TEXTS = {
@@ -313,7 +313,7 @@ function WhoStepFields({
           />
         )}
       />
-      <RadioField control={form.control} name="priority" legend={TASK_FORM_TEXTS.priority} options={PRIORITY_OPTIONS} />
+      <RadioField inline control={form.control} name="priority" legend={TASK_FORM_TEXTS.priority} options={PRIORITY_OPTIONS} />
       <FormField
         control={form.control}
         name="requester_id"

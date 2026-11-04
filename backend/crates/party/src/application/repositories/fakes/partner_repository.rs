@@ -104,6 +104,13 @@ impl PartnerRepository for FakePartnerRepository {
                         || search.document.as_deref().is_some_and(|document| {
                             partner.document().as_str().starts_with(document)
                         })
+                        || search.phone.as_deref().is_some_and(|digits| {
+                            partner.phones().as_slice().iter().any(|phone| {
+                                let number = &phone.phone().as_str()[1..];
+                                number.starts_with(digits)
+                                    || number.starts_with(&format!("55{digits}"))
+                            })
+                        })
                 })
             })
             .collect();

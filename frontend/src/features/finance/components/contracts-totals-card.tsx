@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 import { useContractsTotals, type TotalsGroup, type TotalsProduct } from "../api/contracts-totals";
 import type { ContractsTotalsParams } from "../api/keys";
-import { toMoveSituation } from "../lib/contracts-totals";
+import { harvestLabel, isRemovedName, productLabel, toMoveSituation } from "../lib/contracts-totals";
 import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS } from "../lib/paths";
 import { SacksOnly, SituationBadge } from "./contracts-totals-parts";
@@ -65,23 +65,26 @@ function Figure({ label, grams }: { label: string; grams: number }) {
 
 function Row({ row, farm }: { row: CardRow; farm: boolean }) {
   const { product, group } = row;
-  const name = group.harvest_name.includes(product.product_name)
-    ? group.harvest_name
-    : `${product.product_name} ${group.harvest_name}`;
+  const harvest = harvestLabel(group.harvest_name);
+  const productName = productLabel(product.product_name);
+  const hasLink = !isRemovedName(group.harvest_name) && !isRemovedName(product.product_name);
+  const name = harvest.includes(productName) ? harvest : `${productName} ${harvest}`;
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-      <p className="font-medium">{`${product.product_name} · ${group.harvest_name}`}</p>
+      <p className="font-medium">{`${productName} · ${harvest}`}</p>
       <div className="flex flex-col gap-1 text-sm md:flex-row md:gap-6">
         <Figure label={farm ? CARD_TEXTS.farmToDeliver : CARD_TEXTS.toDeliver} grams={product.open.sale?.to_move.quantity ?? 0} />
         {farm ? null : <Figure label={CARD_TEXTS.toReceive} grams={product.open.purchase?.to_move.quantity ?? 0} />}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {product.situation ? <SituationBadge situation={toMoveSituation(product.situation.to_move)} /> : <span />}
-        <Button asChild variant="link" className="h-auto p-0 max-md:min-h-11">
-          <Link href={rowHref(row)} aria-label={`${CARD_TEXTS.link} de ${name}`}>
-            {CARD_TEXTS.link}
-          </Link>
-        </Button>
+        {hasLink ? (
+          <Button asChild variant="link" className="h-auto p-0 max-md:min-h-11">
+            <Link href={rowHref(row)} aria-label={`${CARD_TEXTS.link} de ${name}`}>
+              {CARD_TEXTS.link}
+            </Link>
+          </Button>
+        ) : null}
       </div>
     </li>
   );

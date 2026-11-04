@@ -30,7 +30,7 @@ import { isProductUnit, productUnitSymbol } from "@/lib/units";
 import { useProducts } from "../api/products";
 import { UNIT_NAMES, productCountText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RemoveProductDialog } from "./remove-dialogs";
 import { RowActions, type RowAction } from "./row-actions";
 import { CategoryFilter, SubcategoryFilter } from "./stock-filters";
