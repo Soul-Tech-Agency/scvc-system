@@ -3141,6 +3141,7 @@ mod withholdings {
 
     fn purchase_request(pg: &Pg, purchased_on: &str, priced: bool) -> RegisterPurchaseRequest {
         RegisterPurchaseRequest {
+            confirm_negative_balance: false,
             producer_id: pg.kit.producer,
             product_id: pg.kit.soybean.id,
             harvest_id: Some(pg.kit.harvest.id),
