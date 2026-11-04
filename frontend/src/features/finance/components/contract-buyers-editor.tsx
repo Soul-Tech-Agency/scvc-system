@@ -33,6 +33,7 @@ export const BUYERS_TEXTS = {
   needsFixedPrice: "Contrato a fixar ainda não aceita mais de um comprador.",
   barterBlocks: "A troca ainda não aceita mais de um comprador. Tire a troca para incluir outros compradores.",
   reload: "Recarregar compradores",
+  loading: "Carregando…",
 };
 
 export type BuyerInfo = { id: string; name: string | null; document: string | null };
@@ -56,6 +57,7 @@ export function ContractBuyersEditor({
   invalid = false,
   describedBy,
   pickerRef,
+  canAdd = true,
 }: {
   value: string[];
   principal: BuyerInfo;
@@ -64,6 +66,7 @@ export function ContractBuyersEditor({
   invalid?: boolean;
   describedBy?: string;
   pickerRef?: (element: HTMLButtonElement | null) => void;
+  canAdd?: boolean;
 }) {
   const canReadPartners = useCan("partner:read");
   const [picked, setPicked] = useState<Record<string, BuyerInfo>>({});
@@ -81,6 +84,8 @@ export function ContractBuyersEditor({
     const data = fetched[missing.indexOf(id)]?.data;
     return data ? { id, name: data.name, document: data.document } : undefined;
   };
+  const loading = (id: string) =>
+    infoOf(id) === undefined && fetched[missing.indexOf(id)]?.isPending === true && canReadPartners;
   const rows = value.map((id) => infoOf(id) ?? fetchedInfo(id) ?? { id, name: null, document: null });
   const atLimit = value.length >= MAX_ADDITIONAL_BUYERS;
   const principalName = principal.name ?? REMOVED_PARTNER_LABEL;
@@ -110,7 +115,7 @@ export function ContractBuyersEditor({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">{BUYERS_TEXTS.helper(principalName)}</p>
-      {canReadPartners ? (
+      {!canAdd ? null : canReadPartners ? (
         <div className="flex flex-col gap-1.5">
           <label className="text-sm font-medium" htmlFor="contract-buyer-picker">
             {BUYERS_TEXTS.addLabel}
@@ -139,7 +144,9 @@ export function ContractBuyersEditor({
               <div className="flex min-w-0 flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   <span className="font-medium wrap-anywhere">
-                    {row.name === null ? (
+                    {loading(row.id) ? (
+                      BUYERS_TEXTS.loading
+                    ) : row.name === null ? (
                       REMOVED_PARTNER_LABEL
                     ) : canReadPartners ? (
                       <TextLink href={partnerPath(row.id)}>{row.name}</TextLink>
@@ -163,7 +170,7 @@ export function ContractBuyersEditor({
                 ref={(element) => {
                   removers.current[row.id] = element;
                 }}
-                aria-label={`Remover ${row.name ?? REMOVED_PARTNER_LABEL}`}
+                aria-label={`Remover ${loading(row.id) ? BUYERS_TEXTS.loading : (row.name ?? REMOVED_PARTNER_LABEL)}`}
                 onClick={() => remove(index)}
               >
                 Remover

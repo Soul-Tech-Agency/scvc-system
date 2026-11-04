@@ -74,16 +74,17 @@ export function ContractBuyersSection({
     onAnnounce("Compradores recarregados.");
   };
 
+  const blockedText =
+    pricing === "to_be_fixed" ? BUYERS_TEXTS.needsFixedPrice : barter.length > 0 ? BUYERS_TEXTS.barterBlocks : null;
+  const hasBuyers = field.value.length > 0;
+
   let body;
   if (principal === null) {
     body = <p className="text-sm text-muted-foreground">{BUYERS_TEXTS.buyerFirst}</p>;
-  } else if (pricing === "to_be_fixed") {
-    body = <InfoNote text={BUYERS_TEXTS.needsFixedPrice} />;
-  } else if (barter.length > 0) {
-    body = <InfoNote text={BUYERS_TEXTS.barterBlocks} />;
   } else {
     body = (
       <>
+        {blockedText ? <InfoNote text={blockedText} /> : null}
         {inUse ? (
           <Alert variant="destructive" role="alert">
             <CircleAlert aria-hidden="true" />
@@ -95,18 +96,21 @@ export function ContractBuyersSection({
             </AlertDescription>
           </Alert>
         ) : null}
-        <ContractBuyersEditor
-          value={field.value}
-          principal={principal}
-          known={current?.buyers?.map((buyer) => ({ id: buyer.partner_id, name: buyer.name, document: buyer.document }))}
-          onChange={(next) => {
-            field.onChange(next);
-            if (error) form.clearErrors("buyers");
-          }}
-          invalid={Boolean(error) && !inUse}
-          describedBy={error && !inUse ? errorId : undefined}
-          pickerRef={field.ref}
-        />
+        {!blockedText || hasBuyers ? (
+          <ContractBuyersEditor
+            value={field.value}
+            principal={principal}
+            known={current?.buyers?.map((buyer) => ({ id: buyer.partner_id, name: buyer.name, document: buyer.document }))}
+            onChange={(next) => {
+              field.onChange(next);
+              if (error) form.clearErrors("buyers");
+            }}
+            invalid={Boolean(error) && !inUse}
+            describedBy={error && !inUse ? errorId : undefined}
+            pickerRef={field.ref}
+            canAdd={!blockedText}
+          />
+        ) : null}
         {error && !inUse ? <FieldErrorMessage id={errorId} message={error.message} /> : null}
       </>
     );

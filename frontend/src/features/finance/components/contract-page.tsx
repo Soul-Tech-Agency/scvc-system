@@ -235,7 +235,7 @@ function AboutSection({
   const buyers = contract.buyers ?? [];
   const principal = buyers.find((buyer) => buyer.principal);
   const others = buyers.filter((buyer) => !buyer.principal);
-  const canChangeBuyers = canUpdate && kind === "sale" && contract.pricing === "fixed";
+  const canChangeBuyers = canUpdate && kind === "sale" && contract.pricing === "fixed" && !contract.barter;
   const over = contract.status === "open" && contract.delivery_until < today;
   return (
     <section aria-labelledby="o-contrato" className="flex flex-col gap-3">
