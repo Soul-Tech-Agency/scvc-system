@@ -107,7 +107,8 @@ pub async fn find_sales(
         let rows: Vec<(Uuid, Uuid, Vec<Uuid>)> = sqlx::query_as(
             "SELECT c.id, c.partner_id,
                     ARRAY(SELECT cb.partner_id FROM finance.contract_buyers cb
-                          WHERE cb.contract_id = c.id ORDER BY cb.partner_id)
+                          WHERE cb.contract_id = c.id AND cb.company_id = c.company_id
+                          ORDER BY cb.partner_id)
              FROM finance.contracts c
              WHERE c.company_id = $1 AND c.id = ANY($2)",
         )

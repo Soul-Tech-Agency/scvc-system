@@ -6038,7 +6038,7 @@ async fn a_sale_contract_carries_its_buyers_and_is_found_by_any_of_them(pool: Pg
     assert_eq!(buyers[1]["document"], "11222333000181");
     assert_eq!(buyers[1]["principal"], false);
     assert_eq!(buyers[2]["name"], "Transportes Rápidos");
-    assert_eq!(buyers[2]["document"], "");
+    assert_eq!(buyers[2]["document"], Value::Null);
     let listed = api
         .ok(
             Method::GET,
@@ -6081,6 +6081,26 @@ async fn a_sale_contract_carries_its_buyers_and_is_found_by_any_of_them(pool: Pg
     );
     let fetched = api.ok(Method::GET, &uri, None).await;
     assert_eq!(fetched["data"]["buyers"], updated["data"]["buyers"]);
+    let (status, reader) = api
+        .call(Some(&["contract:read"]), Method::GET, &uri, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{reader}");
+    assert_eq!(reader["data"]["buyers"][0]["name"], "Cerealista Boa Safra");
+    assert_eq!(reader["data"]["buyers"][0]["document"], Value::Null);
+    assert_eq!(reader["data"]["buyers"][1]["document"], Value::Null);
+    let purchase = api
+        .contract(
+            "purchase",
+            100,
+            json!({ "pricing": "fixed", "price_per_sack": 6_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    assert!(purchase.get("buyers").is_none());
+    assert_eq!(purchase["additional_buyers_count"], 0);
+    let purchase_detail = api
+        .ok(Method::GET, &format!("/contracts/{}", id(&purchase)), None)
+        .await;
+    assert!(purchase_detail["data"].get("buyers").is_none());
 }
 
 #[sqlx::test(migrations = false)]

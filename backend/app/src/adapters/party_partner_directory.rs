@@ -109,10 +109,7 @@ impl finance::PartnerDirectory for PartyPartnerDirectory {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, finance::PartnerSummary>, UseCaseError> {
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        Ok(party::find_partner_details(&self.pool, company_id, ids)
+        Ok(party::find_partner_documents(&self.pool, company_id, ids)
             .await?
             .into_iter()
             .map(|partner| {
@@ -120,7 +117,9 @@ impl finance::PartnerDirectory for PartyPartnerDirectory {
                     partner.id,
                     finance::PartnerSummary {
                         name: partner.name,
-                        document: partner.document.as_str().to_string(),
+                        document: partner
+                            .document
+                            .map(|document| document.as_str().to_string()),
                     },
                 )
             })
@@ -379,7 +378,7 @@ mod tests {
             found[&ours],
             finance::PartnerSummary {
                 name: "João da Silva".to_string(),
-                document: "39053344705".to_string(),
+                document: Some("39053344705".to_string()),
             }
         );
         assert!(
@@ -387,6 +386,32 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[sqlx::test]
+    async fn finance_gets_a_bad_stored_document_as_none_not_an_error(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let joao = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
+        sqlx::query("UPDATE party.partners SET document = '123' WHERE id = $1")
+            .bind(joao)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let found = finance::PartnerDirectory::summaries(&directory, company_id, &[joao])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found[&joao],
+            finance::PartnerSummary {
+                name: "João da Silva".to_string(),
+                document: None,
+            }
         );
     }
 

@@ -102,7 +102,7 @@ async fn registers_a_sale_contract_with_additional_buyers_and_audits_them() {
 
     let response = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
-            &kit.member(&["contract:create"]),
+            &kit.member(&["contract:create", "partner:read"]),
             sale_request(&kit, Some(vec![kit.carrier, kit.supplier])),
         )
         .await
@@ -454,6 +454,27 @@ async fn a_buyer_with_a_sale_of_the_contract_cannot_be_removed() {
         kept.data.contract.additional_buyer_ids(),
         [kit.supplier].as_slice()
     );
+    let mut canceled = kit
+        .store
+        .state()
+        .sales
+        .iter()
+        .find(|stored| stored.id() == sale.id())
+        .unwrap()
+        .clone();
+    canceled.undo(false);
+    kit.store_sale(&canceled);
+    let freed = usecase
+        .handle(
+            &kit.owner(),
+            UpdateContractRequest {
+                additional_buyer_ids: Some(Vec::new()),
+                ..patch(contract.id())
+            },
+        )
+        .await
+        .unwrap();
+    assert!(freed.data.contract.additional_buyer_ids().is_empty());
 }
 
 #[tokio::test]
@@ -597,4 +618,50 @@ async fn the_detail_names_every_buyer_and_its_document() {
         Some("11222333000181")
     );
     assert!(response.labels.partner(kit.supplier).is_some());
+}
+
+#[tokio::test]
+async fn without_partner_read_the_detail_names_the_buyers_without_their_documents() {
+    let kit = Kit::new();
+    kit.partners
+        .set_document(kit.company_id, kit.buyer, "11444777000161");
+    kit.partners
+        .set_document(kit.company_id, kit.supplier, "11222333000181");
+    let contract = with_buyers(&kit, &[kit.supplier]);
+
+    let response = GetContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.member(&["contract:read"]),
+            GetContractRequest { id: contract.id() },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.labels.document(kit.buyer), None);
+    assert_eq!(response.labels.document(kit.supplier), None);
+    assert!(response.labels.partner(kit.buyer).is_some());
+    assert!(response.labels.partner(kit.supplier).is_some());
+}
+
+#[tokio::test]
+async fn a_purchase_contract_reads_no_documents() {
+    let kit = Kit::new();
+    kit.partners
+        .set_document(kit.company_id, kit.producer, "39053344705");
+    let contract = kit.contract(
+        ContractKind::Purchase,
+        500,
+        Pricing::Fixed(6_000),
+        PaymentModality::OnDelivery,
+        None,
+        None,
+    );
+
+    let response = GetContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(&kit.owner(), GetContractRequest { id: contract.id() })
+        .await
+        .unwrap();
+
+    assert_eq!(response.labels.document(kit.producer), None);
+    assert!(response.labels.partner(kit.producer).is_some());
 }

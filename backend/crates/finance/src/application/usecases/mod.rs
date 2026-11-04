@@ -166,6 +166,22 @@ pub fn parse<T: std::str::FromStr<Err = DomainError>>(
         .transpose()?)
 }
 
+pub async fn require_partners(
+    ports: &Ports,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<(), UseCaseError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let found = ports.partners.names(company_id, ids).await?;
+    if ids.iter().all(|id| found.contains_key(id)) {
+        Ok(())
+    } else {
+        Err(UseCaseError::NotFound("partner"))
+    }
+}
+
 pub async fn require_partner(
     ports: &Ports,
     company_id: Uuid,
@@ -490,19 +506,23 @@ pub async fn load_labels(
             labels.plantings.insert(planting.id, planting);
         }
     }
-    let partner_ids = unique(partners);
-    if !partner_ids.is_empty() {
-        labels.partners = ports.partners.names(company_id, &partner_ids).await?;
-    }
     let document_ids = unique(ids.documents);
     if !document_ids.is_empty() {
-        labels.documents = ports
+        for (id, summary) in ports.partners.summaries(company_id, &document_ids).await? {
+            labels.partners.insert(id, summary.name);
+            if let Some(document) = summary.document {
+                labels.documents.insert(id, document);
+            }
+        }
+    }
+    let partner_ids: Vec<Uuid> = unique(partners)
+        .into_iter()
+        .filter(|id| !document_ids.contains(id))
+        .collect();
+    if !partner_ids.is_empty() {
+        labels
             .partners
-            .summaries(company_id, &document_ids)
-            .await?
-            .into_iter()
-            .map(|(id, summary)| (id, summary.document))
-            .collect();
+            .extend(ports.partners.names(company_id, &partner_ids).await?);
     }
     let product_ids = unique(products);
     if !product_ids.is_empty() {

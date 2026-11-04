@@ -16,7 +16,7 @@ use crate::application::usecases::quality_standard::{
     QualityItemInput, items_json, personal_paths, quality_items,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, find_product, load_labels, require_partner, rule,
+    Labels, Ports, Repositories, find_product, load_labels, require_partners, rule,
 };
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::quality_standard::{CONTRACT_FIELD, ContractQuality};
@@ -183,9 +183,7 @@ impl UpdateContractUseCase {
             .filter(|id| !contract.additional_buyer_ids().contains(id))
             .copied()
             .collect();
-        for partner_id in &added_buyers {
-            require_partner(&self.ports, actor.company_id(), *partner_id).await?;
-        }
+        require_partners(&self.ports, actor.company_id(), &added_buyers).await?;
         if !removed_buyers.is_empty() {
             let delivered = self
                 .repositories
@@ -327,7 +325,7 @@ impl UpdateContractUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            detail_label_ids(&data),
+            detail_label_ids(actor, &data),
         )
         .await?;
         Ok(UpdateContractResponse { data, labels })
