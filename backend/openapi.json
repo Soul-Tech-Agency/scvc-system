@@ -1893,6 +1893,310 @@
         ]
       }
     },
+    "/assistant/confirmations/{id}": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_assistant_confirmation_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The confirmation id from the approval link (`/assistente/aprovar?c=`)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A confirmation that needs the member's approval (a production NF-e asked by the assistant): the company, the assistant's client, when it was asked and when it expires (10 minutes), its state (`awaiting`, `approved`, `refused`, `expired`, or `used`), and the summary the member saw, one list of text lines per item (plain text, never HTML)",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-store`"
+              },
+              "Pragma": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-cache`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingConfirmationBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`); `X-Company-Id` is not needed, the company is the confirmation's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member's session (an integration key or the assistant) (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such confirmation needing approval for this member, or the member is no longer in its company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/assistant/confirmations/{id}/approve": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_assistant_confirmation_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The confirmation id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved: the assistant's next apply runs the write; approving runs nothing by itself",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecidedConfirmationBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`); `X-Company-Id` is not needed, the company is the confirmation's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member's session, or a cookie request without an allowed `Origin` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such confirmation needing approval for this member, or the member is no longer in its company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already approved or refused, used, or expired (`confirmation_not_awaiting`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/assistant/confirmations/{id}/refuse": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "auth_assistant_confirmation_refuse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The confirmation id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Refused: the assistant's apply answers `confirmation_refused` and nothing is sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecidedConfirmationBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`); `X-Company-Id` is not needed, the company is the confirmation's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member's session, or a cookie request without an allowed `Origin` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such confirmation needing approval for this member, or the member is no longer in its company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already approved or refused, used, or expired (`confirmation_not_awaiting`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/assistant/employees": {
       "get": {
         "tags": [
@@ -45074,6 +45378,22 @@
         },
         "additionalProperties": false
       },
+      "ConfirmationApprovalData": {
+        "type": "object",
+        "required": [
+          "required",
+          "url"
+        ],
+        "properties": {
+          "required": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string",
+            "example": "https://app.example.com/assistente/aprovar?c=0190a8a8-7b1c-7c3e-8f00-000000000001"
+          }
+        }
+      },
       "ConfirmationBody": {
         "type": "object",
         "required": [
@@ -45091,9 +45411,20 @@
           "confirmation",
           "expires_at",
           "batch_sha256",
-          "items"
+          "items",
+          "approval"
         ],
         "properties": {
+          "approval": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationApprovalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "batch_sha256": {
             "type": "string"
           },
@@ -45129,6 +45460,19 @@
           "path": {
             "type": "string",
             "example": "/partners"
+          },
+          "summary": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "Empresa: Fazenda Boa",
+              "Emitir nota fiscal da venda para João da Silva"
+            ]
           }
         },
         "additionalProperties": false
@@ -46435,6 +46779,34 @@
             "items": {
               "$ref": "#/components/schemas/CheckReasonData"
             }
+          }
+        }
+      },
+      "DecidedConfirmationBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DecidedConfirmationData"
+          }
+        }
+      },
+      "DecidedConfirmationData": {
+        "type": "object",
+        "required": [
+          "id",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "example": "approved"
           }
         }
       },
@@ -50945,6 +51317,76 @@
             "type": "integer",
             "format": "int32",
             "example": 1
+          }
+        }
+      },
+      "PendingConfirmationBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PendingConfirmationData"
+          }
+        }
+      },
+      "PendingConfirmationData": {
+        "type": "object",
+        "required": [
+          "id",
+          "company_name",
+          "client_name",
+          "created_at",
+          "expires_at",
+          "state",
+          "summary"
+        ],
+        "properties": {
+          "client_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Claude"
+          },
+          "company_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Fazenda Boa"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "example": "awaiting"
+          },
+          "summary": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "example": [
+              [
+                "Empresa: Fazenda Boa",
+                "Emitir nota fiscal da venda para João da Silva"
+              ]
+            ]
           }
         }
       },

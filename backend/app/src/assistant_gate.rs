@@ -19,6 +19,8 @@ const GRANT_MESSAGE: &str =
     "O assistente não torna ninguém dono nem dá permissão para gerenciar membros.";
 const BODY_MESSAGE: &str = "Esta operação não recebe corpo.";
 const PREVIEW_MESSAGE: &str = "Gere a prévia da nota antes de emitir.";
+const PRODUCTION_MESSAGE: &str =
+    "O assistente não muda o ambiente fiscal para produção. Faça na tela Perfil fiscal.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -61,6 +63,7 @@ pub enum Refusal {
     GrantsOwnerOrMembers,
     BodyNotTaken,
     PreviewRequired,
+    SwitchesToProduction,
     NotAllowed,
     TooManyItems,
 }
@@ -75,6 +78,7 @@ impl IntoResponse for Refusal {
             Self::EnablesTheAssistant => forbidden(ENABLE_MESSAGE),
             Self::GrantsOwnerOrMembers => forbidden(GRANT_MESSAGE),
             Self::PreviewRequired => forbidden(PREVIEW_MESSAGE),
+            Self::SwitchesToProduction => forbidden(PRODUCTION_MESSAGE),
             Self::TooManyItems => error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",
@@ -151,6 +155,11 @@ pub fn check_write(
         }
         "fiscal_invoice_issue" | "fiscal_invoice_retry" if !previewed(body) => {
             return Err(Refusal::PreviewRequired);
+        }
+        "fiscal_profile_set_environment"
+            if body.get("environment").and_then(Value::as_str) != Some("homologation") =>
+        {
+            return Err(Refusal::SwitchesToProduction);
         }
         _ => {}
     }
@@ -433,6 +442,26 @@ mod tests {
             }
         }
         assert!(write("fiscal_invoice_cancel", &json!({ "reason": "x" })).is_ok());
+    }
+
+    #[test]
+    fn the_assistant_never_switches_the_fiscal_environment_to_production() {
+        let id = "fiscal_profile_set_environment";
+        assert!(write(id, &json!({ "environment": "homologation" })).is_ok());
+        for body in [
+            json!({ "environment": "production" }),
+            json!({ "environment": "Homologation" }),
+            json!({ "environment": " homologation" }),
+            json!({ "environment": null }),
+            json!({}),
+            Value::Null,
+        ] {
+            assert_eq!(
+                write(id, &body),
+                Err(Refusal::SwitchesToProduction),
+                "{body}"
+            );
+        }
     }
 
     #[test]

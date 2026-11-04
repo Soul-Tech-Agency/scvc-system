@@ -15,7 +15,10 @@ auth_assistant_authorization_consent       closed     -        -
 auth_assistant_authorization_deny          closed     -        -
 auth_assistant_authorization_get           closed     -        -
 auth_assistant_authorize                   closed     -        -
+auth_assistant_confirmation_approve        closed     -        -
+auth_assistant_confirmation_get            closed     -        -
 auth_assistant_confirmation_register       internal   -        -
+auth_assistant_confirmation_refuse         closed     -        -
 auth_assistant_connection_company_remove   closed     soft     -
 auth_assistant_connection_list             full_read  -        Listar conexões do assistente
 auth_assistant_connection_remove           write_s    soft     Encerrar conexão do assistente
