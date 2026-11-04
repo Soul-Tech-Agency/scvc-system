@@ -17,7 +17,7 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation, ne
 
 Slices 1, 3, 4, 5 and 6 are independent. Slice 4's print line needs slice 5; slice 5's phone line uses slice 3 and its CADPRO line uses slice 4 (until then they print the single phone / no CADPRO).
 
-### Phone no longer required (backlog #72, user 2026-11-04)
+### Phone no longer required (backlog #74, user 2026-11-04)
 
 User decision: creating a partner ("entidade") no longer requires a phone; only the document (CPF/CNPJ, already required) stays mandatory. This supersedes "a partner always has at least one phone" (AC-17), AC-19's "no screen shows an empty list" and AC-20a's requirement, and the error "Informe pelo menos um telefone." in [partners](../../../backend/crates/party/docs/partners.md). Decision: `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone".
 

@@ -2,7 +2,7 @@
 
 **Status:** ready (user decision 2026-11-04; open questions below have a recommended default) · **Modules:** `finance` (Title, settlements, reports, export, audit); `mcp`/assistant (finance tools); frontend: the payable form and every list that shows a partner · **Company kinds:** `Farm`, `GrainMerchant`
 
-Backlog #71. Rules today: [finance, Title](../../../backend/crates/finance/docs/titles-and-settlements.md#title) (`partner_id` is required, "who pays or gets paid"), [Title usecases](../../../backend/crates/finance/docs/titles-and-settlements.md#title-1), [Settlement](../../../backend/crates/finance/docs/titles-and-settlements.md#settlement), [finance integration](../../../backend/crates/finance/docs/integration.md). The backend-owned docs are updated by the backend developer in the implementation change; this file is the product source. Decision: `docs/delivery/decisions.md`, "2026-11-04 — Payables without a payee".
+Backlog #73. Rules today: [finance, Title](../../../backend/crates/finance/docs/titles-and-settlements.md#title) (`partner_id` is required, "who pays or gets paid"), [Title usecases](../../../backend/crates/finance/docs/titles-and-settlements.md#title-1), [Settlement](../../../backend/crates/finance/docs/titles-and-settlements.md#settlement), [finance integration](../../../backend/crates/finance/docs/integration.md). The backend-owned docs are updated by the backend developer in the implementation change; this file is the product source. Decision: `docs/delivery/decisions.md`, "2026-11-04 — Payables without a payee".
 
 ## Problem
 
