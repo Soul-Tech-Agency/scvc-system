@@ -1,19 +1,33 @@
 "use client";
 
 import { CircleAlert } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
+import {
+  CANCEL_LABEL,
+  ConfirmDialog,
+} from "@/components/shared/confirm-dialog";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { isApiError } from "@/lib/api/api-error";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
 import { useUpdateContract, type Contract } from "../api/contracts";
-import { isNotFound } from "../lib/page-errors";
-import { BUYERS_TEXTS, ContractBuyersEditor, type BuyerInfo } from "./contract-buyers-editor";
+import { REMOVED_PARTNER_LABEL } from "../lib/labels";
+import {
+  BUYERS_TEXTS,
+  ContractBuyersEditor,
+  type BuyerInfo,
+} from "./contract-buyers-editor";
 import { additionalBuyerIdsOf } from "../lib/contracts";
 
 export const BUYERS_DIALOG_TEXTS = {
@@ -25,18 +39,41 @@ export const BUYERS_DIALOG_TEXTS = {
   discardTitle: "Descartar as alterações?",
   discardBody: "As mudanças nos compradores ainda não foram salvas.",
   discard: "Descartar",
+  refresh: "Atualizar",
 };
 
-type Failure = { code: string; message: string; field: string | null };
+type Failure = {
+  code: string;
+  message: string;
+  field: string | null;
+  status: number;
+};
 
 function sameSet(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((id) => right.includes(id));
 }
 
-function BuyersForm({ contract, onClose, onGone }: { contract: Contract; onClose: () => void; onGone: () => void }) {
+type CloseGuard = { current: (() => void) | null };
+
+function BuyersForm({
+  contract,
+  onClose,
+  onRefresh,
+  guardRef,
+}: {
+  contract: Contract;
+  onClose: () => void;
+  onRefresh: () => void;
+  guardRef: CloseGuard;
+}) {
   const update = useUpdateContract(contract.id);
   const saved = additionalBuyerIdsOf(contract);
   const [value, setValue] = useState(saved);
+  const [base, setBase] = useState(saved.join(","));
+  if (saved.join(",") !== base) {
+    setBase(saved.join(","));
+    setValue(saved);
+  }
   const [failure, setFailure] = useState<Failure | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const changed = !sameSet(value, saved);
@@ -46,12 +83,22 @@ function BuyersForm({ contract, onClose, onGone }: { contract: Contract; onClose
     name: principalBuyer?.name ?? contract.partner_name,
     document: principalBuyer?.document ?? null,
   };
-  const known = contract.buyers?.map((buyer) => ({ id: buyer.partner_id, name: buyer.name, document: buyer.document }));
+  const known = contract.buyers?.map((buyer) => ({
+    id: buyer.partner_id,
+    name: buyer.name,
+    document: buyer.document,
+  }));
 
   const cancel = () => {
     if (changed) setDiscarding(true);
     else onClose();
   };
+  useEffect(() => {
+    guardRef.current = cancel;
+    return () => {
+      guardRef.current = null;
+    };
+  });
 
   const save = async () => {
     setFailure(null);
@@ -63,29 +110,60 @@ function BuyersForm({ contract, onClose, onGone }: { contract: Contract; onClose
     try {
       await update.mutateAsync({ additional_buyer_ids: value });
     } catch (error) {
-      if (isNotFound(error)) {
-        onGone();
-        return;
-      }
       if (isApiError(error)) {
-        setFailure({ code: error.code, message: error.message, field: error.field ?? null });
+        if (error.status === 404 || error.status === 409) onRefresh();
+        setFailure({
+          code: error.code,
+          message: error.message,
+          field: error.field ?? null,
+          status: error.status,
+        });
         return;
       }
-      throw error;
+      setFailure({
+        code: "internal",
+        message: errorMessage(error),
+        field: null,
+        status: 0,
+      });
+      return;
     }
     notify.success(BUYERS_DIALOG_TEXTS.saved);
     onClose();
   };
 
-  const topAlert = failure && (failure.code === "barter_several_buyers" || (failure.code !== "contract_buyer_in_use" && failure.field !== "additional_buyer_ids"));
-  const listError = failure && failure.field === "additional_buyer_ids" && failure.code !== "contract_buyer_in_use" ? failure.message : null;
+  const topAlert =
+    failure &&
+    (failure.code === "barter_several_buyers" ||
+      (failure.code !== "contract_buyer_in_use" &&
+        failure.field !== "additional_buyer_ids"));
+  const listError =
+    failure &&
+    failure.field === "additional_buyer_ids" &&
+    failure.code !== "contract_buyer_in_use"
+      ? failure.message
+      : null;
 
   return (
     <div className="flex flex-col gap-4">
       {topAlert ? (
         <Alert variant="destructive" role="alert">
           <CircleAlert aria-hidden="true" />
-          <AlertDescription>{failure.message}</AlertDescription>
+          <AlertDescription className="flex flex-col items-start gap-2">
+            {failure.message}
+            {failure.status === 409 ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  onRefresh();
+                  setFailure(null);
+                }}
+              >
+                {BUYERS_DIALOG_TEXTS.refresh}
+              </Button>
+            ) : null}
+          </AlertDescription>
         </Alert>
       ) : null}
       {failure?.code === "contract_buyer_in_use" ? (
@@ -115,15 +193,34 @@ function BuyersForm({ contract, onClose, onGone }: { contract: Contract; onClose
           setFailure(null);
         }}
         invalid={listError !== null}
-        describedBy={listError !== null ? "contract-buyers-dialog-error" : undefined}
+        describedBy={
+          listError !== null ? "contract-buyers-dialog-error" : undefined
+        }
       />
-      {listError !== null ? <FieldErrorMessage id="contract-buyers-dialog-error" message={listError} /> : null}
+      {listError !== null ? (
+        <FieldErrorMessage
+          id="contract-buyers-dialog-error"
+          message={listError}
+        />
+      ) : null}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={cancel} className="max-sm:h-11">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={cancel}
+          className="max-sm:h-11"
+        >
           {CANCEL_LABEL}
         </Button>
-        <Button type="button" onClick={() => void save()} disabled={update.isPending} className="max-sm:h-11">
-          {update.isPending ? BUYERS_DIALOG_TEXTS.pending : BUYERS_DIALOG_TEXTS.submit}
+        <Button
+          type="button"
+          onClick={() => void save()}
+          disabled={update.isPending}
+          className="max-sm:h-11"
+        >
+          {update.isPending
+            ? BUYERS_DIALOG_TEXTS.pending
+            : BUYERS_DIALOG_TEXTS.submit}
         </Button>
       </DialogFooter>
       <ConfirmDialog
@@ -150,6 +247,7 @@ export function ContractBuyersDialog({
   contract: Contract | null;
   onGone: () => void;
 }) {
+  const guardRef = useRef<(() => void) | null>(null);
   const [opening, setOpening] = useState(0);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -157,22 +255,30 @@ export function ContractBuyersDialog({
     if (open) setOpening((count) => count + 1);
   }
   return (
-    <Dialog open={open && contract !== null} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open && contract !== null}
+      onOpenChange={(next) => {
+        if (!next && guardRef.current) guardRef.current();
+        else onOpenChange(next);
+      }}
+    >
       <DialogContent className="max-h-dvh overflow-y-auto sm:max-w-lg">
         {contract ? (
           <>
             <DialogHeader>
               <DialogTitle>{BUYERS_DIALOG_TEXTS.title}</DialogTitle>
-              <DialogDescription className="sr-only">{BUYERS_TEXTS.helper(contract.partner_name ?? "")}</DialogDescription>
+              <DialogDescription className="sr-only">
+                {BUYERS_TEXTS.helper(
+                  contract.partner_name ?? REMOVED_PARTNER_LABEL,
+                )}
+              </DialogDescription>
             </DialogHeader>
             <BuyersForm
               key={`${contract.id}-${opening}`}
               contract={contract}
+              guardRef={guardRef}
               onClose={() => onOpenChange(false)}
-              onGone={() => {
-                onOpenChange(false);
-                onGone();
-              }}
+              onRefresh={onGone}
             />
           </>
         ) : null}
