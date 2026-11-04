@@ -1006,6 +1006,7 @@ mod tests {
                 ticket_id: id,
                 company_id: api.world.company_id,
                 movement_id: Uuid::now_v7(),
+                negative_balance: None,
             },
         ))
         .await;

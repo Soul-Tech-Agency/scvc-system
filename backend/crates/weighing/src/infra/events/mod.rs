@@ -191,6 +191,7 @@ mod tests {
                     ticket_id: ticket.id(),
                     company_id: self.pg.company_id(),
                     movement_id,
+                    negative_balance: None,
                 })
                 .await;
                 (ticket, movement_id)
@@ -427,6 +428,7 @@ mod tests {
                     ticket_id,
                     company_id,
                     movement_id: second_movement,
+                    negative_balance: None,
                 })
                 .await;
 

@@ -159,6 +159,7 @@ impl PostTicketStockUseCase {
                                 ticket_id: request.ticket_id,
                                 company_id,
                                 movement_id: movement.id(),
+                                negative_balance: None,
                             },
                         ),
                     ]
