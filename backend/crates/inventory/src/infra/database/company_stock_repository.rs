@@ -123,7 +123,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
     use crate::application::repositories::traits::movement_repository::{
-        MovementFilter, MovementRecords, MovementRepository,
+        MovementFilter, MovementRecords, MovementRepository, NegativeBalance,
     };
     use crate::application::repositories::traits::product_repository::ProductRepository;
     use crate::application::usecases::fixtures::{inbox, soybean, soybean_harvest};
@@ -136,7 +136,7 @@ mod tests {
     use crate::infra::database::product_repository::PgProductRepository;
     use crate::infra::database::testing::{action, migrate};
 
-    fn records(saved: &[Movement]) -> MovementRecords {
+    fn records(saved: &[Movement], _: &[NegativeBalance]) -> MovementRecords {
         MovementRecords {
             actions: saved.iter().map(|movement| action(movement.id())).collect(),
             events: Vec::new(),

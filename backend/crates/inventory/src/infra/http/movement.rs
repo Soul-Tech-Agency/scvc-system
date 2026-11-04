@@ -10,6 +10,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::InventoryState;
+use crate::application::repositories::traits::movement_repository::NegativeBalance;
 use crate::application::usecases::Labels;
 use crate::application::usecases::movement::get::GetMovementRequest;
 use crate::application::usecases::movement::list::ListMovementsRequest;
@@ -110,6 +111,8 @@ pub struct RegisterMovementBody {
     #[serde(default)]
     occurred_at: Option<DateTime<Utc>>,
     lines: Vec<MovementLineBody>,
+    #[serde(default)]
+    confirm_negative_balance: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -231,6 +234,35 @@ pub struct MovementBody {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct NegativeBalanceData {
+    product_id: Uuid,
+    #[schema(required = true)]
+    owner_id: Option<Uuid>,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(example = -1_500_000)]
+    quantity: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RegisteredMovementBody {
+    data: MovementData,
+    negative_balances: Vec<NegativeBalanceData>,
+}
+
+fn negative_balances_data(negatives: &[NegativeBalance]) -> Vec<NegativeBalanceData> {
+    negatives
+        .iter()
+        .map(|negative| NegativeBalanceData {
+            product_id: negative.product_id,
+            owner_id: negative.owner_id,
+            harvest_id: negative.harvest_id,
+            quantity: negative.quantity,
+        })
+        .collect()
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct MovementListBody {
     data: Vec<MovementData>,
     meta: PageMeta,
@@ -266,16 +298,16 @@ pub struct MovementListQuery {
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = RegisterMovementBody,
-        description = "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future"
+        description = "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit` that would leave a partner's grain balance below zero needs `confirm_negative_balance: true` (the balance then goes negative)"
     ),
     responses(
-        (status = 201, description = "The movement with its lines, their costs, and the names of what they move", body = MovementBody),
+        (status = 201, description = "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's grain, `quantity` in grams after the movement), empty when none", body = RegisteredMovementBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:create` here or in the destination company, a destination company that does not exist, or a transfer between companies by an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A product, harvest, or partner does not exist there (`not_found`)", body = ErrorBody),
         (status = 409, description = "The movement was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A balance would go negative (`insufficient_stock`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`)", body = ErrorBody),
+        (status = 422, description = "A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, a product outside grain, or a loss, an adjustment, or a transfer origin), an exit of a partner's grain beyond the balance without `confirm_negative_balance: true` (`negative_balance_unconfirmed`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -283,7 +315,7 @@ pub async fn register(
     State(usecases): InventoryState,
     actor: Actor,
     ApiJson(body): ApiJson<RegisterMovementBody>,
-) -> Result<(StatusCode, Json<MovementBody>), UseCaseError> {
+) -> Result<(StatusCode, Json<RegisteredMovementBody>), UseCaseError> {
     let response = usecases
         .register_movement
         .handle(
@@ -296,6 +328,7 @@ pub async fn register(
                 counterparty_id: body.counterparty_id,
                 used_in_harvest_id: body.used_in_harvest_id,
                 occurred_at: body.occurred_at,
+                confirm_negative_balance: body.confirm_negative_balance.unwrap_or(false),
                 lines: body
                     .lines
                     .into_iter()
@@ -313,8 +346,9 @@ pub async fn register(
         .await?;
     Ok((
         StatusCode::CREATED,
-        Json(MovementBody {
+        Json(RegisteredMovementBody {
             data: MovementData::new(&response.data, &response.labels),
+            negative_balances: negative_balances_data(&response.negative_balances),
         }),
     ))
 }
@@ -409,7 +443,7 @@ pub async fn get(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The movement's id")),
     responses(
-        (status = 200, description = "The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body", body = MovementBody),
+        (status = 200, description = "The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body. `negative_balances` is always empty (a reversal never takes a balance below zero)", body = RegisteredMovementBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:create` (`forbidden`)", body = ErrorBody),
@@ -423,13 +457,14 @@ pub async fn reverse(
     State(usecases): InventoryState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-) -> Result<Json<MovementBody>, UseCaseError> {
+) -> Result<Json<RegisteredMovementBody>, UseCaseError> {
     let response = usecases
         .reverse_movement
         .handle(&actor, ReverseMovementRequest { id })
         .await?;
-    Ok(Json(MovementBody {
+    Ok(Json(RegisteredMovementBody {
         data: MovementData::new(&response.data, &response.labels),
+        negative_balances: negative_balances_data(&response.negative_balances),
     }))
 }
 

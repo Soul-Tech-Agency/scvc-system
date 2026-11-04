@@ -10,10 +10,18 @@ The current quantity of a product for an owner and, for grain, a harvest. It is 
 | product_id | `Uuid` | |
 | owner_id | `Option<Uuid>` | `None` = the company's own stock |
 | harvest_id | `Option<Uuid>` | only for `Grain` products: the harvest; `None` = sem safra, and always `None` for other products |
-| quantity | `i64` | greater than or equal to 0 |
+| quantity | `i64` | greater than or equal to 0, except a partner's `Grain` balance, which may be below zero (see Negative balances) |
 | value | `i64` | only for products outside `Grain`: the stock's value in cents, for the average cost (see Average cost); always 0 for grain |
 
-> **Proposed, not built (ADR 0013, `docs/adr/0013-negative-producer-balance.md` at the repository root):** a partner's `Grain` balance may go below zero on a ticket `Exit`, a manual `Exit`, and a `Purchase` transfer's origin line (`stock_policy::may_go_negative`); the company's own stock, non-grain products, and every other movement keep refusing with `insufficient_stock`. `CHECK (quantity >= 0 OR (owner_id IS NOT NULL AND value = 0))`. `GET /stock-balances` then hides only `quantity = 0`, takes `negative=true`, and answers `negative: bool`.
+## Negative balances
+
+ADR 0013 (`docs/adr/0013-negative-producer-balance.md` at the repository root; user decisions of 2026-11-04 in `docs/delivery/decisions.md`).
+
+- A partner's (`owner_id` set) `Grain` balance may go below zero on a ticket `Exit`, a manual `Exit` (a withdrawal), and the origin line of a `Purchase` transfer (a purchase or fixation from `finance`). `enterprise::stock_policy::may_go_negative(movement, line, product_is_grain)` is the only place this is decided; the repository calls it for each line with the category it locks.
+- Everything else keeps refusing with `insufficient_stock`: the company's own stock (the sobra técnica is the set of own-stock exits refused for lack of balance), products outside `Grain` (the average cost has no meaning below zero), losses, adjustments, `Correction` and `Sale` origin lines, and every reversal.
+- "Negative" is the predicate `quantity < 0`: nothing else is stored, and a balance stops being negative the moment a movement (a `Correction` from another partner or a `Sale` from the company's own stock) brings it to 0 or above. A negative balance always has `value` 0.
+- The database keeps `CHECK (quantity >= 0 OR (owner_id IS NOT NULL AND value = 0))` and `CHECK (value >= 0)` as the safety net, and a partial index `stock_balances_negative_idx (company_id) WHERE quantity < 0` for the negative list. Its down migration refuses while any balance is negative (one-way once negatives exist).
+- Every registration reports the balances each movement left below zero (`NegativeBalance`: the movement, the balance key, and the `quantity` after it). They go to the movement's audit record (`after.negative_balances`), to the `POST /movements` and `POST /movements/{id}/reverse` answers, and to `TicketStockPosted.negative_balance` (see Tickets in `docs/tickets-and-purchases.md`).
 
 ## Average cost
 
@@ -37,7 +45,7 @@ Example: the company buys 2,000 L of diesel for R$ 12.000,00, then 1,000 L for R
 ## Routes
 
 - Stock responses embed what the screens show: each movement line and each balance carries its product's `product_name`, `category`, `subcategory`, and `unit`, the owner's `owner_name` (`PartnerDirectory.names`), and the `harvest_name`; a movement also carries `counterparty_name` and `used_in_harvest_name`. Names come only for the lines of the active company: a line in another company carries only its ids. The API keeps those ids for now, while the data export leaves out the other company's product, owner, and harvest ids (see `export_company` in Public queries in `docs/integration.md`); hiding them in the API too is an open question (see Pending in `CLAUDE.md`). A removed product or harvest keeps its name; a partner `party` no longer finds has `owner_name` `null`.
-- Balances at zero are hidden unless `include_zero=true`. A balance shows whatever the removal of its product or harvest (e.g., the stock an input purchase puts into a product removed since), with their names. Each balance has its `value` in cents and its `average_cost` in cents per kilogram, liter, or unit (rounded half up), `null` for grain and for an empty balance. They are ordered by product name, then product, owner, and harvest (`None` first).
+- Balances at zero are hidden unless `include_zero=true`; negative balances always show. `negative=true` keeps only the balances below zero (with `company_stock=true` it is empty); each balance carries `negative` (`quantity < 0`). The home card counts them with `?negative=true&per_page=1` and `meta.total`. A balance shows whatever the removal of its product or harvest (e.g., the stock an input purchase puts into a product removed since), with their names. Each balance has its `value` in cents and its `average_cost` in cents per kilogram, liter, or unit (rounded half up), `null` for grain and for an empty or negative balance. They are ordered by product name, then product, owner, and harvest (`None` first).
 
 The filters `GET /stock-balances` shares with `GET /movements` (`company_stock`, `without_harvest`) are in Routes in `docs/movements.md`.
 
@@ -54,6 +62,6 @@ Backlog #61 slice 2, accepted in `docs/adr/0002-company-links.md` (at the reposi
 
 | Table | Description |
 |---|---|
-| `inventory.stock_balances` | current balances; unique `(company_id, product_id, owner_id, harvest_id)` with `NULLS NOT DISTINCT` (PostgreSQL 15+), because `owner_id` is `NULL` for the company's own stock and `harvest_id` for stock without harvest; `CHECK (quantity >= 0)` and `CHECK (value >= 0)` |
+| `inventory.stock_balances` | current balances; unique `(company_id, product_id, owner_id, harvest_id)` with `NULLS NOT DISTINCT` (PostgreSQL 15+), because `owner_id` is `NULL` for the company's own stock and `harvest_id` for stock without harvest; `CHECK (quantity >= 0 OR (owner_id IS NOT NULL AND value = 0))`, `CHECK (value >= 0)`, and the partial index `stock_balances_negative_idx (company_id) WHERE quantity < 0` |
 
 How each line updates its balance, atomically, is in Concurrency in `docs/integration.md`.

@@ -82,7 +82,7 @@ The standard routes (`/products`, `/harvests`, `/movements`, `/stock-balances`),
 
 - `GET /stock-balances` and `GET /movements` take `company_stock=true` (only the company's own stock) and `without_harvest=true` (only stock without harvest) besides `owner_id` and `harvest_id`; an `owner_id` with `company_stock`, or a `harvest_id` with `without_harvest`, is `invalid`. In movements, `product_id`, the owner, and the harvest match one same line of the active company; `from` and `to` are ISO 8601 times with an offset on `occurred_at`, both included; `origin_id` needs `origin`.
 - Movements are ordered by `created_at DESC, id DESC`. A movement carries `reversed_by_id`, the reversal that undid it; a reversal's `origin_id` is the movement it undid.
-- `POST /movements` takes `kind`, `transfer_purpose`, `direction`, `reason`, `counterparty_id`, `used_in_harvest_id`, `occurred_at`, and `lines`: one line, or two for a transfer (the origin, then the destination), each with `company_id` (only on a destination in another company), `product_id`, `owner_id`, `harvest_id`, a positive `quantity`, and `cost` (only on an entry or an increase of a product outside `Grain`). The kind and `direction` give the signs. An `invalid` error on a line names its field as `lines.<index>.<field>` (`lines.1.quantity`).
+- `POST /movements` takes `kind`, `transfer_purpose`, `direction`, `reason`, `counterparty_id`, `used_in_harvest_id`, `occurred_at`, and `lines`: one line, or two for a transfer (the origin, then the destination), each with `company_id` (only on a destination in another company), `product_id`, `owner_id`, `harvest_id`, a positive `quantity`, and `cost` (only on an entry or an increase of a product outside `Grain`), and `confirm_negative_balance` (see Errors). The kind and `direction` give the signs. The answer of `POST /movements` and of `POST /movements/{id}/reverse` carries `negative_balances: [{ product_id, owner_id, harvest_id, quantity }]`, the balances the movement left below zero (empty when none; always empty for a reversal). An `invalid` error on a line names its field as `lines.<index>.<field>` (`lines.1.quantity`).
 
 The names each line and balance carries are in Routes in `docs/stock-balances.md`; the `reason`'s guard, in Routes in `docs/products-and-harvests.md`.
 
@@ -92,7 +92,8 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `insufficient_stock` | 422 | Saldo insuficiente. | a movement that would make a balance negative |
+| `insufficient_stock` | 422 | Saldo insuficiente. ("Saldo insuficiente no estoque da companhia." when the origin is the company's own stock) | a movement that would make a balance negative where that is not allowed (see Negative balances in `docs/stock-balances.md`) |
+| `negative_balance_unconfirmed` | 422 | O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo. | a manual `Exit` of a partner's `Grain` that would leave the balance below zero, without `confirm_negative_balance: true` (checked from the current balance before registering; advisory, a ticket may land in between) |
 
 The other codes are in Errors in `docs/products-and-harvests.md` and `docs/transfers-and-reversals.md`.
 
@@ -105,6 +106,7 @@ A movement whose line would take a balance's quantity or value past the largest 
 Every movement's `ActionPerformed` (`inventory.movement.<usecase>`, see Audit in `backend/docs/gateways-and-audit.md`) has the movement in `after`, with its lines:
 
 - `personal_fields` is `["/reason"]`: the reason is free text the user types, and may name people.
+- `after.negative_balances` lists the balances the movement left below zero (`company_id`, `product_id`, `owner_id`, `harvest_id`, `quantity`), empty when none: the audit of who made a balance negative.
 - `subject_ids` are the partners it names: the owners of its lines, in either company, and the buyer (`counterparty_id`), so a partner's purge anonymizes them.
 
 ## Tables

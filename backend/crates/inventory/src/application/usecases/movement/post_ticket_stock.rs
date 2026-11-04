@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use shared_kernel::events::{EventEnvelope, InboxEntry, TicketStockPosted, TicketStockRejected};
+use shared_kernel::events::{
+    EventEnvelope, InboxEntry, TicketNegativeBalance, TicketStockPosted, TicketStockRejected,
+};
 use shared_kernel::value_objects::{MovementKind, TicketStockKind};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -14,13 +16,14 @@ use super::{
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, Registration,
+    MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::repositories::traits::stock_balance_repository::StockBalanceRepository;
 use crate::application::usecases::require_system;
 use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
 use crate::enterprise::entities::product::Product;
+use crate::enterprise::stock_policy;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
@@ -143,10 +146,10 @@ impl PostTicketStockUseCase {
         };
 
         let category = product.category().category();
-        let records = |saved: &[Movement]| MovementRecords {
+        let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
                 .iter()
-                .map(|movement| movement_action(actor, "post_ticket_stock", movement))
+                .map(|movement| movement_action(actor, "post_ticket_stock", movement, negatives))
                 .collect(),
             events: saved
                 .iter()
@@ -159,7 +162,12 @@ impl PostTicketStockUseCase {
                                 ticket_id: request.ticket_id,
                                 company_id,
                                 movement_id: movement.id(),
-                                negative_balance: None,
+                                negative_balance: NegativeBalance::of(negatives, movement.id())
+                                    .first()
+                                    .map(|negative| TicketNegativeBalance {
+                                        harvest_id: negative.harvest_id,
+                                        quantity: negative.quantity,
+                                    }),
                             },
                         ),
                     ]
@@ -175,7 +183,7 @@ impl PostTicketStockUseCase {
             )
             .await?
         {
-            Registration::Registered(saved) => Ok(PostTicketStockResponse {
+            Registration::Registered(saved, _) => Ok(PostTicketStockResponse {
                 data: Outcome::Registered(saved),
             }),
             Registration::Unavailable(entity) => {
@@ -243,11 +251,21 @@ impl PostTicketStockUseCase {
         {
             return Ok(Harvest::Chosen(Some(harvest.id())));
         }
-        Ok(if has_enough(None) {
-            Harvest::Chosen(None)
-        } else {
-            Harvest::InsufficientStock
-        })
+        if has_enough(None) {
+            return Ok(Harvest::Chosen(None));
+        }
+        if !stock_policy::balance_may_go_negative(request.owner_id, product.is_grain()) {
+            return Ok(Harvest::InsufficientStock);
+        }
+        let has_some =
+            |harvest_id: Option<Uuid>| balances.get(&harvest_id).copied().unwrap_or_default() > 0;
+        if let Some(harvest) = started.iter().find(|harvest| has_some(Some(harvest.id()))) {
+            return Ok(Harvest::Chosen(Some(harvest.id())));
+        }
+        if has_some(None) {
+            return Ok(Harvest::Chosen(None));
+        }
+        Ok(Harvest::Chosen(started.first().map(|harvest| harvest.id())))
     }
 
     async fn reject(
@@ -347,7 +365,8 @@ mod tests {
                 0,
             );
         }
-        let movements = Arc::new(movements);
+        let movements =
+            Arc::new(movements.with_products(&[soybean.clone(), urea.clone(), diesel.clone()]));
         let usecase = PostTicketStockUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![
@@ -563,9 +582,68 @@ mod tests {
         assert_eq!(harvest_of(&outcome), Some(scale.old.id()));
     }
 
+    fn exit(scale: &Scale, quantity: i64) -> PostTicketStockRequest {
+        request(
+            scale,
+            TicketStockKind::Exit,
+            quantity,
+            at("2026-03-01T12:00:00Z"),
+        )
+    }
+
+    fn posted(scale: &Scale) -> TicketStockPosted {
+        decode(scale.movements.events().last().unwrap())
+    }
+
     #[tokio::test]
-    async fn an_outbound_ticket_without_enough_anywhere_is_rejected_with_insufficient_stock() {
-        let scale = scale(&[(Some("current"), 500), (None, 500)]);
+    async fn a_producers_exit_without_enough_anywhere_goes_negative_on_the_latest_harvest_he_has() {
+        let scale = scale(&[(Some("old"), 500), (None, 500)]);
+
+        let outcome = post(&scale, exit(&scale, 1_000)).await;
+
+        assert_eq!(harvest_of(&outcome), Some(scale.old.id()));
+        assert_eq!(
+            scale.movements.balance((
+                scale.company_id,
+                scale.soybean.id(),
+                Some(scale.joao),
+                Some(scale.old.id())
+            )),
+            (-500, 0)
+        );
+        assert_eq!(
+            posted(&scale).negative_balance,
+            Some(TicketNegativeBalance {
+                harvest_id: Some(scale.old.id()),
+                quantity: -500,
+            })
+        );
+        let after = scale.movements.actions()[0].after.clone().unwrap();
+        assert_eq!(after["negative_balances"][0]["quantity"], -500);
+    }
+
+    #[tokio::test]
+    async fn a_producers_exit_falls_back_to_sem_safra_he_has_then_the_latest_started_harvest() {
+        let empty = scale(&[]);
+        let scale = scale(&[(None, 200)]);
+        let without = post(&scale, exit(&scale, 1_000)).await;
+
+        let latest = post(&empty, exit(&empty, 1_000)).await;
+
+        assert_eq!(harvest_of(&without), None);
+        assert_eq!(harvest_of(&latest), Some(empty.current.id()));
+        assert_eq!(
+            posted(&empty).negative_balance,
+            Some(TicketNegativeBalance {
+                harvest_id: Some(empty.current.id()),
+                quantity: -1_000,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_producers_exit_before_every_harvest_goes_negative_without_harvest() {
+        let scale = scale(&[]);
 
         let outcome = post(
             &scale,
@@ -573,8 +651,36 @@ mod tests {
                 &scale,
                 TicketStockKind::Exit,
                 1_000,
-                at("2026-03-01T12:00:00Z"),
+                at("2024-01-10T12:00:00Z"),
             ),
+        )
+        .await;
+
+        assert_eq!(harvest_of(&outcome), None);
+        assert_eq!(posted(&scale).negative_balance.unwrap().quantity, -1_000);
+    }
+
+    #[tokio::test]
+    async fn an_exit_with_enough_carries_no_negative_balance() {
+        let scale = scale(&[(Some("current"), 1_000)]);
+
+        post(&scale, exit(&scale, 1_000)).await;
+
+        assert_eq!(posted(&scale).negative_balance, None);
+        let after = scale.movements.actions()[0].after.clone().unwrap();
+        assert_eq!(after["negative_balances"], serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn an_own_stock_exit_without_enough_anywhere_is_rejected_with_insufficient_stock() {
+        let scale = scale(&[]);
+
+        let outcome = post(
+            &scale,
+            PostTicketStockRequest {
+                owner_id: None,
+                ..exit(&scale, 1_000)
+            },
         )
         .await;
 
@@ -582,6 +688,23 @@ mod tests {
         assert_eq!(rejected_code(&scale), "insufficient_stock");
         assert!(scale.movements.stored().is_empty());
         assert!(scale.movements.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_producers_exit_of_a_product_outside_grain_is_still_rejected() {
+        let scale = scale(&[]);
+
+        let outcome = post(
+            &scale,
+            PostTicketStockRequest {
+                product_id: scale.urea.id(),
+                ..exit(&scale, 1_000)
+            },
+        )
+        .await;
+
+        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+        assert!(scale.movements.stored().is_empty());
     }
 
     #[tokio::test]
@@ -612,19 +735,38 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_chosen_exit_without_enough_stock_is_rejected() {
-        let scale = scale(&[(Some("old"), 500)]);
+    async fn a_chosen_exit_without_enough_stock_goes_negative_there() {
+        let scale = scale(&[(Some("current"), 5_000), (Some("old"), 500)]);
 
         let outcome = post(
             &scale,
             PostTicketStockRequest {
                 harvest_id: Some(scale.old.id()),
-                ..request(
-                    &scale,
-                    TicketStockKind::Exit,
-                    1_000,
-                    at("2026-03-01T12:00:00Z"),
-                )
+                ..exit(&scale, 1_000)
+            },
+        )
+        .await;
+
+        assert_eq!(harvest_of(&outcome), Some(scale.old.id()));
+        assert_eq!(
+            posted(&scale).negative_balance,
+            Some(TicketNegativeBalance {
+                harvest_id: Some(scale.old.id()),
+                quantity: -500,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chosen_own_stock_exit_without_enough_stock_is_rejected() {
+        let scale = scale(&[]);
+
+        let outcome = post(
+            &scale,
+            PostTicketStockRequest {
+                owner_id: None,
+                harvest_id: Some(scale.old.id()),
+                ..exit(&scale, 1_000)
             },
         )
         .await;

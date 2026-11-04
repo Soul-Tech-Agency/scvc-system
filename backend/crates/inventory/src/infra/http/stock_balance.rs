@@ -37,6 +37,8 @@ pub struct StockBalanceData {
     value: i64,
     #[schema(required = true, example = 610)]
     average_cost: Option<i64>,
+    #[schema(example = false)]
+    negative: bool,
 }
 
 impl StockBalanceData {
@@ -64,6 +66,7 @@ impl StockBalanceData {
             quantity: balance.quantity(),
             value: balance.value(),
             average_cost: product.and_then(|product| balance.average_cost(product)),
+            negative: balance.is_negative(),
         }
     }
 }
@@ -91,6 +94,7 @@ pub struct StockBalanceListQuery {
     #[param(example = "soybean")]
     subcategory: Option<String>,
     include_zero: Option<bool>,
+    negative: Option<bool>,
 }
 
 #[utoipa::path(
@@ -101,7 +105,7 @@ pub struct StockBalanceListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(StockBalanceListQuery),
     responses(
-        (status = 200, description = "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest. `quantity` is in the product's smallest unit; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty balance", body = StockBalanceListBody),
+        (status = 200, description = "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's grain, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's grain; `negative` is `quantity < 0`; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty balance", body = StockBalanceListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),
@@ -129,6 +133,7 @@ pub async fn list(
                 category: query.category,
                 subcategory: query.subcategory,
                 include_zero: query.include_zero.unwrap_or(false),
+                negative: query.negative.unwrap_or(false),
             },
         )
         .await?;

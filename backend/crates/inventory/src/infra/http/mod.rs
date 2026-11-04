@@ -100,6 +100,7 @@ pub fn router(
             partners.clone(),
             memberships,
             companies,
+            balances.clone(),
         ),
         list_movements: ListMovementsUseCase::new(
             movements.clone(),
@@ -192,6 +193,8 @@ pub fn router(
         movement::MovementLineData,
         movement::MovementData,
         movement::MovementBody,
+        movement::NegativeBalanceData,
+        movement::RegisteredMovementBody,
         movement::MovementListBody,
         stock_balance::StockBalanceData,
         stock_balance::StockBalanceListBody,
@@ -470,7 +473,118 @@ mod tests {
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["error"]["code"], "insufficient_stock");
-        assert_eq!(body["error"]["message"], "Saldo insuficiente.");
+        assert_eq!(
+            body["error"]["message"],
+            "Saldo insuficiente no estoque da companhia."
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_confirmed_withdrawal_leaves_the_producer_negative_and_only_his_company_sees_it(
+        pool: PgPool,
+    ) {
+        let other = api(&pool).await;
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "owner_id": api.joao, "quantity": 1_000 }] }),
+        )
+        .await;
+        let withdrawal = |confirm: Option<bool>| {
+            let mut body = json!({ "kind": "exit", "lines": [{ "product_id": soybean["id"], "owner_id": api.joao, "quantity": 1_500 }] });
+            if let Some(confirm) = confirm {
+                body["confirm_negative_balance"] = json!(confirm);
+            }
+            body
+        };
+
+        let (unconfirmed, refused) = api
+            .owner(Method::POST, "/movements", Some(withdrawal(None)))
+            .await;
+        let (declined, _) = api
+            .owner(Method::POST, "/movements", Some(withdrawal(Some(false))))
+            .await;
+        let (status, registered) = api
+            .owner(Method::POST, "/movements", Some(withdrawal(Some(true))))
+            .await;
+        let (_, listed) = api.owner(Method::GET, "/stock-balances", None).await;
+        let (_, negative) = api
+            .owner(
+                Method::GET,
+                "/stock-balances?negative=true&per_page=1",
+                None,
+            )
+            .await;
+        let (_, own) = api
+            .owner(
+                Method::GET,
+                "/stock-balances?negative=true&company_stock=true",
+                None,
+            )
+            .await;
+        let (_, elsewhere) = other
+            .owner(Method::GET, "/stock-balances?negative=true", None)
+            .await;
+
+        assert_eq!(unconfirmed, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(declined, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["code"], "negative_balance_unconfirmed");
+        assert_eq!(
+            refused["error"]["message"],
+            "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo."
+        );
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(
+            registered["negative_balances"],
+            json!([{ "product_id": soybean["id"], "owner_id": api.joao, "harvest_id": null, "quantity": -500 }])
+        );
+        assert_eq!(listed["meta"]["total"], 1);
+        assert_eq!(listed["data"][0]["quantity"], -500);
+        assert_eq!(listed["data"][0]["negative"], true);
+        assert_eq!(negative["meta"]["total"], 1);
+        assert_eq!(negative["data"][0]["owner_name"], "João da Silva");
+        assert_eq!(own["meta"]["total"], 0);
+        assert_eq!(elsewhere["meta"]["total"], 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_reversal_answers_an_empty_list_of_negative_balances(pool: PgPool) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "quantity": 1_000 }] }),
+        )
+        .await;
+        let sale = api
+            .created(
+                "/movements",
+                json!({
+                    "kind": "transfer",
+                    "transfer_purpose": "sale",
+                    "lines": [
+                        { "product_id": soybean["id"], "quantity": 600 },
+                        { "product_id": soybean["id"], "owner_id": api.joao, "quantity": 600 }
+                    ]
+                }),
+            )
+            .await;
+
+        let (status, reversed) = api
+            .owner(
+                Method::POST,
+                &format!("/movements/{}/reverse", sale["id"].as_str().unwrap()),
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reversed["negative_balances"], json!([]));
     }
 
     #[sqlx::test(migrations = false)]
@@ -1201,7 +1315,7 @@ mod tests {
             )],
         })
         .unwrap();
-        let records = |_: &[Movement]| MovementRecords {
+        let records = |_: &[Movement], _: &[_]| MovementRecords {
             actions: Vec::new(),
             events: Vec::new(),
         };

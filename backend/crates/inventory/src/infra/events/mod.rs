@@ -330,12 +330,47 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
+        async fn a_producers_exit_beyond_his_balance_is_posted_with_the_negative_balance(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 1_000))
+                .await;
+            let exit = world.ticket(TicketStockKind::Exit, 1_600);
+
+            world.deliver(&exit).await;
+
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (-600, 0)
+            );
+            let posted = world.published::<TicketStockPosted>().await;
+            let answer = posted
+                .iter()
+                .find(|event| event.ticket_id == exit.ticket_id)
+                .unwrap();
+            assert_eq!(
+                answer.negative_balance,
+                Some(shared_kernel::events::TicketNegativeBalance {
+                    harvest_id: None,
+                    quantity: -600,
+                })
+            );
+            assert_eq!(posted.len(), 2);
+            assert!(world.published::<TicketStockRejected>().await.is_empty());
+        }
+
+        #[sqlx::test(migrations = false)]
         async fn a_refused_ticket_is_answered_once_and_writes_no_movement(pool: PgPool) {
             let world = world(pool).await;
             world
                 .deliver(&world.ticket(TicketStockKind::Entry, 1_000))
                 .await;
-            let too_much = world.ticket(TicketStockKind::Exit, 1_001);
+            let too_much = TicketStockRequested {
+                owner_id: None,
+                ..world.ticket(TicketStockKind::Exit, 1_001)
+            };
             let unknown = TicketStockRequested {
                 product_id: Uuid::now_v7(),
                 ..world.ticket(TicketStockKind::Entry, 10)
@@ -490,7 +525,10 @@ mod tests {
                 occurred_at: Utc::now(),
             };
             let bought = purchase(world.joao, 3_000);
-            let too_much = purchase(world.joao, 3_000);
+            let too_much = PurchaseRegistered {
+                product_id: world.diesel.id(),
+                ..purchase(world.joao, 3_000)
+            };
             let stranger = purchase(Uuid::now_v7(), 1);
 
             world.deliver(&bought).await;

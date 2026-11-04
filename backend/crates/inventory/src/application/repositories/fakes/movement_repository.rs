@@ -9,11 +9,12 @@ use uuid::Uuid;
 
 use super::paginate;
 use crate::application::repositories::traits::movement_repository::{
-    MovementFilter, MovementRepository, RecordMovements, Registration, UsedItem,
+    MovementFilter, MovementRepository, NegativeBalance, RecordMovements, Registration, UsedItem,
 };
 use crate::enterprise::entities::harvest::Harvest;
 use crate::enterprise::entities::movement::{Movement, MovementLine};
 use crate::enterprise::entities::product::Product;
+use crate::enterprise::stock_policy;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
@@ -127,13 +128,36 @@ impl FakeMovementRepository {
 
     fn apply(
         balances: &mut HashMap<BalanceKey, (i64, i64)>,
+        products: &HashMap<Uuid, Product>,
         movement: &Movement,
+        negatives: &mut Vec<NegativeBalance>,
     ) -> Result<Vec<i64>, Registration> {
         let mut costs = Vec::new();
         let mut origin_cost = 0;
         for (number, line) in movement.lines().iter().enumerate() {
             let balance = balances.entry(line.balance_key()).or_insert((0, 0));
-            if line.quantity() < 0 {
+            let grain = products
+                .get(&line.product_id())
+                .is_some_and(Product::is_grain);
+            if stock_policy::may_go_negative(movement, line, grain) {
+                let Some(left) = balance.0.checked_add(line.quantity()) else {
+                    return Err(Registration::Overflow(number));
+                };
+                balance.0 = left;
+                if left < 0 {
+                    let (company_id, product_id, owner_id, harvest_id) = line.balance_key();
+                    negatives.push(NegativeBalance {
+                        movement_id: movement.id(),
+                        company_id,
+                        product_id,
+                        owner_id,
+                        harvest_id,
+                        quantity: left,
+                    });
+                }
+                origin_cost = 0;
+                costs.push(0);
+            } else if line.quantity() < 0 {
                 let moved = -line.quantity();
                 if balance.0 < moved {
                     return Err(Registration::InsufficientStock);
@@ -338,8 +362,9 @@ impl MovementRepository for FakeMovementRepository {
 
         let mut balances = self.balances.lock().unwrap().clone();
         let mut settled = Vec::new();
+        let mut negatives = Vec::new();
         for movement in movements {
-            let costs = match Self::apply(&mut balances, movement) {
+            let costs = match Self::apply(&mut balances, &products, movement, &mut negatives) {
                 Ok(costs) => costs,
                 Err(refused) => return Ok(refused),
             };
@@ -351,7 +376,7 @@ impl MovementRepository for FakeMovementRepository {
             );
         }
 
-        let written = records(&settled);
+        let written = records(&settled, &negatives);
         *self.balances.lock().unwrap() = balances;
         self.movements
             .lock()
@@ -365,7 +390,7 @@ impl MovementRepository for FakeMovementRepository {
         }
         self.actions.lock().unwrap().extend(written.actions);
         self.events.lock().unwrap().extend(written.events);
-        Ok(Registration::Registered(settled))
+        Ok(Registration::Registered(settled, negatives))
     }
 
     async fn answer(
