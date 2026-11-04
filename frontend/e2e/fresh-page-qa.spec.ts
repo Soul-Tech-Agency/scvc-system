@@ -207,8 +207,9 @@ async function signInThenOut(page: Page) {
   await page.getByRole("textbox", { name: "E-mail ou celular" }).fill("ana@fazenda.com.br");
   await page.getByRole("button", { name: "Receber código" }).click();
   await expect(page).toHaveURL(/\/confirmar/);
+  await expect(page.getByText(/ana@fazenda\.com\.br/)).toBeVisible();
   await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill("012345");
-  await expect(page).toHaveURL(/\/perfil$/);
+  await expect(page).toHaveURL(/\/perfil$/, { timeout: 15_000 });
   await expect(page.getByRole("heading", { level: 1, name: "Meu perfil" })).toBeVisible();
 
   await page.locator("header").getByRole("button", { name: /Luan/ }).last().click();

@@ -109,6 +109,59 @@ function rendersFresh(source: string): boolean {
   );
 }
 
+const DIALOG_TAGS = new Set(["Dialog", "Sheet", "TwoStepDialog", "ConfirmDialog", "Drawer", "AlertDialog"]);
+
+type Facts = { calls: Set<string>; tags: Set<string>; keyed: Set<string> };
+
+function factsOf(root: ts.Node): Facts {
+  const facts: Facts = { calls: new Set(), tags: new Set(), keyed: new Set() };
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      if (ts.isIdentifier(callee)) facts.calls.add(callee.text);
+      if (ts.isPropertyAccessExpression(callee)) facts.calls.add(callee.name.text);
+    }
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const name = node.tagName.getText();
+      facts.tags.add(name);
+      if (node.attributes.properties.some((attribute) => ts.isJsxAttribute(attribute) && attribute.name.getText() === "key")) {
+        facts.keyed.add(name);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(root);
+  return facts;
+}
+
+function formsOutlivingTheirDialog(source: string): string[] {
+  const file = ts.createSourceFile("component.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const components: { name: string; node: ts.Node }[] = [];
+  for (const statement of file.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && /^[A-Z]/.test(statement.name.text)) {
+      components.push({ name: statement.name.text, node: statement });
+    }
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        const value = declaration.initializer;
+        if (ts.isIdentifier(declaration.name) && /^[A-Z]/.test(declaration.name.text) && value && ts.isArrowFunction(value)) {
+          components.push({ name: declaration.name.text, node: value });
+        }
+      }
+    }
+  }
+  const whole = factsOf(file);
+  return components
+    .filter(({ name, node }) => {
+      const own = factsOf(node);
+      const holdsForm = own.calls.has("useForm");
+      const rendersDialog = [...own.tags].some((tag) => DIALOG_TAGS.has(tag));
+      if (!holdsForm || !rendersDialog) return false;
+      return !own.calls.has("reset") && !whole.keyed.has(name);
+    })
+    .map(({ name }) => name);
+}
+
 describe("conventions in the code", () => {
   it("uses colors only from the theme tokens", () => {
     const hardCoded =
@@ -198,6 +251,31 @@ describe("conventions in the code", () => {
     expect(pages.length).toBeGreaterThan(100);
     expect(stale).toEqual([]);
   });
+
+  it("tells a dialog that keeps its form between openings from one that starts it clean", () => {
+    const keeps = 'function D() {\n  const form = useForm();\n  return <Dialog open><X form={form} /></Dialog>;\n}';
+    const resets = 'function D() {\n  const form = useForm();\n  useEffect(() => { form.reset(); }, []);\n  return <Dialog open><X /></Dialog>;\n}';
+    const keyed =
+      'function Flow() {\n  const form = useForm();\n  return <TwoStepDialog><X /></TwoStepDialog>;\n}\nexport function D() {\n  return <Flow key={n} />;\n}';
+    const inner = 'function F() {\n  const form = useForm();\n  return <Form form={form} />;\n}\nfunction D() {\n  return <Dialog><F /></Dialog>;\n}';
+
+    expect(formsOutlivingTheirDialog(keeps)).toEqual(["D"]);
+    expect(formsOutlivingTheirDialog(resets)).toEqual([]);
+    expect(formsOutlivingTheirDialog(keyed)).toEqual([]);
+    expect(formsOutlivingTheirDialog(inner)).toEqual([]);
+  });
+
+  it("clears the form of every dialog whose component holds the form itself", () => {
+    const stale = appSources
+      .filter((path) => path.endsWith(".tsx"))
+      .flatMap((path) => {
+        const source = readFileSync(path, "utf8");
+        if (!source.includes("useForm")) return [];
+        return formsOutlivingTheirDialog(source).map((name) => `${relative(ROOT, path)}: ${name}`);
+      });
+
+    expect(stale).toEqual([]);
+  }, 60_000);
 
   it("fetches data only through the typed client", () => {
     const rawFetch = /(?<![\w.])fetch\(/;
