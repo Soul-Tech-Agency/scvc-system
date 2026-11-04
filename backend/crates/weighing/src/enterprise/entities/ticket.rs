@@ -766,6 +766,7 @@ impl Ticket {
         Ok(self.send_to_stock(links))
     }
 
+    #[cfg(test)]
     pub fn drop_repost_due(&mut self) {
         self.stock.repost_due = false;
     }
