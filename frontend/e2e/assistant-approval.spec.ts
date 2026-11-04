@@ -19,9 +19,12 @@ function confirmation(state = "awaiting") {
     expires_at: "2099-11-04T12:10:00Z",
     state,
     summary: [
-      "Emitir nota fiscal da venda 123, para Maria Silva (CPF 123.456.789-09)",
-      "Ambiente: produção",
-      "Total: R$ 1.250,00 em itens com descrições muito longas para conferir a quebra de linha em telas estreitas",
+      [
+        "Emitir nota fiscal da venda 123, para Maria Silva (CPF 123.456.789-09)",
+        "Ambiente: produção",
+        "Total: R$ 1.250,00 em itens com descrições muito longas para conferir a quebra de linha em telas estreitas",
+      ],
+      ["Segundo item da confirmação"],
     ],
   };
 }

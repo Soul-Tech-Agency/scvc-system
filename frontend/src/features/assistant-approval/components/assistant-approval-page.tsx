@@ -105,11 +105,16 @@ function Summary({ approval }: { approval: Approval }) {
     <>
       <p className="font-medium wrap-anywhere">{companyLine(approval)}</p>
       <p>{requestLine(approval)}</p>
-      <ul className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-sm wrap-anywhere">
-        {approval.summary.map((line, index) => (
-          <li key={`${index}-${line}`}>{String(line)}</li>
-        ))}
-      </ul>
+      {approval.summary.map((lines, block) => (
+        <ul
+          key={`${block}-${lines.join("|")}`}
+          className="flex flex-col gap-1 rounded-md border bg-muted/40 p-3 text-sm wrap-anywhere"
+        >
+          {lines.map((line, index) => (
+            <li key={`${index}-${line}`}>{String(line)}</li>
+          ))}
+        </ul>
+      ))}
     </>
   );
 }

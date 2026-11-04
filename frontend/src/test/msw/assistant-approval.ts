@@ -16,9 +16,11 @@ export function anApproval(overrides: Partial<Approval> = {}): Approval {
     expires_at: "2099-11-04T12:10:00Z",
     state: "awaiting",
     summary: [
-      "Emitir nota fiscal da venda 123, para Maria Silva (CPF 123.456.789-09)",
-      "Ambiente: produção",
-      "Total: R$ 1.250,00",
+      [
+        "Emitir nota fiscal da venda 123, para Maria Silva (CPF 123.456.789-09)",
+        "Ambiente: produção",
+        "Total: R$ 1.250,00",
+      ],
     ],
     ...overrides,
   };
@@ -68,7 +70,7 @@ export function serveApproval({
         return failure(approveStatus);
       }
       current = { ...current, state: "approved" };
-      return HttpResponse.json({ data: current });
+      return HttpResponse.json({ data: { id: current.id, state: current.state } });
     }),
     http.post(`${API_URL}/assistant/confirmations/:id/refuse`, ({ params }) => {
       state.refusals.push(String(params.id));
@@ -77,7 +79,7 @@ export function serveApproval({
         return failure(refuseStatus);
       }
       current = { ...current, state: "refused" };
-      return HttpResponse.json({ data: current });
+      return HttpResponse.json({ data: { id: current.id, state: current.state } });
     }),
   );
   return state;

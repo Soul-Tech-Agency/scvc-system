@@ -12,8 +12,10 @@ export type Approval = {
   created_at: string;
   expires_at: string;
   state: ApprovalState;
-  summary: string[];
+  summary: string[][];
 };
+
+export type Decision = { id: string; state: ApprovalState };
 
 type Envelope<T> = { data: T };
 
@@ -27,13 +29,13 @@ type ApprovalPaths = {
   "/assistant/confirmations/{id}/approve": {
     post: {
       parameters: { path: { id: string } };
-      responses: { 200: { content: { "application/json": Envelope<Approval> } } };
+      responses: { 200: { content: { "application/json": Envelope<Decision> } } };
     };
   };
   "/assistant/confirmations/{id}/refuse": {
     post: {
       parameters: { path: { id: string } };
-      responses: { 200: { content: { "application/json": Envelope<Approval> } } };
+      responses: { 200: { content: { "application/json": Envelope<Decision> } } };
     };
   };
 };

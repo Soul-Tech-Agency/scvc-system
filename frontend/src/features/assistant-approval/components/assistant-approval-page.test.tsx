@@ -39,7 +39,7 @@ describe("AssistantApprovalPage", { timeout: 30_000 }, () => {
 
   it("shows a skeleton, then the summary as plain text with the production warning", async () => {
     serveApproval({
-      approval: anApproval({ summary: ["<b>negrito</b> <img src=x onerror=alert(1)>", "Total: R$ 10,00"] }),
+      approval: anApproval({ summary: [["<b>negrito</b> <img src=x onerror=alert(1)>", "Total: R$ 10,00"], ["Segundo item"]] }),
     });
     renderPage();
     expect(screen.getByRole("status", { busy: true })).toBeInTheDocument();
@@ -49,6 +49,8 @@ describe("AssistantApprovalPage", { timeout: 30_000 }, () => {
     expect(screen.getByText("O assistente conectado (Claude) pediu para fazer isto:")).toBeInTheDocument();
     expect(screen.getByText("<b>negrito</b> <img src=x onerror=alert(1)>")).toBeInTheDocument();
     expect(document.querySelector("img, b")).toBeNull();
+    expect(screen.getAllByRole("list")).toHaveLength(2);
+    expect(screen.getByText("Segundo item")).toBeInTheDocument();
     expect(screen.getByText(PRODUCTION_WARNING)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Aprovar" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Recusar" })).toBeEnabled();
