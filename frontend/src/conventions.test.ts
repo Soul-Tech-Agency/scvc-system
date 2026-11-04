@@ -60,9 +60,10 @@ describe("conventions in the code", () => {
     ).toEqual([]);
   });
 
-  it("touches localStorage only for the active company", () => {
+  it("touches localStorage only for the active company and the default harvest", () => {
     const storageUsers = offenders(sources, /localStorage/).filter(
-      (path) => !path.endsWith(join("lib", "active-company.ts")),
+      (path) =>
+        !path.endsWith(join("lib", "active-company.ts")) && !path.endsWith(join("lib", "default-harvest.ts")),
     );
 
     expect(storageUsers).toEqual([]);

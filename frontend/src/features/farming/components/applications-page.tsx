@@ -212,7 +212,7 @@ function ApplicationsList() {
   const [, setPeriodKeys] = useQueryStates(periodKeys);
   const period = usePeriodParams({ defaultPreset: "todos", allowAll: true });
   const [today] = useState(() => todayInBrasilia());
-  const defaultHarvest = useDefaultHarvest(today);
+  const defaultHarvest = useDefaultHarvest(today, filters.safra);
   const [canceling, setCanceling] = useState<Application | null>(null);
   const harvestId = filters.safra === ALL_HARVESTS ? null : (filters.safra ?? defaultHarvest.id);
   const range = periodDateParams(period.value, today);

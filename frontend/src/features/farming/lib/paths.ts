@@ -1,3 +1,5 @@
+import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
+
 export const FARMING_PATHS = {
   applications: "/lavoura/aplicacoes",
   newApplication: "/lavoura/aplicacoes/nova",
@@ -63,7 +65,7 @@ export function movementPath(id: string): string {
 }
 
 export function productMovementsPath(productId: string): string {
-  return `/estoque/movimentos?${new URLSearchParams({ produto: productId })}`;
+  return `/estoque/movimentos?${new URLSearchParams({ produto: productId, safra: ALL_HARVESTS_PARAM })}`;
 }
 
 export function payablePath(id: string): string {

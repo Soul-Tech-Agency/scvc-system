@@ -13,6 +13,7 @@ import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams, type PaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
@@ -173,11 +174,13 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const partner = filters[config.partnerKey];
   const partnerMissing = useMissingPartner(partner);
   const productMissing = useMissingProduct(filters.produto);
-  const harvestMissing = useMissingHarvest(filters.safra);
   const chipValue = (key: CommercialChip) => (config.chips.includes(key) ? filters[key] : null);
   const contract = chipValue("contrato");
   const ticket = chipValue("ticket");
   const movement = chipValue("movimento");
+  const harvest = useHarvestFilter(filters.safra, { skip: contract !== null || ticket !== null || movement !== null });
+  const harvestId = harvest.harvestId;
+  const harvestMissing = useMissingHarvest(harvestId);
   const fromRecord = (contract !== null || ticket !== null || movement !== null) && rawPeriod.periodo === null;
   const periodValue: PeriodValue = fromRecord ? { preset: "todos", from: null, to: null } : period.value;
   const otherPartnerKey: PartnerKey = config.partnerKey === "produtor" ? "comprador" : "produtor";
@@ -193,7 +196,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     ...periodDateParams(periodValue, today),
     ...(partner ? { partner } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
-    ...(filters.safra ? { harvest_id: filters.safra } : {}),
+    ...(harvestId ? { harvest_id: harvestId } : {}),
     ...(filters.situacao ? { status: filters.situacao } : {}),
     ...(contract ? { contract_id: contract } : {}),
     ...(ticket ? { ticket_id: ticket } : {}),
@@ -229,10 +232,10 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
 
   const partnerChipName = usePartnerChipName(partner);
   const productChipName = useProductChipName(filters.produto);
-  const harvestChipName = useHarvestChipName(filters.safra);
+  const harvestChipName = useHarvestChipName(harvestId);
 
   const otherCount = known.filter((key) => key !== "situacao" && !isChip(key)).length;
-  const moreActiveCount = (filters.produto ? 1 : 0) + (filters.safra ? 1 : 0);
+  const moreActiveCount = (filters.produto ? 1 : 0) + (harvestId ? 1 : 0);
   const statusLabel = config.statuses.find((status) => status.value === filters.situacao)?.label ?? null;
 
   const filterChips: FilterChip[] = [];
@@ -273,7 +276,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     "safra",
     "Safra",
     harvestChipName,
-    { safra: null },
+    { safra: harvest.toParam(null) },
   );
 
   const linkChips = (labels: ChipLabels): FilterChip[] => [
@@ -354,8 +357,8 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
                 label="Safra"
                 allLabel="Todas"
                 allOptionLabel="Todas as safras"
-                value={draft.safra}
-                onChange={(next) => change({ safra: next })}
+                value={harvest.shown(draft.safra)}
+                onChange={(next) => change({ safra: harvest.toParam(next) })}
               />
             </FilterField>
           </>
@@ -370,12 +373,17 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     </div>
   );
 
+  const narrowedByDefault = filters.safra === null && harvestId !== null;
+
   return {
     params,
     pagination,
     status: filters.situacao,
-    isFiltered,
-    clearAll,
+    isFiltered: isFiltered || narrowedByDefault,
+    clearAll: () => {
+      clearAll();
+      if (narrowedByDefault) setFilters({ safra: harvest.toParam(null) });
+    },
     showPending,
     openPeriod: () => openPeriodIn(periodRef, areaRef),
     filterArea,

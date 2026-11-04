@@ -35,6 +35,7 @@ import { RemoveProductDialog } from "./remove-dialogs";
 import { RowActions, type RowAction } from "./row-actions";
 import { CategoryFilter, SubcategoryFilter } from "./stock-filters";
 import { TextLink } from "@/components/shared/text-link";
+import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
 
 const productFilters = {
   busca: searchParser,
@@ -67,10 +68,10 @@ function useProductActions() {
   return (product: Product, onRemove: () => void): RowAction[] => [
     { label: canUpdate ? "Editar" : "Ver", href: `/estoque/produtos/${product.id}` },
     ...(canSeeBalances
-      ? [{ label: "Ver saldos", href: `/estoque/saldos?produto=${product.id}` }]
+      ? [{ label: "Ver saldos", href: `/estoque/saldos?produto=${product.id}&safra=${ALL_HARVESTS_PARAM}` }]
       : []),
     ...(canSeeMovements
-      ? [{ label: "Ver movimentos", href: `/estoque/movimentos?produto=${product.id}` }]
+      ? [{ label: "Ver movimentos", href: `/estoque/movimentos?produto=${product.id}&safra=${ALL_HARVESTS_PARAM}` }]
       : []),
     ...(canSeeHistory
       ? [

@@ -15,6 +15,7 @@ import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-value
 import { PageHeader } from "@/components/shared/page-header";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan } from "@/lib/account/active-company-context";
+import { useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { isGrain, productCategoryText, subcategoryLabel } from "@/lib/product-categories";
 import type { StockBalance, StockBalanceListParams } from "@/lib/records/stock-balances";
@@ -147,11 +148,13 @@ function BalancesList() {
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, isFiltered, activeKeys } =
     useListFilters(balanceFilters);
+  const harvest = useHarvestFilter(filters.safra);
+  const byDefault = filters.safra === null && harvest.harvestId !== null;
   const params: StockBalanceListParams = {
     ...pagination.apiParams,
     ...(filters.produto ? { product_id: filters.produto } : {}),
     ...ownerApiParams(filters.dono),
-    ...harvestApiParams(filters.safra),
+    ...harvestApiParams(harvest.harvestId),
     ...(filters.categoria ? { category: filters.categoria } : {}),
     ...(filters.tipo ? { subcategory: filters.tipo } : {}),
     ...(filters.zerados ? { include_zero: true } : {}),
@@ -226,7 +229,7 @@ function BalancesList() {
   ]);
 
   const total = balances.data?.meta.total;
-  const narrowed = activeKeys.some((key) => key !== "zerados");
+  const narrowed = byDefault || activeKeys.some((key) => key !== "zerados");
   const empty = narrowed ? (
     <FilteredEmpty
       description={
@@ -234,7 +237,10 @@ function BalancesList() {
           ? "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros."
           : "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros. Saldos zerados não aparecem; ligue \"Mostrar saldos zerados\" para vê-los."
       }
-      onClear={clearFilters}
+      onClear={() => {
+        clearFilters();
+        if (byDefault) setFilters({ safra: harvest.toParam(null) });
+      }}
     />
   ) : (
     <EmptyState
@@ -271,7 +277,10 @@ function BalancesList() {
                 <ProductFilter value={values.produto} onChange={(produto) => change({ produto })} />
               </FilterField>
               <FilterField kind="select">
-                <HarvestFilter value={values.safra} onChange={(safra) => change({ safra })} />
+                <HarvestFilter
+                  value={harvest.shown(values.safra)}
+                  onChange={(safra) => change({ safra: harvest.toParam(safra) })}
+                />
               </FilterField>
               <FilterField kind="combobox">
                 <CategoryFilter
@@ -314,7 +323,7 @@ function BalancesList() {
             ...stockChip("zerados", "Saldos zerados", filters.zerados ? "mostrar" : null, setFilters, { zerados: null }),
           ]}
           filterCount={6}
-          activeCount={activeKeys.length}
+          activeCount={activeKeys.length + (byDefault ? 1 : 0)}
           isFiltered={isFiltered}
           onClear={clearFilters}
         />

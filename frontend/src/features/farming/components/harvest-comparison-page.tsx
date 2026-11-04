@@ -22,7 +22,8 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { todayInBrasilia } from "@/lib/period";
-import { harvestListQueryOptions } from "@/lib/records/harvests";
+import { useDefaultHarvest } from "@/lib/harvest-filter";
+import { harvestListQueryOptions, type Harvest } from "@/lib/records/harvests";
 import { plantingQueryOptions } from "@/lib/records/plantings";
 import { formatHundredths, type AreaUnit } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -365,7 +366,9 @@ function ComparisonList() {
     ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE }),
     enabled: canReadHarvests,
   });
-  const defaultId = harvests.isSuccess ? (pickHarvestInProgress(harvests.data.data, today)?.id ?? null) : null;
+  const platform = useDefaultHarvest();
+  const pickDefault = (list: readonly Harvest[]) => platform.pick(list) ?? pickHarvestInProgress(list, today);
+  const defaultId = harvests.isSuccess ? (pickDefault(harvests.data.data)?.id ?? null) : null;
   const listed = harvests.isSuccess && safra !== null && harvests.data.data.some((each) => each.id === safra);
   let harvestId: string | null;
   if (!canReadHarvests || harvests.isError) harvestId = safra;
@@ -392,7 +395,7 @@ function ComparisonList() {
         label="Safra"
         required
         value={safra}
-        pickDefault={(list) => pickHarvestInProgress(list, today)}
+        pickDefault={pickDefault}
         onChange={(next) => void setFilters({ safra: next })}
       />
       <Select
