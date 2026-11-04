@@ -11,7 +11,7 @@ pub mod update;
 mod buyers_tests;
 
 use serde_json::json;
-use shared_kernel::UseCaseError;
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::usecases::{LabelIds, Repositories, conflict};
@@ -80,11 +80,16 @@ pub fn contract_json(contract: &Contract) -> serde_json::Value {
     })
 }
 
-pub fn detail_label_ids(view: &ContractView) -> LabelIds {
+pub fn detail_label_ids(actor: &Actor, view: &ContractView) -> LabelIds {
     let mut ids = label_ids(std::iter::once(view));
+    if view.contract.kind() != ContractKind::Sale {
+        return ids;
+    }
     let buyers = view.contract.buyer_ids();
     ids.partners.extend(buyers.iter().copied());
-    ids.documents.extend(buyers);
+    if actor.has("partner:read") {
+        ids.documents.extend(buyers);
+    }
     ids
 }
 

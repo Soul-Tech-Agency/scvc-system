@@ -16,7 +16,7 @@ use crate::application::usecases::quality_standard::{
     QualityItemInput, items_json, personal_paths, quality_items,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, find_product, invalid, load_labels, require_partner, rule,
+    Labels, Ports, Repositories, find_product, invalid, load_labels, require_partners, rule,
 };
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::quality_standard::{
@@ -227,9 +227,7 @@ impl RegisterContractUseCase {
         if let Some(ids) = request.additional_buyer_ids {
             contract.set_additional_buyers(ids)?;
         }
-        for partner_id in contract.buyer_ids() {
-            require_partner(&self.ports, actor.company_id(), partner_id).await?;
-        }
+        require_partners(&self.ports, actor.company_id(), &contract.buyer_ids()).await?;
         check_barter(&self.repositories, &contract).await?;
         let product = find_product(&self.ports, actor.company_id(), contract.product_id()).await?;
         if !product.is_grain() {
@@ -321,7 +319,7 @@ impl RegisterContractUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            detail_label_ids(&data),
+            detail_label_ids(actor, &data),
         )
         .await?;
         Ok(RegisterContractResponse { data, labels })

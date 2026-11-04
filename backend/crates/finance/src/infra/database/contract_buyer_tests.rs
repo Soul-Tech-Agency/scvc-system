@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Caller, PageRequest};
+use shared_kernel::{Caller, PageRequest, RepositoryError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -231,7 +231,37 @@ async fn a_stale_contract_saves_no_buyers(pool: PgPool) {
     let mut changes = pg.changes(late.id());
     changes.contracts.push(Stored::Changed(late.clone()));
 
-    assert!(pg.repositories.unit_of_work.commit(changes).await.is_err());
+    assert!(matches!(
+        pg.repositories.unit_of_work.commit(changes).await,
+        Err(RepositoryError::Conflict(_))
+    ));
+    assert_eq!(
+        pg.rows(late.id())
+            .await
+            .iter()
+            .map(|row| row.0)
+            .collect::<Vec<_>>(),
+        vec![pg.kit.supplier]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn removing_a_buyer_read_before_its_sale_was_allocated_conflicts(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(&[pg.kit.supplier]).await;
+    let read_before = pg.find(contract.id()).await;
+    let sale = pg.sale(pg.kit.supplier).await;
+    pg.allocate(&sale, &contract).await;
+
+    let mut late = read_before;
+    late.set_additional_buyers(Vec::new()).unwrap();
+    let mut changes = pg.changes(late.id());
+    changes.contracts.push(Stored::Changed(late.clone()));
+
+    assert!(matches!(
+        pg.repositories.unit_of_work.commit(changes).await,
+        Err(RepositoryError::Conflict(_))
+    ));
     assert_eq!(
         pg.rows(late.id())
             .await

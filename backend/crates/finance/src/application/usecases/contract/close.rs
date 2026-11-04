@@ -70,7 +70,7 @@ impl CloseContractUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            detail_label_ids(&data),
+            detail_label_ids(actor, &data),
         )
         .await?;
         Ok(CloseContractResponse { data, labels })

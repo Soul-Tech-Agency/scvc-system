@@ -27,6 +27,7 @@ macro_rules! select_contracts {
                       ORDER BY b.input_purchase_id) AS barter_purchase_ids,
                 ARRAY(SELECT cb.partner_id FROM finance.contract_buyers cb
                       WHERE cb.contract_id = finance.contracts.id
+                        AND cb.company_id = finance.contracts.company_id
                       ORDER BY cb.partner_id) AS additional_buyer_ids
          FROM finance.contracts"
     };
@@ -38,7 +39,8 @@ macro_rules! filter_contracts {
             AND ($2::text IS NULL OR kind = $2)
             AND ($3::uuid IS NULL OR partner_id = $3 OR EXISTS (
               SELECT 1 FROM finance.contract_buyers cb
-              WHERE cb.contract_id = finance.contracts.id AND cb.partner_id = $3))
+              WHERE cb.contract_id = finance.contracts.id AND cb.company_id = $1
+                AND cb.partner_id = $3))
             AND ($4::uuid IS NULL OR product_id = $4)
             AND ($5::uuid IS NULL OR harvest_id = $5)
             AND ($6::text IS NULL OR payment_modality = $6)

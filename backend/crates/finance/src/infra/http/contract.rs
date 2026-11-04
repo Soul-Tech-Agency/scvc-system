@@ -29,6 +29,7 @@ use crate::application::usecases::contract::remove::{
 use crate::application::usecases::contract::update::{
     UpdateContractRequest, UpdateContractUseCase,
 };
+use crate::enterprise::value_objects::contract_kind::ContractKind;
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -233,24 +234,46 @@ pub struct ContractBuyerData {
     principal: bool,
 }
 
+fn sort_key(name: Option<&str>) -> String {
+    name.unwrap_or_default()
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
+}
+
 impl ContractBuyerData {
-    fn all(view: &ContractView, labels: &Labels) -> Vec<Self> {
+    fn all(view: &ContractView, labels: &Labels) -> Option<Vec<Self>> {
         let contract = &view.contract;
+        if contract.kind() != ContractKind::Sale {
+            return None;
+        }
         let mut additional: Vec<Self> = contract
             .additional_buyer_ids()
             .iter()
             .map(|id| Self::of(*id, false, labels))
             .collect();
-        additional.sort_by(|a, b| {
-            (a.name.is_none(), &a.name, a.partner_id).cmp(&(
-                b.name.is_none(),
-                &b.name,
-                b.partner_id,
-            ))
+        additional.sort_by_cached_key(|buyer| {
+            (
+                buyer.name.is_none(),
+                sort_key(buyer.name.as_deref()),
+                buyer.partner_id,
+            )
         });
-        std::iter::once(Self::of(contract.partner_id(), true, labels))
-            .chain(additional)
-            .collect()
+        Some(
+            std::iter::once(Self::of(contract.partner_id(), true, labels))
+                .chain(additional)
+                .collect(),
+        )
     }
 
     fn of(partner_id: Uuid, principal: bool, labels: &Labels) -> Self {
@@ -340,6 +363,14 @@ pub struct ContractData {
 
 impl ContractData {
     pub fn new(view: &ContractView, labels: &Labels) -> Self {
+        Self {
+            attachments: Some(ContractAttachmentData::all(view, labels)),
+            buyers: ContractBuyerData::all(view, labels),
+            ..Self::listed(view, labels)
+        }
+    }
+
+    fn listed(view: &ContractView, labels: &Labels) -> Self {
         let contract = &view.contract;
         let figures = &view.figures;
         Self {
@@ -389,17 +420,9 @@ impl ContractData {
             quality_items: QualityItemData::list(&view.quality_items),
             barter: BarterData::of(view),
             signed: view.signed(),
-            attachments: Some(ContractAttachmentData::all(view, labels)),
-            additional_buyers_count: contract.additional_buyer_ids().len(),
-            buyers: Some(ContractBuyerData::all(view, labels)),
-        }
-    }
-
-    fn listed(view: &ContractView, labels: &Labels) -> Self {
-        Self {
             attachments: None,
+            additional_buyers_count: contract.additional_buyer_ids().len(),
             buyers: None,
-            ..Self::new(view, labels)
         }
     }
 }
@@ -456,7 +479,7 @@ pub struct ContractNumberBody {
     data: ContractNumberData,
 }
 
-const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and `buyers` (the principal first, `principal: true`, then the additional buyers by name, each with its `partner_id`, `name`, and `document`, digits only; `name` and `document` are `null` for a partner removed since)";
+const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases or of a sale contract's fixations; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read`; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`";
 
 #[utoipa::path(
     post,
@@ -753,4 +776,17 @@ pub async fn remove(
     Ok(Json(ContractBody {
         data: ContractData::new(&response.data, &response.labels),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sort_key;
+
+    #[test]
+    fn buyers_sort_by_name_without_case_or_accents() {
+        let mut names = vec!["zeta", "Ágape", "beta", "Çaçapava", "alfa"];
+        names.sort_by_cached_key(|name| sort_key(Some(name)));
+
+        assert_eq!(names, ["Ágape", "alfa", "beta", "Çaçapava", "zeta"]);
+    }
 }

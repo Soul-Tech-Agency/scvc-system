@@ -46,7 +46,7 @@ impl GetContractUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            detail_label_ids(&view),
+            detail_label_ids(actor, &view),
         )
         .await?;
 
