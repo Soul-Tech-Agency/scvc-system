@@ -10,6 +10,7 @@ use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::{
     DiscountPercentage, DiscountWeight, MeasuredValue,
 };
+use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::reason::Reason;
@@ -217,6 +218,8 @@ pub struct TicketStock {
     harvest_id: Option<Uuid>,
     weight_grams: Option<i64>,
     alerted_at: Option<DateTime<Utc>>,
+    negative_balance: Option<NegativeBalance>,
+    repost_due: bool,
 }
 
 impl TicketStock {
@@ -228,6 +231,8 @@ impl TicketStock {
             harvest_id: None,
             weight_grams: None,
             alerted_at: None,
+            negative_balance: None,
+            repost_due: false,
         }
     }
 
@@ -263,7 +268,32 @@ impl TicketStock {
             harvest_id,
             weight_grams,
             alerted_at,
+            negative_balance: None,
+            repost_due: false,
         })
+    }
+
+    /// Restores the balance the posting left below zero (ADR 0013): only a
+    /// ticket `Posted` or `ReversalRequested` keeps one.
+    pub fn with_negative_balance(
+        mut self,
+        negative_balance: Option<NegativeBalance>,
+    ) -> Result<Self, DomainError> {
+        if negative_balance.is_some() && !self.status.holds_movement() {
+            return Err(DomainError::Invalid {
+                field: "stock_status",
+                message: "O saldo negativo do ticket não combina com a situação.".to_string(),
+            });
+        }
+        self.negative_balance = negative_balance;
+        Ok(self)
+    }
+
+    /// Restores the rollout flag of a ticket refused for lack of balance
+    /// before the rule (ADR 0013, D6).
+    pub fn with_repost_due(mut self, repost_due: bool) -> Self {
+        self.repost_due = repost_due;
+        self
     }
 
     pub fn status(&self) -> StockStatus {
@@ -292,6 +322,14 @@ impl TicketStock {
 
     pub fn alerted_at(&self) -> Option<DateTime<Utc>> {
         self.alerted_at
+    }
+
+    pub fn negative_balance(&self) -> Option<NegativeBalance> {
+        self.negative_balance
+    }
+
+    pub fn repost_due(&self) -> bool {
+        self.repost_due
     }
 }
 
@@ -660,6 +698,7 @@ impl Ticket {
 
     fn send_to_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
         self.stock.rejection = None;
+        self.stock.negative_balance = None;
         let quantity_grams = self.final_weight_grams();
         if self.third_party || links.no_stock || self.product.is_none() || quantity_grams <= 0 {
             self.stock.status = StockStatus::Skipped;
@@ -723,7 +762,26 @@ impl Ticket {
     ) -> Result<Option<StockRequest>, DomainError> {
         self.ensure_repostable()?;
         self.stock.harvest_id = harvest_id;
+        self.stock.repost_due = false;
         Ok(self.send_to_stock(links))
+    }
+
+    pub fn drop_repost_due(&mut self) {
+        self.stock.repost_due = false;
+    }
+
+    #[cfg(test)]
+    pub fn mark_repost_due(&mut self) {
+        self.stock.repost_due = true;
+    }
+
+    /// Whether the rollout of ADR 0013 still owes this ticket its one repost:
+    /// flagged, still refused for lack of balance, and not removed.
+    pub fn awaits_rollout_repost(&self) -> bool {
+        self.stock.repost_due
+            && !self.is_removed()
+            && self.stock.status == StockStatus::Rejected
+            && self.stock.rejection.as_deref() == Some("insufficient_stock")
     }
 
     pub fn revert(&mut self) -> Result<Uuid, DomainError> {
@@ -741,12 +799,17 @@ impl Ticket {
         Ok(movement_id)
     }
 
-    pub fn record_posted(&mut self, movement_id: Uuid) -> bool {
+    pub fn record_posted(
+        &mut self,
+        movement_id: Uuid,
+        negative_balance: Option<NegativeBalance>,
+    ) -> bool {
         if self.stock.status != StockStatus::Requested {
             return false;
         }
         self.stock.status = StockStatus::Posted;
         self.stock.movement_id = Some(movement_id);
+        self.stock.negative_balance = negative_balance;
         true
     }
 
@@ -765,6 +828,7 @@ impl Ticket {
         }
         self.stock.status = StockStatus::Reverted;
         self.stock.movement_id = None;
+        self.stock.negative_balance = None;
         true
     }
 
@@ -1200,7 +1264,7 @@ mod tests {
         let mut requested = ticket_in(StockStatus::Requested);
 
         assert!(!requested.record_reversed());
-        assert!(requested.record_posted(movement_id));
+        assert!(requested.record_posted(movement_id, None));
         assert_eq!(requested.stock().movement_id(), Some(movement_id));
         assert!(!requested.record_rejected("insufficient_stock"));
         assert_eq!(requested.stock().status(), StockStatus::Posted);
@@ -1977,7 +2041,7 @@ mod tests {
         let mut ticket = ticket_250();
         ticket.admit(&linked()).unwrap();
 
-        assert!(ticket.record_posted(Uuid::now_v7()));
+        assert!(ticket.record_posted(Uuid::now_v7(), None));
         assert_eq!(ticket.stock().weight_grams(), Some(33_442_500));
         ticket.revert().unwrap();
         assert!(ticket.record_reversed());
@@ -2268,7 +2332,7 @@ mod tests {
                 let before = ticket.clone();
 
                 let applied = match answer {
-                    0 => ticket.record_posted(Uuid::now_v7()),
+                    0 => ticket.record_posted(Uuid::now_v7(), None),
                     1 => ticket.record_rejected("insufficient_stock"),
                     2 => ticket.record_reversed(),
                     _ => ticket.record_reversal_rejected("insufficient_stock"),

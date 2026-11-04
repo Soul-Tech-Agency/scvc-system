@@ -126,8 +126,9 @@ mod tests {
         use shared_kernel::Caller;
         use shared_kernel::events::{
             CompanyPurged, Event, EventEnvelope, HarvestSurplusRecorded, PartnerPurged,
-            ProductPurged, TicketStockPosted, TicketStockRejected, TicketStockRequested,
-            TicketStockReversalRejected, TicketStockReversalRequested, TicketStockReversed,
+            ProductPurged, TicketNegativeBalance, TicketStockPosted, TicketStockRejected,
+            TicketStockRequested, TicketStockReversalRejected, TicketStockReversalRequested,
+            TicketStockReversed,
         };
         use uuid::Uuid;
 
@@ -225,6 +226,89 @@ mod tests {
                     .len(),
                 1
             );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_posting_that_left_the_producer_negative_keeps_the_fact_until_reverted(
+            pool: PgPool,
+        ) {
+            let delivery = Delivery::new(pool).await;
+            let ticket = delivery.requested().await;
+            let harvest_id = delivery.pg.world.harvest;
+            let movement_id = Uuid::now_v7();
+
+            delivery
+                .deliver(&TicketStockPosted {
+                    ticket_id: ticket.id(),
+                    company_id: delivery.pg.company_id(),
+                    movement_id,
+                    negative_balance: Some(TicketNegativeBalance {
+                        harvest_id: Some(harvest_id),
+                        quantity: -2_540_500,
+                    }),
+                })
+                .await;
+
+            let stored = delivery.pg.stored(ticket.id()).await;
+            assert_eq!(stored.stock().status(), StockStatus::Posted);
+            let balance = stored.stock().negative_balance().unwrap();
+            assert_eq!(
+                (balance.harvest_id(), balance.grams()),
+                (Some(harvest_id), -2_540_500)
+            );
+            let applied = actions(&delivery.pg.pool, "weighing.ticket.apply_stock_result").await;
+            assert_eq!(applied[0]["after"]["negative_balance"], true);
+            assert!(applied[0]["after"].get("negative_balance_kg").is_none());
+
+            RevertTicketUseCase::new(delivery.pg.tickets(), delivery.pg.sources())
+                .handle(
+                    &member(delivery.pg.company_id(), &["ticket:update"]),
+                    RevertTicketRequest { id: ticket.id() },
+                )
+                .await
+                .unwrap();
+            assert!(
+                delivery
+                    .pg
+                    .stored(ticket.id())
+                    .await
+                    .stock()
+                    .negative_balance()
+                    .is_some()
+            );
+            delivery
+                .deliver(&TicketStockReversed {
+                    ticket_id: ticket.id(),
+                    company_id: delivery.pg.company_id(),
+                    movement_id,
+                })
+                .await;
+
+            let reverted = delivery.pg.stored(ticket.id()).await;
+            assert_eq!(reverted.stock().status(), StockStatus::Reverted);
+            assert_eq!(reverted.stock().negative_balance(), None);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_reported_balance_not_below_zero_posts_the_ticket_without_the_fact(pool: PgPool) {
+            let delivery = Delivery::new(pool).await;
+            let ticket = delivery.requested().await;
+
+            delivery
+                .deliver(&TicketStockPosted {
+                    ticket_id: ticket.id(),
+                    company_id: delivery.pg.company_id(),
+                    movement_id: Uuid::now_v7(),
+                    negative_balance: Some(TicketNegativeBalance {
+                        harvest_id: None,
+                        quantity: 0,
+                    }),
+                })
+                .await;
+
+            let stored = delivery.pg.stored(ticket.id()).await;
+            assert_eq!(stored.stock().status(), StockStatus::Posted);
+            assert_eq!(stored.stock().negative_balance(), None);
         }
 
         #[sqlx::test(migrations = false)]

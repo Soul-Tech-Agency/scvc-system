@@ -220,6 +220,9 @@ impl FakeStore {
             && filter
                 .stock_status
                 .is_none_or(|status| ticket.stock().status() == status)
+            && filter
+                .negative_balance
+                .is_none_or(|negative| ticket.stock().negative_balance().is_some() == negative)
             && filter.product_alias_id.is_none_or(|id| {
                 ticket
                     .product()
@@ -655,6 +658,33 @@ impl TicketRepository for FakeStore {
         keys.sort_by_key(|key| (key.second_weighing_at, key.id));
         keys.truncate(usize::try_from(limit).unwrap());
         Ok(keys)
+    }
+
+    async fn repost_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
+        let mut keys: Vec<TicketKey> = self
+            .tickets()
+            .iter()
+            .filter(|ticket| ticket.stock().repost_due())
+            .map(|ticket| TicketKey {
+                company_id: ticket.company_id(),
+                id: ticket.id(),
+                second_weighing_at: ticket.second_weighing_at(),
+            })
+            .collect();
+        keys.sort_by_key(|key| (key.second_weighing_at, key.id));
+        keys.truncate(usize::try_from(limit).unwrap());
+        Ok(keys)
+    }
+
+    async fn clear_repost_due(&self, company_id: Uuid, id: Uuid) -> Result<(), RepositoryError> {
+        if self
+            .tickets()
+            .iter()
+            .any(|ticket| ticket.id() == id && ticket.company_id() == company_id)
+        {
+            self.update_ticket(id, Ticket::drop_repost_due);
+        }
+        Ok(())
     }
 
     async fn awaiting_alerts(
