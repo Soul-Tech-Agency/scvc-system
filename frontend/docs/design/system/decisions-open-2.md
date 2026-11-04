@@ -1,4 +1,4 @@
-# Decisions: open, part 2 (14.2, Q67 to Q107)
+# Decisions: open, part 2 (14.2, Q67 to Q107, Q152 to Q156)
 
 ### 14.2 Open (continued)
 
@@ -25,3 +25,9 @@
 The audit of the person's own profile (name, e-mail, phone, sessions) has no company, so it is not shown in any screen yet (audit "Pending", platform admin #23).
 
 Left out on purpose, because they belong to other backlog items or to "Pending" in the module docs: the platform admin (#23), account recovery, the document dispute, and, in fiscal, the exact taxes of a rule (Pending 1, Q51), the note of a sale a fixar (#15), the correction letter (#16), voiding unused numbers (#17), contingency (#18), the return of stored grain (#19), and the transfer to another owner's company (#20). `invoice purge` (owner only, received notes) has no screen: there is no list of removed notes to purge from.
+| Q152 | Where "Falar com o suporte" sits in the company app (platform-admin AC-14 says "the help menu", which does not exist) | A) an item in the user menu, opening a dialog with WhatsApp and e-mail · B) a new "Ajuda" icon button in the header · C) a footer in the sidebar | A, designed so (`screens/admin/support-contact.md`): no new header control, reachable in the App and the Bare layouts and on phones |
+| Q153 | How an admin reaches `/admin` from the company app | A) an item "Área administrativa" (`ShieldCheck`) in the user menu, only for admins (`GET /me` says so) · B) no link: the admin types the address or keeps a bookmark | A: the admin sees his own status only; a non-admin still gets 404 everywhere. Designed with B until `GET /me` has the flag |
+| Q154 | An admin who loses the authenticator app | A) the operator runs `grant-admin` again in the console (new secret, AC-4) · B) recovery codes printed by `grant-admin` and accepted on the code step | A, designed so: the code step says "O código só é cadastrado de novo no console do servidor."; B is one more secret to keep and a new API path |
+| Q155 | A restore test names which backup was tested | A) as the spec: date, result, notes · B) also "O que foi testado" (Banco de dados, Arquivos), with the 90-day reminder per backup | B (one `RadioGroup`; the two restores are different procedures); designed as A until the product owner adds it to AC-12 |
+| Q156 | The support contact on the sign-in pages, for a person who cannot sign in | A) only inside the app (AC-14) · B) also a line "Não consegue entrar? Fale com o suporte." on `/entrar` and `/confirmar`, opening the same dialog (`GET /support-contact` public) | B: the person who lost access is the one who most needs it (Q12); designed as A |
+
