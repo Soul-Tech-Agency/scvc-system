@@ -62,12 +62,12 @@ import { ContractsTotalsPanel } from "./contracts-totals-panel";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import {
   ContractPrice,
-  CoverageText,
   DeliveredText,
   MarginCell,
   ProgressBar,
   sacks,
 } from "./contract-parts";
+import { ContractCoverage } from "./contract-coverage";
 import { ContractKindBadge, ContractStatusBadge } from "./finance-badges";
 import { isSigned, signedQuery } from "../api/contract-attachments-contract";
 import { SignedBadge } from "./signed-badge";
@@ -443,7 +443,11 @@ function ContractsList() {
           meta: { align: "right", className: "whitespace-normal" },
           cell: (info) => (
             <span className="flex flex-col items-end gap-2">
-              <CoverageText contract={info.row.original} />
+              <ContractCoverage
+                covered={info.row.original.covered}
+                quantity={info.row.original.quantity}
+                kind={kindOfContract(info.row.original.kind)}
+              />
               <span className="xl:hidden">
                 <MarginCell contract={info.row.original} />
               </span>
@@ -736,9 +740,13 @@ function ContractsList() {
             </span>
             {isFarm ? null : (
               <>
-                <span className="text-sm tabular-nums">
-                  {`${CONTRACT_KIND_TEXTS[kindOfContract(contract.kind)].covered} ${sacks(contract.covered)}`}
-                </span>
+                <span className="mt-1 text-sm text-muted-foreground">Cobertura</span>
+                <ContractCoverage
+                  covered={contract.covered}
+                  quantity={contract.quantity}
+                  kind={kindOfContract(contract.kind)}
+                  align="start"
+                />
                 <span className="flex flex-wrap items-center gap-1.5 text-sm">
                   {"Margem "}
                   <MarginCell contract={contract} align="start" />
