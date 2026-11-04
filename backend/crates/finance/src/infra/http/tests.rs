@@ -1167,6 +1167,63 @@ async fn a_purchase_below_the_balance_needs_the_confirmation_and_answers_the_neg
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchases_negative_balance_hides_the_quantity_without_stock_balance_read(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        10 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_000 }),
+    )
+    .await;
+    let body = |quantity: i64| {
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": quantity, "purchased_on": "2026-03-10", "spot_price": {},
+            "confirm_negative_balance": true
+        })
+    };
+
+    let (hidden_status, hidden) = api
+        .call(
+            Some(&["purchase:create"]),
+            Method::POST,
+            "/purchases",
+            Some(body(15 * SACK)),
+        )
+        .await;
+    let (shown_status, shown) = api
+        .call(
+            Some(&["purchase:create", "stock_balance:read"]),
+            Method::POST,
+            "/purchases",
+            Some(body(12 * SACK)),
+        )
+        .await;
+
+    assert_eq!(hidden_status, StatusCode::CREATED, "{hidden}");
+    assert_eq!(shown_status, StatusCode::CREATED, "{shown}");
+    assert_eq!(hidden["negative_balances"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        hidden["negative_balances"][0]["owner_id"],
+        json!(api.producer)
+    );
+    assert!(
+        hidden["negative_balances"][0]
+            .as_object()
+            .unwrap()
+            .contains_key("quantity")
+    );
+    assert_eq!(hidden["negative_balances"][0]["quantity"], Value::Null);
+    assert_eq!(shown["negative_balances"][0]["quantity"], -2 * SACK);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_negative_balance_shows_in_the_harvest_position_as_owing(pool: PgPool) {
     let api = api(&pool).await;
     api.stock.set(

@@ -52,6 +52,9 @@ pub struct NegativeBalance {
 pub struct RegisterPurchaseResponse {
     pub data: Purchase,
     pub negative_balances: Vec<NegativeBalance>,
+    /// Whether the actor may read the quantities in `negative_balances`: a
+    /// member with `stock_balance:read`, as for any balance (ADR 0013 D9).
+    pub shows_balances: bool,
     pub labels: Labels,
 }
 
@@ -239,6 +242,7 @@ impl RegisterPurchaseUseCase {
         Ok(RegisterPurchaseResponse {
             data: purchase,
             negative_balances,
+            shows_balances: actor.has("stock_balance:read"),
             labels,
         })
     }

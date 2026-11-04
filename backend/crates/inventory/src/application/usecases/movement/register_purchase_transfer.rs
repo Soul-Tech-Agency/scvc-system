@@ -364,6 +364,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_purchase_from_an_already_negative_producer_takes_him_further_below_zero() {
+        let purchase = purchase(-500);
+
+        let outcome = register(&purchase, request(&purchase, 1_000)).await;
+
+        assert!(matches!(outcome, Outcome::Registered(_)));
+        let key = |owner| {
+            (
+                purchase.company_id,
+                purchase.soybean.id(),
+                owner,
+                Some(purchase.harvest.id()),
+            )
+        };
+        assert_eq!(
+            purchase.movements.balance(key(Some(purchase.producer))),
+            (-1_500, 0)
+        );
+        assert_eq!(purchase.movements.balance(key(None)), (1_000, 0));
+        let after = purchase.movements.actions()[0].after.clone().unwrap();
+        assert_eq!(after["negative_balances"][0]["quantity"], -1_500);
+    }
+
+    #[tokio::test]
     async fn checks_the_product_the_producer_and_the_harvest_in_this_order() {
         let purchase = purchase(1_000);
         let base = || request(&purchase, 500);

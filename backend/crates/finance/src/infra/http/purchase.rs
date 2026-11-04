@@ -81,21 +81,24 @@ pub struct UpdatePurchaseBody {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct NegativeBalanceData {
+pub struct PurchaseNegativeBalanceData {
     product_id: Uuid,
     owner_id: Uuid,
+    #[schema(required = true)]
     harvest_id: Option<Uuid>,
-    #[schema(example = -3_600_000)]
-    quantity: i64,
+    /// The projected balance after the purchase, in grams (below zero);
+    /// `null` unless the caller has `stock_balance:read`.
+    #[schema(example = -3_600_000, required = true)]
+    quantity: Option<i64>,
 }
 
-impl From<NegativeBalance> for NegativeBalanceData {
-    fn from(balance: NegativeBalance) -> Self {
+impl PurchaseNegativeBalanceData {
+    fn new(balance: NegativeBalance, shows_balances: bool) -> Self {
         Self {
             product_id: balance.product_id,
             owner_id: balance.owner_id,
             harvest_id: balance.harvest_id,
-            quantity: balance.quantity,
+            quantity: shows_balances.then_some(balance.quantity),
         }
     }
 }
@@ -250,7 +253,7 @@ pub struct PurchaseBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RegisteredPurchaseBody {
     data: PurchaseData,
-    negative_balances: Vec<NegativeBalanceData>,
+    negative_balances: Vec<PurchaseNegativeBalanceData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -289,7 +292,7 @@ pub struct PurchaseListQuery {
         description = "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at the end of `purchased_on`, or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `installments` only with a price, adding up to its net value (the value minus the taxes withheld)"
     ),
     responses(
-        (status = 201, description = "The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set); a producer's grain purchase may leave his balance below zero (confirmed with `confirm_negative_balance`), so it is no longer refused for lack of stock. `negative_balances` lists the balance the purchase is expected to leave below zero (`quantity` < 0 grams after the purchase; empty when none), computed from the balance read at registration", body = RegisteredPurchaseBody),
+        (status = 201, description = "The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set); a producer's grain purchase may leave his balance below zero (confirmed with `confirm_negative_balance`), so it is no longer refused for lack of stock. `negative_balances` lists the balance the purchase is expected to leave below zero (`quantity` < 0 grams after the purchase, `null` unless the caller has `stock_balance:read`; empty when none), computed from the balance read at registration", body = RegisteredPurchaseBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:create` (`forbidden`)", body = ErrorBody),
@@ -329,7 +332,7 @@ pub async fn register(
             negative_balances: response
                 .negative_balances
                 .into_iter()
-                .map(Into::into)
+                .map(|balance| PurchaseNegativeBalanceData::new(balance, response.shows_balances))
                 .collect(),
         }),
     ))
