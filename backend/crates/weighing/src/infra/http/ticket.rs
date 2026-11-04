@@ -12,7 +12,6 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{WeighingState, present};
-use crate::application::usecases::ticket::TicketLabels;
 use crate::application::usecases::ticket::get::GetTicketRequest;
 use crate::application::usecases::ticket::list::ListTicketsRequest;
 use crate::application::usecases::ticket::purge::PurgeTicketRequest;
@@ -25,6 +24,7 @@ use crate::application::usecases::ticket::revert::RevertTicketRequest;
 use crate::application::usecases::ticket::update::{
     DiscountChoice, ParticipantChoice, UpdateTicketRequest,
 };
+use crate::application::usecases::ticket::{TicketLabels, sees_balance_quantity};
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
@@ -301,6 +301,16 @@ pub struct TicketCorrectionData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct TicketNegativeBalanceData {
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(required = true, example = "Soja 2025/26")]
+    harvest_name: Option<String>,
+    #[schema(required = true, example = "-2540.5")]
+    quantity_kg: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TicketData {
     id: Uuid,
     scale_id: Uuid,
@@ -349,6 +359,8 @@ pub struct TicketData {
     #[schema(required = true, example = "Soja 2025/26")]
     harvest_name: Option<String>,
     #[schema(required = true)]
+    stock_negative_balance: Option<TicketNegativeBalanceData>,
+    #[schema(required = true)]
     alerted_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
@@ -356,7 +368,7 @@ pub struct TicketData {
 }
 
 impl TicketData {
-    pub fn new(ticket: &Ticket, labels: &TicketLabels) -> Self {
+    pub fn new(ticket: &Ticket, labels: &TicketLabels, quantity_visible: bool) -> Self {
         let scale = labels.scale(ticket.scale_id());
         let aliases = labels.aliases();
         let stock = ticket.stock();
@@ -463,6 +475,16 @@ impl TicketData {
                 .harvest_id()
                 .and_then(|id| labels.harvest_name(id))
                 .map(str::to_string),
+            stock_negative_balance: stock.negative_balance().map(|balance| {
+                TicketNegativeBalanceData {
+                    harvest_id: balance.harvest_id(),
+                    harvest_name: balance
+                        .harvest_id()
+                        .and_then(|id| labels.harvest_name(id))
+                        .map(str::to_string),
+                    quantity_kg: quantity_visible.then(|| balance.kg().to_string()),
+                }
+            }),
             alerted_at: stock.alerted_at(),
             created_at: ticket.created_at(),
             deleted_at: ticket.deleted_at(),
@@ -476,9 +498,9 @@ pub struct TicketBody {
 }
 
 impl TicketBody {
-    fn new(ticket: &Ticket, labels: &TicketLabels) -> Self {
+    fn new(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
         Self {
-            data: TicketData::new(ticket, labels),
+            data: TicketData::new(ticket, labels, sees_balance_quantity(actor)),
         }
     }
 }
@@ -517,6 +539,7 @@ pub struct TicketListQuery {
     partner_type: Option<String>,
     #[param(example = "ABC1D23")]
     search: Option<String>,
+    negative_balance: Option<bool>,
 }
 
 const CATCH_UP_HEADER: &str = "x-scale-catch-up";
@@ -641,7 +664,7 @@ pub async fn register(
     };
     Ok((
         status,
-        Json(TicketBody::new(&response.data, &response.labels)),
+        Json(TicketBody::new(&response.data, &response.labels, &actor)),
     ))
 }
 
@@ -653,7 +676,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TicketListQuery),
     responses(
-        (status = 200, description = "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals)", body = TicketListBody),
+        (status = 200, description = "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`", body = TicketListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -687,14 +710,16 @@ pub async fn list(
                 partner_id: query.partner_id,
                 partner_type: query.partner_type,
                 search: query.search,
+                negative_balance: query.negative_balance,
             },
         )
         .await?;
+    let quantity_visible = sees_balance_quantity(&actor);
     Ok(Json(TicketListBody {
         data: response
             .data
             .iter()
-            .map(|ticket| TicketData::new(ticket, &response.labels))
+            .map(|ticket| TicketData::new(ticket, &response.labels, quantity_visible))
             .collect(),
         meta: response.meta,
     }))
@@ -708,7 +733,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The ticket's id")),
     responses(
-        (status = 200, description = "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found)", body = TicketBody),
+        (status = 200, description = "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed", body = TicketBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -725,7 +750,11 @@ pub async fn get(
         .get_ticket
         .handle(&actor, GetTicketRequest { id })
         .await?;
-    Ok(Json(TicketBody::new(&response.data, &response.labels)))
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
 }
 
 #[utoipa::path(
@@ -789,7 +818,11 @@ pub async fn update(
             },
         )
         .await?;
-    Ok(Json(TicketBody::new(&response.data, &response.labels)))
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
 }
 
 #[utoipa::path(
@@ -819,7 +852,11 @@ pub async fn remove(
         .remove_ticket
         .handle(&actor, RemoveTicketRequest { id })
         .await?;
-    Ok(Json(TicketBody::new(&response.data, &response.labels)))
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
 }
 
 #[utoipa::path(
@@ -849,7 +886,11 @@ pub async fn purge(
         .purge_ticket
         .handle(&actor, PurgeTicketRequest { id })
         .await?;
-    Ok(Json(TicketBody::new(&response.data, &response.labels)))
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
 }
 
 #[utoipa::path(
@@ -890,7 +931,11 @@ pub async fn repost(
             },
         )
         .await?;
-    Ok(Json(TicketBody::new(&response.data, &response.labels)))
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
 }
 
 #[utoipa::path(
@@ -920,7 +965,11 @@ pub async fn revert(
         .revert_ticket
         .handle(&actor, RevertTicketRequest { id })
         .await?;
-    Ok(Json(TicketBody::new(&response.data, &response.labels)))
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
 }
 
 #[cfg(test)]

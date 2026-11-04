@@ -298,7 +298,7 @@ mod tests {
         request.external_id = "8000".to_string();
         let posted = world.import_request(request).await;
         world.store.update_ticket(posted.id(), |ticket| {
-            ticket.record_posted(Uuid::now_v7());
+            ticket.record_posted(Uuid::now_v7(), None);
         });
         world
             .store

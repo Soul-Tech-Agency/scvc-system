@@ -22244,7 +22244,7 @@
           }
         ],
         "requestBody": {
-          "description": "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future",
+          "description": "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit` that would leave a partner's grain balance below zero needs `confirm_negative_balance: true` (the balance then goes negative)",
           "content": {
             "application/json": {
               "schema": {
@@ -22256,11 +22256,11 @@
         },
         "responses": {
           "201": {
-            "description": "The movement with its lines, their costs, and the names of what they move",
+            "description": "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's grain), empty when none; each `quantity` is the balance in grams after the movement for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MovementBody"
+                  "$ref": "#/components/schemas/RegisteredMovementBody"
                 }
               }
             }
@@ -22316,7 +22316,7 @@
             }
           },
           "422": {
-            "description": "A balance would go negative (`insufficient_stock`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`)",
+            "description": "A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, a product outside grain, or a loss, an adjustment, or a transfer origin), an exit of a partner's grain beyond the balance without `confirm_negative_balance: true` (`negative_balance_unconfirmed`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22468,11 +22468,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body",
+            "description": "The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body. `negative_balances` is always empty (a reversal never takes a balance below zero)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MovementBody"
+                  "$ref": "#/components/schemas/RegisteredMovementBody"
                 }
               }
             }
@@ -35533,11 +35533,19 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "negative",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest. `quantity` is in the product's smallest unit; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty balance",
+            "description": "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's grain, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's grain; `negative` is `quantity < 0`; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty or negative balance",
             "content": {
               "application/json": {
                 "schema": {
@@ -37763,11 +37771,19 @@
               "type": "string"
             },
             "example": "ABC1D23"
+          },
+          {
+            "name": "negative_balance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals)",
+            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -38000,7 +38016,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found)",
+            "description": "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed",
             "content": {
               "application/json": {
                 "schema": {
@@ -49448,6 +49464,44 @@
           }
         }
       },
+      "NegativeBalanceData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "owner_id",
+          "harvest_id",
+          "quantity"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The balance after the movement, in grams (below zero); `null` unless\nthe caller is the owner or has `stock_balance:read`.",
+            "example": -1500000
+          }
+        }
+      },
       "NewEmailBody": {
         "type": "object",
         "required": [
@@ -53774,6 +53828,12 @@
           "lines"
         ],
         "properties": {
+          "confirm_negative_balance": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "counterparty_id": {
             "type": [
               "string",
@@ -54809,6 +54869,24 @@
           },
           "withheld_by_default": {
             "type": "boolean"
+          }
+        }
+      },
+      "RegisteredMovementBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "negative_balances"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MovementData"
+          },
+          "negative_balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NegativeBalanceData"
+            }
           }
         }
       },
@@ -56725,7 +56803,8 @@
           "harvest_name",
           "quantity",
           "value",
-          "average_cost"
+          "average_cost",
+          "negative"
         ],
         "properties": {
           "average_cost": {
@@ -56759,6 +56838,10 @@
               "string",
               "null"
             ]
+          },
+          "negative": {
+            "type": "boolean",
+            "example": false
           },
           "owner_id": {
             "type": [
@@ -57409,6 +57492,7 @@
           "stock_rejection",
           "harvest_id",
           "harvest_name",
+          "stock_negative_balance",
           "alerted_at",
           "created_at",
           "deleted_at"
@@ -57550,6 +57634,16 @@
             ],
             "format": "uuid"
           },
+          "stock_negative_balance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketNegativeBalanceData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "stock_rejection": {
             "type": [
               "string",
@@ -57654,6 +57748,37 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "TicketNegativeBalanceData": {
+        "type": "object",
+        "required": [
+          "harvest_id",
+          "harvest_name",
+          "quantity_kg"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "quantity_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "-2540.5"
           }
         }
       },

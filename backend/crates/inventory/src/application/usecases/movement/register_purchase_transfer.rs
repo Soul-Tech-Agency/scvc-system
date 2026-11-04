@@ -13,7 +13,7 @@ use super::{
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, Registration,
+    MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::require_system;
@@ -135,10 +135,12 @@ impl RegisterPurchaseTransferUseCase {
         };
 
         let category = product.category().category();
-        let records = |saved: &[Movement]| MovementRecords {
+        let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
                 .iter()
-                .map(|movement| movement_action(actor, "register_purchase_transfer", movement))
+                .map(|movement| {
+                    movement_action(actor, "register_purchase_transfer", movement, negatives)
+                })
                 .collect(),
             events: saved
                 .iter()
@@ -154,7 +156,7 @@ impl RegisterPurchaseTransferUseCase {
             )
             .await?
         {
-            Registration::Registered(saved) => Ok(RegisterPurchaseTransferResponse {
+            Registration::Registered(saved, _) => Ok(RegisterPurchaseTransferResponse {
                 data: Outcome::Registered(saved),
             }),
             Registration::Unavailable(entity) => {
@@ -236,11 +238,15 @@ mod tests {
             "2026-07-31",
         );
         let producer = Uuid::now_v7();
-        let movements = Arc::new(FakeMovementRepository::default().with_balance(
-            (company_id, soybean.id(), Some(producer), Some(harvest.id())),
-            producer_stock,
-            0,
-        ));
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_balance(
+                    (company_id, soybean.id(), Some(producer), Some(harvest.id())),
+                    producer_stock,
+                    0,
+                )
+                .with_products(std::slice::from_ref(&soybean)),
+        );
         let usecase = RegisterPurchaseTransferUseCase::new(
             movements.clone(),
             Arc::new(FakeProductRepository::with(vec![soybean.clone()])),
@@ -334,7 +340,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn checks_the_product_the_producer_the_harvest_and_the_stock_in_this_order() {
+    async fn a_purchase_beyond_the_producers_balance_leaves_him_negative() {
+        let purchase = purchase(1_000);
+
+        let outcome = register(&purchase, request(&purchase, 1_500)).await;
+
+        assert!(matches!(outcome, Outcome::Registered(_)));
+        let key = |owner| {
+            (
+                purchase.company_id,
+                purchase.soybean.id(),
+                owner,
+                Some(purchase.harvest.id()),
+            )
+        };
+        assert_eq!(
+            purchase.movements.balance(key(Some(purchase.producer))),
+            (-500, 0)
+        );
+        assert_eq!(purchase.movements.balance(key(None)), (1_500, 0));
+        let after = purchase.movements.actions()[0].after.clone().unwrap();
+        assert_eq!(after["negative_balances"][0]["quantity"], -500);
+    }
+
+    #[tokio::test]
+    async fn checks_the_product_the_producer_and_the_harvest_in_this_order() {
         let purchase = purchase(1_000);
         let base = || request(&purchase, 500);
         let cases = [
@@ -360,13 +390,6 @@ mod tests {
                     ..base()
                 },
                 "harvest_not_found",
-            ),
-            (
-                RegisterPurchaseTransferRequest {
-                    quantity: 1_001,
-                    ..base()
-                },
-                "insufficient_stock",
             ),
         ];
 
@@ -445,7 +468,8 @@ mod tests {
         let movements = Arc::new(
             FakeMovementRepository::default()
                 .with_balance(key(Some(purchase.producer)), 10, 0)
-                .with_balance(key(None), i64::MAX, 0),
+                .with_balance(key(None), i64::MAX, 0)
+                .with_products(std::slice::from_ref(&purchase.soybean)),
         );
         let usecase = RegisterPurchaseTransferUseCase::new(
             movements.clone(),

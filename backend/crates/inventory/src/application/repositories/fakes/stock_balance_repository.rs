@@ -41,7 +41,8 @@ impl StockBalanceRepository for FakeMovementRepository {
                                 product.category().subcategory() == Some(subcategory)
                             })
                         })
-                        && (filter.include_zero || *quantity > 0)
+                        && (filter.include_zero || *quantity != 0)
+                        && (!filter.negative || *quantity < 0)
                 },
             )
             .collect();
