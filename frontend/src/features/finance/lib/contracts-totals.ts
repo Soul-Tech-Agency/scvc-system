@@ -39,6 +39,21 @@ export const TOTALS_TEXTS = {
   closedOnly: "Situação indisponível: o filtro mostra só contratos encerrados.",
 } as const;
 
+export const REMOVED_HARVEST_LABEL = "Safra removida";
+export const REMOVED_PRODUCT_LABEL = "Produto removido";
+
+export function isRemovedName(name: string | null | undefined): boolean {
+  return (name ?? "").trim() === "";
+}
+
+export function harvestLabel(name: string | null | undefined): string {
+  return isRemovedName(name) ? REMOVED_HARVEST_LABEL : (name ?? "");
+}
+
+export function productLabel(name: string | null | undefined): string {
+  return isRemovedName(name) ? REMOVED_PRODUCT_LABEL : (name ?? "");
+}
+
 export function unpricedText(figure: TotalsFigure): string {
   return `${formatQuantity(figure.unpriced_quantity, "sc")} sem preço`;
 }

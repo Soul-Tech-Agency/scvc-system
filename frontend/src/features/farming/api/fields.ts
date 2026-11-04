@@ -1,57 +1,44 @@
-import {
-  keepPreviousData,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 
-import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, dataOf } from "@/lib/api/client";
-import type { components, operations } from "@/lib/api/schema";
-import { plantingKeys, type Planting } from "@/lib/records/plantings";
+import type { components } from "@/lib/api/schema";
+import {
+  FILTER_PAGE_SIZE,
+  fieldKeys,
+  fieldOptionsQueryOptions,
+  propertyKeys,
+  type Field,
+  type FieldListParams,
+  type Property,
+  type PropertyListParams,
+} from "@/lib/records/fields";
+import { useFarmingMutation } from "@/lib/records/planting-mutations";
 
-import { applicationKeys, plantingCostKeys } from "./keys";
+export {
+  FILTER_PAGE_SIZE,
+  fieldKeys,
+  fieldOptionsQueryOptions,
+  propertyKeys,
+  type Field,
+  type FieldListParams,
+  type Property,
+  type PropertyListParams,
+};
+export {
+  useRegisterPlanting,
+  useRemovePlanting,
+  useUpdatePlanting,
+  type RegisterPlantingBody,
+  type UpdatePlantingBody,
+} from "@/lib/records/planting-mutations";
 
-export type Field = components["schemas"]["FieldData"];
-export type Property = components["schemas"]["PropertyData"];
-export type FieldListParams = NonNullable<operations["farming_field_list"]["parameters"]["query"]>;
-export type PropertyListParams = NonNullable<operations["farming_property_list"]["parameters"]["query"]>;
 export type RegisterFieldBody = components["schemas"]["RegisterFieldBody"];
 export type UpdateFieldBody = components["schemas"]["UpdateFieldBody"];
-export type RegisterPlantingBody = components["schemas"]["RegisterPlantingBody"];
-export type UpdatePlantingBody = components["schemas"]["UpdatePlantingBody"];
-
-export const FILTER_PAGE_SIZE = 100;
-
-export const fieldKeys = {
-  all: ["fields"] as const,
-  lists: () => [...fieldKeys.all, "list"] as const,
-  list: (params: FieldListParams) => [...fieldKeys.lists(), params] as const,
-  options: () => [...fieldKeys.all, "options"] as const,
-  detail: (id: string) => [...fieldKeys.all, "detail", id] as const,
-};
-
-export const propertyKeys = {
-  all: ["properties"] as const,
-  lists: () => [...propertyKeys.all, "list"] as const,
-  list: (params: PropertyListParams) => [...propertyKeys.lists(), params] as const,
-  options: () => [...propertyKeys.all, "options"] as const,
-};
 
 export function fieldListQueryOptions(params: FieldListParams) {
   return queryOptions({
     queryKey: fieldKeys.list(params),
     queryFn: async ({ signal }) => dataOf(await api.GET("/fields", { params: { query: params }, signal })),
-  });
-}
-
-export function fieldOptionsQueryOptions() {
-  return queryOptions({
-    queryKey: fieldKeys.options(),
-    queryFn: async ({ signal }) =>
-      dataOf(await api.GET("/fields", { params: { query: { per_page: FILTER_PAGE_SIZE } }, signal })),
   });
 }
 
@@ -95,25 +82,6 @@ export function useProperties(params: PropertyListParams) {
   return useQuery({ ...propertyListQueryOptions(params), placeholderData: keepPreviousData });
 }
 
-function invalidateFarming(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: fieldKeys.all }),
-    queryClient.invalidateQueries({ queryKey: propertyKeys.all }),
-    queryClient.invalidateQueries({ queryKey: plantingKeys.all }),
-    queryClient.invalidateQueries({ queryKey: plantingCostKeys.all }),
-    queryClient.invalidateQueries({ queryKey: applicationKeys.lists() }),
-  ]);
-}
-
-function useFarmingMutation<TInput, TOutput>(mutationFn: (input: TInput) => Promise<TOutput>) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn,
-    onSuccess: () => invalidateFarming(queryClient),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-  });
-}
-
 export function useRegisterField() {
   return useFarmingMutation(
     async (body: RegisterFieldBody): Promise<Field> => dataOf(await api.POST("/fields", { body })).data,
@@ -149,24 +117,5 @@ export function useRenameProperty() {
 export function useRemoveProperty() {
   return useFarmingMutation(async (id: string): Promise<void> => {
     dataOf(await api.DELETE("/properties/{id}", { params: { path: { id } } }));
-  });
-}
-
-export function useRegisterPlanting() {
-  return useFarmingMutation(
-    async (body: RegisterPlantingBody): Promise<Planting> => dataOf(await api.POST("/plantings", { body })).data,
-  );
-}
-
-export function useUpdatePlanting() {
-  return useFarmingMutation(
-    async ({ id, body }: { id: string; body: UpdatePlantingBody }): Promise<Planting> =>
-      dataOf(await api.PATCH("/plantings/{id}", { params: { path: { id } }, body })).data,
-  );
-}
-
-export function useRemovePlanting() {
-  return useFarmingMutation(async (id: string): Promise<void> => {
-    dataOf(await api.DELETE("/plantings/{id}", { params: { path: { id } } }));
   });
 }

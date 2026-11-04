@@ -23,7 +23,7 @@ import { auditHref } from "../lib/paths";
 import { SILO_TEXTS, SiloDialog } from "./silo-dialog";
 import { DryingNav } from "./drying-nav";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
-import { CreateButton, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateButton, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 
 export const SILOS_TEXTS = {
   title: "Silos",
@@ -107,7 +107,7 @@ function SilosList() {
       icon={Cylinder}
       title={SILOS_TEXTS.emptyTitle}
       description={SILOS_TEXTS.emptyDescription}
-      action={canCreate ? <CreateButton onClick={openCreate}>Cadastrar silo</CreateButton> : null}
+      action={canCreate ? <CreateButton onClick={openCreate} className="max-sm:h-11 max-sm:w-full">Cadastrar silo</CreateButton> : null}
     />
   );
 
@@ -117,7 +117,7 @@ function SilosList() {
         title={SILOS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : siloCountText(total)} />}
         description={SILOS_TEXTS.description}
-        primaryAction={canCreate ? <CreateButton onClick={openCreate}>Novo silo</CreateButton> : null}
+        primaryAction={canCreate ? <CreateButton onClick={openCreate} className="max-sm:h-11 max-sm:w-full">Novo silo</CreateButton> : null}
       />
       <DryingNav />
       <div className="mb-4">

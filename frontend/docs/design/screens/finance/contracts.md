@@ -29,11 +29,11 @@ Desktop:
 | +----------------------------------------------------------------------------------------------------+ |
 | | Contrato                 Preço              Entregue             Cobertura           Margem  Situação [..] | |
 | |----------------------------------------------------------------------------------------------------| |
-| | 004/2026 · Empresa B     R$ 65,00 / sc      0,00 de 10.000,00 sc  Coberto 500,00 sc   R$ 5,00 / sc [Aberto] | |
-| | [Venda] Soja · Soja 2025/26  A prazo · 30 dias  [barra]           de 10.000,00 sc    R$ 2.500,00 no total | |
-| | 011/2026 · Produtor A    R$ 60,00 / sc      0,00 de 500,00 sc     Com destino         R$ 5,00 / sc [Aberto] | |
-| | [Compra] Soja · Soja 2025/26  Sobre rodas   [barra]               500,00 de 500,00 sc R$ 2.500,00 no total | |
-| | Ana                      [A fixar]          200,00 de 500,00 sc   Sem destino         —       [Aberto] | |
+| | 004/2026 · Empresa B     R$ 65,00 / sc      0,00 de 10.000,00 sc  [barra] 5%           R$ 5,00 / sc [Aberto] | |
+| | [Venda] Soja · Soja 2025/26  A prazo · 30 dias  [barra]           500 de 10.000 sc    R$ 2.500,00 no total | |
+| | 011/2026 · Produtor A    R$ 60,00 / sc      0,00 de 500,00 sc     [barra cheia]      R$ 5,00 / sc [Aberto] | |
+| | [Compra] Soja · Soja 2025/26  Sobre rodas   [barra]               Com destino        R$ 2.500,00 no total | |
+| | Ana                      [A fixar]          200,00 de 500,00 sc   [vazia] Sem destino       —       [Aberto] | |
 | | [Compra] Soja · Soja 2025/26  Lousa + R$ 1,00 / sc · por fixação, no dia  [barra]  0,00 de 500,00 sc | |
 | +----------------------------------------------------------------------------------------------------+ |
 | 1–14 de 14                                                                                             |
@@ -54,7 +54,9 @@ Phone (360 px): the seven filters are in a "Filtros" sheet except "Situação", 
 | 10.000,00 sc · R$ 65,00 / sc    |
 | A prazo · 30 dias               |
 | Entregue 0,00 de 10.000,00 sc   |
-| Coberto 500,00 sc               |
+| Cobertura                       |
+| [==-----------------------]     |
+| 500,00 de 10.000,00 sc · 5%     |
 | Margem R$ 5,00 / sc [Parcial]   |
 +--------------------------------+
 ```
@@ -91,7 +93,7 @@ The filter "Via assinada" (`assinado`, API `signed`) and the mark in the "Situa�
 | Contrato | the partner's name as a link to `/comercial/contratos/{id}` ("Parceiro removido" when `partner_name` is `null`); below it the kind badge and "{produto} · {safra}"; and, when there is a broker, "Corretor {nome}" | left | `partner_name`, `kind`, `product_name`, `harvest_name`, `brokerage.broker_name` |
 | Preço | "R$ 65,00 / sc", or the badge "A fixar" with "Lousa + R$ 1,00 / sc" for a purchase; below it the payment in short form | left | `pricing`, `price_per_sack`, `premium`, `payment_modality`, `payment_term_days`, `payment_due_on` |
 | Entregue | `Quantity` in sacas over the contract's quantity, a `Progress` bar, and "Fixado {x} sc" for a contract a fixar | right, `tabular-nums` | `delivered`, `quantity`, `fixed` |
-| Cobertura | "Coberto" or "Com destino" in sacas, over the quantity | right, `tabular-nums` | `covered`, `quantity` |
+| Cobertura | the coverage bar and its short text ("250,00 de 1.000,00 sc · 25%", "Nenhuma cobertura", "Coberto"; "Com destino" and "Sem destino" for a purchase), in sacas: `contract-coverage-bar.md` (#63) | right, `tabular-nums` | `covered`, `quantity` |
 | Margem | as described above | right, `tabular-nums` | `margin_per_sack`, `margin_total`, `margin_partial` |
 | Situação | the badge Aberto or Encerrado | left | `status` (`open`, `closed`) |
 | (Ações) | `MoreHorizontal` menu | right | — |
@@ -161,7 +163,7 @@ The product's category, sub-item, and unit are not in the response (`product_nam
 ## Accessibility
 
 - Table `caption` "Lista de contratos de compra e venda"; the first column is the link; the kind, the situation, and the marks are words in badges with icons.
-- The `Progress` bar is `aria-hidden`: the numbers beside it are the content. The margin marks are words ("Parcial", "Preço a fixar"), never color alone.
+- The "Entregue" `Progress` bar is `aria-hidden`: the numbers beside it are the content. The coverage bar is `role="img"` with the figures in its label (`contract-coverage-bar.md`). The margin marks are words ("Parcial", "Preço a fixar"), never color alone.
 - The result count is announced politely after a filter changes. Focus after "Encerrar" or "Remover" goes to the page heading.
 
 ## Acceptance criteria covered

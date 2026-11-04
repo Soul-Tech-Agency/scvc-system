@@ -57,7 +57,7 @@ import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
 import { InstallmentsField } from "./installments-field";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 
 export const INPUT_PURCHASE_FORM_TEXTS = {
   title: "Registrar compra de insumos",

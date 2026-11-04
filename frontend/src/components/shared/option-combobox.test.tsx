@@ -231,3 +231,29 @@ describe("OptionCombobox, footer", () => {
     expect(screen.getByText("Mostrando as 50 mais recentes. Digite para filtrar.")).toBeInTheDocument();
   });
 });
+
+describe("OptionCombobox with onSearch", () => {
+  it("reports the search after the delay and shows the options as given, without local filtering", async () => {
+    const onSearch = vi.fn();
+    render(<Filter onSearch={onSearch} />);
+
+    await user().click(screen.getByRole("combobox", { name: "Cultura: Todas" }));
+    await search("zzz");
+
+    expect(onSearch).toHaveBeenLastCalledWith("zzz");
+    expect(within(screen.getByRole("listbox")).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Soja",
+      "Milho",
+      "Café",
+    ]);
+  });
+
+  it("keeps the local filter when onSearch is not given", async () => {
+    render(<Filter />);
+
+    await user().click(screen.getByRole("combobox", { name: "Cultura: Todas" }));
+    await search("zzz");
+
+    expect(screen.getByText("Nenhuma cultura encontrada.")).toBeInTheDocument();
+  });
+});

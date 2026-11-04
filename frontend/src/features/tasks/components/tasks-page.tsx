@@ -39,7 +39,7 @@ import {
   taskHref,
 } from "../lib/labels";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
-import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
+import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import {
   STATUS_ACTION_LABELS,

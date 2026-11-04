@@ -55,7 +55,8 @@ import {
 } from "../lib/paths";
 import { whenText } from "./application-parts";
 import { HARVEST_RECORD_TEXTS } from "./harvest-record-parts";
-import { PlantingDialog, PlantingRemoveDialog } from "./planting-dialog";
+import { PlantingDialog } from "@/components/shared/planting-dialog";
+import { PlantingRemoveDialog } from "./planting-remove-dialog";
 import { ItemCost, ItemQuantity, doseText } from "./item-parts";
 
 export const PLANTING_PAGE_TEXTS = {

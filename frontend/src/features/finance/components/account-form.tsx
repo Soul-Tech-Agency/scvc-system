@@ -48,7 +48,7 @@ import {
   type BankValues,
 } from "../schemas/account-schema";
 import { BlocksSkeleton, RefreshAlert, TitleSkeleton } from "./detail-parts";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { RemoveAccountDialog } from "./remove-account-dialog";
 
 const LIST_PATH = FINANCE_PATHS.accounts;

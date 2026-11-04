@@ -7,14 +7,18 @@ pub mod update;
 
 use serde_json::json;
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::{Address, AddressFields, PartnerType};
+use shared_kernel::value_objects::{Address, AddressFields, PartnerType, Phone};
 
 use crate::enterprise::entities::partner::Partner;
+use crate::enterprise::value_objects::partner::phones::{
+    MAX_PHONES, PartnerPhone, PartnerPhones, PhoneLabel,
+};
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
-const PERSONAL_FIELDS: [&str; 9] = [
+const PERSONAL_FIELDS: [&str; 10] = [
     "/name",
     "/phone",
+    "/phones",
     "/document",
     "/state_registration",
     "/address/street",
@@ -30,6 +34,11 @@ fn partner_json(partner: &Partner) -> serde_json::Value {
         "company_id": partner.company_id(),
         "name": partner.name(),
         "phone": partner.phone().as_str(),
+        "phones": partner.phones().as_slice().iter().map(|phone| json!({
+            "phone": phone.phone().as_str(),
+            "label": phone.label().map(PhoneLabel::as_str),
+            "is_main": phone.is_main(),
+        })).collect::<Vec<_>>(),
         "document": partner.document().as_str(),
         "types": partner.types().iter().map(PartnerType::as_str).collect::<Vec<_>>(),
         "state_registration": partner.state_registration().map(StateRegistration::as_str),
@@ -46,6 +55,60 @@ fn partner_json(partner: &Partner) -> serde_json::Value {
         "created_at": partner.created_at(),
         "deleted_at": partner.deleted_at(),
     })
+}
+
+pub struct PartnerPhoneInput {
+    pub phone: String,
+    pub label: Option<String>,
+    pub is_main: bool,
+}
+
+fn phone_list(input: &[PartnerPhoneInput]) -> Result<PartnerPhones, DomainError> {
+    if input.len() > MAX_PHONES {
+        return Err(DomainError::Invalid {
+            field: "phones",
+            message: "Um parceiro pode ter até 5 telefones.".to_string(),
+        });
+    }
+    let phones = input
+        .iter()
+        .map(|item| {
+            let phone = Phone::new(&item.phone).map_err(|error| match error {
+                DomainError::Invalid { message, .. } => DomainError::Invalid {
+                    field: "phones",
+                    message,
+                },
+                other => other,
+            })?;
+            let label = item
+                .label
+                .as_deref()
+                .map(PhoneLabel::new)
+                .transpose()?
+                .flatten();
+            Ok(PartnerPhone::new(phone, label, item.is_main))
+        })
+        .collect::<Result<Vec<_>, DomainError>>()?;
+    PartnerPhones::new(phones)
+}
+
+fn phones(
+    phone: Option<&str>,
+    list: Option<&[PartnerPhoneInput]>,
+) -> Result<Option<PartnerPhones>, DomainError> {
+    let Some(list) = list else {
+        return Ok(None);
+    };
+    let phones = phone_list(list)?;
+    if let Some(phone) = phone
+        && &Phone::new(phone)? != phones.main().phone()
+    {
+        return Err(DomainError::Invalid {
+            field: "phone",
+            message: "O telefone deve ser o principal da lista.".to_string(),
+        });
+    }
+    Ok(Some(phones))
 }
 
 fn state_registration(input: Option<&str>) -> Result<Option<StateRegistration>, DomainError> {
@@ -84,7 +147,7 @@ mod tests {
         Partner::new(
             Uuid::now_v7(),
             "João",
-            Phone::new("+5514999999999").unwrap(),
+            PartnerPhones::single(Phone::new("+5514999999999").unwrap()),
             Document::new("52998224725").unwrap(),
             vec![PartnerType::Producer, PartnerType::Driver],
             Some(StateRegistration::new("ISENTO").unwrap()),
@@ -103,7 +166,8 @@ mod tests {
 
         for pointer in PERSONAL_FIELDS {
             assert!(
-                json.pointer(pointer).is_some_and(|value| value.is_string()),
+                json.pointer(pointer)
+                    .is_some_and(|value| value.is_string() || value.is_array()),
                 "{pointer}"
             );
         }
@@ -116,6 +180,7 @@ mod tests {
             [
                 "/name",
                 "/phone",
+                "/phones",
                 "/document",
                 "/state_registration",
                 "/address/street",
@@ -159,7 +224,11 @@ mod tests {
 
         let mut unmarked: Vec<String> = found
             .into_iter()
-            .filter(|path| !PERSONAL_FIELDS.contains(&path.as_str()))
+            .filter(|path| {
+                !PERSONAL_FIELDS
+                    .iter()
+                    .any(|field| path == field || path.starts_with(&format!("{field}/")))
+            })
             .collect();
         unmarked.sort();
 
@@ -208,11 +277,110 @@ mod tests {
     }
 
     #[test]
+    fn anonymizing_hides_every_phone_and_its_label() {
+        let mut partner = full_partner();
+        partner.change_phones(
+            phone_list(&[
+                PartnerPhoneInput {
+                    phone: "(14) 3222-1111".to_string(),
+                    label: Some("Fazenda do João".to_string()),
+                    is_main: false,
+                },
+                PartnerPhoneInput {
+                    phone: "(14) 98888-7777".to_string(),
+                    label: None,
+                    is_main: true,
+                },
+            ])
+            .unwrap(),
+        );
+        let mut json = partner_json(&partner);
+        assert_eq!(
+            json["phones"],
+            serde_json::json!([
+                { "phone": "+5514988887777", "label": null, "is_main": true },
+                { "phone": "+551432221111", "label": "Fazenda do João", "is_main": false },
+            ])
+        );
+
+        for pointer in PERSONAL_FIELDS {
+            *json.pointer_mut(pointer).unwrap() = serde_json::json!("[anonymized]");
+        }
+
+        let text = json.to_string();
+        for identifying in ["5514988887777", "551432221111", "Fazenda"] {
+            assert!(!text.contains(identifying), "{identifying}");
+        }
+    }
+
+    #[test]
+    fn a_phone_list_reports_its_errors_on_phones() {
+        let item = |phone: &str, label: Option<&str>, is_main: bool| PartnerPhoneInput {
+            phone: phone.to_string(),
+            label: label.map(str::to_string),
+            is_main,
+        };
+
+        let mut six_invalid: Vec<PartnerPhoneInput> =
+            (0..6).map(|_| item("abc", None, true)).collect();
+        match phone_list(&six_invalid) {
+            Err(DomainError::Invalid { message, .. }) => {
+                assert_eq!(message, "Um parceiro pode ter até 5 telefones.")
+            }
+            other => panic!("{other:?}"),
+        }
+        six_invalid.truncate(1);
+        for list in [
+            six_invalid,
+            vec![item("abc", None, true)],
+            vec![item("14988887777", Some(&"a".repeat(31)), true)],
+            vec![item("14988887777", None, false)],
+        ] {
+            assert!(matches!(
+                phone_list(&list),
+                Err(DomainError::Invalid {
+                    field: "phones",
+                    ..
+                })
+            ));
+        }
+        let listed = phone_list(&[item("14988887777", Some("  "), true)]).unwrap();
+        assert_eq!(listed.main().label(), None);
+    }
+
+    #[test]
+    fn phone_and_phones_together_must_agree_on_the_main() {
+        let list = [
+            PartnerPhoneInput {
+                phone: "14988887777".to_string(),
+                label: None,
+                is_main: true,
+            },
+            PartnerPhoneInput {
+                phone: "1432221111".to_string(),
+                label: None,
+                is_main: false,
+            },
+        ];
+
+        assert_eq!(phones(Some("x"), None).unwrap(), None);
+        assert!(
+            phones(Some("(14) 98888-7777"), Some(&list))
+                .unwrap()
+                .is_some()
+        );
+        assert!(matches!(
+            phones(Some("(14) 3222-1111"), Some(&list)),
+            Err(DomainError::Invalid { field: "phone", .. })
+        ));
+    }
+
+    #[test]
     fn a_partner_without_an_address_has_no_address_path_to_anonymize() {
         let partner = Partner::new(
             Uuid::now_v7(),
             "João",
-            Phone::new("+5514999999999").unwrap(),
+            PartnerPhones::single(Phone::new("+5514999999999").unwrap()),
             Document::new("52998224725").unwrap(),
             vec![PartnerType::Customer],
             None,
@@ -246,7 +414,7 @@ mod tests {
         let partner = Partner::new(
             Uuid::now_v7(),
             "João",
-            Phone::new("+5514999999999").unwrap(),
+            PartnerPhones::single(Phone::new("+5514999999999").unwrap()),
             Document::new("52998224725").unwrap(),
             vec![PartnerType::Customer],
             None,

@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
 import { setViewportWidth } from "@/test/match-media";
 import { resetNavigation, setLocation } from "@/test/navigation";
 
@@ -129,6 +131,61 @@ describe("PurchaseRequestsPage", () => {
     await waitFor(() => expect(recorded.queries.at(-1)?.has("status")).toBe(false));
     await user.type(within(screen.getByRole("search", { name: "Buscar pedidos" })).getByRole("textbox"), "12/2026");
     await waitFor(() => expect(recorded.queries.at(-1)?.get("search")).toBe("12/2026"));
+  });
+
+  it("searches the requester names on the server, not only the first names", async () => {
+    serveSettings(false);
+    serveList(ROWS);
+    const terms: string[] = [];
+    server.use(
+      http.get("/purchase-requests/person-names", ({ request, response }) => {
+        const term = new URL(request.url).searchParams.get("search") ?? "";
+        terms.push(term);
+        return response(200).json({ data: term === "" ? ["Ana"] : ["Zuleide Prado"] });
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<PurchaseRequestsPage />, { membership: BUYER });
+
+    await user.click(await screen.findByRole("combobox", { name: "Solicitado por: Todos" }));
+    expect(await screen.findByRole("option", { name: "Ana" })).toBeInTheDocument();
+    await user.type(screen.getByRole("combobox", { name: "Buscar quem pediu" }), "zul");
+
+    expect(await screen.findByRole("option", { name: "Zuleide Prado" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Ana" })).not.toBeInTheDocument();
+    expect(terms.at(-1)).toBe("zul");
+  });
+
+  it("trims the requester search term and shows a loading cue while the new term is fetched", async () => {
+    serveSettings(false);
+    serveList(ROWS);
+    const terms: string[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/purchase-requests/person-names", async ({ request, response }) => {
+        const term = new URL(request.url).searchParams.get("search") ?? "";
+        terms.push(term);
+        if (term !== "") await gate;
+        return response(200).json({ data: term === "" ? ["Ana"] : ["Zuleide Prado"] });
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<PurchaseRequestsPage />, { membership: BUYER });
+
+    await user.click(await screen.findByRole("combobox", { name: "Solicitado por: Todos" }));
+    expect(await screen.findByRole("option", { name: "Ana" })).toBeInTheDocument();
+    await user.type(screen.getByRole("combobox", { name: "Buscar quem pediu" }), " zul ");
+
+    await waitFor(() => expect(screen.getByRole("listbox")).toHaveAttribute("aria-busy", "true"));
+    expect(screen.queryByRole("option", { name: "Ana" })).not.toBeInTheDocument();
+    release();
+
+    expect(await screen.findByRole("option", { name: "Zuleide Prado" })).toBeInTheDocument();
+    expect(terms.filter((term) => term !== "")).not.toContain(" zul ");
+    expect(terms.at(-1)).toBe("zul");
   });
 
   it("tells a company with no request yet", async () => {

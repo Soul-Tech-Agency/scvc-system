@@ -218,6 +218,32 @@ describe("ContractsTotalsPanel", () => {
     expect(lastQuery(served).get("status")).toBe("open");
     expect(lastQuery(served).get("page")).toBeNull();
   });
+  it("names a removed safra and a removed product, with no position link and no empty name", async () => {
+    serveContractsTotals(() => ({
+      company_kind: "farm",
+      groups: [aTotalsGroup({ harvest_name: "", products: [aTotalsProduct({ product_name: "" })] })],
+    }));
+    renderPage(<ContractsTotalsPanel params={{}} />, { company: aCompany({ kind: "farm" }) });
+
+    expect(await screen.findByRole("heading", { level: 3, name: /Safra removida/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 4, name: "Produto removido" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("table", { name: "Totais de Produto removido em uma safra removida: venda, compra e situação" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Produto removido, Safra removida" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver posição da safra" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the name of a safra that exists when only its product was removed", async () => {
+    serveContractsTotals(() => ({
+      company_kind: "grain_merchant",
+      groups: [aTotalsGroup({ products: [aTotalsProduct({ product_name: "  " })] })],
+    }));
+    renderPage(<ContractsTotalsPanel params={{}} />);
+
+    expect(await screen.findByRole("heading", { level: 4, name: "Produto removido" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: /Soja 2025\/26/ })).toBeInTheDocument();
+  });
 });
 
 const SACK = 60_000;

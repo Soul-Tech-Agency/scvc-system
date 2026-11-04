@@ -93,7 +93,7 @@ test.describe("Registro de alterações", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Registro de alterações" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Alteração de parceiro" })).toBeVisible();
     await expect(page.getByText("14/10/2026 14:30:07").first()).toBeVisible();
-    await expect(page.getByText("Sistema", { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("main").getByText("Sistema", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("Você").first()).toBeVisible();
     await expectAccessible(page);
   });

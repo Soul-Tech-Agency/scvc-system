@@ -18,7 +18,7 @@ import { REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, qualityStandardPath } from "../lib/paths";
 import { qualityItemCountText, qualityItemText, qualitySummary } from "../lib/quality";
-import { CreateLink, ListCount } from "./list-parts";
+import { CreateLink, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 

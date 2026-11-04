@@ -44,7 +44,7 @@ import {
   type ApplicationListStatus,
 } from "../lib/labels";
 import { ALL_HARVESTS, PropertyFilter, useDefaultHarvest } from "./farm-filters";
-import { FieldCombobox } from "./field-combobox";
+import { FieldCombobox } from "@/components/shared/field-combobox";
 import { FARMING_PATHS, applicationPath, historyPath, plantingPath } from "../lib/paths";
 import {
   APPLICATION_TEXTS,

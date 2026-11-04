@@ -14,6 +14,7 @@ use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::entities::partner_payment_account::PartnerPaymentAccount;
 use crate::enterprise::entities::user::User;
 use crate::enterprise::value_objects::contact::Contact;
+use crate::enterprise::value_objects::partner::phones::PartnerPhones;
 use crate::enterprise::value_objects::payment_account::bank_account::{
     BankAccount, BankAccountKind,
 };
@@ -129,7 +130,7 @@ pub fn partner(company_id: Uuid, name: &str, document: &str) -> Partner {
     Partner::new(
         company_id,
         name,
-        Phone::new("+5514966666666").unwrap(),
+        PartnerPhones::single(Phone::new("+5514966666666").unwrap()),
         Document::new(document).unwrap(),
         vec![PartnerType::Producer],
         None,

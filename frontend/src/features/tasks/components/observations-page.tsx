@@ -27,7 +27,7 @@ import { useObservations, type Observation, type ObservationSituation, type Reco
 import { NEW_OBSERVATION_PATH, OBSERVATION_SITUATION_LABELS, observationHref, personName, taskHref } from "../lib/labels";
 import { AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, areaListQueryOptions, sectorListQueryOptions } from "../api/areas";
 import { AreaSelect, SectorSelect } from "./area-select";
-import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
+import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { ObservationSituationBadge } from "./task-badges";
 import { TextLink } from "@/components/shared/text-link";
 

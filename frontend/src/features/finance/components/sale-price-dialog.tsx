@@ -47,7 +47,7 @@ import {
 import { selectableContracts, ContractSelect } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
 import { useChosenContract } from "./purchase-price-fields";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 
 export const SALE_PRICE_TEXTS = {
   title: "Definir o comprador e o preço",

@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 
 import { useTaskSummary, type Figures, type TaskSummary } from "../api/tasks";
 import { LINK_CLASS } from "@/components/shared/text-link";
-import { CreateLink } from "./list-parts";
+import { CreateLink } from "@/components/shared/list-parts";
 import { TASK_PAGES, TASK_PAGES_LABEL } from "./tasks-page";
 import { NEW_TASK_PATH, TASKS_PATH, personName } from "../lib/labels";
 

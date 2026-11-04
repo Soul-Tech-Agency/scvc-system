@@ -112,7 +112,7 @@ import {
   type ApplicationFormValues,
 } from "../schemas/application-schema";
 import { NO_STOCK_COST } from "./item-parts";
-import { PlantingDialog } from "./planting-dialog";
+import { PlantingDialog } from "@/components/shared/planting-dialog";
 
 const NEW_HARVEST_PATH = "/estoque/safras/nova";
 

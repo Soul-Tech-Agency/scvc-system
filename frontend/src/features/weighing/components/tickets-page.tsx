@@ -62,7 +62,7 @@ import { isForbidden } from "../lib/page-errors";
 import { SENT_BEFORE_RULE, discountsTotal, participantOf, sentBeforeRule } from "../lib/ticket-view";
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { CodeName } from "./code-text";
-import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
+import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { DirectionBadge, SituationWithMarks } from "./ticket-badges";
 import { TicketDialogs, useTicketListEntries, type TicketDialog } from "./ticket-dialogs";
 import { TextLink } from "@/components/shared/text-link";
