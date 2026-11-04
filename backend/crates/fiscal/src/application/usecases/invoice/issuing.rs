@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::value_objects::Document;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::value_objects::{Address, Document};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use tracing::Instrument;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -70,6 +72,7 @@ pub struct Prepared {
     pub profile: FiscalProfile,
     pub issuer_document: Document,
     pub recipient_document: Document,
+    pub buyer_name: String,
     pub rule: TaxRule,
     pub document: NfeDocument,
 }
@@ -154,7 +157,14 @@ pub async fn priced_sale(
     Ok(sale)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrepareMode {
+    Issue,
+    Preview,
+}
+
 pub struct PrepareInput {
+    pub mode: PrepareMode,
     pub profile: FiscalProfile,
     pub sale: SaleInfo,
     pub number: i64,
@@ -171,6 +181,7 @@ pub async fn prepare(
 ) -> Result<Prepared, UseCaseError> {
     let company_id = actor.company_id();
     let PrepareInput {
+        mode,
         profile,
         sale,
         number,
@@ -223,7 +234,9 @@ pub async fn prepare(
             .next()
             .ok_or(UseCaseError::NotFound("tax_rule"))?,
         None => {
-            ensure_defaults(deps.tax_profiles.as_ref(), actor).await?;
+            if mode == PrepareMode::Issue {
+                ensure_defaults(deps.tax_profiles.as_ref(), actor).await?;
+            }
             let tax_profile = match deps.partner_tax_profiles.find(company_id, buyer_id).await? {
                 Some(set) => deps
                     .tax_profiles
@@ -234,10 +247,18 @@ pub async fn prepare(
                     let key = derived_key(&buyer).ok_or_else(|| {
                         recipient_incomplete("a inscrição estadual não é numérica nem ISENTO")
                     })?;
-                    deps.tax_profiles
-                        .system(company_id, key)
-                        .await?
-                        .ok_or(UseCaseError::NotFound("tax_profile"))?
+                    match deps.tax_profiles.system(company_id, key).await? {
+                        Some(profile) => profile,
+                        None if mode == PrepareMode::Preview => {
+                            return Err(missing_rule(
+                                FiscalOperation::Sale,
+                                key.default_name(),
+                                destination,
+                            )
+                            .into());
+                        }
+                        None => return Err(UseCaseError::NotFound("tax_profile")),
+                    }
                 }
             };
             let rules = deps
@@ -364,6 +385,7 @@ pub async fn prepare(
         profile,
         issuer_document,
         recipient_document: buyer.document,
+        buyer_name: buyer.name,
         rule: chosen,
         document,
     })
@@ -564,6 +586,181 @@ pub fn changed_action(
     invoice: &Invoice,
 ) -> ActionPerformed {
     action(actor, name, Some(before), invoice)
+}
+
+pub const PREVIEW_CHANGED: &str = "A nota mudou depois da prévia. Gere uma nova prévia.";
+
+fn address_json(address: &Address) -> Value {
+    json!({
+        "street": address.street(),
+        "number": address.number(),
+        "complement": address.complement(),
+        "district": address.district(),
+        "city": address.city(),
+        "city_code": address.city_code(),
+        "state": address.state(),
+        "zip": address.zip(),
+    })
+}
+
+fn registration_json(registration: Option<&StateRegistration>) -> Value {
+    match registration {
+        Some(StateRegistration::Numeric(digits)) => json!(digits),
+        Some(StateRegistration::Exempt) => json!("ISENTO"),
+        None => Value::Null,
+    }
+}
+
+fn freight_mode(mode: FreightMode) -> &'static str {
+    match mode {
+        FreightMode::ByIssuer => "by_issuer",
+        FreightMode::ByRecipient => "by_recipient",
+        FreightMode::NoFreight => "no_freight",
+    }
+}
+
+pub fn preview_document(document: &NfeDocument) -> Value {
+    let emitter = &document.emitter;
+    let recipient = &document.recipient;
+    json!({
+        "environment": document.environment.as_str(),
+        "series": document.series,
+        "nature": document.nature,
+        "destination": document.destination.as_str(),
+        "emitter": {
+            "document": emitter.document.as_str(),
+            "legal_name": emitter.legal_name,
+            "trade_name": emitter.trade_name,
+            "state_registration": emitter.state_registration,
+            "tax_regime": emitter.tax_regime.as_str(),
+            "address": address_json(&emitter.address),
+        },
+        "recipient": {
+            "document": recipient.party.document.as_str(),
+            "name": recipient.party.name,
+            "state_registration": registration_json(recipient.party.state_registration.as_ref()),
+            "registration_indicator": recipient.registration_indicator,
+            "address": address_json(&recipient.party.address),
+        },
+        "items": document.items.iter().map(|item| json!({
+            "product_code": item.product_code,
+            "description": item.description,
+            "ncm": item.ncm,
+            "unit": item.unit,
+            "cfop": item.cfop,
+            "quantity_grams": item.quantity_grams,
+            "unit_price": item.unit_price,
+            "value": item.value,
+            "taxes": item.taxes,
+        })).collect::<Vec<_>>(),
+        "transport": {
+            "mode": freight_mode(document.transport.mode),
+            "carrier": document.transport.carrier.as_ref().map(|carrier| json!({
+                "document": carrier.document.as_str(),
+                "name": carrier.name,
+                "state_registration": registration_json(carrier.state_registration.as_ref()),
+                "address": carrier.address.as_ref().map(address_json),
+            })),
+            "plates": document.transport.plates,
+        },
+        "installments": document.installments.iter().map(|installment| json!({
+            "number": installment.number,
+            "due_on": installment.due_on,
+            "amount": installment.amount,
+        })).collect::<Vec<_>>(),
+        "total": document.total,
+        "additional_info": document.additional_info,
+    })
+}
+
+fn canonical(value: &Value) -> String {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let fields: Vec<String> = keys
+                .into_iter()
+                .map(|key| format!("{}:{}", Value::String(key.clone()), canonical(&map[key])))
+                .collect();
+            format!("{{{}}}", fields.join(","))
+        }
+        Value::Array(items) => {
+            let items: Vec<String> = items.iter().map(canonical).collect();
+            format!("[{}]", items.join(","))
+        }
+        scalar => scalar.to_string(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewOperation {
+    Issue,
+    Retry,
+}
+
+impl PreviewOperation {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Issue => "issue",
+            Self::Retry => "retry",
+        }
+    }
+}
+
+pub struct Fingerprinted<'a> {
+    pub company_id: Uuid,
+    pub operation: PreviewOperation,
+    pub sale_id: Uuid,
+    pub invoice_id: Option<Uuid>,
+    pub tax_rule_id: Uuid,
+    pub document: &'a Value,
+}
+
+pub fn fingerprint(input: Fingerprinted<'_>) -> String {
+    let value = json!({
+        "company_id": input.company_id,
+        "operation": input.operation.as_str(),
+        "sale_id": input.sale_id,
+        "invoice_id": input.invoice_id,
+        "tax_rule_id": input.tax_rule_id,
+        "document": input.document,
+    });
+    Sha256::digest(canonical(&value).as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+pub fn read_fingerprint(value: Option<String>) -> Result<Option<String>, UseCaseError> {
+    match value {
+        None => Ok(None),
+        Some(hash)
+            if hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) =>
+        {
+            Ok(Some(hash))
+        }
+        Some(_) => Err(UseCaseError::Domain(DomainError::Invalid {
+            field: "document_sha256",
+            message: "Informe o document_sha256 da prévia da nota (64 caracteres hexadecimais)."
+                .to_string(),
+        })),
+    }
+}
+
+pub fn same_as_preview(
+    expected: Option<&str>,
+    input: Fingerprinted<'_>,
+) -> Result<(), UseCaseError> {
+    match expected {
+        Some(expected) if fingerprint(input) != expected => Err(UseCaseError::Conflict {
+            code: "invoice_preview_changed",
+            message: PREVIEW_CHANGED.to_string(),
+        }),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]

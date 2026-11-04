@@ -35,7 +35,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
-async fn write(
+pub(super) async fn write(
     ledger: Shared,
     headers: HeaderMap,
     method: &str,
@@ -66,13 +66,24 @@ async fn write(
         );
     };
     let sent = json!({ "method": method, "path": path, "body": body });
+    let mut previewed = items[index].clone();
+    if let Some(item) = previewed.as_object_mut() {
+        item.remove("summary");
+    }
     if batch.trim_start_matches("batch=") != batch_sha256(items.as_array().unwrap())
-        || items[index] != sent
+        || previewed != sent
     {
         return error(
             StatusCode::CONFLICT,
             "confirmation_changed",
             "O lote mudou depois da prévia. Gere uma nova prévia.",
+        );
+    }
+    if (0..items.as_array().map_or(0, Vec::len)).all(|index| ledger.answers.contains_key(&index)) {
+        return error(
+            StatusCode::CONFLICT,
+            "confirmation_used",
+            "Esta confirmação já foi usada.",
         );
     }
     if let Some((status, answer)) = ledger.answers.get(&index) {
@@ -111,12 +122,18 @@ pub(super) fn write_api(resource: String, ledger: Shared) -> Router {
                 async move {
                     let items = body["items"].clone();
                     ledger.lock().unwrap().previews.push(items.clone());
+                    let production = items.to_string().contains("Ambiente: produção");
                     (
                         StatusCode::CREATED,
                         Json(json!({ "data": {
                             "confirmation": "scc_test",
                             "expires_at": "2026-10-27T12:10:00Z",
                             "batch_sha256": batch_sha256(items.as_array().unwrap()),
+                            "approval": if production {
+                                json!({ "required": true, "url": "https://app.example.com/assistente/aprovar?c=0190a8a8-7b1c-7c3e-8f00-000000000099" })
+                            } else {
+                                Value::Null
+                            },
                         } })),
                     )
                 }

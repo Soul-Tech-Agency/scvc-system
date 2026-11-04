@@ -399,7 +399,7 @@ async fn a_partners_titles_connection_keeps_the_employee_checks_in_the_generic_p
 
 #[test]
 fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
-    const PENDING: [&str; 15] = [
+    const PENDING: [&str; 12] = [
         "party_member_register",
         "party_member_update",
         "party_member_remove",
@@ -411,9 +411,6 @@ fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
         "party_partner_payment_account_register",
         "party_partner_payment_account_update",
         "party_partner_payment_account_remove",
-        "fiscal_invoice_issue",
-        "fiscal_invoice_cancel",
-        "fiscal_invoice_retry",
         "fiscal_invoice_correct",
     ];
     let classes = crate::operations::Operations::embedded().unwrap();

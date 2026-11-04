@@ -4,8 +4,8 @@ use chrono::{DateTime, TimeDelta, Utc};
 use shared_kernel::{Actor, UseCaseError};
 
 use super::issuing::{
-    IssuingDeps, PrepareInput, certificate, prepare, priced_sale, record_reply, sign_and_send,
-    transmit,
+    IssuingDeps, PrepareInput, PrepareMode, certificate, prepare, priced_sale, record_reply,
+    sign_and_send, transmit,
 };
 use crate::application::gateways::nfe_gateway::QueryReply;
 use crate::application::usecases::require_system;
@@ -122,6 +122,7 @@ impl CheckProcessingInvoicesUseCase {
                     deps,
                     actor,
                     PrepareInput {
+                        mode: PrepareMode::Issue,
                         profile,
                         sale,
                         number,
@@ -173,6 +174,7 @@ mod tests {
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
                     additional_info: None,
+                    document_sha256: None,
                 },
             )
             .await
@@ -265,6 +267,7 @@ mod tests {
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
                         additional_info: None,
+                        document_sha256: None,
                     },
                 )
                 .await
@@ -362,6 +365,7 @@ mod tests {
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
                         additional_info: None,
+                        document_sha256: None,
                     },
                 )
                 .await
@@ -411,6 +415,7 @@ mod tests {
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
                         additional_info: Some("Pedido 123".to_string()),
+                        document_sha256: None,
                     },
                 )
                 .await

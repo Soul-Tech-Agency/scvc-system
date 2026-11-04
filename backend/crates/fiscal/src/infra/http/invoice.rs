@@ -19,6 +19,7 @@ use crate::application::usecases::invoice::download::{DownloadFormat, DownloadIn
 use crate::application::usecases::invoice::get::GetInvoiceRequest;
 use crate::application::usecases::invoice::issue::IssueInvoiceRequest;
 use crate::application::usecases::invoice::list::ListInvoicesRequest;
+use crate::application::usecases::invoice::preview::{InvoicePreview, PreviewInvoiceRequest};
 use crate::application::usecases::invoice::purge::PurgeInvoiceRequest;
 use crate::application::usecases::invoice::remove::RemoveInvoiceRequest;
 use crate::application::usecases::invoice::retry::RetryInvoiceRequest;
@@ -54,12 +55,94 @@ pub struct IssueInvoiceBody {
     sale_id: Uuid,
     #[schema(example = "Pedido 123")]
     additional_info: Option<String>,
+    #[schema(
+        pattern = "^[0-9a-f]{64}$",
+        example = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    )]
+    document_sha256: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RetryInvoiceBody {
     additional_info: Option<String>,
+    #[schema(
+        pattern = "^[0-9a-f]{64}$",
+        example = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    )]
+    document_sha256: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IssuePreviewBody {
+    sale_id: Uuid,
+    #[schema(example = "Pedido 123")]
+    additional_info: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RetryPreviewBody {
+    additional_info: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoicePreviewTaxRule {
+    id: Uuid,
+    #[schema(example = "Venda a produtor rural dentro do estado")]
+    name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoicePreviewData {
+    #[schema(example = "issue")]
+    operation: String,
+    sale_id: Uuid,
+    #[schema(required = true)]
+    invoice_id: Option<Uuid>,
+    #[schema(example = "homologation")]
+    environment: String,
+    #[schema(example = 1)]
+    series: i32,
+    #[schema(example = 12)]
+    expected_number: i64,
+    #[schema(example = "João da Silva")]
+    buyer_name: String,
+    tax_rule: InvoicePreviewTaxRule,
+    #[schema(value_type = Object)]
+    document: serde_json::Value,
+    notes: Vec<String>,
+    #[schema(example = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")]
+    document_sha256: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoicePreviewBody {
+    data: InvoicePreviewData,
+}
+
+impl InvoicePreviewBody {
+    fn new(preview: InvoicePreview) -> Self {
+        Self {
+            data: InvoicePreviewData {
+                operation: preview.operation.as_str().to_string(),
+                sale_id: preview.sale_id,
+                invoice_id: preview.invoice_id,
+                environment: preview.environment.as_str().to_string(),
+                series: preview.series,
+                expected_number: preview.expected_number,
+                buyer_name: preview.buyer_name,
+                tax_rule: InvoicePreviewTaxRule {
+                    id: preview.tax_rule_id,
+                    name: preview.tax_rule_name,
+                },
+                document: preview.document,
+                notes: preview.notes,
+                document_sha256: preview.document_sha256,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -379,16 +462,16 @@ pub async fn attach(
     security(("session" = []), ("integration_key" = [])),
     request_body(
         content = IssueInvoiceBody,
-        description = "Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds)"
+        description = "Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds). With `document_sha256` (the one `POST /invoices/issue/preview` answered), the note is issued only if what would be sent is still what the preview showed; the assistant must send it"
     ),
     responses(
         (status = 201, description = "The issued note: `authorized` (with its XML and DANFE), `rejected` or `denied` (SEFAZ's answer in `issue.answers`), or `processing` when SEFAZ has not answered yet (the 5-minute check resolves it)", body = InvoiceBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also an issue without `document_sha256`", body = ErrorBody),
         (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another note took the number at the same time, three times (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), or invalid data (`invalid`, with `field`); no number is taken", body = ErrorBody),
+        (status = 409, description = "Another note took the number at the same time, three times (`conflict`), or the note changed after its preview (`invoice_preview_changed`; no number is taken)", body = ErrorBody),
+        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken", body = ErrorBody),
         (status = 502, description = "finance, party, inventory, or weighing could not be read, or the note could not be signed (`gateway_error`); a note already numbered stays `processing` and is signed again by the 5-minute check", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -405,10 +488,101 @@ pub async fn issue(
             IssueInvoiceRequest {
                 sale_id: body.sale_id,
                 additional_info: body.additional_info,
+                document_sha256: body.document_sha256,
             },
         )
         .await?;
     Ok((StatusCode::CREATED, Json(InvoiceBody::new(&response.data))))
+}
+
+const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
+
+#[utoipa::path(
+    post,
+    path = "/invoices/issue/preview",
+    operation_id = "fiscal_invoice_issue_preview",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    request_body(
+        content = IssuePreviewBody,
+        description = "The issue's body without `document_sha256`. Runs every check of the issue and builds the note it would send, without taking a number, saving, signing, or calling SEFAZ"
+    ),
+    responses(
+        (status = 200, description = "The note as it would be sent (`document`: emitter, recipient, items with their taxes, transport, installments, total, and additional information, in cents and grams; no number nor emission time), the series and the number it would take (`expected_number`, informative), the buyer's real name, the rule, the screen's notes, and `document_sha256`, to send with the issue", body = InvoicePreviewBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 422, description = PREVIEW_422, body = ErrorBody),
+        (status = 502, description = "finance, party, inventory, or weighing could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn issue_preview(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiJson(body): ApiJson<IssuePreviewBody>,
+) -> Result<Json<InvoicePreviewBody>, UseCaseError> {
+    let response = usecases
+        .preview_invoice
+        .handle(
+            &actor,
+            PreviewInvoiceRequest::Issue {
+                sale_id: body.sale_id,
+                additional_info: body.additional_info,
+            },
+        )
+        .await?;
+    Ok(Json(InvoicePreviewBody::new(response.data)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/invoices/{id}/retry/preview",
+    operation_id = "fiscal_invoice_retry_preview",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    request_body(
+        content = Option<RetryPreviewBody>,
+        description = "Optional, as on the retry, without `document_sha256`. Runs every check of the retry and builds the note it would send again, with its own number, series, environment, and kept text, without saving, signing, or calling SEFAZ"
+    ),
+    responses(
+        (status = 200, description = "The note as it would be sent again (see the issue's preview), with `invoice_id` and its own number in `expected_number`", body = InvoicePreviewBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), or the codes of the issue's preview", body = ErrorBody),
+        (status = 502, description = "Another module could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+#[allow(clippy::result_large_err)]
+pub async fn retry_preview(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    request: Request,
+) -> Result<Json<InvoicePreviewBody>, Response> {
+    let body = if request.body().size_hint().exact() == Some(0) {
+        RetryPreviewBody::default()
+    } else {
+        let ApiJson(body) = ApiJson::<RetryPreviewBody>::from_request(request, &()).await?;
+        body
+    };
+    let response = usecases
+        .preview_invoice
+        .handle(
+            &actor,
+            PreviewInvoiceRequest::Retry {
+                id,
+                additional_info: body.additional_info,
+            },
+        )
+        .await
+        .map_err(IntoResponse::into_response)?;
+    Ok(Json(InvoicePreviewBody::new(response.data)))
 }
 
 #[utoipa::path(
@@ -585,16 +759,16 @@ pub async fn remove(
     params(("id" = Uuid, Path, description = "The note's id")),
     request_body(
         content = Option<RetryInvoiceBody>,
-        description = "Optional (an empty body sends it with the text kept with the note): the user's `additional_info`, which replaces the kept one"
+        description = "Optional (an empty body sends it with the text kept with the note): the user's `additional_info`, which replaces the kept one, and `document_sha256` (the one `POST /invoices/{id}/retry/preview` answered), which sends the note only if it is still what the preview showed; the assistant must send it"
     ),
     responses(
         (status = 200, description = "The rejected note sent again with the same number, its rule chosen again", body = InvoiceBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also a retry without `document_sha256`", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), or the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`)", body = ErrorBody),
+        (status = 409, description = "Changed at the same time (`conflict`), or the note changed after its preview (`invoice_preview_changed`; nothing is sent)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read, or the note could not be signed (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -619,6 +793,7 @@ pub async fn retry(
             RetryInvoiceRequest {
                 id,
                 additional_info: body.additional_info,
+                document_sha256: body.document_sha256,
             },
         )
         .await
