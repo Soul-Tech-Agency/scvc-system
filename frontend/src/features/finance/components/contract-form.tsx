@@ -76,6 +76,7 @@ import {
   barterSentence,
   paymentSentence,
   type ContractKind,
+  additionalBuyerIdsOf,
 } from "../lib/contracts";
 import { useMissingHarvest, useMissingPartner, useMissingProduct } from "../lib/missing-records";
 import { REMOVED_PARTNER_LABEL, REMOVED_PRODUCT_LABEL } from "../lib/labels";
@@ -97,6 +98,8 @@ import {
 } from "../schemas/contract-schema";
 import { qualityItemErrorPath, rowsOf, sameQualityItems } from "../schemas/quality-items-schema";
 import { BROKER_TEXTS, ContractBrokerFields, fixedDateLocked } from "./contract-broker-fields";
+import { BUYERS_TEXTS } from "./contract-buyers-editor";
+import { ContractBuyersSection } from "./contract-buyers-section";
 import { BARTER_TEXTS, ContractBarterFields, useBarterChoice } from "./contract-barter-fields";
 import { CONTRACT_QUALITY_TEXTS, ContractQualityFields } from "./contract-quality-fields";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
@@ -195,6 +198,8 @@ export function contractApiErrors(rateKind: RateKind): ApiErrorOptions<ContractF
       contract_number_in_use: "number",
       commission_below_paid: "rateFixed",
       title_has_settlements: "brokerDueOn",
+      contract_buyer_in_use: "buyers",
+      barter_several_buyers: "alert",
       contract_in_use: "none",
       contract_linked: "none",
       contract_closed: "none",
@@ -229,6 +234,7 @@ export function contractApiErrors(rateKind: RateKind): ApiErrorOptions<ContractF
       quality_items: "qualityItems",
       barter: "barter",
       "barter.input_purchase_ids": "barter",
+      additional_buyer_ids: "buyers",
     },
   };
 }
@@ -309,6 +315,7 @@ function defaultsOf(mode: Mode, today: string): ContractFormInput {
       qualityItems: [],
       qualityTouched: false,
       barter: [],
+      buyers: [],
     };
   }
   const { contract } = mode;
@@ -338,6 +345,7 @@ function defaultsOf(mode: Mode, today: string): ContractFormInput {
     qualityItems: rowsOf(contract.quality_items),
     qualityTouched: false,
     barter: barterIdsOf(contract),
+    buyers: additionalBuyerIdsOf(contract),
   };
 }
 
@@ -364,6 +372,9 @@ export function registerBody(values: ContractFormValues): RegisterContractBody {
       ? { quality_items: values.quality_items }
       : {}),
     ...(values.barter_ids && values.barter_ids.length > 0 ? { barter: { input_purchase_ids: values.barter_ids } } : {}),
+    ...(values.additional_buyer_ids && values.additional_buyer_ids.length > 0
+      ? { additional_buyer_ids: values.additional_buyer_ids }
+      : {}),
   };
 }
 
@@ -426,6 +437,9 @@ export function contractChanges(
   }
   if (!locks.terms && values.barter_ids !== null && !sameIds(values.barter_ids, barterIdsOf(contract))) {
     body.barter = values.barter_ids.length > 0 ? { input_purchase_ids: values.barter_ids } : null;
+  }
+  if (values.additional_buyer_ids !== null && !sameIds(values.additional_buyer_ids, additionalBuyerIdsOf(contract))) {
+    body.additional_buyer_ids = values.additional_buyer_ids;
   }
   return body;
 }
@@ -772,6 +786,7 @@ function useContractSteps({
           {kindPartnerProduct}
           {numberField}
           <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">{harvestField}</div>
+          <ContractBuyersSection form={form} current={current} onAnnounce={onAnnounce} />
         </>
       ) : (
         <>
@@ -799,10 +814,15 @@ function useContractSteps({
                   {...controlProps}
                   ref={field.ref}
                   value={field.value}
-                  onChange={(next) => {
+                  onChange={(next, record) => {
                     if (next !== field.value && form.getValues("barter").length > 0) {
                       form.setValue("barter", [], { shouldDirty: true });
                       onAnnounce(BARTER_TEXTS.otherSupplier);
+                    }
+                    const buyers = form.getValues("buyers");
+                    if (next !== null && buyers.includes(next)) {
+                      form.setValue("buyers", buyers.filter((id) => id !== next), { shouldDirty: true });
+                      onAnnounce(BUYERS_TEXTS.principalOut(record?.name ?? REMOVED_PARTNER_LABEL));
                     }
                     field.onChange(next);
                   }}
@@ -831,6 +851,7 @@ function useContractSteps({
             />
             {harvestField}
           </div>
+          <ContractBuyersSection form={form} current={current} onAnnounce={onAnnounce} />
         </>
       )}
     </>
@@ -1088,8 +1109,8 @@ function useContractSteps({
       id: "contrato",
       title: CONTRACT_FORM_TEXTS.about,
       fields: editing
-        ? ["number", "harvest"]
-        : [...(isFarm ? [] : (["kind"] as const)), "number", "partner", "product", "harvest"],
+        ? ["number", "harvest", "buyers"]
+        : [...(isFarm ? [] : (["kind"] as const)), "number", "partner", "product", "harvest", "buyers"],
       render: () => aboutStep,
     },
     {

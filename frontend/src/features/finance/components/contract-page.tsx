@@ -9,7 +9,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { Money, Quantity } from "@/components/shared/formatted-values";
+import { Document, Money, Quantity } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
@@ -61,6 +61,8 @@ import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { BrokerDueDateDialog } from "./broker-due-date-dialog";
 import { BrokerageSection } from "./contract-brokerage-section";
 import { CloseContractDialog, RemoveContractDialog, RemoveFixationDialog, RemoveLinkDialog } from "./contract-dialogs";
+import { BUYERS_DIALOG_TEXTS, ContractBuyersDialog } from "./contract-buyers-dialog";
+import { BUYERS_TEXTS, rootDiffers } from "./contract-buyers-editor";
 import { ContractNumberDialog } from "./contract-number-dialog";
 import { QualityItemsList } from "./quality-items-list";
 import { ContractLinkDialog } from "./contract-link-dialog";
@@ -214,11 +216,26 @@ function QualitySection({ contract }: { contract: Contract }) {
   );
 }
 
-function AboutSection({ contract, today, onNumber }: { contract: Contract; today: string; onNumber: () => void }) {
+function AboutSection({
+  contract,
+  today,
+  onNumber,
+  onBuyers,
+}: {
+  contract: Contract;
+  today: string;
+  onNumber: () => void;
+  onBuyers: () => void;
+}) {
   const kind = kindOfContract(contract.kind);
   const canPartner = useCan("partner:read");
   const canProduct = useCan("product:read");
   const canHarvest = useCan("harvest:read");
+  const canUpdate = useCan("contract:update");
+  const buyers = contract.buyers ?? [];
+  const principal = buyers.find((buyer) => buyer.principal);
+  const others = buyers.filter((buyer) => !buyer.principal);
+  const canChangeBuyers = canUpdate && kind === "sale" && contract.pricing === "fixed";
   const over = contract.status === "open" && contract.delivery_until < today;
   return (
     <section aria-labelledby="o-contrato" className="flex flex-col gap-3">
@@ -231,10 +248,41 @@ function AboutSection({ contract, today, onNumber }: { contract: Contract; today
             contract.partner_name === null ? (
               REMOVED_PARTNER_LABEL
             ) : (
-              <NamedLink name={contract.partner_name} href={partnerPath(contract.partner_id)} canOpen={canPartner} />
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <NamedLink name={contract.partner_name} href={partnerPath(contract.partner_id)} canOpen={canPartner} />
+                {canChangeBuyers ? (
+                  <Button type="button" variant="ghost" className="max-sm:h-11" onClick={onBuyers}>
+                    {BUYERS_DIALOG_TEXTS.change}
+                  </Button>
+                ) : null}
+              </span>
             )
           }
         />
+        {others.length > 0 ? (
+          <LabeledValue
+            label="Outros compradores"
+            value={
+              <ul className="flex flex-col gap-2">
+                {others.map((buyer) => (
+                  <li key={buyer.partner_id} className="flex flex-col gap-0.5">
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {buyer.name === null ? (
+                        REMOVED_PARTNER_LABEL
+                      ) : (
+                        <NamedLink name={buyer.name} href={partnerPath(buyer.partner_id)} canOpen={canPartner} />
+                      )}
+                      <Document value={buyer.document} />
+                    </span>
+                    {rootDiffers(principal?.document, buyer.document) ? (
+                      <span className="text-sm text-muted-foreground">{BUYERS_TEXTS.rootDiffers}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            }
+          />
+        ) : null}
         <LabeledValue
           label="Produto"
           value={
@@ -442,6 +490,7 @@ type Opened =
   | { kind: "remove-fixation"; fixation: Fixation }
   | { kind: "remove-link"; link: ContractLink }
   | { kind: "number" }
+  | { kind: "buyers" }
   | { kind: "broker-date" };
 
 function ContractView({ contract }: { contract: Contract }) {
@@ -646,7 +695,7 @@ function ContractView({ contract }: { contract: Contract }) {
         }
       />
       <Notices contract={contract} today={today} />
-      <AboutSection contract={contract} today={today} onNumber={() => show({ kind: "number" })} />
+      <AboutSection contract={contract} today={today} onNumber={() => show({ kind: "number" })} onBuyers={() => show({ kind: "buyers" })} />
       {contract.barter ? <BarterSection contract={contract} barter={contract.barter} /> : null}
       <SignedCopiesSection contract={contract} headingRef={copiesHeading} />
       {kind === "sale" ? <QualitySection contract={contract} /> : null}
@@ -732,6 +781,12 @@ function ContractView({ contract }: { contract: Contract }) {
         open={visible && opened?.kind === "number"}
         onOpenChange={changeVisible}
         contract={opened?.kind === "number" ? contract : null}
+        onGone={refreshContract}
+      />
+      <ContractBuyersDialog
+        open={visible && opened?.kind === "buyers"}
+        onOpenChange={changeVisible}
+        contract={opened?.kind === "buyers" ? contract : null}
         onGone={refreshContract}
       />
       <BrokerDueDateDialog

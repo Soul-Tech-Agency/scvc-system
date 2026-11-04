@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
@@ -210,6 +211,22 @@ function ContractName({ contract, className }: { contract: Contract; className?:
   );
 }
 
+function BuyersBadge({ contract }: { contract: Pick<Contract, "additional_buyers_count"> }) {
+  const count = contract.additional_buyers_count;
+  if (count <= 0) return null;
+  return (
+    <Badge variant="outline">
+      <span aria-hidden="true">{`+${count}`}</span>
+      <span className="sr-only">{`e mais ${count === 1 ? "1 comprador" : `${count} compradores`}`}</span>
+    </Badge>
+  );
+}
+
+function IncludesLine({ contract, filterId, filterName }: { contract: Pick<Contract, "partner_id">; filterId: string | null; filterName: string | null }) {
+  if (!filterId || !filterName || contract.partner_id === filterId) return null;
+  return <span className="text-sm text-muted-foreground">{`Inclui ${filterName}`}</span>;
+}
+
 function BrokerLine({ contract }: { contract: Contract }) {
   if (!contract.brokerage) return null;
   return (
@@ -403,7 +420,11 @@ function ContractsList() {
       meta: { className: "whitespace-normal wrap-anywhere" },
       cell: (info) => (
         <span className="flex flex-col items-start gap-1">
-          <ContractName contract={info.row.original} className="wrap-anywhere" />
+          <span className="flex flex-wrap items-center gap-1.5">
+            <ContractName contract={info.row.original} className="wrap-anywhere" />
+            <BuyersBadge contract={info.row.original} />
+          </span>
+          <IncludesLine contract={info.row.original} filterId={filters.parceiro} filterName={partnerChipName} />
           <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
             {isFarm ? null : <ContractKindBadge kind={info.row.original.kind} />}
             {info.row.original.number ? null : <span>{NO_NUMBER_TEXT}</span>}
@@ -691,7 +712,12 @@ function ContractsList() {
         description={CONTRACTS_TEXTS.description}
         primaryAction={createLink}
       />
-      <div className="mb-4">{filterArea}</div>
+      <div className="mb-4">
+        {filterArea}
+        {filters.parceiro && partnerChipName ? (
+          <p className="mt-2 text-sm text-muted-foreground">{`Mostra os contratos em que ${partnerChipName} é o comprador ou um dos outros compradores.`}</p>
+        ) : null}
+      </div>
       {emptyDefault ? null : <ContractsTotalsPanel params={filterParams} />}
       <DataTable<Contract>
         caption={CONTRACTS_TEXTS.caption}
@@ -713,9 +739,13 @@ function ContractsList() {
         mobileRow={(contract) => (
           <div className="flex flex-col gap-1">
             <div className="flex items-start justify-between gap-2">
-              <ContractName contract={contract} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere" />
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <ContractName contract={contract} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere" />
+                <BuyersBadge contract={contract} />
+              </span>
               <RowActions label={menuLabel(contract)} actions={actions(contract)} />
             </div>
+            <IncludesLine contract={contract} filterId={filters.parceiro} filterName={partnerChipName} />
             <span className="flex flex-wrap gap-1">
               {isFarm ? null : <ContractKindBadge kind={contract.kind} />}
               <ContractStatusBadge status={contract.status} />
