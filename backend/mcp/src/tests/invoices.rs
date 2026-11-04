@@ -235,7 +235,7 @@ async fn an_issue_preview_shows_the_note_and_ends_with_the_sefaz_line() {
         );
         assert!(
             lines.contains(
-                &"Milho em grão: 30.000 kg a R$ 2,17/kg, R$ 65.000,00; CFOP 5101, NCM 10059010"
+                &"Item 1: Milho em grão: 30.000 kg a R$ 2,17/kg, R$ 65.000,00; CFOP 5101, NCM 10059010"
                     .to_owned()
             ),
             "{lines:?}"
