@@ -421,6 +421,8 @@ pub fn build(
 
 #[cfg(test)]
 mod tests {
+    mod e2e_nfe_approval;
+
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
     use serde_json::{Value, json};
