@@ -1,6 +1,8 @@
 # SCVC production stack for EasyPanel (Compose service, Git source).
 # Every ${VAR:?} is required and has no default: set it in the service's Environment tab.
 # Nothing is published on the host: EasyPanel's proxy reaches web (3000), api (8080) and mcp (8081) by domain.
+# backup and backup-files send an encrypted daily copy of postgres and of the files bucket to Cloudflare R2
+# (docs/deploy/easypanel.md, "Backups").
 name: scvc
 
 x-restart: &restart
@@ -87,6 +89,12 @@ services:
       ASSISTANT_MULTI_COMPANY: ${ASSISTANT_MULTI_COMPANY:-false}
       SCALE_APP_DOWNLOAD_BASE_URL: ${SCALE_APP_DOWNLOAD_BASE_URL:-}
       AWAITING_ALERT_MODE: ${AWAITING_ALERT_MODE:-hourly}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-scvc}
+      BACKUP_FILES_S3_PREFIX: ${BACKUP_FILES_S3_PREFIX:-files}
+      BACKUP_STATUS_ACCESS_KEY_ID: ${BACKUP_STATUS_ACCESS_KEY_ID:-}
+      BACKUP_STATUS_SECRET_ACCESS_KEY: ${BACKUP_STATUS_SECRET_ACCESS_KEY:-}
     expose:
       - "8080"
     healthcheck:
@@ -185,6 +193,136 @@ services:
       RCLONE_CONFIG_LOCAL_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY (openssl rand -hex 16)}
       RCLONE_CONFIG_LOCAL_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY (openssl rand -hex 32)}
     command: ["mkdir", "local:${S3_BUCKET}"]
+
+  backup:
+    <<: [*restart, *hardening]
+    container_name: scvc-backup
+    image: itbm/postgres-backup-s3:1.4.0@sha256:5665479ff0a96cb25669f2a54268da28adcc1544b046b7b7caeecc08d1d60ab3
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DATABASE: scvc
+      POSTGRES_USER: ${BACKUP_POSTGRES_USER:-scvc}
+      POSTGRES_PASSWORD: ${BACKUP_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}
+      S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:?set BACKUP_S3_ENDPOINT (https://<account id>.r2.cloudflarestorage.com)}
+      S3_REGION: auto
+      S3_BUCKET: ${BACKUP_S3_BUCKET:?set BACKUP_S3_BUCKET (the private R2 bucket for backups)}
+      S3_PREFIX: ${BACKUP_S3_PREFIX:-scvc}
+      S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?set BACKUP_S3_ACCESS_KEY_ID (R2 API token restricted to the backup bucket)}
+      S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?set BACKUP_S3_SECRET_ACCESS_KEY}
+      ENCRYPTION_PASSWORD: ${BACKUP_ENCRYPTION_PASSPHRASE:?set BACKUP_ENCRYPTION_PASSPHRASE (openssl rand -base64 48, keep it in the password vault)}
+      SCHEDULE: ${BACKUP_SCHEDULE:-0 6 * * *}
+      DELETE_OLDER_THAN: ${BACKUP_KEEP_DAYS:-30} days ago
+      USE_CUSTOM_FORMAT: "no"
+    stop_grace_period: 60s
+
+  backup-files:
+    <<: [*restart, *hardening]
+    container_name: scvc-backup-files
+    image: rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5
+    entrypoint: ["/bin/sh", "/backup-files.sh"]
+    command: ["schedule"]
+    depends_on:
+      rustfs:
+        condition: service_healthy
+        required: false
+    configs:
+      - source: backup-files-script
+        target: /backup-files.sh
+    environment:
+      RCLONE_CONFIG: /notfound
+      RCLONE_CONFIG_SOURCE_TYPE: s3
+      RCLONE_CONFIG_SOURCE_PROVIDER: Other
+      RCLONE_CONFIG_SOURCE_ENDPOINT: ${BACKUP_FILES_SOURCE_ENDPOINT:-http://rustfs:9000}
+      RCLONE_CONFIG_SOURCE_REGION: ${S3_REGION:?set S3_REGION}
+      RCLONE_CONFIG_SOURCE_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+      RCLONE_CONFIG_SOURCE_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+      RCLONE_CONFIG_SOURCE_FORCE_PATH_STYLE: "true"
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ENDPOINT: ${BACKUP_S3_ENDPOINT:?set BACKUP_S3_ENDPOINT (https://<account id>.r2.cloudflarestorage.com)}
+      RCLONE_CONFIG_R2_REGION: auto
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?set BACKUP_S3_ACCESS_KEY_ID (R2 API token restricted to the backup bucket)}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?set BACKUP_S3_SECRET_ACCESS_KEY}
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+      RCLONE_CONFIG_ENC_TYPE: crypt
+      RCLONE_CONFIG_ENC_REMOTE: r2:${BACKUP_S3_BUCKET:?set BACKUP_S3_BUCKET (the private R2 bucket for backups)}/${BACKUP_FILES_S3_PREFIX:-files}
+      RCLONE_CONFIG_ENC_FILENAME_ENCRYPTION: "off"
+      RCLONE_CONFIG_ENC_DIRECTORY_NAME_ENCRYPTION: "false"
+      SOURCE_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+      BACKUP_BUCKET: ${BACKUP_S3_BUCKET}
+      BACKUP_PREFIX: ${BACKUP_FILES_S3_PREFIX:-files}
+      ENCRYPTION_PASSPHRASE: ${BACKUP_FILES_ENCRYPTION_PASSPHRASE:?set BACKUP_FILES_ENCRYPTION_PASSPHRASE (openssl rand -base64 48, keep it in the password vault)}
+      BACKUP_TIME: ${BACKUP_FILES_TIME:-06:30}
+      KEEP_DAYS: ${BACKUP_FILES_KEEP_DAYS:-30}
+    stop_grace_period: 30s
+
+configs:
+  backup-files-script:
+    content: |
+      set -eu
+      export RCLONE_CONFIG_ENC_PASSWORD="$$(printf '%s' "$$ENCRYPTION_PASSPHRASE" | rclone obscure -)"
+      root="r2:$$BACKUP_BUCKET/$$BACKUP_PREFIX"
+
+      stamp() { date -u -d "@$$1" +%Y-%m-%dT%H%M%SZ; }
+
+      older() { [ "$$1" != "$$2" ] && [ "$$(printf '%s\n%s\n' "$$1" "$$2" | sort | head -n 1)" = "$$1" ]; }
+
+      prune() {
+        cutoff=$$(stamp $$(( $$(date -u +%s) - KEEP_DAYS * 86400 )))
+        rclone lsf --dirs-only "$$root/deleted/" | while IFS= read -r name; do
+          name=$${name%/}
+          if older "$$name" "$$cutoff"; then
+            echo "removing deleted/$$name"
+            rclone purge "$$root/deleted/$$name"
+          fi
+        done
+        rclone lsf --files-only "$$root/runs/" | while IFS= read -r name; do
+          if older "$${name%.*}" "$$cutoff"; then
+            rclone deletefile "$$root/runs/$$name"
+          fi
+        done
+      }
+
+      run_once() {
+        started=$$(stamp "$$(date -u +%s)")
+        status=ok
+        echo "files backup $$started: start"
+        if [ -z "$$(rclone lsf -R --files-only "source:$$SOURCE_BUCKET" | head -n 1)" ] && [ -n "$$(rclone lsf -R --files-only enc:current | head -n 1)" ]; then
+          echo "the source bucket $$SOURCE_BUCKET is empty but the backup is not: nothing was changed"
+          status=failed
+        elif ! rclone sync "source:$$SOURCE_BUCKET" enc:current --fast-list --backup-dir "enc:deleted/$$started" --stats 0 --stats-one-line -v; then
+          status=failed
+        elif ! prune; then
+          status=failed
+        fi
+        printf 'started=%s\nfinished=%s\nstatus=%s\n' "$$started" "$$(stamp "$$(date -u +%s)")" "$$status" | rclone rcat "$$root/runs/$$started.$$status"
+        echo "files backup $$started: $$status"
+        [ "$$status" = ok ]
+      }
+
+      schedule() {
+        trap 'exit 0' TERM INT
+        while :; do
+          now=$$(date -u +%s)
+          next=$$(date -u -d "$$(date -u +%Y-%m-%d) $$BACKUP_TIME" +%s)
+          [ "$$next" -gt "$$now" ] || next=$$(( next + 86400 ))
+          echo "next files backup at $$(stamp "$$next")"
+          sleep $$(( next - now )) &
+          wait $$!
+          run_once || true
+        done
+      }
+
+      case "$${1:-schedule}" in
+        schedule) schedule ;;
+        once) run_once ;;
+        rclone) shift; exec rclone "$$@" ;;
+        *) echo "usage: backup-files.sh [schedule|once|rclone <args>]"; exit 2 ;;
+      esac
 
 volumes:
   pgdata:

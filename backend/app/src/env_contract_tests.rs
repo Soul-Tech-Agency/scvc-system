@@ -117,3 +117,119 @@ fn backend_app_claude_md_documents_every_variable_the_api_reads() {
         "the variables table of backend/app/CLAUDE.md is missing {missing:?}"
     );
 }
+
+/// The lines of one service of `deploy/docker-compose.yml`, without its name line.
+fn compose_service(name: &str) -> Vec<String> {
+    let compose = read_relative_to_crate("../../deploy/docker-compose.yml");
+    let header = format!("  {name}:");
+    compose
+        .lines()
+        .skip_while(|line| *line != header)
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("    "))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn the_deploy_compose_backs_up_postgres_to_r2_without_exposing_it() {
+    let backup = compose_service("backup");
+    let has = |text: &str| backup.iter().any(|line| line.contains(text));
+    assert!(
+        has("image: itbm/postgres-backup-s3:"),
+        "deploy/docker-compose.yml has no backup service: {backup:?}"
+    );
+    for required in [
+        "${BACKUP_S3_ENDPOINT:?",
+        "${BACKUP_S3_BUCKET:?",
+        "${BACKUP_S3_ACCESS_KEY_ID:?",
+        "${BACKUP_S3_SECRET_ACCESS_KEY:?",
+        "${BACKUP_ENCRYPTION_PASSPHRASE:?",
+    ] {
+        assert!(has(required), "the backup service must require {required}");
+    }
+    for expected in [
+        "POSTGRES_HOST: postgres",
+        "POSTGRES_DATABASE: scvc",
+        "ENCRYPTION_PASSWORD: ",
+        "condition: service_healthy",
+        "<<: [*restart, *hardening]",
+    ] {
+        assert!(has(expected), "the backup service is missing {expected:?}");
+    }
+    for service in ["postgres", "backup", "backup-files"] {
+        let lines = compose_service(service);
+        for forbidden in ["    ports:", "    networks:", "    network_mode:"] {
+            assert!(
+                !lines.iter().any(|line| line.starts_with(forbidden)),
+                "the {service} service must stay only on the compose network, found {forbidden:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_deploy_compose_backs_up_the_files_bucket_to_r2_encrypted() {
+    let backup_files = compose_service("backup-files");
+    let has = |text: &str| backup_files.iter().any(|line| line.contains(text));
+    assert!(
+        has("image: rclone/rclone:"),
+        "deploy/docker-compose.yml has no backup-files service: {backup_files:?}"
+    );
+    for expected in [
+        "${BACKUP_S3_ENDPOINT:?",
+        "${BACKUP_S3_BUCKET:?",
+        "${BACKUP_S3_ACCESS_KEY_ID:?",
+        "${BACKUP_S3_SECRET_ACCESS_KEY:?",
+        "${BACKUP_FILES_ENCRYPTION_PASSPHRASE:?",
+        "RCLONE_CONFIG_ENC_TYPE: crypt",
+        "target: /backup-files.sh",
+        "<<: [*restart, *hardening]",
+    ] {
+        assert!(
+            has(expected),
+            "the backup-files service is missing {expected:?}"
+        );
+    }
+    let compose = read_relative_to_crate("../../deploy/docker-compose.yml");
+    let script: Vec<&str> = compose
+        .lines()
+        .skip_while(|line| *line != "  backup-files-script:")
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("    "))
+        .collect();
+    for expected in ["--backup-dir \"enc:deleted/", "/runs/", "rclone obscure -"] {
+        assert!(
+            script.iter().any(|line| line.contains(expected)),
+            "the backup-files script is missing {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn the_api_gets_only_the_read_side_of_the_backups() {
+    let api = compose_service("api");
+    let has = |text: &str| api.iter().any(|line| line.contains(text));
+    for passed in [
+        "BACKUP_S3_ENDPOINT:",
+        "BACKUP_S3_BUCKET:",
+        "BACKUP_S3_PREFIX:",
+        "BACKUP_FILES_S3_PREFIX:",
+        "BACKUP_STATUS_ACCESS_KEY_ID: ${BACKUP_STATUS_ACCESS_KEY_ID:-}",
+        "BACKUP_STATUS_SECRET_ACCESS_KEY: ${BACKUP_STATUS_SECRET_ACCESS_KEY:-}",
+    ] {
+        assert!(has(passed), "the api service is missing {passed:?}");
+    }
+    for secret in [
+        "BACKUP_S3_ACCESS_KEY_ID",
+        "BACKUP_S3_SECRET_ACCESS_KEY",
+        "BACKUP_ENCRYPTION_PASSPHRASE",
+        "BACKUP_FILES_ENCRYPTION_PASSPHRASE",
+        "BACKUP_POSTGRES_PASSWORD",
+    ] {
+        assert!(
+            !has(secret),
+            "the api service must never receive {secret}: it only reads the backup bucket"
+        );
+    }
+}
