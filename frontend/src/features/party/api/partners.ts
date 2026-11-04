@@ -20,6 +20,7 @@ import {
 
 export type RegisterPartnerBody = components["schemas"]["RegisterPartnerBody"];
 export type UpdatePartnerBody = components["schemas"]["UpdatePartnerBody"];
+export type PartnerPhoneInput = components["schemas"]["PartnerPhoneInput"];
 export type PartnerAddressInput = components["schemas"]["PartnerAddressInput"];
 
 export async function registerPartner(body: RegisterPartnerBody): Promise<Partner> {
