@@ -47,6 +47,11 @@ Rules in [finance, employee payments](../../../backend/crates/finance/docs/emplo
 - **AC-10** The company's data export adds `financeiro/pagamentos_a_funcionarios.csv`, and `titulos.csv` names their payables' origin "Pagamento a funcionário" ([finance, Public queries](../../../backend/crates/finance/docs/integration.md#public-queries)).
 - **AC-11** Given a payment to the dryer operator recorded in the category the drying cost counts (e.g., "Salários da secagem"), then the drying cost counts it as it counts that category's other expenses ([drying, drying cost](../../../backend/crates/drying/docs/drying-cost.md)).
 - **AC-12** Both company kinds; nothing existing changes ([production data](../../../backend/docs/production-data.md)).
+- **AC-13** (backlog #72, scheduled salary, user 2026-11-04) Given an employee with a fixed salary ([employees](employees.md), AC-17 to AC-27), then each month's "Salário" is created by the system as an `EmployeePayment` (type `Salário`, month of reference, due date by the employee's rule) with its payable, with no "Já pago"; it is a system-generated payable and keeps its payee ([payables-without-payee](payables-without-payee.md), AC-3).
+- **AC-14** Given the system launched a month, when the clerk records a manual "Salário" for the same employee and month, then 409 `payment_exists` is **not** raised (several payments per month are allowed, as advances are); the screen warns "Já existe um salário lançado para 11/2026." **[recommended default, Q-P1]**.
+- **AC-15** Given launched salary payables, then they show in "Pagamentos a funcionários" with an origin mark "Lançado automaticamente" and in "Contas a pagar" as any payable; settling one works as AC-2 for a payable already open.
+- **AC-16** Given a launch on a day the clerk already settled the month manually, then it is the clerk's duty to cancel the duplicate; the system never cancels a settled payable.
+- **AC-17** `titulos.csv` names these payables' origin "Pagamento a funcionário" (as AC-10); the export marks automatically launched ones in the payment CSV (`lancado_automaticamente`).
 
 ## Out of scope
 
@@ -57,7 +62,7 @@ Rules in [finance, employee payments](../../../backend/crates/finance/docs/emplo
 
 ## Open questions
 
-None.
+Q-P1: the warning on a duplicate month (default in AC-14). Others in [employees](employees.md#pj-kind-and-the-scheduled-salary-backlog-72-user-2026-11-04).
 
 ## Notes for the team
 
