@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aPartner } from "@/test/factories";
+import { aPartner, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -71,5 +71,25 @@ describe("partner phones, extra QA checks", { timeout: 30_000 }, () => {
     await userEvent.click(screen.getByRole("button", { name: "Remover telefone 5" }));
     expect(add).toBeEnabled();
     expect(screen.queryByText("Limite de 5 telefones.")).toBeNull();
+  });
+  it("keeps focus in the phone field while typing with the API phones error on screen", async () => {
+    server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: partner })));
+    server.use(
+      http.patch("/partners/{id}", ({ response }) =>
+        response(422).json(errorBody("invalid", "Telefone inválido.", "phones")),
+      ),
+    );
+    renderInCompany(<PartnerEditPage id="p1" />);
+    await screen.findByRole("heading", { level: 1, name: "João da Silva" });
+    await userEvent.click(screen.getByRole("radio", { name: "Principal, telefone 2" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await screen.findByText("Telefone inválido.");
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Principal, telefone 1" })).toHaveFocus());
+    const second = screen.getByRole("textbox", { name: "Telefone 2" });
+    await userEvent.click(second);
+    await userEvent.type(second, "9");
+    await userEvent.type(second, "8");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(second).toHaveFocus();
   });
 });
