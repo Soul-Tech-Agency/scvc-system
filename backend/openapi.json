@@ -37771,11 +37771,19 @@
               "type": "string"
             },
             "example": "ABC1D23"
+          },
+          {
+            "name": "negative_balance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals)",
+            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -38008,7 +38016,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found)",
+            "description": "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed",
             "content": {
               "application/json": {
                 "schema": {
@@ -57480,6 +57488,7 @@
           "stock_rejection",
           "harvest_id",
           "harvest_name",
+          "stock_negative_balance",
           "alerted_at",
           "created_at",
           "deleted_at"
@@ -57621,6 +57630,16 @@
             ],
             "format": "uuid"
           },
+          "stock_negative_balance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketNegativeBalanceData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "stock_rejection": {
             "type": [
               "string",
@@ -57725,6 +57744,37 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "TicketNegativeBalanceData": {
+        "type": "object",
+        "required": [
+          "harvest_id",
+          "harvest_name",
+          "quantity_kg"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "quantity_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "-2540.5"
           }
         }
       },
