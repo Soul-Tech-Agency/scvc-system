@@ -22256,7 +22256,7 @@
         },
         "responses": {
           "201": {
-            "description": "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's grain, `quantity` in grams after the movement), empty when none",
+            "description": "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's grain), empty when none; each `quantity` is the balance in grams after the movement for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero)",
             "content": {
               "application/json": {
                 "schema": {
@@ -35545,7 +35545,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's grain, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's grain; `negative` is `quantity < 0`; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty balance",
+            "description": "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's grain, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's grain; `negative` is `quantity < 0`; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty or negative balance",
             "content": {
               "application/json": {
                 "schema": {
@@ -49492,8 +49492,12 @@
             "format": "uuid"
           },
           "quantity": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
+            "description": "The balance after the movement, in grams (below zero); `null` unless\nthe caller is the owner or has `stock_balance:read`.",
             "example": -1500000
           }
         }

@@ -468,7 +468,8 @@ mod tests {
         let movements = Arc::new(
             FakeMovementRepository::default()
                 .with_balance(key(Some(purchase.producer)), 10, 0)
-                .with_balance(key(None), i64::MAX, 0),
+                .with_balance(key(None), i64::MAX, 0)
+                .with_products(std::slice::from_ref(&purchase.soybean)),
         );
         let usecase = RegisterPurchaseTransferUseCase::new(
             movements.clone(),

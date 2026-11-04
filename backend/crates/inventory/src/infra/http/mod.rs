@@ -548,6 +548,30 @@ mod tests {
         assert_eq!(negative["data"][0]["owner_name"], "João da Silva");
         assert_eq!(own["meta"]["total"], 0);
         assert_eq!(elsewhere["meta"]["total"], 0);
+
+        let (status, clerk) = api
+            .call(
+                Some(&["movement:create"]),
+                Method::POST,
+                "/movements",
+                Some(withdrawal(Some(true))),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{clerk}");
+        assert_eq!(
+            clerk["negative_balances"],
+            json!([{ "product_id": soybean["id"], "owner_id": api.joao, "harvest_id": null, "quantity": null }])
+        );
+        let (status, reader) = api
+            .call(
+                Some(&["movement:create", "stock_balance:read"]),
+                Method::POST,
+                "/movements",
+                Some(withdrawal(Some(true))),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{reader}");
+        assert_eq!(reader["negative_balances"][0]["quantity"], -3_500);
     }
 
     #[sqlx::test(migrations = false)]

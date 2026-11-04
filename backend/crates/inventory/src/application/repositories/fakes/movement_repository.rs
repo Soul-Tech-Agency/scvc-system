@@ -136,9 +136,22 @@ impl FakeMovementRepository {
         let mut origin_cost = 0;
         for (number, line) in movement.lines().iter().enumerate() {
             let balance = balances.entry(line.balance_key()).or_insert((0, 0));
-            let grain = products
+            // Like Pg's `lock_products`, a product counts only in its own
+            // company. When the answer decides the line (a decrease that may
+            // go negative if the product is grain), a product the fake does
+            // not know is a missing `with_products(...)` in the test: fail
+            // loudly instead of silently taking the strict path.
+            let product = products
                 .get(&line.product_id())
-                .is_some_and(Product::is_grain);
+                .filter(|product| product.company_id() == line.company_id());
+            if product.is_none() && stock_policy::may_go_negative(movement, line, true) {
+                panic!(
+                    "the fake movement repository does not know product {} of company {}: add it with `with_products`",
+                    line.product_id(),
+                    line.company_id()
+                );
+            }
+            let grain = product.is_some_and(Product::is_grain);
             if stock_policy::may_go_negative(movement, line, grain) {
                 let Some(left) = balance.0.checked_add(line.quantity()) else {
                     return Err(Registration::Overflow(number));

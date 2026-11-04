@@ -14,7 +14,7 @@ use crate::enterprise::entities::stock_balance::{StockBalance, StockBalanceRecor
 macro_rules! filter_balances {
     () => {
         " FROM inventory.stock_balances b
-          JOIN inventory.products p ON p.id = b.product_id
+          JOIN inventory.products p ON p.id = b.product_id AND p.company_id = b.company_id
           WHERE b.company_id = $1
             AND ($2::uuid IS NULL OR b.product_id = $2)
             AND ($3::text = 'any' OR ($3 = 'none' AND b.owner_id IS NULL)

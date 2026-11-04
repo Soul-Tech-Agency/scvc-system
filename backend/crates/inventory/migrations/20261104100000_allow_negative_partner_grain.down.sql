@@ -1,4 +1,9 @@
+-- One-way once a negative balance exists: this refuses, and a code-only
+-- rollback is unsafe too (the previous build rejects negative rows on read).
+-- Roll forward; resolve negatives with a Correction or a Sale in the app.
 SET LOCAL lock_timeout = '5s';
+
+LOCK TABLE inventory.stock_balances IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 BEGIN
@@ -7,8 +12,6 @@ BEGIN
   END IF;
 END
 $$;
-
-DROP INDEX inventory.stock_balances_negative_idx;
 
 ALTER TABLE inventory.stock_balances
   DROP CONSTRAINT stock_balances_quantity_check,
