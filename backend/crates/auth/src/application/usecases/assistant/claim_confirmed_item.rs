@@ -5,6 +5,7 @@ use serde_json::Value;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::approval::approval_url;
 use super::issue_confirmation::owner_of;
 use crate::application::repositories::traits::assistant_confirmation_repository::AssistantConfirmationRepository;
 use crate::application::usecases::conflict;
@@ -14,6 +15,7 @@ use crate::enterprise::entities::assistant_confirmation::{
 use crate::enterprise::value_objects::secret::SecretHash;
 
 pub struct ClaimConfirmedItemRequest {
+    pub app_url: String,
     pub header: Option<String>,
     pub method: String,
     pub path: String,
@@ -63,7 +65,21 @@ fn parse(header: &str) -> Option<Header<'_>> {
 }
 
 fn refused(refusal: Refusal) -> UseCaseError {
+    refused_at(refusal, "")
+}
+
+fn refused_at(refusal: Refusal, url: &str) -> UseCaseError {
     match refusal {
+        Refusal::AwaitingApproval => UseCaseError::Conflict {
+            code: "confirmation_awaiting_approval",
+            message: format!(
+                "Aprove esta confirmação na tela do sistema antes de continuar: {url}"
+            ),
+        },
+        Refusal::Refused => conflict(
+            "confirmation_refused",
+            "Você recusou esta confirmação na tela do sistema. Nada foi enviado.",
+        ),
         Refusal::NotFound => UseCaseError::NotFound("assistant_confirmation"),
         Refusal::Changed => conflict(
             "confirmation_changed",
@@ -122,7 +138,11 @@ impl ClaimConfirmedItemUseCase {
             index: header.index,
             item_sha256: &hash,
         };
-        let data = match confirmation.claim(owner, &claim, now).map_err(refused)? {
+        let url = approval_url(&request.app_url, confirmation.id);
+        let data = match confirmation
+            .claim(owner, &claim, now)
+            .map_err(|refusal| refused_at(refusal, &url))?
+        {
             Claim::Replay { status, response } => ConfirmedItem::Replay { status, response },
             Claim::Run => {
                 if !self
@@ -179,8 +199,10 @@ mod tests {
                             method: "POST".to_string(),
                             path: "/partners".to_string(),
                             body: body(name),
+                            summary: None,
                         })
                         .collect(),
+                    approval_required: false,
                 },
             )
             .await
@@ -211,6 +233,7 @@ mod tests {
                 .handle(
                     actor,
                     ClaimConfirmedItemRequest {
+                        app_url: "https://app.example.com".to_string(),
                         header,
                         method: "POST".to_string(),
                         path: "/partners".to_string(),
