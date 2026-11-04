@@ -84,6 +84,23 @@ describe("conventions in the code", () => {
     expect([...names]).toEqual(["NEXT_PUBLIC_API_URL"]);
   });
 
+  it("starts every logged-in page fresh on a new navigation", () => {
+    const pages = sources.filter(
+      (path) => path.includes(join("app", "(app)")) && path.endsWith("page.tsx"),
+    );
+    const stale = pages
+      .filter((path) => {
+        const text = readFileSync(path, "utf8");
+        const wrapped = text.match(/^ {2}return (?:\(\n {4})?<FreshPage>/gm)?.length ?? 0;
+        const rendered = text.match(/^ {2}return [(<]/gm)?.length ?? 0;
+        return rendered === 0 || wrapped !== rendered;
+      })
+      .map((path) => relative(ROOT, path));
+
+    expect(pages.length).toBeGreaterThan(0);
+    expect(stale).toEqual([]);
+  });
+
   it("fetches data only through the typed client", () => {
     const rawFetch = /(?<![\w.])fetch\(/;
 
