@@ -138,6 +138,16 @@ struct Prepared<'a> {
     body: Value,
 }
 
+const SUMMARY_LINES: usize = 40;
+
+fn summary_of(entry: &Value) -> Vec<Value> {
+    std::iter::once(entry["label"].clone())
+        .chain(entry["lines"].as_array().into_iter().flatten().cloned())
+        .filter(Value::is_string)
+        .take(SUMMARY_LINES)
+        .collect()
+}
+
 fn with_query(path: &str, query: &[(String, String)]) -> String {
     if query.is_empty() {
         return path.to_owned();
@@ -374,6 +384,9 @@ impl Assistant {
                 message: format!("Item {index}: {}", failure.message),
             };
             let operation = item.operation;
+            if let Some(refusal) = enrichers::refused_early(&operation.id, &item.body) {
+                return Err(at(ToolFailure::new(refusal)));
+            }
             let before = if enrichers::reads_before(&operation.id) {
                 self.before(identity, item, &employees).await.map_err(at)?
             } else {
@@ -515,6 +528,12 @@ impl Assistant {
             shown["apply"] = Value::Null;
             return Ok(shown);
         }
+        for (write, entry) in writes
+            .iter_mut()
+            .zip(shown["items"].as_array().into_iter().flatten())
+        {
+            write["summary"] = Value::Array(summary_of(entry));
+        }
         let issued = self
             .state
             .api
@@ -524,6 +543,14 @@ impl Assistant {
                 &json!({ "tool": "preview_write", "items": writes }),
             )
             .await?;
+        if let Some(url) = issued["data"]["approval"]["url"].as_str() {
+            for entry in shown["items"].as_array_mut().into_iter().flatten() {
+                if let Some(lines) = entry["lines"].as_array_mut() {
+                    lines.push(Value::String(enrichers::approval_line(url)));
+                }
+            }
+            shown["approval"] = json!({ "required": true, "url": url });
+        }
         shown["expires_at"] = issued["data"]["expires_at"].clone();
         shown["apply"] = json!({ "confirmation": issued["data"]["confirmation"], "items": writes });
         Ok(shown)

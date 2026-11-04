@@ -17,10 +17,11 @@ pub const WRITES_PER_HOUR: u32 = 300;
 pub const UNCONFIRMED: &str = "Não confirmado; confira na tela.";
 pub(crate) const NO_EMPLOYEES: &str = "O assistente não cadastra nem edita funcionários.";
 pub(crate) const ONLY_MANUAL: &str = "O assistente só edita contas lançadas à mão. Edite as contas geradas por uma operação na tela.";
-const STOPPING: [&str; 3] = [
+const STOPPING: [&str; 4] = [
     "confirmation_changed",
     "confirmation_expired",
     "confirmation_used",
+    "confirmation_refused",
 ];
 
 pub struct WriteTool {
@@ -175,6 +176,7 @@ pub fn apply_schema() -> Value {
                         "method": { "type": "string" },
                         "path": { "type": "string" },
                         "body": { "type": ["object", "null"] },
+                        "summary": { "type": "array", "items": { "type": "string" } },
                     },
                 },
             },
@@ -209,18 +211,30 @@ fn sha256(value: &Value) -> String {
 }
 
 pub fn batch_sha256(items: &[Value]) -> String {
-    sha256(&Value::Array(
-        items
-            .iter()
-            .map(|item| {
-                Value::String(sha256(&json!({
-                    "method": item["method"].as_str().unwrap_or_default().to_uppercase(),
-                    "path": item["path"],
-                    "body": item["body"],
-                })))
-            })
-            .collect(),
-    ))
+    let hashes: Vec<Value> = items
+        .iter()
+        .map(|item| {
+            Value::String(sha256(&json!({
+                "method": item["method"].as_str().unwrap_or_default().to_uppercase(),
+                "path": item["path"],
+                "body": item["body"],
+            })))
+        })
+        .collect();
+    if items
+        .iter()
+        .all(|item| item.get("summary").is_none_or(Value::is_null))
+    {
+        return sha256(&Value::Array(hashes));
+    }
+    let summary: Vec<Value> = items
+        .iter()
+        .map(|item| match &item["summary"] {
+            Value::Null => json!([]),
+            lines => lines.clone(),
+        })
+        .collect();
+    sha256(&json!({ "items": hashes, "summary": summary }))
 }
 
 pub(crate) fn is_employee_type(body: &Value) -> bool {
@@ -357,7 +371,11 @@ impl Assistant {
                 .map(|()| note["data"].take())
         });
         let Some(note) = note.filter(Value::is_object) else {
-            done["message"] = json!(NOTE_UNREAD);
+            done["message"] = json!(if operation_id == enrichers::INVOICE_CANCEL {
+                CANCEL_UNREAD
+            } else {
+                NOTE_UNREAD
+            });
             return;
         };
         let issue = &note["issue"];
@@ -528,6 +546,23 @@ impl Assistant {
                 (_, Some("confirmation_unconfirmed")) => {
                     results.push(unconfirmed());
                 }
+                (_, Some("confirmation_running")) if invoice.is_some() => {
+                    results.push(unconfirmed());
+                }
+                (_, Some("confirmation_awaiting_approval")) => {
+                    let url = message
+                        .find("http")
+                        .map(|start| message[start..].to_owned());
+                    results.push(json!({
+                        "index": index, "status": "waiting", "message": message, "url": url,
+                    }));
+                }
+                (_, Some("cancel_rejected")) if invoice == Some(enrichers::INVOICE_CANCEL) => {
+                    results.push(json!({
+                        "index": index, "status": "failed", "code": "cancel_rejected",
+                        "message": format!("A SEFAZ não aceitou o cancelamento: {message}. A nota continua autorizada."),
+                    }));
+                }
                 (status, _) if status.is_server_error() => {
                     results.push(unconfirmed());
                 }
@@ -536,13 +571,27 @@ impl Assistant {
                 }
             }
         }
-        Ok(json!({ "items": results }))
+        let previewed: Vec<Value> = items
+            .iter()
+            .filter_map(|item| {
+                item.get("summary")
+                    .filter(|lines| lines.is_array())
+                    .cloned()
+            })
+            .collect();
+        let mut answer = json!({ "items": results });
+        if !previewed.is_empty() {
+            answer["previewed"] = Value::Array(previewed);
+        }
+        Ok(answer)
     }
 }
 
 const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
-const MAY_HAVE_BEEN_SENT: &str =
-    "A nota pode ter sido enviada. Consulte as notas da venda antes de gerar outra prévia.";
+const CANCEL_UNREAD: &str =
+    "O cancelamento foi enviado. Consulte a nota para ver a resposta da SEFAZ.";
+const NOTE_UNCONFIRMED: &str = "Não foi possível confirmar o resultado com a SEFAZ. A nota pode ter sido enviada. Consulte as notas da venda antes de gerar outra prévia.";
+const CANCEL_UNCONFIRMED: &str = "Não foi possível confirmar o cancelamento. Ele pode ter sido enviado. Consulte a nota antes de tentar de novo.";
 
 fn invoice_write(method: &Method, path: &str) -> Option<&'static str> {
     if method != Method::POST {
@@ -577,15 +626,19 @@ fn unconfirmed_item(index: usize, invoice: Option<&str>, path: &str, body: &Valu
             "operation_id": "fiscal_invoice_list",
             "query": { "operation": "sale", "operation_id": body["sale_id"] },
         }),
-        Some(enrichers::INVOICE_RETRY) => json!({
+        Some(enrichers::INVOICE_RETRY | enrichers::INVOICE_CANCEL) => json!({
             "operation_id": "fiscal_invoice_get",
-            "path_params": {
+            "path": {
                 "id": path.trim_start_matches("/invoices/").split('/').next().unwrap_or_default(),
             },
         }),
         _ => return item,
     };
-    item["message"] = json!(format!("{UNCONFIRMED} {MAY_HAVE_BEEN_SENT}"));
+    item["message"] = json!(if invoice == Some(enrichers::INVOICE_CANCEL) {
+        CANCEL_UNCONFIRMED
+    } else {
+        NOTE_UNCONFIRMED
+    });
     item["check"] = check;
     item
 }
@@ -597,15 +650,28 @@ fn outcome_message(operation_id: &str, status: &str, note: &Value, answer: &Valu
         answer["message"].as_str().unwrap_or("?")
     );
     let number = note["number"].as_str().unwrap_or("?");
+    let series = note["series"].as_str().unwrap_or("?");
     match (operation_id, status) {
-        (enrichers::INVOICE_CANCEL, "canceled") => "Nota cancelada.".to_owned(),
-        (enrichers::INVOICE_CANCEL, _) => {
-            format!("A SEFAZ não cancelou a nota: {said}.")
+        (enrichers::INVOICE_CANCEL, "canceled") => {
+            format!("Nota {series}-{number} cancelada na SEFAZ.")
         }
-        (_, "authorized") => "Nota autorizada.".to_owned(),
-        (_, "processing") => "Nota enviada. Aguardando a SEFAZ; o sistema confere a cada 5 minutos. Consulte a nota em instantes.".to_owned(),
+        (enrichers::INVOICE_CANCEL, _) => format!(
+            "A SEFAZ não aceitou o cancelamento: {said}. A nota continua autorizada."
+        ),
+        (_, "authorized") => {
+            let authorized = format!(
+                "Nota autorizada pela SEFAZ. Nota {series}-{number}, chave de acesso {}.",
+                note["access_key"].as_str().unwrap_or("?")
+            );
+            if note["issue"]["environment"] == "homologation" {
+                format!("{authorized} Ambiente de homologação: nota de teste, sem valor fiscal.")
+            } else {
+                authorized
+            }
+        }
+        (_, "processing") => "Nota enviada. A SEFAZ ainda não respondeu; o sistema confere sozinho a cada 5 minutos. Consulte a nota em instantes.".to_owned(),
         (_, "rejected") => format!(
-            "A SEFAZ rejeitou a nota: {said}. O número {number} continua reservado; corrija o que a SEFAZ apontou e use Reenviar nota fiscal rejeitada."
+            "A SEFAZ rejeitou a nota: {said}. O número {number} continua reservado. Corrija o que a SEFAZ apontou e peça para reenviar a nota rejeitada."
         ),
         (_, "denied") => format!(
             "A SEFAZ denegou a nota: {said}. Esta nota não pode ser enviada de novo. Fale com o seu contador."
@@ -625,5 +691,14 @@ fn shown_value(key: &str, current: &Value) -> Value {
                 .collect(),
         ),
         _ => current.clone(),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use serde_json::Value;
+
+    pub fn unconfirmed(index: usize, invoice: Option<&str>, path: &str, body: &Value) -> Value {
+        super::unconfirmed_item(index, invoice, path, body)
     }
 }

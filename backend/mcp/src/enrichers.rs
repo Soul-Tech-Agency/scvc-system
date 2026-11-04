@@ -54,9 +54,14 @@ const COMPANY_GONE: &str =
 
 const PRODUCTION: &str = "Ambiente: produção. A nota tem valor fiscal.";
 const HOMOLOGATION: &str = "Ambiente de homologação: a nota é de teste e não tem valor fiscal.";
-const ISSUE_SENDS: &str = "Emitir envia a nota à SEFAZ";
-const RETRY_SENDS: &str = "Reenviar envia a nota à SEFAZ";
-const CANCEL_SENDS: &str = "O cancelamento é enviado à SEFAZ e não pode ser desfeito";
+const PRODUCTION_CONFIRMS: &str = "Em produção, a nota só é emitida com a sua confirmação.";
+const ISSUE_SENDS: &str = "Ao confirmar, a nota é enviada à SEFAZ.";
+const RETRY_SENDS: &str = "Ao confirmar, a nota é reenviada à SEFAZ.";
+const CANCEL_SENDS: &str = "O cancelamento é enviado à SEFAZ e não pode ser desfeito.";
+const ENVIRONMENT_UNKNOWN: &str = "Não foi possível confirmar o ambiente da nota. Faça pela tela.";
+const NO_PRODUCTION: &str =
+    "O assistente não muda o ambiente fiscal para produção. Faça na tela Perfil fiscal.";
+const SET_ENVIRONMENT: &str = "fiscal_profile_set_environment";
 const NOT_AUTHORIZED: &str = "Só uma nota autorizada pela SEFAZ pode ser cancelada.";
 
 pub fn has(operation_id: &str) -> bool {
@@ -81,6 +86,12 @@ pub fn removes(operation_id: &str, body: &Value) -> bool {
     }
 }
 
+/// A refusal decided by the body alone, before anything is read.
+pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
+    (operation_id == SET_ENVIRONMENT && body["environment"] != "homologation")
+        .then_some(NO_PRODUCTION)
+}
+
 /// Whether the generic preview reads the record the write starts from. An
 /// issue creates a note, so the list of notes at its parent path is no record.
 pub fn reads_before(operation_id: &str) -> bool {
@@ -96,27 +107,45 @@ pub fn shows_soft_removal(operation_id: &str) -> bool {
 pub fn hint(code: &str) -> Option<&'static str> {
     Some(match code {
         "fiscal_profile_incomplete" => {
-            "O perfil fiscal da empresa ou o certificado A1 precisa ser completado na tela Perfil fiscal (o certificado nunca passa pelo assistente)."
+            "O perfil fiscal da empresa ou o certificado A1 precisa ser completado na tela Perfil fiscal. O certificado nunca passa pelo assistente."
         }
-        "sale_not_priced" => "Defina o preço da venda antes de emitir.",
-        "sale_already_invoiced" => "Consulte as notas desta venda.",
+        "sale_not_priced" => "Informe o preço da venda e peça a prévia de novo.",
+        "sale_already_invoiced" => {
+            "Esta venda já tem nota. Consulte as notas da venda antes de tentar de novo."
+        }
         "recipient_incomplete" => {
-            "Complete o cadastro do cliente (pode ser feito pelo assistente, com prévia)."
+            "Complete o cadastro do cliente (a mensagem acima diz o que falta) e peça a prévia de novo. O assistente pode ajudar a alterar o cadastro, com prévia."
         }
-        "product_without_ncm" => "Informe a tributação do produto (NCM).",
-        "tax_rule_missing" => "Cadastre a regra fiscal para este tipo de cliente e destino.",
+        "product_without_ncm" => {
+            "Informe o NCM do produto na tributação do produto e peça a prévia de novo."
+        }
+        "tax_rule_missing" => {
+            "Cadastre a regra fiscal para este tipo de cliente e destino e peça a prévia de novo."
+        }
         "nfe_data_pending" => {
-            "Os dados fiscais ainda dependem do contador; não há o que fazer pelo assistente."
+            "Os dados fiscais ainda dependem do contador. Por enquanto a nota não pode ser emitida; não há o que fazer pelo assistente."
         }
         _ => return None,
     })
 }
 
-pub fn environment_line(environment: &Value) -> &'static str {
-    if environment == "production" {
-        PRODUCTION
-    } else {
-        HOMOLOGATION
+pub fn environment_line(environment: &Value) -> Option<&'static str> {
+    match environment.as_str() {
+        Some("production") => Some(PRODUCTION),
+        Some("homologation") => Some(HOMOLOGATION),
+        _ => None,
+    }
+}
+
+fn environment_unknown() -> Enriched {
+    Enriched {
+        lines: vec![ENVIRONMENT_UNKNOWN.to_owned()],
+        blocked: Some(json!({
+            "code": "environment_unknown",
+            "message": ENVIRONMENT_UNKNOWN,
+            "hint": null,
+        })),
+        ..Enriched::default()
     }
 }
 
@@ -169,12 +198,16 @@ fn freight_line(transport: &Value) -> String {
     }
 }
 
-pub fn note_lines(operation_id: &str, data: &Value) -> Vec<String> {
+pub fn note_lines(operation_id: &str, data: &Value) -> Option<Vec<String>> {
     let document = &data["document"];
+    let environment = environment_line(&data["environment"])?;
     let mut lines = vec![if operation_id == INVOICE_RETRY {
         format!(
-            "Reenviar a nota {}-{} rejeitada",
-            data["series"], data["expected_number"]
+            "Reenviar a nota {}-{} rejeitada, para {} ({})",
+            data["series"],
+            data["expected_number"],
+            text(&data["buyer_name"]),
+            text(&document["recipient"]["document"])
         )
     } else {
         format!(
@@ -182,7 +215,10 @@ pub fn note_lines(operation_id: &str, data: &Value) -> Vec<String> {
             text(&data["buyer_name"])
         )
     }];
-    lines.push(environment_line(&data["environment"]).to_owned());
+    lines.push(environment.to_owned());
+    if environment == PRODUCTION {
+        lines.push(PRODUCTION_CONFIRMS.to_owned());
+    }
     for item in document["items"].as_array().into_iter().flatten() {
         lines.push(format!(
             "{}: {} a {}/kg, {}; CFOP {}, NCM {}",
@@ -224,11 +260,18 @@ pub fn note_lines(operation_id: &str, data: &Value) -> Vec<String> {
         }
         .to_owned(),
     );
-    lines
+    Some(lines)
 }
 
-pub fn cancel_lines(note: &Value, body: &Value) -> Vec<String> {
-    vec![
+pub fn approval_line(url: &str) -> String {
+    format!(
+        "Nota em produção: o membro precisa aprovar na tela do sistema antes de confirmar. Abra: {url}"
+    )
+}
+
+pub fn cancel_lines(note: &Value, body: &Value) -> Option<Vec<String>> {
+    let environment = environment_line(&note["issue"]["environment"])?;
+    Some(vec![
         format!(
             "Cancelar a nota {}-{} de {}, {}, emitida em {}",
             text(&note["series"]),
@@ -240,15 +283,20 @@ pub fn cancel_lines(note: &Value, body: &Value) -> Vec<String> {
             date(&note["issued_on"])
         ),
         format!("Chave de acesso: {}", text(&note["access_key"])),
-        environment_line(&note["issue"]["environment"]).to_owned(),
+        environment.to_owned(),
         format!("Motivo: {}", text(&body["reason"])),
         CANCEL_SENDS.to_owned(),
-    ]
+    ])
 }
 
-fn blocked(code: &str, message: &str) -> Enriched {
+fn blocked(operation_id: &str, code: &str, message: &str) -> Enriched {
+    let opening = if operation_id == INVOICE_RETRY {
+        "A nota não pode ser reenviada agora"
+    } else {
+        "A nota não pode ser emitida agora"
+    };
     Enriched {
-        lines: vec![format!("A nota não pode ser emitida agora: {message}")]
+        lines: vec![format!("{opening}: {message}")]
             .into_iter()
             .chain(hint(code).map(str::to_owned))
             .collect(),
@@ -411,6 +459,7 @@ impl Assistant {
         if response.status == StatusCode::UNPROCESSABLE_ENTITY {
             let (code, message) = response.error();
             return Ok(blocked(
+                operation_id,
                 code.as_deref().unwrap_or("invalid"),
                 message.as_deref().unwrap_or("A nota não pode ser montada."),
             ));
@@ -427,8 +476,11 @@ impl Assistant {
             _ => Map::new(),
         };
         sent.insert("document_sha256".to_owned(), hash);
+        let Some(lines) = note_lines(operation_id, &data) else {
+            return Ok(environment_unknown());
+        };
         Ok(Enriched {
-            lines: note_lines(operation_id, &data),
+            lines,
             detail: data,
             body: Some(Value::Object(sent)),
             ..Enriched::default()
@@ -437,9 +489,13 @@ impl Assistant {
 
     fn invoice_cancel(before: Option<&Value>, body: &Value) -> Enriched {
         match before {
-            Some(note) if note["issue"]["status"] == "authorized" => Enriched {
-                lines: cancel_lines(note, body),
-                ..Enriched::default()
+            Some(note) if note["issue"]["status"] == "authorized" => match cancel_lines(note, body)
+            {
+                Some(lines) => Enriched {
+                    lines,
+                    ..Enriched::default()
+                },
+                None => environment_unknown(),
             },
             _ => Enriched {
                 lines: vec![format!("A nota não pode ser cancelada: {NOT_AUTHORIZED}")],
