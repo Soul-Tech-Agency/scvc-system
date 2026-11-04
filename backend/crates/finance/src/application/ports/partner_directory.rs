@@ -37,7 +37,7 @@ pub struct PartnerPaymentAccount {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartnerSummary {
     pub name: String,
-    pub document: String,
+    pub document: Option<String>,
 }
 
 #[async_trait]

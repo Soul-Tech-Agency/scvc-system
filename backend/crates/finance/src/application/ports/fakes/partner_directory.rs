@@ -125,10 +125,7 @@ impl PartnerDirectory for FakePartnerDirectory {
                     *id,
                     PartnerSummary {
                         name: name.clone(),
-                        document: documents
-                            .get(&(company_id, *id))
-                            .cloned()
-                            .unwrap_or_default(),
+                        document: documents.get(&(company_id, *id)).cloned(),
                     },
                 ))
             })

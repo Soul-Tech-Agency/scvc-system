@@ -510,7 +510,9 @@ pub async fn load_labels(
     if !document_ids.is_empty() {
         for (id, summary) in ports.partners.summaries(company_id, &document_ids).await? {
             labels.partners.insert(id, summary.name);
-            labels.documents.insert(id, summary.document);
+            if let Some(document) = summary.document {
+                labels.documents.insert(id, document);
+            }
         }
     }
     let partner_ids: Vec<Uuid> = unique(partners)

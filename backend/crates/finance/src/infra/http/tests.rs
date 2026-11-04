@@ -6038,7 +6038,7 @@ async fn a_sale_contract_carries_its_buyers_and_is_found_by_any_of_them(pool: Pg
     assert_eq!(buyers[1]["document"], "11222333000181");
     assert_eq!(buyers[1]["principal"], false);
     assert_eq!(buyers[2]["name"], "Transportes Rápidos");
-    assert_eq!(buyers[2]["document"], "");
+    assert_eq!(buyers[2]["document"], Value::Null);
     let listed = api
         .ok(
             Method::GET,

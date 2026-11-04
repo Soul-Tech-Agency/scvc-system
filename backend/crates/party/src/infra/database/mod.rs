@@ -82,7 +82,9 @@ mod tests {
     use crate::infra::database::company_repository::PgCompanyRepository;
     use crate::infra::database::member_repository::PgMemberRepository;
     use crate::infra::database::partner_repository::PgPartnerRepository;
-    use crate::infra::database::queries::{find_membership, find_partner_details};
+    use crate::infra::database::queries::{
+        find_membership, find_partner_details, find_partner_documents,
+    };
     use crate::infra::database::user_repository::PgUserRepository;
 
     fn action(id: Uuid) -> ActionPerformed {
@@ -640,6 +642,66 @@ mod tests {
         );
         assert_eq!(details[0].address, Some(address));
         assert_eq!(details[0].document, *stored.document());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_partner_documents_are_of_the_company_and_a_bad_one_is_none(pool: PgPool) {
+        migrate(&pool).await;
+        let owner = bruno();
+        register_users(&pool, &[&owner]).await;
+        let companies = PgCompanyRepository::new(pool.clone());
+        let company = company_owned_by(owner.id());
+        companies
+            .register(&company, &action(company.id()))
+            .await
+            .unwrap();
+        let other = Company::new(
+            "Armazém Vizinho",
+            Document::new("11444777000161").unwrap(),
+            CompanyKind::GrainMerchant,
+            owner.id(),
+        )
+        .unwrap();
+        companies
+            .register(&other, &action(other.id()))
+            .await
+            .unwrap();
+        let repository = PgPartnerRepository::new(pool.clone());
+        let good = partner(company.id(), "João", "52998224725");
+        let bad = partner(company.id(), "Maria", "39053344705");
+        let theirs = partner(other.id(), "Pedro", "11144477735");
+        for stored in [&good, &bad, &theirs] {
+            repository
+                .register(stored, &action(stored.id()))
+                .await
+                .unwrap();
+        }
+        sqlx::query("UPDATE party.partners SET document = '123' WHERE id = $1")
+            .bind(bad.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mut found = find_partner_documents(
+            &pool,
+            company.id(),
+            &[good.id(), bad.id(), theirs.id(), Uuid::now_v7()],
+        )
+        .await
+        .unwrap();
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].name, "João");
+        assert_eq!(found[0].document.as_ref(), Some(good.document()));
+        assert_eq!(found[1].name, "Maria");
+        assert_eq!(found[1].document, None);
+        assert!(
+            find_partner_documents(&pool, company.id(), &[])
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[sqlx::test(migrations = false)]
