@@ -42,8 +42,17 @@ impl RepostDueTicketsUseCase {
 
         let mut reposted = Vec::new();
         for key in self.ticket_repository.repost_due(BATCH).await? {
-            if let Some(ticket) = self.repost(caller, &key).await? {
-                reposted.push(ticket);
+            // One ticket that keeps failing must not block the others: it
+            // keeps its flag and is tried again on the next run.
+            match self.repost(caller, &key).await {
+                Ok(Some(ticket)) => reposted.push(ticket),
+                Ok(None) => {}
+                Err(error) => tracing::error!(
+                    ticket_id = %key.id,
+                    company_id = %key.company_id,
+                    %error,
+                    "the rollout could not repost the ticket; it is tried again next run"
+                ),
             }
         }
 
@@ -163,6 +172,31 @@ mod tests {
                 && action.after.as_ref().unwrap()["cause"] == CAUSE
                 && action.before.as_ref().unwrap()["stock_status"] == "rejected"
         }));
+    }
+
+    #[tokio::test]
+    async fn a_ticket_that_fails_keeps_its_flag_and_the_next_one_is_still_reposted() {
+        let world = World::new().linked();
+        let failing = flagged(&world, "9001", "2026-10-01T09:00:00-03:00").await;
+        let good = flagged(&world, "9002", "2026-10-02T09:00:00-03:00").await;
+        world.store.fail_saves_of(failing.id());
+
+        let reposted = run(&world).await;
+
+        assert_eq!(
+            reposted.iter().map(Ticket::id).collect::<Vec<_>>(),
+            [good.id()]
+        );
+        let stored = world.store.ticket(failing.id()).unwrap();
+        assert_eq!(stored.stock().status(), StockStatus::Rejected);
+        assert!(stored.stock().repost_due());
+        assert_eq!(
+            world.store.ticket(good.id()).unwrap().stock().status(),
+            StockStatus::Requested
+        );
+        let requested = world.store.published::<TicketStockRequested>();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].ticket_id, good.id());
     }
 
     #[tokio::test]

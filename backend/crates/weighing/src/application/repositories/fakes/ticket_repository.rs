@@ -559,6 +559,9 @@ impl TicketRepository for FakeStore {
         action: &ActionPerformed,
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
+        if self.failing_saves.lock().unwrap().contains(&ticket.id()) {
+            return Err(RepositoryError::Unexpected("the database failed".into()));
+        }
         self.store_ticket(ticket)?;
         self.record(action, events);
         Ok(())
