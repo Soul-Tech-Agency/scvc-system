@@ -42,8 +42,8 @@ Quem mais pode receber as notas deste contrato, além de Empresa B.
 
 | Contract | The group shows | Source |
 |---|---|---|
-| "A fixar" (sale) | `Alert` info, no editor: "Contrato a fixar ainda não aceita mais de um comprador." | 422 on `additional_buyer_ids` |
-| Fixed price with a troca (the troca group has input purchases) | `Alert` info, no editor: "A troca ainda não aceita mais de um comprador. Tire a troca para incluir outros compradores." | `barter_several_buyers` |
+| "A fixar" (sale) | `Alert` info with the text "Contrato a fixar ainda não aceita mais de um comprador."; no picker. When the list already has buyers the rows stay with "Remover" (so the clerk can take out what blocks the save; nothing hidden is sent); with none, the note only | 422 on `additional_buyer_ids` |
+| Fixed price with a troca (the troca group has input purchases) | `Alert` info "A troca ainda não aceita mais de um comprador. Tire a troca para incluir outros compradores."; no picker; rows with "Remover" stay when buyers exist, as above | `barter_several_buyers` |
 | Other buyers in the list and the clerk opens "Troca por insumos" | in `contract-barter.md`'s group, instead of the list: `Alert` info "A troca ainda não aceita mais de um comprador. Tire os outros compradores para montar a troca." and the group's fields are not drawn | `barter_several_buyers` |
 | Changing the price to "A fixar" with other buyers in the list | the choice is allowed; on save the API answers on `pricing`, shown under "Preço": "Contrato a fixar ainda não aceita mais de um comprador."; the clerk removes the buyers or goes back | 422 on `pricing` |
 
@@ -60,14 +60,14 @@ The form prevents these cases, and when it still gets the API's answer it shows 
 | 422 `invalid` on `additional_buyer_ids` ("O contrato aceita no máximo 9 compradores além do principal." · "O comprador principal já está no contrato." · "Um comprador aparece mais de uma vez." · the two above) | under the list, tied to the group with `aria-describedby`; the group opens; focus on the picker |
 | 422 `contract_buyer_in_use` "Este comprador já tem entregas neste contrato." | `Alert` destructive inside the group: the API's message **and the button "Recarregar compradores"**, which puts the saved list back. The answer does not say which buyer, so the form does not guess; the page of the contract lists the deliveries |
 | 422 `barter_several_buyers` "A troca ainda não aceita mais de um comprador." | `Alert` destructive at the top with the API's message |
-| 404 `not_found` (a partner removed meanwhile) | the contract form's existing 404 row: `Alert` at the top and the pickers refreshed |
+| 404 `not_found` (a partner removed meanwhile) | the contract form's existing 404 row: `Alert` at the top and the contract is refetched (in the dialog it stays open with the API's message). A refetch replaces the unsaved list, so the alert adds "A lista foi atualizada." |
 | 409 `conflict` | the form's existing `Alert` with "Atualizar" |
 
 ## On a closed contract: "Mudar os compradores"
 
 The API lets the list change **at any time, also on a closed contract** (it only widens who may receive notes of sales already allocated), but the form of a closed contract is read-only. So, as for the number (`contract-number-dialog.md`), there is a dialog.
 
-- **Where:** in `contract.md`, the "Comprador" row gets a ghost button "Mudar os compradores" (needs `contract:update`; sale contracts with fixed price only; hidden otherwise). Open and closed contracts both use it from the page; an open contract can also use the form.
+- **Where:** in `contract.md`, the "Comprador" row gets a ghost button "Mudar os compradores" (needs `contract:update`; sale contracts with fixed price and **without a troca** only, because the API refuses other buyers on a troca; hidden otherwise, with no hint on the page, the form explains it). Open and closed contracts both use it from the page; an open contract can also use the form.
 - **Dialog (6.4):** title "Compradores do contrato", a `Dialog` with `ContractBuyersEditor` and `FormActions`: "Cancelar" and "Salvar". Size `max-w-lg`; on 360 px a full-screen sheet with the actions sticky at the bottom. Focus lands on the picker; Esc and "Cancelar" ask "Descartar as alterações?" only when the list changed.
 - **Save:** `PATCH /contracts/{id}` `{ additional_buyer_ids }`; success toast "Compradores salvos.", the dialog closes, the page reads the new `buyers`. Duplicate submit is prevented by disabling "Salvar" ("Salvando…"). Errors as in the table above, inside the dialog.
 - With no change, "Salvar" closes the dialog without a request and shows the toast.
@@ -93,7 +93,7 @@ In "O contrato", the "Comprador" row keeps the principal. Below it, when `buyers
 ## Accessibility
 
 - The group is a `fieldset`/`Collapsible` whose trigger has `aria-expanded`; the legend "Outros compradores" and the helper are read with it. The picker is a `combobox` (6.12); disabled options have `aria-disabled` and their reason in the option text, not only in color.
-- Each "Remover" has its own name; the rows are a list, so a screen reader announces "lista, 2 itens". Status messages (add, remove, count, limit) go to one polite `role="status"`.
+- Each "Remover" has its own name ("Remover {nome}"; while the name loads, "Remover comprador", never "Carregando…"); the rows are a list, so a screen reader announces "lista, 2 itens". Status messages (add, remove, count, limit) go to one polite `role="status"`.
 - The root-difference note is text with an `aria-hidden` icon. Nothing depends on color.
 - Tab order: trigger, picker, each row's link and "Remover", then the form's next field. Targets 44 px; at 360 px a row is a block (name and document, then the note, then "Remover" at the end), no horizontal scroll.
 
