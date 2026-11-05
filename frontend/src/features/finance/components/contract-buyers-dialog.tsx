@@ -170,9 +170,7 @@ function BuyersForm({
         describedBy={listError !== null ? "contract-buyers-dialog-error" : undefined}
       />
       {listError !== null ? <FieldErrorMessage id="contract-buyers-dialog-error" message={listError} /> : null}
-      <p role="status" className="sr-only">
-        {refreshed ? BUYERS_DIALOG_TEXTS.refreshed : ""}
-      </p>
+      {refreshed ? <p className="text-sm text-muted-foreground">{BUYERS_DIALOG_TEXTS.refreshed}</p> : null}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={cancel} className="max-sm:h-11">
           {CANCEL_LABEL}
