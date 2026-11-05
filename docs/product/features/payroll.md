@@ -1,6 +1,6 @@
 # Payroll and employer charges per company (folha e encargos)
 
-**Status:** ready for the Architect's schema proposal (the user's brief is canonical; open questions below) · **Backlog:** to be numbered by the Maestro · **Modules:** a new payroll area (placement is the Architect's call; it links to the existing person/partner model of [employees](employees.md)), `finance` (guides as payables, categories), `audit`, `data_export`, `app` (permissions); the assistant ([mcp-assistant](mcp-assistant.md)) reads only · **Company kinds:** `Farm` and `GrainMerchant`
+**Status:** ready for the Architect's schema proposal (the user's brief is canonical; Q-1..Q-7 answered 2026-11-05) · **Backlog:** to be numbered by the Maestro · **Modules:** a new payroll area (placement is the Architect's call; it links to the existing person/partner model of [employees](employees.md)), `finance` (guides as payables, categories), `audit`, `data_export`, `app` (permissions); the assistant ([mcp-assistant](mcp-assistant.md)) reads only · **Company kinds:** `Farm` and `GrainMerchant`
 
 Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-05.md`) and its decisions in `docs/delivery/decisions.md` ("2026-11-05 - Payroll and employer charges per company"). Overlap with backlog #74: [employees](employees.md) and [employee-pay](employee-pay.md) on `build/po-finance-employees`. Related: [document-attachments](document-attachments.md) (the accountant's PDF and the guides' files), [drying-cost](drying-cost.md) is removed (ADR 0007) and is not a target.
 
@@ -75,7 +75,7 @@ Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-0
 - **AC-21.** Cost per employee over time, cost per cost center, and a farm vs grain merchant side-by-side comparison.
 
 **9. Permissions, LGPD, assistant**
-- **AC-22.** Individual values are restricted to the owner and a dedicated "Folha" permission **[Q-2]**; everyone else sees only aggregated totals per cost center.
+- **AC-22.** Individual values are restricted to the owner and a dedicated "Folha" permission **[AC-33]**; everyone else sees only aggregated totals per cost center.
 - **AC-23.** The assistant reads aggregated figures (by company, competencia, cost center); individual salaries only for users with the Folha permission; it never writes payroll data.
 - **AC-24.** Every change is recorded in the audit log (who, when, what; salary values are never in a log line).
 
@@ -90,7 +90,7 @@ Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-0
 
 ## Overlap with #74 (scheduled salary, employee-pay)
 
-#74 (`employees.md`, `employee-pay.md`, still on `build/po-finance-employees`) launches each month's "Salario" of a fixed-salary employee as a payable (`EmployeePayment`) and restricts the list to `employee_payment:read`. This spec records the accountant's payroll. They count the same salary from two angles; Q-1 to Q-3 settle how they meet. Until answered, this spec **does not touch** #74's payments or payables.
+#74 (`employees.md`, `employee-pay.md`, still on `build/po-finance-employees`) launches each month's "Salario" of a fixed-salary employee as a payable (`EmployeePayment`) and restricts the list to `employee_payment:read`. This spec records the accountant's payroll. They count the same salary from two angles; AC-32 to AC-34 settle how they meet: reconcile, never replace.
 
 ## Out of scope
 
@@ -99,14 +99,17 @@ Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-0
 - PDF/OCR extraction and the accountant's file layout (phase 2); allocation from work logs or machine hours (phase 2).
 - Paying employees from the payroll run (a run records; payments stay in `finance`).
 
-## Open questions (only what the brief leaves open)
+## Open questions
 
-Each has a recommended default (first option); until answered the spec uses it. Technical points are raised separately by the Architect.
+None open. Q-1..Q-7 were **answered by the user on 2026-11-05** and are AC-32 to AC-39 below. Technical points are raised separately by the Architect.
 
-- **Q-1. Payroll run vs the scheduled salary payables (#74).** (a) Reconcile: the run does not create or replace payables; the screen compares each employee's net pay of the run with the salary payables of the month and flags differences [recommended]; (b) replace: the run generates the salary payables and #74's automatic launch is turned off for companies using payroll; (c) ignore: two separate worlds.
-- **Q-2. "Folha" permission.** (a) A new permission "Folha", separate from `employee_payment:read` (seeing payments does not show the payroll, and the reverse) [recommended]; (b) the same as `employee_payment:read`.
-- **Q-3. Is the accountant's net pay what gets paid?** (a) Yes as a reference: the run's net pay is shown next to what was paid and the difference is flagged, but nothing is paid from the run [recommended]; (b) the run's net pay becomes the amount of the payable.
-- **Q-4. Who may enter and correct runs.** (a) The owner and Folha holders [recommended]; (b) also whoever registers employee payments.
-- **Q-5. Retention of the payroll data.** (a) Kept while the company exists, with the payroll PDF following the document-attachments retention (5 years, to confirm with the accountant); in the company export [recommended]; (b) purge individual lines after a period.
-- **Q-6. Cost allocation default.** (a) A new employee is 100% "administrative" until the owner splits it [recommended]; (b) the share of the employee's registered work area.
-- **Q-7. Terceiros and RAT rounding.** (a) Estimates are shown to the cent, with the R$ 1,00 divergence rule absorbing rounding [recommended]; (b) round per employee like FGTS.
+## Answered questions (user, 2026-11-05)
+
+- **AC-32 (was Q-1, #74 overlap: reconcile).** The payroll run **does not create or replace** salary payables; #74's scheduled salary stays as the forecast. For each employee and month the screen shows the difference between the accountant's net pay and the month's salary payable, with an **"Ajustar conta ao liquido"** action: it shows a **preview** (payable, current amount, new amount, difference) and changes the payable only **after the member confirms**; nothing is ever adjusted automatically, a payable already settled is not changed by it (a difference there stays flagged), and the change is audited. Rejected: the run replaces the launcher; ignoring.
+- **AC-33 (was Q-2, permission).** "Folha" is a **new, separate permission** (the payroll shows rubrics, bases, advances, absences, vacations). It is not `employee_payment:read`; known consequence: `employee_payment:read` still shows the scheduled salary amount. Refines AC-22 and AC-30. Rejected: the same permission.
+- **AC-34 (was Q-3, net pay).** The accountant's net pay is a **reference** shown next to what was paid; the difference is flagged; nothing is paid from the run (the only change of a payable is AC-32, with confirmation).
+- **AC-35 (was Q-4, who records).** The owner and members with "Folha" record and correct payroll runs (new versions, AC-9).
+- **AC-36 (was Q-5, retention).** Payroll data is kept while the company exists and is included in the company export (labor and social-security evidence); it is **never purged by a deadline**. The accountant's PDF follows the 5-year retention of [document-attachments](document-attachments.md) (AC-43).
+- **AC-37 (was Q-6, allocation of a new employee).** A new employee's cost goes by the employee's registered area; with none, to "administrative". Either way the split is marked **"rateio pendente de revisao"** until a member with Folha confirms it; the marker is derived (a split not yet confirmed), shows in the reports as a warning, and does not block them. Refines AC-18.
+- **AC-38 (was Q-7, rounding).** Estimated charges are shown to the cent on the total (FGTS stays per employee, AC-12); the **R$ 1,00 tolerance absorbs the accountant's truncation** (checked on Oct/2026: terceiros 366,92 computed vs 366,91 reported); the guide's value prevails (AC-14).
+- **AC-39 (documents of payroll accounts).** Documents attached to accounts of the payroll category (guides, payslips) follow the Folha permission ([document-attachments](document-attachments.md) AC-48).
