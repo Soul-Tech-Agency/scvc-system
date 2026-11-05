@@ -967,3 +967,138 @@ async fn the_launched_months_come_newest_first_with_what_finance_holds() {
     ));
     assert!(matches!(elsewhere, Err(UseCaseError::NotFound("employee"))));
 }
+
+// QA [Backend], ADR 0015 S1: the due dates and the window, independently computed.
+mod qa {
+    use crate::enterprise::value_objects::month::Month;
+    use crate::enterprise::value_objects::salary::{SalaryDueRule, salary_window};
+
+    use super::*;
+
+    fn month(text: &str) -> Month {
+        Month::parse(text).unwrap()
+    }
+
+    #[test]
+    fn qa_fifth_business_day_counts_saturdays_and_skips_only_national_holidays() {
+        let rule = SalaryDueRule::FifthBusinessDay;
+        for (due_month, expected) in [
+            // 01 Tue, 07/09 later: 1,2,3,4,5(Sat).
+            ("2026-09", "2026-09-05"),
+            // Corpus Christi (04/06) is a ponto facultativo: it counts.
+            ("2026-06", "2026-06-05"),
+            // 01/05 Saturday holiday, 02 Sunday: 3..7.
+            ("2027-05", "2027-05-07"),
+            // 01 Monday, 02/11 Finados: 1,3,4,5,6(Sat).
+            ("2027-11", "2027-11-06"),
+            // 01/01 Saturday holiday: 3..7.
+            ("2028-01", "2028-01-07"),
+            // 01/01 Friday holiday, 02 Saturday counts: 2,4,5,6,7.
+            ("2027-01", "2027-01-07"),
+            // Good Friday 26/03/2027 is after the 5th; 01 Mon..05 Fri.
+            ("2027-03", "2027-03-05"),
+            // Carnival 2026 (16-17/02) after the 5th: 2..6 (01 is Sunday).
+            ("2026-02", "2026-02-06"),
+        ] {
+            assert_eq!(
+                rule.due_on(month(due_month)).unwrap(),
+                date(expected),
+                "{due_month}"
+            );
+        }
+    }
+
+    #[test]
+    fn qa_a_pj_day_never_shifts() {
+        for (day, due_month, expected) in [
+            (10, "2027-01", "2027-01-10"), // Sunday
+            (2, "2026-11", "2026-11-02"),  // Finados
+            (25, "2026-12", "2026-12-25"), // Christmas
+            (1, "2027-01", "2027-01-01"),  // New Year
+        ] {
+            assert_eq!(
+                SalaryDueRule::FixedDay(day)
+                    .due_on(month(due_month))
+                    .unwrap(),
+                date(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn qa_the_window_follows_the_derived_rule() {
+        let window = |starts: &str, admitted: &str, terminated: Option<&str>, today: &str| {
+            salary_window(
+                month(starts),
+                date(admitted),
+                terminated.map(date),
+                date(today),
+            )
+            .map(|(first, last)| (first.label(), last.label()))
+        };
+        let pair = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
+
+        // Salary set in November on an old employee: due Nov (Oct's) and Dec.
+        assert_eq!(
+            window("2026-11", "2024-03-01", None, "2026-11-20"),
+            pair("2026-11", "2026-12")
+        );
+        // A hire admitted in November: Dec and Jan.
+        assert_eq!(
+            window("2026-11", "2026-11-15", None, "2026-11-15"),
+            pair("2026-12", "2027-01")
+        );
+        // Same hire after the month turns: current + next.
+        assert_eq!(
+            window("2026-11", "2026-11-15", None, "2027-01-01"),
+            pair("2026-12", "2027-02")
+        );
+        // Admission on 01/12 registered in November: only January (December's) inside
+        // the two-ahead cap.
+        assert_eq!(
+            window("2026-11", "2026-12-01", None, "2026-11-20"),
+            pair("2027-01", "2027-01")
+        );
+        // Admission two months ahead: nothing yet.
+        assert_eq!(window("2026-11", "2027-01-10", None, "2026-11-20"), None);
+        // Terminated on 30/11: December (pays November) kept, January never.
+        assert_eq!(
+            window("2026-11", "2024-03-01", Some("2026-11-30"), "2026-12-01"),
+            pair("2026-11", "2026-12")
+        );
+        // Terminated on 31/10 with the salary set in November: November only.
+        assert_eq!(
+            window("2026-11", "2024-03-01", Some("2026-10-31"), "2026-11-10"),
+            pair("2026-11", "2026-11")
+        );
+        // Terminated before the salary's first due month: nothing.
+        assert_eq!(
+            window("2026-12", "2024-03-01", Some("2026-10-31"), "2026-12-01"),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn qa_registering_on_20_11_launches_november_overdue_and_december() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-20").await;
+
+        let mut rows: Vec<SalaryLaunch> = kit
+            .world
+            .store
+            .launches()
+            .into_iter()
+            .filter(|launch| launch.employee_id() == carlos.id())
+            .collect();
+        rows.sort_by_key(SalaryLaunch::due_month);
+        assert_eq!(
+            rows.iter()
+                .map(|launch| (launch.due_month().label(), launch.due_on()))
+                .collect::<Vec<_>>(),
+            [
+                ("2026-11".to_string(), date("2026-11-07")),
+                ("2026-12".to_string(), date("2026-12-05")),
+            ]
+        );
+    }
+}
