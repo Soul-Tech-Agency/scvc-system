@@ -14,10 +14,10 @@ use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
     FarmingPlantingDirectory, FinanceCostDirectory, FinancePlantingExpenses,
-    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
-    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
-    PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory, PartyUserDirectory,
-    WeighingTicketDirectory, fiscal_ports,
+    FinanceSalaryDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
+    InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
+    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
+    PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
 use crate::gateways::Gateways;
@@ -302,11 +302,12 @@ fn api_routes(
             tasks::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            staff::router(
+            staff::router_with_finance(
                 pool.clone(),
                 partners.clone(),
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
+                Arc::new(FinanceSalaryDirectory::new(pool.clone())),
             ),
             staff::COMPANY_KINDS,
         ))
@@ -1000,6 +1001,17 @@ mod tests {
                 shared_kernel::value_objects::Permission::new(permission, &catalog).is_ok(),
                 "{permission}"
             );
+        }
+    }
+
+    #[test]
+    fn the_salary_permissions_staff_checks_are_finance_permissions() {
+        let catalog = permission_catalog();
+
+        assert!(!staff::FINANCE_PERMISSIONS.is_empty());
+        for permission in staff::FINANCE_PERMISSIONS {
+            assert!(finance::PERMISSIONS.contains(&permission), "{permission}");
+            assert!(catalog.contains(&permission), "{permission}");
         }
     }
 
@@ -3018,7 +3030,7 @@ mod tests {
                 Some(&company),
                 Some(json!({
                     "partner_id": worker["data"]["id"],
-                    "kind": "registered",
+                    "kind": "day_laborer",
                     "job_title": "Operador de secador",
                     "admitted_on": "2026-01-05"
                 })),
@@ -6583,6 +6595,8 @@ mod tests {
             "/change-records",
             "/members",
             "/employees",
+            "/employees/salary-preview?kind=registered",
+            "/employees/00000000-0000-7000-8000-000000000001/salary-launches",
         ] {
             let (status, answer) = mcp_get(&api.router, path, &access, Some(MCP_SECRET)).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{path} {answer}");
@@ -6594,6 +6608,310 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    }
+
+    mod scheduled_salary {
+        use chrono::{Datelike, Days, Months, NaiveDate, Utc};
+        use chrono_tz::America::Sao_Paulo;
+        use shared_kernel::calendar::{BusinessWeek, national_holidays, nth_business_day};
+
+        use super::*;
+
+        fn first_of_month() -> NaiveDate {
+            Utc::now()
+                .with_timezone(&Sao_Paulo)
+                .date_naive()
+                .with_day(1)
+                .unwrap()
+        }
+
+        /// The fifth business day (Monday to Saturday, no national holiday) of `month`.
+        fn fifth_business_day(month: NaiveDate) -> NaiveDate {
+            nth_business_day(
+                month.year(),
+                month.month(),
+                5,
+                BusinessWeek::MondayToSaturday,
+                &national_holidays(month.year()).unwrap(),
+            )
+            .unwrap()
+        }
+
+        fn year_month(month: NaiveDate) -> String {
+            month.format("%Y-%m").to_string()
+        }
+
+        struct Hired {
+            token: String,
+            company: String,
+            employee_id: String,
+            category_id: String,
+        }
+
+        async fn category(api: &Running, token: &str, company: &str) -> String {
+            let (status, _, body) = api
+                .call(
+                    "POST",
+                    "/categories",
+                    Some(token),
+                    Some(company),
+                    Some(json!({ "name": "Salários CLT", "kind": "expense" })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            body["data"]["id"].as_str().unwrap().to_string()
+        }
+
+        async fn hire(api: &Running, kind: &str, extra: Value) -> Hired {
+            let token = api.sign_up_and_log_in().await;
+            let company = api.company_of(&token).await;
+            let category_id = category(api, &token, &company).await;
+            let (status, _, worker) = api
+                .call(
+                    "POST",
+                    "/partners",
+                    Some(&token),
+                    Some(&company),
+                    Some(json!({
+                        "name": "Funcionário da Boa Safra",
+                        "phone": "(14) 98888-6666",
+                        "document": "123.456.789-09",
+                        "types": ["employee"]
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{worker}");
+            let mut body = json!({
+                "partner_id": worker["data"]["id"],
+                "kind": kind,
+                "job_title": "Operador de secador",
+                "admitted_on": "2020-01-06",
+                "salary": 300_000,
+                "salary_category_id": category_id
+            });
+            body.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let (status, _, employee) = api
+                .call(
+                    "POST",
+                    "/employees",
+                    Some(&token),
+                    Some(&company),
+                    Some(body),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{employee}");
+            Hired {
+                employee_id: employee["data"]["id"].as_str().unwrap().to_string(),
+                token,
+                company,
+                category_id,
+            }
+        }
+
+        /// The events chain (request, answer, cancellation, answer): deliver until quiet.
+        async fn settle(api: &Running) {
+            for _ in 0..4 {
+                api.dispatcher.deliver_pending().await;
+            }
+            let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+                "SELECT status, rejection_code FROM staff.salary_launches ORDER BY due_month",
+            )
+            .fetch_all(&api.pool)
+            .await
+            .unwrap();
+            eprintln!("salary launches after delivery: {rows:?}");
+        }
+
+        async fn payments(api: &Running, hired: &Hired) -> Vec<Value> {
+            let (status, _, body) = api
+                .call(
+                    "GET",
+                    "/employee-payments?origin=scheduled_salary&per_page=100",
+                    Some(&hired.token),
+                    Some(&hired.company),
+                    None,
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let mut items = body["data"].as_array().unwrap().clone();
+            items.sort_by_key(|item| item["due_on"].as_str().unwrap().to_string());
+            items
+        }
+
+        #[sqlx::test]
+        async fn registering_a_registrado_with_a_salary_creates_two_payables_in_finance(
+            pool: PgPool,
+        ) {
+            let api = Running::start(pool).await;
+            let hired = hire(&api, "registered", json!({})).await;
+            settle(&api).await;
+
+            let items = payments(&api, &hired).await;
+
+            // U-2: the salary due in a month is the previous month's (due 07/11/2026 = October).
+            let this_month = first_of_month();
+            let next_month = this_month + Months::new(1);
+            assert_eq!(items.len(), 2, "{items:?}");
+            for (item, due_month) in items.iter().zip([this_month, next_month]) {
+                assert_eq!(item["origin"], "scheduled_salary", "{item}");
+                assert_eq!(item["kind"], "salary", "{item}");
+                assert_eq!(item["status"], "registered", "{item}");
+                assert_eq!(item["amount"], 300_000, "{item}");
+                assert_eq!(
+                    item["due_on"],
+                    fifth_business_day(due_month).to_string(),
+                    "{item}"
+                );
+                assert_eq!(
+                    item["reference_month"],
+                    year_month(due_month - Months::new(1)),
+                    "{item}"
+                );
+                assert_eq!(item["category_id"], hired.category_id.as_str());
+                assert!(item["title_id"].is_string(), "{item}");
+                assert_eq!(item["title_status"], "open", "{item}");
+            }
+
+            let (status, _, launches) = api
+                .call(
+                    "GET",
+                    &format!("/employees/{}/salary-launches", hired.employee_id),
+                    Some(&hired.token),
+                    Some(&hired.company),
+                    None,
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{launches}");
+            let launches = launches["data"].as_array().unwrap();
+            assert_eq!(launches.len(), 2, "{launches:?}");
+            assert!(
+                launches.iter().all(
+                    |launch| launch["status"] == "launched" && launch["title_status"] == "open"
+                ),
+                "{launches:?}"
+            );
+        }
+
+        #[sqlx::test]
+        async fn a_pj_salary_falls_on_the_chosen_day_of_the_month(pool: PgPool) {
+            let api = Running::start(pool).await;
+            let hired = hire(&api, "contractor", json!({ "pay_day": 10 })).await;
+            settle(&api).await;
+
+            let items = payments(&api, &hired).await;
+
+            assert_eq!(items.len(), 2, "{items:?}");
+            let this_month = first_of_month();
+            assert_eq!(
+                items[0]["due_on"],
+                this_month.with_day(10).unwrap().to_string()
+            );
+            assert_eq!(
+                items[0]["reference_month"],
+                year_month(this_month - Months::new(1))
+            );
+        }
+
+        #[sqlx::test]
+        async fn terminating_cancels_the_later_unpaid_payable_and_keeps_the_earlier(pool: PgPool) {
+            let api = Running::start(pool).await;
+            let hired = hire(&api, "registered", json!({})).await;
+            settle(&api).await;
+            let before_last_day = first_of_month().checked_sub_days(Days::new(1)).unwrap();
+
+            let (status, _, terminated) = api
+                .call(
+                    "POST",
+                    &format!("/employees/{}/terminate", hired.employee_id),
+                    Some(&hired.token),
+                    Some(&hired.company),
+                    Some(json!({ "terminated_on": before_last_day })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{terminated}");
+            assert_eq!(
+                terminated["data"]["canceled_months"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1,
+                "{terminated}"
+            );
+            settle(&api).await;
+
+            let items = payments(&api, &hired).await;
+            assert_eq!(items.len(), 2, "{items:?}");
+            assert_eq!(items[0]["status"], "registered", "{items:?}");
+            assert_eq!(items[1]["status"], "canceled", "{items:?}");
+            assert!(items[1]["title_id"].is_null(), "{items:?}");
+        }
+
+        #[sqlx::test]
+        async fn removing_cancels_every_unpaid_payable_and_then_the_purge_succeeds(pool: PgPool) {
+            let api = Running::start(pool).await;
+            let hired = hire(&api, "registered", json!({})).await;
+            settle(&api).await;
+            let uri = format!("/employees/{}", hired.employee_id);
+
+            let (status, _, refused) = api
+                .call(
+                    "POST",
+                    &format!("{uri}/purge"),
+                    Some(&hired.token),
+                    Some(&hired.company),
+                    None,
+                )
+                .await;
+            let (removed, _, body) = api
+                .call(
+                    "DELETE",
+                    &uri,
+                    Some(&hired.token),
+                    Some(&hired.company),
+                    None,
+                )
+                .await;
+            settle(&api).await;
+            let items = payments(&api, &hired).await;
+            let (purged, _, purge_body) = api
+                .call(
+                    "POST",
+                    &format!("{uri}/purge"),
+                    Some(&hired.token),
+                    Some(&hired.company),
+                    None,
+                )
+                .await;
+
+            assert!(status.is_client_error(), "{refused}");
+            assert_eq!(removed, StatusCode::OK, "{body}");
+            assert_eq!(body["data"]["canceled_months"].as_array().unwrap().len(), 2);
+            assert_eq!(items.len(), 2, "{items:?}");
+            assert!(
+                items.iter().all(|item| item["status"] == "canceled"),
+                "{items:?}"
+            );
+            assert_eq!(purged, StatusCode::OK, "{purge_body}");
+        }
+
+        #[sqlx::test]
+        async fn the_daily_job_is_idempotent_and_adds_nothing_when_the_months_exist(pool: PgPool) {
+            let api = Running::start(pool.clone()).await;
+            let hired = hire(&api, "registered", json!({})).await;
+            settle(&api).await;
+
+            let first = staff::launch_salaries(pool.clone(), None).await.unwrap();
+            settle(&api).await;
+            let second = staff::launch_salaries(pool, None).await.unwrap();
+            settle(&api).await;
+
+            assert_eq!(first.launched, 0, "{first:?}");
+            assert_eq!(second.launched, 0, "{second:?}");
+            assert_eq!(first.failed, 0);
+            assert_eq!(payments(&api, &hired).await.len(), 2);
+        }
     }
 
     async fn confirmations_stored(pool: &PgPool) -> i64 {

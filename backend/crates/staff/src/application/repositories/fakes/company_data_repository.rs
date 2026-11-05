@@ -1,6 +1,8 @@
+use crate::enterprise::services::salary_ledger::LedgerCommand;
 use async_trait::async_trait;
-use shared_kernel::RepositoryError;
+use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{Actor, RepositoryError};
 use uuid::Uuid;
 
 use super::store::FakeStore;
@@ -32,6 +34,18 @@ impl CompanyDataRepository for FakeStore {
                 .iter()
                 .filter(|closing| closing.company_id() == company_id)
                 .count() as i64,
+            employee_salaries: self
+                .employees()
+                .iter()
+                .filter(|employee| {
+                    employee.company_id() == company_id && employee.salary().is_some()
+                })
+                .count() as i64,
+            salary_launches: self
+                .launches()
+                .iter()
+                .filter(|launch| launch.company_id() == company_id)
+                .count() as i64,
         })
     }
 
@@ -56,6 +70,10 @@ impl CompanyDataRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|closing| closing.company_id() != company_id);
+        self.launches
+            .lock()
+            .unwrap()
+            .retain(|launch| launch.company_id() != company_id);
         self.employees
             .lock()
             .unwrap()
@@ -84,13 +102,26 @@ impl CompanyDataRepository for FakeStore {
         partner_id: Uuid,
         action: &ActionPerformed,
         inbox: &InboxEntry,
+        origin: &Actor,
+        now: DateTime<Utc>,
     ) -> Result<bool, RepositoryError> {
         if !self.first_entry(inbox) {
             return Ok(false);
         }
+        let of_partner: Vec<_> = self
+            .employees()
+            .into_iter()
+            .filter(|employee| {
+                employee.company_id() == company_id && employee.partner_id() == partner_id
+            })
+            .collect();
+        for employee in &of_partner {
+            self.run(employee, &[], &LedgerCommand::Remove, origin, now)?;
+        }
         for employee in self.employees.lock().unwrap().iter_mut() {
             if employee.company_id() == company_id && employee.partner_id() == partner_id {
                 employee.clear_personal_texts();
+                employee.set_salary(None);
             }
         }
         self.record(action);

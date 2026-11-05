@@ -1,0 +1,50 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::UseCaseError;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectoryCategoryKind {
+    Expense,
+    Income,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectoryCategory {
+    pub name: String,
+    pub kind: DirectoryCategoryKind,
+}
+
+/// The payment and payable `finance` created for one launch (ADR 0015, Decision 13).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectorySalaryPayment {
+    pub employee_payment_id: Uuid,
+    /// `registered` or `canceled` (a clerk may cancel a launched payment, AC-24).
+    pub payment_status: String,
+    pub title_id: Option<Uuid>,
+    /// As finance's titles: `open`, `partial`, `settled`; `None` once the payable is removed.
+    pub title_status: Option<String>,
+    pub open_amount: Option<i64>,
+    pub title_next_due_on: Option<NaiveDate>,
+    pub title_overdue: Option<bool>,
+}
+
+/// Reads from `finance`; `app` implements it (S4).
+#[async_trait]
+pub trait FinanceDirectory: Send + Sync {
+    /// The categories of the company among `ids` that exist and aren't removed.
+    async fn categories(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, DirectoryCategory>, UseCaseError>;
+
+    /// The scheduled-salary payments of the company among `launch_ids`, by launch id.
+    async fn salary_payments(
+        &self,
+        company_id: Uuid,
+        launch_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, DirectorySalaryPayment>, UseCaseError>;
+}

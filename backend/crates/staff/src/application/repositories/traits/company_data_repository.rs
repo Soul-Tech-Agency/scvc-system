@@ -1,6 +1,7 @@
 use async_trait::async_trait;
-use shared_kernel::RepositoryError;
+use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{Actor, RepositoryError};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -9,6 +10,8 @@ pub struct CompanyDataCounts {
     pub time_punches: i64,
     pub time_punch_adjustments: i64,
     pub time_sheet_closings: i64,
+    pub employee_salaries: i64,
+    pub salary_launches: i64,
 }
 
 impl CompanyDataCounts {
@@ -17,6 +20,8 @@ impl CompanyDataCounts {
             && self.time_punches == 0
             && self.time_punch_adjustments == 0
             && self.time_sheet_closings == 0
+            && self.employee_salaries == 0
+            && self.salary_launches == 0
     }
 }
 
@@ -37,12 +42,16 @@ pub trait CompanyDataRepository: Send + Sync {
         partner_id: Uuid,
     ) -> Result<i64, RepositoryError>;
 
+    /// Locks the partner's employees, withdraws their live salary launches (CR L2), deletes
+    /// their terms, and clears their personal texts.
     async fn clear_partner(
         &self,
         company_id: Uuid,
         partner_id: Uuid,
         action: &ActionPerformed,
         inbox: &InboxEntry,
+        origin: &Actor,
+        now: DateTime<Utc>,
     ) -> Result<bool, RepositoryError>;
 
     async fn record_inbox(&self, inbox: &InboxEntry) -> Result<(), RepositoryError>;

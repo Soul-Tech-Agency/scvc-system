@@ -204,6 +204,8 @@ mod tests {
             due_on: payment.due_on(),
             category_id: payment.category_id(),
             notes: payment.notes().map(str::to_string),
+            origin: payment.origin().kind().as_str().to_string(),
+            origin_id: payment.origin().id(),
             status: payment.status(),
             version: payment.version(),
             created_at: payment.created_at(),

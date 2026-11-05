@@ -10728,11 +10728,20 @@
               "type": "string"
             },
             "example": "2026-10"
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "scheduled_salary"
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled",
+            "description": "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled",
             "content": {
               "application/json": {
                 "schema": {
@@ -10772,7 +10781,7 @@
             }
           },
           "422": {
-            "description": "Invalid page, kind, status, or months (`invalid`, with `field`)",
+            "description": "Invalid page, kind, status, origin, or months (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11392,7 +11401,7 @@
         },
         "responses": {
           "201": {
-            "description": "The employee, `active`; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`",
+            "description": "The employee, `active`, with `launched_months` (normally the current and the next month, `pending`); `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11422,7 +11431,7 @@
             }
           },
           "403": {
-            "description": "Missing `employee:create`, or `time_punch:update` with a `user_id` (`forbidden`)",
+            "description": "Missing `employee:create`, `time_punch:update` with a `user_id`, or `employee_payment:read` and `employee_payment:create` for a `registered` or `contractor` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11452,7 +11461,7 @@
             }
           },
           "422": {
-            "description": "The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`; the records of one person never overlap)",
+            "description": "The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11757,6 +11766,144 @@
         ]
       }
     },
+    "/employees/salary-preview": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_salary_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "`registered`, `contractor` or `day_laborer` (no months).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "registered"
+          },
+          {
+            "name": "pay_day",
+            "in": "query",
+            "description": "Required for `contractor`.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "maximum": 28,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "admitted_on",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-04"
+          },
+          {
+            "name": "employee_id",
+            "in": "query",
+            "description": "On the edit page: keeps his salary start and leaves out the months already launched.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The months the salary would launch now, with their due dates (Brasília's today); nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalaryPreviewBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:create` or `employee:update`, or `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such `employee_id` in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid `kind`, `pay_day` or `admitted_on` (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/employees/{id}": {
       "get": {
         "tags": [
@@ -11874,7 +12021,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The employee, removed; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`",
+            "description": "The employee, removed; every launched salary not paid is withdrawn; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11987,7 +12134,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), and the `version` read; any other field, `kind` included, answers 400",
+          "description": "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -11999,7 +12146,7 @@
         },
         "responses": {
           "200": {
-            "description": "The employee with the changes; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`",
+            "description": "The employee with the changes and `launched_months` (the months this change requested); `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -12029,7 +12176,7 @@
             }
           },
           "403": {
-            "description": "Missing `employee:update`, or `time_punch:update` when `user_id` links, changes, or unlinks the account (`forbidden`)",
+            "description": "Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12059,7 +12206,7 @@
             }
           },
           "422": {
-            "description": "The account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`; the records of one person never overlap)",
+            "description": "The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12165,7 +12312,7 @@
             }
           },
           "409": {
-            "description": "A punch arrived at the same time (`conflict`)",
+            "description": "A punch or a salary launch arrived at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12175,7 +12322,7 @@
             }
           },
           "422": {
-            "description": "The employee has punches (`employee_has_records`)",
+            "description": "The employee has punches (`employee_has_records`), or salaries launched still pending, launched or being canceled: remove him first (`employee_has_salary_launches`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12201,6 +12348,135 @@
         "security": [
           {
             "session": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/salary-launches": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_salary_launches",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The employee's launched salary months, newest due month first, with the payment and payable finance holds for each",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalaryLaunchListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:read` or `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed; also to an employee without `employee:read` (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
           }
         ]
       }
@@ -12238,7 +12514,7 @@
         },
         "responses": {
           "200": {
-            "description": "The employee with `terminated_on`; his linked `user_id` stays, for the screen to offer removing the member; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`",
+            "description": "The employee with `terminated_on` and `canceled_months` (the months after the one that pays the termination month, whose withdrawal started); his linked `user_id` stays, for the screen to offer removing the member; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -46476,6 +46752,12 @@
           "user_phone",
           "user_is_member",
           "notes",
+          "salary",
+          "pay_day",
+          "salary_due_rule",
+          "salary_category_id",
+          "salary_category_name",
+          "salary_starts_month",
           "version",
           "created_at",
           "deleted_at"
@@ -46484,6 +46766,16 @@
           "admitted_on": {
             "type": "string",
             "format": "date"
+          },
+          "canceled_months": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "In the answer of `terminate`: the months (`yyyy-mm`, due month) whose withdrawal\nstarted (`null` without `employee_payment:read`)."
           },
           "created_at": {
             "type": "string",
@@ -46507,6 +46799,16 @@
           "kind": {
             "$ref": "#/components/schemas/EmploymentKindData"
           },
+          "launched_months": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LaunchedMonthData"
+            },
+            "description": "In the answers of `register` and `update`: the months this change requested\n(`null` without `employee_payment:read`)."
+          },
           "notes": {
             "type": [
               "string",
@@ -46529,6 +46831,56 @@
               "null"
             ],
             "example": "José da Silva"
+          },
+          "pay_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 10,
+            "minimum": 0
+          },
+          "salary": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents; `null` when not set or the caller lacks `employee_payment:read`.",
+            "example": 250000
+          },
+          "salary_category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "salary_category_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Salários"
+          },
+          "salary_due_rule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SalaryDueRuleData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "salary_starts_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`yyyy-mm`: the first month the schedule may launch.",
+            "example": "2026-11"
           },
           "status": {
             "$ref": "#/components/schemas/EmploymentStatusData"
@@ -46666,6 +47018,7 @@
               "category_name",
               "notes",
               "status",
+              "origin",
               "open_amount",
               "created_at"
             ],
@@ -46732,6 +47085,10 @@
                   "null"
                 ],
                 "format": "int64"
+              },
+              "origin": {
+                "type": "string",
+                "example": "manual"
               },
               "reference_month": {
                 "type": "string",
@@ -46821,7 +47178,8 @@
         "type": "string",
         "enum": [
           "registered",
-          "day_laborer"
+          "day_laborer",
+          "contractor"
         ]
       },
       "EmploymentStatusData": {
@@ -48871,6 +49229,34 @@
           }
         },
         "additionalProperties": false
+      },
+      "LaunchedMonthData": {
+        "type": "object",
+        "required": [
+          "due_month",
+          "reference_month",
+          "due_on",
+          "status"
+        ],
+        "properties": {
+          "due_month": {
+            "type": "string",
+            "description": "`yyyy-mm`: the month the payable is due in.",
+            "example": "2026-11"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "reference_month": {
+            "type": "string",
+            "description": "`yyyy-mm`: the month the salary is of (the month before the due month).",
+            "example": "2026-10"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SalaryLaunchStatusData"
+          }
+        }
       },
       "LinkedContractData": {
         "type": "object",
@@ -51016,6 +51402,32 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "PreviewMonthData": {
+        "type": "object",
+        "required": [
+          "due_month",
+          "reference_month",
+          "due_on",
+          "overdue"
+        ],
+        "properties": {
+          "due_month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "reference_month": {
+            "type": "string",
+            "example": "2026-10"
           }
         }
       },
@@ -53448,6 +53860,34 @@
             "type": "string",
             "format": "uuid"
           },
+          "pay_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`contractor` only: the day of the month the salary is due, 1 to 28.",
+            "example": 10,
+            "maximum": 28,
+            "minimum": 1
+          },
+          "salary": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Monthly salary in cents: required for `registered` and `contractor`, refused for\n`day_laborer`; more than zero, at most R$ 100 bi.",
+            "example": 250000
+          },
+          "salary_category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "An expense category of finance; required with `salary`."
+          },
           "user_id": {
             "type": [
               "string",
@@ -55549,6 +55989,204 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "SalaryDueRuleData": {
+        "type": "string",
+        "enum": [
+          "fifth_business_day",
+          "fixed_day"
+        ]
+      },
+      "SalaryLaunchData": {
+        "type": "object",
+        "required": [
+          "id",
+          "due_month",
+          "reference_month",
+          "amount",
+          "due_on",
+          "category_id",
+          "status",
+          "failure_code",
+          "failure_message",
+          "cancel_reason",
+          "employee_payment_id",
+          "payment_status",
+          "title_id",
+          "title_status",
+          "open_amount",
+          "title_next_due_on",
+          "title_overdue",
+          "attempts",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 250000
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`terminated` or `removed`, once a withdrawal was asked.",
+            "example": "terminated"
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "due_month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "employee_payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "failure_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`."
+          },
+          "failure_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "payment_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`registered` or `canceled` (a clerk may cancel it in finance)."
+          },
+          "reference_month": {
+            "type": "string",
+            "example": "2026-10"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SalaryLaunchStatusData"
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "title_next_due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "title_overdue": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "title_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As finance's titles: `open`, `partial`, `settled`."
+          }
+        }
+      },
+      "SalaryLaunchListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryLaunchData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "SalaryLaunchStatusData": {
+        "type": "string",
+        "description": "`pending` = requested (also while a withdrawal waits for finance's answer),\n`failed` = rejected, `canceling` = withdrawing, `canceled` = withdrawn,\n`kept` = the cancellation was refused (paid).",
+        "enum": [
+          "pending",
+          "launched",
+          "failed",
+          "canceling",
+          "canceled",
+          "kept"
+        ]
+      },
+      "SalaryPreviewBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SalaryPreviewData"
+          }
+        }
+      },
+      "SalaryPreviewData": {
+        "type": "object",
+        "required": [
+          "today",
+          "months"
+        ],
+        "properties": {
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewMonthData"
+            }
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -59345,6 +59983,30 @@
               "string",
               "null"
             ]
+          },
+          "pay_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "maximum": 28,
+            "minimum": 1
+          },
+          "salary": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents; `null` answers 422 (only a termination stops the launches)."
+          },
+          "salary_category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "terminated_on": {
             "type": [

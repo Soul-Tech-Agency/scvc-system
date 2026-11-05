@@ -1,0 +1,416 @@
+//! The decisions on an employee's salary ledger (ADR 0015, Decisions 3, 4, 6; Errata 1, 2).
+//! A domain service: pure, used by the repositories (CR L4).
+//!
+//! Pure: the repositories lock the employee row, then his ledger rows (`FOR UPDATE`),
+//! call [`decide`] on that locked state, and write what it returns in the same
+//! transaction (rows, events, audit). The fakes call the same function.
+
+use std::collections::BTreeSet;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use serde_json::json;
+use shared_kernel::events::{
+    ActionPerformed, EmployeeSalaryLaunchRequested, EmployeeSalaryLaunchWithdrawn, EventEnvelope,
+};
+use shared_kernel::{Actor, DomainError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::entities::salary_launch::{
+    Registration, SalaryLaunch, SalaryLaunchStatus, Withdrawal, WithdrawalReason,
+};
+use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary::SALARY_READ_PERMISSION as PAYMENT_READ;
+use crate::enterprise::value_objects::salary::{
+    REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms, first_due_month,
+    last_due_month, older_than, planned_months, salary_window,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LedgerCommand {
+    /// After register, update or terminate: withdraw the months after the one that pays
+    /// the termination month, keep those a termination undone brings back, launch the missing months
+    /// of the window, and, when the terms changed, ask again the rejected ones.
+    Reconcile {
+        today: NaiveDate,
+        retry_rejected: bool,
+    },
+    /// After remove: withdraw every month.
+    Remove,
+    /// The daily job: missing months, rejected ones (daily), stuck requests (E1-L4).
+    Job {
+        today: NaiveDate,
+    },
+    Registered {
+        launch_id: Uuid,
+        employee_payment_id: Uuid,
+        title_id: Uuid,
+    },
+    Rejected {
+        launch_id: Uuid,
+        code: String,
+    },
+    Canceled {
+        launch_id: Uuid,
+    },
+    CancelRefused {
+        launch_id: Uuid,
+        code: String,
+    },
+}
+
+impl LedgerCommand {
+    pub fn launch_id(&self) -> Option<Uuid> {
+        match self {
+            Self::Registered { launch_id, .. }
+            | Self::Rejected { launch_id, .. }
+            | Self::Canceled { launch_id }
+            | Self::CancelRefused { launch_id, .. } => Some(*launch_id),
+            _ => None,
+        }
+    }
+}
+
+/// What to write, in the transaction that read the rows.
+#[derive(Debug, Default)]
+pub struct LedgerEffects {
+    /// New rows (`requested`, version 1).
+    pub inserted: Vec<SalaryLaunch>,
+    /// Rows changed, with the version they were read at.
+    pub changed: Vec<SalaryLaunch>,
+    pub events: Vec<EventEnvelope>,
+    pub actions: Vec<ActionPerformed>,
+    /// Months whose withdrawal started with this change (the API's `canceled_months`).
+    pub withdrawn_months: Vec<Month>,
+    /// Rows asked again.
+    pub retried: usize,
+}
+
+impl LedgerEffects {
+    pub fn is_empty(&self) -> bool {
+        self.inserted.is_empty() && self.changed.is_empty() && self.actions.is_empty()
+    }
+}
+
+struct Working<'a> {
+    employee: &'a Employee,
+    origin: &'a Actor,
+    now: DateTime<Utc>,
+    rows: Vec<(SalaryLaunch, bool)>,
+    effects: LedgerEffects,
+}
+
+pub fn decide(
+    employee: &Employee,
+    rows: &[SalaryLaunch],
+    command: &LedgerCommand,
+    origin: &Actor,
+    now: DateTime<Utc>,
+) -> Result<LedgerEffects, DomainError> {
+    let mut working = Working {
+        employee,
+        origin,
+        now,
+        rows: rows
+            .iter()
+            .filter(|row| row.employee_id() == employee.id())
+            .map(|row| (row.clone(), false))
+            .collect(),
+        effects: LedgerEffects::default(),
+    };
+    match command {
+        LedgerCommand::Reconcile {
+            today,
+            retry_rejected,
+        } => working.reconcile(*today, *retry_rejected)?,
+        LedgerCommand::Remove => working.withdraw_after(None, WithdrawalReason::Removed),
+        LedgerCommand::Job { today } => working.job(*today)?,
+        LedgerCommand::Registered {
+            launch_id,
+            employee_payment_id,
+            title_id,
+        } => working.registered(*launch_id, *employee_payment_id, *title_id),
+        LedgerCommand::Rejected { launch_id, code } => {
+            working.answer(*launch_id, |row| row.rejected(code, now), None);
+        }
+        LedgerCommand::Canceled { launch_id } => {
+            working.answer(*launch_id, SalaryLaunch::canceled, Some(None));
+        }
+        LedgerCommand::CancelRefused { launch_id, code } => {
+            working.answer(
+                *launch_id,
+                SalaryLaunch::cancel_refused,
+                Some(Some(code.as_str())),
+            );
+        }
+    }
+    Ok(working.finish())
+}
+
+impl Working<'_> {
+    fn finish(mut self) -> LedgerEffects {
+        self.effects.changed = self
+            .rows
+            .into_iter()
+            .filter_map(|(row, dirty)| dirty.then_some(row))
+            .collect();
+        self.effects
+    }
+
+    fn terms(&self) -> Option<SalaryTerms> {
+        self.employee
+            .salary()
+            .copied()
+            .filter(|_| !self.employee.is_removed())
+    }
+
+    /// The last due month a termination keeps (the month that pays it).
+    fn bound(&self) -> Option<Month> {
+        self.employee.terminated_on().map(last_due_month)
+    }
+
+    fn within(&self, month: Month) -> bool {
+        self.bound().is_none_or(|bound| month <= bound)
+    }
+
+    fn request(&mut self, row: &SalaryLaunch) {
+        self.effects.events.push(EventEnvelope::new(
+            self.origin,
+            &EmployeeSalaryLaunchRequested {
+                company_id: row.company_id(),
+                launch_id: row.id(),
+                partner_id: self.employee.partner_id(),
+                reference_month: row.reference_month().first_day(),
+                amount: row.amount(),
+                due_on: row.due_on(),
+                category_id: row.category_id(),
+            },
+        ));
+    }
+
+    fn withdrawal_event(&mut self, row: &SalaryLaunch, reason: WithdrawalReason) {
+        self.effects.events.push(EventEnvelope::new(
+            self.origin,
+            &EmployeeSalaryLaunchWithdrawn {
+                company_id: row.company_id(),
+                launch_id: row.id(),
+                reason: reason.as_str().to_string(),
+            },
+        ));
+    }
+
+    /// Withdraws every month after `after` (every month when `None`).
+    fn withdraw_after(&mut self, after: Option<Month>, reason: WithdrawalReason) {
+        let now = self.now;
+        for index in 0..self.rows.len() {
+            let row = &mut self.rows[index].0;
+            if after.is_some_and(|bound| row.due_month() <= bound) {
+                continue;
+            }
+            let outcome = row.withdraw(now);
+            if outcome == Withdrawal::None {
+                continue;
+            }
+            let row = row.clone();
+            self.rows[index].1 = true;
+            self.effects.withdrawn_months.push(row.due_month());
+            if outcome == Withdrawal::Started {
+                self.withdrawal_event(&row, reason);
+            }
+        }
+    }
+
+    fn reconcile(&mut self, today: NaiveDate, retry_rejected: bool) -> Result<(), DomainError> {
+        if let Some(bound) = self.bound() {
+            self.withdraw_after(Some(bound), WithdrawalReason::Terminated);
+        }
+        for index in 0..self.rows.len() {
+            let month = self.rows[index].0.due_month();
+            if self.within(month) && self.rows[index].0.keep_requested() {
+                self.rows[index].1 = true;
+            }
+        }
+        let Some(terms) = self.terms() else {
+            return Ok(());
+        };
+        if retry_rejected {
+            self.ask_again(&terms, |row, _| {
+                row.status() == SalaryLaunchStatus::Rejected
+            })?;
+        }
+        self.schedule(&terms, today)
+    }
+
+    /// The daily run. Stuck requests are re-sent for every employee, removed and long
+    /// terminated ones included, so a withdrawal waiting on finance's answer always ends
+    /// and a purge is never refused forever (DB L2, QA L-1). Refused months are asked
+    /// again while the employee has terms, the month that pays the termination included,
+    /// after the month turn too (QA L-2).
+    fn job(&mut self, today: NaiveDate) -> Result<(), DomainError> {
+        self.resend_stuck();
+        let Some(terms) = self.terms() else {
+            return Ok(());
+        };
+        self.ask_again(&terms, |row, now| {
+            row.status() == SalaryLaunchStatus::Rejected
+                && older_than(row.last_requested_at(), now, REJECTED_RETRY_AFTER_HOURS)
+        })?;
+        self.schedule(&terms, today)
+    }
+
+    fn resend_stuck(&mut self) {
+        let now = self.now;
+        for index in 0..self.rows.len() {
+            let row = &self.rows[index].0;
+            if row.status() != SalaryLaunchStatus::Requested
+                || !older_than(row.last_requested_at(), now, STUCK_REQUEST_AFTER_HOURS)
+            {
+                continue;
+            }
+            if self.rows[index].0.resend(now) {
+                self.rows[index].1 = true;
+                let row = self.rows[index].0.clone();
+                self.request(&row);
+                self.effects.retried += 1;
+            }
+        }
+    }
+
+    fn ask_again(
+        &mut self,
+        terms: &SalaryTerms,
+        due: impl Fn(&SalaryLaunch, DateTime<Utc>) -> bool,
+    ) -> Result<(), DomainError> {
+        let now = self.now;
+        let first = first_due_month(terms.starts_month(), self.employee.admitted_on());
+        for index in 0..self.rows.len() {
+            let month = self.rows[index].0.due_month();
+            if month < first || !self.within(month) || !due(&self.rows[index].0, now) {
+                continue;
+            }
+            let due_on = terms.due_rule().due_on(month)?;
+            if self.rows[index].0.request_again(terms, due_on, now) {
+                self.rows[index].1 = true;
+                let row = self.rows[index].0.clone();
+                self.request(&row);
+                self.effects.retried += 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn schedule(&mut self, terms: &SalaryTerms, today: NaiveDate) -> Result<(), DomainError> {
+        let window = salary_window(
+            terms.starts_month(),
+            self.employee.admitted_on(),
+            self.employee.terminated_on(),
+            today,
+        );
+        let held: BTreeSet<Month> = self
+            .rows
+            .iter()
+            .filter(|(row, _)| row.holds_the_month())
+            .map(|(row, _)| row.due_month())
+            .collect();
+        for planned in planned_months(terms.due_rule(), window)? {
+            if held.contains(&planned.due_month) {
+                continue;
+            }
+            let launch = SalaryLaunch::new(
+                self.employee.company_id(),
+                self.employee.id(),
+                terms,
+                planned,
+                self.now,
+            );
+            self.request(&launch);
+            self.effects.inserted.push(launch);
+        }
+        Ok(())
+    }
+
+    fn find(&self, launch_id: Uuid) -> Option<usize> {
+        self.rows.iter().position(|(row, _)| row.id() == launch_id)
+    }
+
+    fn registered(&mut self, launch_id: Uuid, employee_payment_id: Uuid, title_id: Uuid) {
+        let Some(index) = self.find(launch_id) else {
+            return;
+        };
+        let outcome = self.rows[index].0.registered(employee_payment_id, title_id);
+        if outcome == Registration::Ignored {
+            return;
+        }
+        self.rows[index].1 = true;
+        let row = self.rows[index].0.clone();
+        self.effects.actions.push(self.launch_action(&row));
+        if outcome == Registration::Withdrawing {
+            let reason = if self.employee.is_removed() {
+                WithdrawalReason::Removed
+            } else {
+                WithdrawalReason::Terminated
+            };
+            self.withdrawal_event(&row, reason);
+        }
+    }
+
+    /// `audit`: `None` records nothing; `Some(code)` records the withdrawal's outcome.
+    fn answer(
+        &mut self,
+        launch_id: Uuid,
+        apply: impl FnOnce(&mut SalaryLaunch) -> bool,
+        audit: Option<Option<&str>>,
+    ) {
+        let Some(index) = self.find(launch_id) else {
+            return;
+        };
+        if !apply(&mut self.rows[index].0) {
+            return;
+        }
+        self.rows[index].1 = true;
+        if let Some(code) = audit {
+            let row = self.rows[index].0.clone();
+            self.effects.actions.push(self.cancel_action(&row, code));
+        }
+    }
+
+    fn launch_action(&self, row: &SalaryLaunch) -> ActionPerformed {
+        ActionPerformed::new(
+            self.origin,
+            "staff.employee.salary_launch",
+            "employee",
+            self.employee.id(),
+        )
+        .after(json!({
+            "launch_id": row.id(),
+            "due_month": row.due_month().label(),
+            "reference_month": row.reference_month().label(),
+            "due_on": row.due_on(),
+            "amount": row.amount(),
+            "employee_payment_id": row.employee_payment_id(),
+            "title_id": row.title_id(),
+        }))
+        .personal_fields(["/amount"])
+        .read_permission(PAYMENT_READ)
+        .subject_ids(self.employee.subject_ids())
+    }
+
+    fn cancel_action(&self, row: &SalaryLaunch, code: Option<&str>) -> ActionPerformed {
+        ActionPerformed::new(
+            self.origin,
+            "staff.employee.salary_launch_cancel",
+            "employee",
+            self.employee.id(),
+        )
+        .after(json!({
+            "launch_id": row.id(),
+            "due_month": row.due_month().label(),
+            "employee_payment_id": row.employee_payment_id(),
+            "title_id": row.title_id(),
+            "outcome": row.status().as_str(),
+            "code": code,
+        }))
+        .read_permission(PAYMENT_READ)
+        .subject_ids(self.employee.subject_ids())
+    }
+}

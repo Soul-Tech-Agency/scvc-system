@@ -1,0 +1,1306 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::json;
+use shared_kernel::events::{
+    ActionPerformed, CompanyPurged, Event, EventEnvelope, EventSubscriber, PartnerPurged,
+    ScheduledSalaryCanceled, ScheduledSalaryRegistered,
+};
+use shared_kernel::{Caller, UseCaseError};
+use sqlx::PgPool;
+
+use super::*;
+use crate::application::ports::fakes::clock::FixedClock;
+use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+use crate::application::usecases::employee::SalaryPorts;
+use crate::application::usecases::employee::purge::{PurgeEmployeeRequest, PurgeEmployeeUseCase};
+use crate::application::usecases::employee::register::{
+    RegisterEmployeeRequest, RegisterEmployeeUseCase,
+};
+use crate::application::usecases::employee::remove::{
+    RemoveEmployeeRequest, RemoveEmployeeUseCase,
+};
+use crate::application::usecases::employee::terminate::{
+    TerminateEmployeeRequest, TerminateEmployeeUseCase,
+};
+use crate::application::usecases::fixtures::{World, at, date, owner};
+use crate::application::usecases::salary::run::{LaunchSalariesRequest, LaunchSalariesUseCase};
+use crate::enterprise::entities::salary_launch::SalaryLaunchStatus;
+use crate::infra::database::employee_repository::PgEmployeeRepository;
+use crate::infra::database::testing::{action, actions, events, migrate};
+use crate::infra::database::time_punch_repository::PgTimePunchRepository;
+use crate::infra::events::subscribers;
+
+struct Pg {
+    pool: PgPool,
+    world: World,
+}
+
+fn moment(day: &str) -> DateTime<Utc> {
+    at(date(day), "10:00")
+}
+
+impl Pg {
+    async fn new(pool: &PgPool) -> Self {
+        migrate(pool).await;
+        let world = World::new();
+        let employees = PgEmployeeRepository::new(pool.clone());
+        for employee in [&world.jose, &world.maria, &world.antonio] {
+            employees
+                .register(employee, &action(employee.id()))
+                .await
+                .unwrap();
+        }
+        Self {
+            pool: pool.clone(),
+            world,
+        }
+    }
+
+    fn ledger(&self) -> PgSalaryLedgerRepository {
+        PgSalaryLedgerRepository::new(self.pool.clone())
+    }
+
+    fn ports(&self, day: &str) -> SalaryPorts {
+        SalaryPorts {
+            ledger: Arc::new(self.ledger()),
+            finance: Arc::new(self.world.finance()),
+            clock: Arc::new(FixedClock(moment(day))),
+        }
+    }
+
+    fn employees(&self) -> Arc<PgEmployeeRepository> {
+        Arc::new(PgEmployeeRepository::new(self.pool.clone()))
+    }
+
+    fn punches(&self) -> Arc<PgTimePunchRepository> {
+        Arc::new(PgTimePunchRepository::new(self.pool.clone()))
+    }
+
+    /// Carlos, Registrado since 2024, R$ 2.500,00 set on 04/11/2026: November and
+    /// December requested.
+    async fn carlos(&self) -> Employee {
+        RegisterEmployeeUseCase::new(
+            self.employees(),
+            Arc::new(self.world.partners()),
+            Arc::new(self.world.memberships()),
+            self.ports("2026-11-04"),
+        )
+        .handle(
+            &owner(self.world.company_id),
+            RegisterEmployeeRequest {
+                partner_id: self.world.carlos_partner,
+                kind: Some("registered".to_string()),
+                user_id: None,
+                job_title: Some("Operador".to_string()),
+                admitted_on: Some(date("2024-03-01")),
+                notes: None,
+                salary: Some(250_000),
+                pay_day: None,
+                salary_category_id: Some(self.world.salary_category),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+    }
+
+    fn terminate_usecase(&self, day: &str) -> TerminateEmployeeUseCase {
+        TerminateEmployeeUseCase::new(
+            self.employees(),
+            self.punches(),
+            Arc::new(self.world.partners()),
+            Arc::new(self.world.memberships()),
+            self.ports(day),
+        )
+    }
+
+    async fn launch(&self, employee: &Employee, due_month: &str) -> SalaryLaunch {
+        self.ledger()
+            .launches(
+                self.world.company_id,
+                employee.id(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .find(|launch| launch.due_month().label() == due_month)
+            .unwrap()
+    }
+
+    async fn statuses(&self, employee: &Employee) -> Vec<(String, SalaryLaunchStatus)> {
+        let mut rows: Vec<(String, SalaryLaunchStatus)> = self
+            .ledger()
+            .launches(
+                self.world.company_id,
+                employee.id(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap()
+            .items
+            .iter()
+            .map(|launch| (launch.due_month().label(), launch.status()))
+            .collect();
+        rows.reverse();
+        rows
+    }
+
+    fn subscriber(&self, event_type: &str) -> Arc<dyn EventSubscriber> {
+        subscribers(self.pool.clone())
+            .into_iter()
+            .find(|subscriber| subscriber.event_type() == event_type)
+            .unwrap()
+    }
+
+    async fn deliver<E: Event>(&self, event: &E) {
+        let envelope = EventEnvelope::new(&Caller::system(None), event);
+        let subscriber = self.subscriber(&envelope.event_type);
+        for _ in 0..2 {
+            subscriber.handle(&envelope).await.unwrap();
+        }
+    }
+
+    fn registered(&self, launch: &SalaryLaunch) -> ScheduledSalaryRegistered {
+        ScheduledSalaryRegistered {
+            company_id: self.world.company_id,
+            launch_id: launch.id(),
+            employee_payment_id: Uuid::now_v7(),
+            title_id: Uuid::now_v7(),
+        }
+    }
+
+    async fn waiting_on_a_lock(&self) {
+        for _ in 0..100 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&self.pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the second connection never waited for the employee row");
+    }
+
+    async fn count(&self, table: &str) -> i64 {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM staff.{table} WHERE company_id = $1"
+        )))
+        .bind(self.world.company_id)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_register_writes_the_terms_the_months_their_requests_and_the_audit_together(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+
+    let carlos = pg.carlos().await;
+
+    let stored = pg
+        .employees()
+        .find_by_id(pg.world.company_id, carlos.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.salary(), carlos.salary());
+    assert_eq!(
+        pg.statuses(&carlos).await,
+        [
+            ("2026-11".to_string(), SalaryLaunchStatus::Requested),
+            ("2026-12".to_string(), SalaryLaunchStatus::Requested),
+        ]
+    );
+    let november = pg.launch(&carlos, "2026-11").await;
+    assert_eq!(november.due_on(), date("2026-11-07"));
+    assert_eq!(november.reference_month().label(), "2026-10");
+    assert_eq!(november.version(), 1);
+    let requests = events(&pool, "EmployeeSalaryLaunchRequested").await;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0]["launch_id"], json!(november.id()));
+    assert_eq!(requests[0]["reference_month"], "2026-10-01");
+    assert_eq!(requests[0]["due_on"], "2026-11-07");
+    assert_eq!(requests[0]["partner_id"], json!(pg.world.carlos_partner));
+    let set = actions(&pool, "staff.employee.salary_set").await;
+    assert_eq!(set.len(), 1);
+    assert_eq!(set[0]["read_permission"], "employee_payment:read");
+    assert_eq!(set[0]["after"]["amount"], 250_000);
+    let register = actions(&pool, "staff.employee.register").await;
+    assert!(register[0]["after"].get("salary").is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn finance_answers_are_applied_once_and_bump_the_version(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let november = pg.launch(&carlos, "2026-11").await;
+
+    pg.deliver(&pg.registered(&november)).await;
+
+    let launched = pg.launch(&carlos, "2026-11").await;
+    assert_eq!(launched.status(), SalaryLaunchStatus::Launched);
+    assert_eq!(launched.version(), 2);
+    assert!(launched.title_id().is_some());
+    let audits = actions(&pool, "staff.employee.salary_launch").await;
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0]["after"]["launch_id"], json!(november.id()));
+    assert_eq!(audits[0]["actor"]["kind"], "system");
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_answer_for_another_company_is_acknowledged_with_no_write(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let november = pg.launch(&carlos, "2026-11").await;
+
+    pg.deliver(&ScheduledSalaryRegistered {
+        company_id: Uuid::now_v7(),
+        ..pg.registered(&november)
+    })
+    .await;
+
+    assert_eq!(pg.launch(&carlos, "2026-11").await, november);
+    assert!(
+        actions(&pool, "staff.employee.salary_launch")
+            .await
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_answer_for_an_unknown_launch_is_acknowledged(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+
+    pg.deliver(&ScheduledSalaryCanceled {
+        company_id: pg.world.company_id,
+        launch_id: Uuid::now_v7(),
+    })
+    .await;
+}
+
+/// E1-M1, required test (QA [Backend]). The termination is on 31/10 so that December
+/// (requested) is after the month that pays the termination month (U-2: November pays
+/// October); the race is the one of the ADR's 30/11 example, one month earlier.
+#[sqlx::test(migrations = false)]
+async fn terminate_racing_scheduled_salary_registered_still_withdraws(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let december = pg.launch(&carlos, "2026-12").await;
+
+    // A: terminate holds the employee row.
+    let mut tx_a = pool.begin().await.unwrap();
+    let mut terminated = carlos.clone();
+    terminated
+        .terminate(Some(date("2026-10-31")), None)
+        .unwrap();
+    let actor = owner(pg.world.company_id);
+    let terminate_action =
+        ActionPerformed::new(&actor, "staff.employee.terminate", "employee", carlos.id());
+    let effects = save_in(
+        &mut tx_a,
+        &terminated,
+        &[terminate_action],
+        &LedgerCommand::Reconcile {
+            today: date("2026-11-10"),
+            retry_rejected: false,
+        },
+        &actor,
+        moment("2026-11-10"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(effects.withdrawn_months.len(), 1);
+
+    // B: finance's answer for December must wait for A.
+    let subscriber = pg.subscriber(ScheduledSalaryRegistered::TYPE);
+    let envelope = EventEnvelope::new(&Caller::system(None), &pg.registered(&december));
+    let b = tokio::spawn(async move {
+        subscriber
+            .handle(&envelope)
+            .await
+            .map_err(|e| e.to_string())
+    });
+    pg.waiting_on_a_lock().await;
+    assert!(!b.is_finished());
+
+    tx_a.commit().await.unwrap();
+    b.await.unwrap().unwrap();
+
+    let stored = pg.launch(&carlos, "2026-12").await;
+    assert_eq!(stored.status(), SalaryLaunchStatus::Withdrawing);
+    assert_eq!(stored.version(), december.version() + 2);
+    let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
+    assert_eq!(withdrawn.len(), 1);
+    assert_eq!(withdrawn[0]["launch_id"], json!(december.id()));
+    assert_eq!(withdrawn[0]["reason"], "terminated");
+}
+
+/// E1-M1, the mirror: the answer holds the lock first; terminate waits, then withdraws.
+#[sqlx::test(migrations = false)]
+async fn terminate_racing_scheduled_salary_registered_still_withdraws_when_the_answer_commits_first(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let december = pg.launch(&carlos, "2026-12").await;
+
+    // B: finance's answer holds the employee row.
+    let mut tx_b = pool.begin().await.unwrap();
+    let applied = answer_in(
+        &mut tx_b,
+        pg.world.company_id,
+        &LedgerCommand::Registered {
+            launch_id: december.id(),
+            employee_payment_id: Uuid::now_v7(),
+            title_id: Uuid::now_v7(),
+        },
+        &shared_kernel::Actor::system(None, pg.world.company_id),
+        moment("2026-11-10"),
+        &InboxEntry {
+            event_id: Uuid::now_v7(),
+            subscriber: "staff.ScheduledSalaryRegistered",
+        },
+    )
+    .await
+    .unwrap();
+    assert!(applied);
+
+    // A: the terminate use case must wait for B, then must not fail.
+    let usecase = pg.terminate_usecase("2026-11-10");
+    let company_id = pg.world.company_id;
+    let carlos_id = carlos.id();
+    let a = tokio::spawn(async move {
+        usecase
+            .handle(
+                &owner(company_id),
+                TerminateEmployeeRequest {
+                    id: carlos_id,
+                    terminated_on: Some(date("2026-10-31")),
+                },
+            )
+            .await
+            .map(|response| response.withdrawn_months.len())
+    });
+    pg.waiting_on_a_lock().await;
+    assert!(!a.is_finished());
+
+    tx_b.commit().await.unwrap();
+    let withdrawn_months: Result<usize, UseCaseError> = a.await.unwrap();
+    assert_eq!(withdrawn_months.unwrap(), 1);
+
+    let stored = pg.launch(&carlos, "2026-12").await;
+    assert_eq!(stored.status(), SalaryLaunchStatus::Withdrawing);
+    assert_eq!(stored.version(), december.version() + 2);
+    let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
+    assert_eq!(withdrawn.len(), 1);
+    assert_eq!(withdrawn[0]["launch_id"], json!(december.id()));
+}
+
+/// N1: the answers reach a removed employee; then the purge succeeds (E1-M2).
+#[sqlx::test(migrations = false)]
+async fn a_removed_employee_gets_his_cancellations_and_is_then_purged(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    for month in ["2026-11", "2026-12"] {
+        let launch = pg.launch(&carlos, month).await;
+        pg.deliver(&pg.registered(&launch)).await;
+    }
+    let purge = PurgeEmployeeUseCase::new(
+        pg.employees(),
+        pg.punches(),
+        Arc::new(pg.world.partners()),
+        Arc::new(pg.world.memberships()),
+        Arc::new(pg.ledger()),
+    );
+    let boss = owner(pg.world.company_id);
+
+    let refused = purge
+        .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+        .await;
+    RemoveEmployeeUseCase::new(
+        pg.employees(),
+        pg.punches(),
+        Arc::new(pg.world.partners()),
+        Arc::new(pg.world.memberships()),
+        pg.ports("2026-11-10"),
+    )
+    .handle(&boss, RemoveEmployeeRequest { id: carlos.id() })
+    .await
+    .unwrap();
+    let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
+    assert_eq!(withdrawn.len(), 2);
+    assert!(withdrawn.iter().all(|event| event["reason"] == "removed"));
+    for month in ["2026-11", "2026-12"] {
+        let launch = pg.launch(&carlos, month).await;
+        pg.deliver(&ScheduledSalaryCanceled {
+            company_id: pg.world.company_id,
+            launch_id: launch.id(),
+        })
+        .await;
+    }
+    assert_eq!(
+        pg.statuses(&carlos).await,
+        [
+            ("2026-11".to_string(), SalaryLaunchStatus::Withdrawn),
+            ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
+        ]
+    );
+    purge
+        .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+            code: "employee_has_salary_launches",
+            ..
+        }))
+    ));
+    assert_eq!(pg.count("salary_launches").await, 0);
+    assert_eq!(pg.count("employee_salaries").await, 0);
+    let audit = actions(&pool, "staff.employee.purge").await;
+    assert_eq!(audit[0]["after"]["salary_launches"], 2);
+    let cancels = actions(&pool, "staff.employee.salary_launch_cancel").await;
+    assert_eq!(cancels.len(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_repository_purge_refuses_live_launches_under_the_lock(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+
+    let result = pg.employees().purge(&carlos, &action(carlos.id())).await;
+
+    assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+    assert_eq!(pg.count("salary_launches").await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_job_launches_the_new_month_once_and_records_its_run(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let run = |day: &str| {
+        LaunchSalariesUseCase::new(Arc::new(pg.ledger()), Arc::new(FixedClock(moment(day))))
+    };
+
+    let first = run("2026-12-01")
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap()
+        .data;
+    let again = run("2026-12-01")
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!((first.launched, again.launched), (1, 0));
+    assert_eq!(first.employees, 1);
+    assert_eq!(
+        pg.launch(&carlos, "2027-01").await.due_on(),
+        date("2027-01-07")
+    );
+    let runs = actions(&pool, "staff.salary_launch_run").await;
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0]["after"]["launched"], 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_job_asks_again_a_request_stuck_for_a_day(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let november = pg.launch(&carlos, "2026-11").await;
+
+    LaunchSalariesUseCase::new(
+        Arc::new(pg.ledger()),
+        Arc::new(FixedClock(
+            moment("2026-11-05") + chrono::Duration::hours(1),
+        )),
+    )
+    .handle(&Caller::system(None), LaunchSalariesRequest)
+    .await
+    .unwrap();
+
+    let after = pg.launch(&carlos, "2026-11").await;
+    assert_eq!(after.attempts(), 2);
+    assert_eq!(after.version(), november.version() + 1);
+    assert_eq!(
+        events(&pool, "EmployeeSalaryLaunchRequested").await.len(),
+        4
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_partner_purge_drops_the_terms_and_keeps_the_ledger(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+
+    pg.deliver(&PartnerPurged {
+        partner_id: pg.world.carlos_partner,
+        company_id: pg.world.company_id,
+    })
+    .await;
+
+    assert_eq!(pg.count("employee_salaries").await, 0);
+    assert_eq!(pg.count("salary_launches").await, 2);
+    let stored = pg
+        .employees()
+        .find_by_id(pg.world.company_id, carlos.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.salary().is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_company_purge_deletes_the_terms_and_the_ledger(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.carlos().await;
+    let other = Pg {
+        pool: pool.clone(),
+        world: World::new(),
+    };
+    for employee in [&other.world.jose] {
+        PgEmployeeRepository::new(pool.clone())
+            .register(employee, &action(employee.id()))
+            .await
+            .unwrap();
+    }
+    other.carlos().await;
+
+    pg.deliver(&CompanyPurged {
+        company_id: pg.world.company_id,
+    })
+    .await;
+
+    assert_eq!(pg.count("salary_launches").await, 0);
+    assert_eq!(pg.count("employee_salaries").await, 0);
+    assert_eq!(pg.count("employees").await, 0);
+    assert_eq!(other.count("salary_launches").await, 2);
+    let records = actions(&pool, "staff.company_purged").await;
+    assert_eq!(records[0]["after"]["salary_launches"], 2);
+    assert_eq!(records[0]["after"]["employee_salaries"], 1);
+}
+
+// ---------------------------------------------------------------------------------------
+// QA [Backend], ADR 0015 S1: independent verification on PostgreSQL.
+// ---------------------------------------------------------------------------------------
+
+mod qa {
+    use std::collections::BTreeSet;
+
+    use shared_kernel::events::{ScheduledSalaryCancelRefused, ScheduledSalaryRejected};
+
+    use super::*;
+    use crate::application::usecases::employee::update::{
+        UpdateEmployeeRequest, UpdateEmployeeUseCase,
+    };
+    use crate::infra::database::export::export_company;
+
+    fn job(pg: &Pg, now: DateTime<Utc>) -> LaunchSalariesUseCase {
+        LaunchSalariesUseCase::new(Arc::new(pg.ledger()), Arc::new(FixedClock(now)))
+    }
+
+    async fn run_job(pg: &Pg, now: DateTime<Utc>) -> crate::LaunchRunCounts {
+        job(pg, now)
+            .handle(&Caller::system(None), LaunchSalariesRequest)
+            .await
+            .unwrap()
+            .data
+    }
+
+    fn update_usecase(pg: &Pg, day: &str) -> UpdateEmployeeUseCase {
+        UpdateEmployeeUseCase::new(
+            pg.employees(),
+            pg.punches(),
+            Arc::new(pg.world.partners()),
+            Arc::new(pg.world.memberships()),
+            pg.ports(day),
+        )
+    }
+
+    fn remove_usecase(pg: &Pg, day: &str) -> RemoveEmployeeUseCase {
+        RemoveEmployeeUseCase::new(
+            pg.employees(),
+            pg.punches(),
+            Arc::new(pg.world.partners()),
+            Arc::new(pg.world.memberships()),
+            pg.ports(day),
+        )
+    }
+
+    fn purge_usecase(pg: &Pg) -> PurgeEmployeeUseCase {
+        PurgeEmployeeUseCase::new(
+            pg.employees(),
+            pg.punches(),
+            Arc::new(pg.world.partners()),
+            Arc::new(pg.world.memberships()),
+            Arc::new(pg.ledger()),
+        )
+    }
+
+    async fn amounts(pg: &Pg, employee: &Employee) -> Vec<(String, i64, NaiveDate)> {
+        let mut rows: Vec<(String, i64, NaiveDate)> = pg
+            .ledger()
+            .launches(
+                pg.world.company_id,
+                employee.id(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap()
+            .items
+            .iter()
+            .filter(|launch| launch.status() != SalaryLaunchStatus::Withdrawn)
+            .map(|launch| (launch.due_month().label(), launch.amount(), launch.due_on()))
+            .collect();
+        rows.reverse();
+        rows
+    }
+
+    fn requested(month: &str) -> (String, SalaryLaunchStatus) {
+        (month.to_string(), SalaryLaunchStatus::Requested)
+    }
+
+    /// AC-22 + the derived window: two open launches; every month turn adds one, by the
+    /// job, once; the day of the run is Brasília's (23:30 on 30/11 in Brasília is
+    /// already 01/12 in UTC and must not launch January).
+    #[sqlx::test(migrations = false)]
+    async fn qa_the_job_keeps_two_months_ahead_across_month_turns_in_brasilia_time(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+
+        let late_november = at(date("2026-11-30"), "23:30");
+        let before = run_job(&pg, late_november).await;
+        let december = run_job(&pg, at(date("2026-12-01"), "00:05")).await;
+        let december_again = run_job(&pg, at(date("2026-12-01"), "12:00")).await;
+        let january = run_job(&pg, at(date("2027-01-01"), "00:05")).await;
+
+        assert_eq!(
+            before.launched, 0,
+            "30/11 23:30 in Brasília is still November"
+        );
+        assert_eq!(december.launched, 1);
+        assert_eq!(december_again.launched, 0);
+        assert_eq!(january.launched, 1);
+        assert_eq!(
+            pg.statuses(&carlos).await,
+            [
+                requested("2026-11"),
+                requested("2026-12"),
+                requested("2027-01"),
+                requested("2027-02"),
+            ]
+        );
+        assert_eq!(
+            pg.launch(&carlos, "2027-02").await.due_on(),
+            date("2027-02-05")
+        );
+        assert_eq!(
+            pg.launch(&carlos, "2027-02")
+                .await
+                .reference_month()
+                .label(),
+            "2027-01"
+        );
+        // One new launch per month turn; the re-run of the same day adds none. The
+        // other requests are the E1-L4 re-asks of rows finance never answered.
+        let requests = events(&pool, "EmployeeSalaryLaunchRequested").await;
+        let distinct: BTreeSet<String> = requests
+            .iter()
+            .map(|event| event["launch_id"].to_string())
+            .collect();
+        assert_eq!(distinct.len(), 4);
+        assert_eq!(
+            december_again.retried, 0,
+            "no second re-ask in the same day"
+        );
+    }
+
+    /// Q-E7 / AC-26: employees registered before the change (no salary) launch nothing;
+    /// setting the salary later launches from that month on, the current one overdue.
+    #[sqlx::test(migrations = false)]
+    async fn qa_existing_employees_without_salary_launch_nothing_until_it_is_set(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+
+        let counts = run_job(&pg, moment("2026-11-20")).await;
+        assert_eq!(
+            (counts.companies, counts.employees, counts.launched),
+            (0, 0, 0)
+        );
+        assert_eq!(pg.count("salary_launches").await, 0);
+
+        let jose = pg.world.jose.clone();
+        let launched = update_usecase(&pg, "2026-11-20")
+            .handle(
+                &owner(pg.world.company_id),
+                UpdateEmployeeRequest {
+                    salary: Some(Some(180_000)),
+                    salary_category_id: Some(Some(pg.world.salary_category)),
+                    ..UpdateEmployeeRequest::new(jose.id())
+                },
+            )
+            .await
+            .unwrap()
+            .launched;
+
+        assert_eq!(
+            launched
+                .iter()
+                .map(|launch| (launch.due_month().label(), launch.due_on()))
+                .collect::<Vec<_>>(),
+            [
+                ("2026-11".to_string(), date("2026-11-07")),
+                ("2026-12".to_string(), date("2026-12-05")),
+            ]
+        );
+        let stored = pg
+            .employees()
+            .find_by_id(pg.world.company_id, jose.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.salary().unwrap().starts_month().label(), "2026-11");
+        assert_eq!(run_job(&pg, moment("2026-11-21")).await.launched, 0);
+    }
+
+    /// AC-25 / Q-E3: a raise applies only to months not launched yet; a rejected month is
+    /// asked again at once with the new terms and keeps its last code (E1-L6).
+    #[sqlx::test(migrations = false)]
+    async fn qa_a_raise_reaches_only_unlaunched_months_and_rejected_ones(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let november = pg.launch(&carlos, "2026-11").await;
+        let december = pg.launch(&carlos, "2026-12").await;
+        pg.deliver(&pg.registered(&november)).await;
+        pg.deliver(&ScheduledSalaryRejected {
+            company_id: pg.world.company_id,
+            launch_id: december.id(),
+            code: "category_kind_mismatch".to_string(),
+        })
+        .await;
+
+        update_usecase(&pg, "2026-11-10")
+            .handle(
+                &owner(pg.world.company_id),
+                UpdateEmployeeRequest {
+                    salary: Some(Some(270_000)),
+                    ..UpdateEmployeeRequest::new(carlos.id())
+                },
+            )
+            .await
+            .unwrap();
+        run_job(&pg, at(date("2026-12-01"), "00:05")).await;
+
+        assert_eq!(
+            amounts(&pg, &carlos).await,
+            [
+                ("2026-11".to_string(), 250_000, date("2026-11-07")),
+                ("2026-12".to_string(), 270_000, date("2026-12-05")),
+                ("2027-01".to_string(), 270_000, date("2027-01-07")),
+            ]
+        );
+        let retried = pg.launch(&carlos, "2026-12").await;
+        assert_eq!(retried.id(), december.id(), "same launch_id for finance");
+        assert_eq!(retried.status(), SalaryLaunchStatus::Requested);
+        // Asked again on the raise (10/11), then once more by the job of 01/12 because
+        // finance never answered (stuck > 24 h, E1-L4).
+        assert_eq!(retried.attempts(), 3);
+        assert_eq!(retried.rejection_code(), Some("category_kind_mismatch"));
+        let requests = events(&pool, "EmployeeSalaryLaunchRequested").await;
+        let december_requests: Vec<_> = requests
+            .iter()
+            .filter(|event| event["launch_id"] == json!(december.id()))
+            .collect();
+        assert_eq!(december_requests.len(), 3);
+        assert_eq!(december_requests[0]["amount"], 250_000);
+        assert!(
+            december_requests[1..]
+                .iter()
+                .all(|event| event["amount"] == 270_000)
+        );
+    }
+
+    /// E1-L4 / Decision 4: a rejected month is asked again only after 12 h, a stuck
+    /// request only after 24 h, with the same launch; re-running the job the same hour
+    /// asks nothing more.
+    #[sqlx::test(migrations = false)]
+    async fn qa_the_job_retries_on_its_own_clock_and_never_twice_the_same_run(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await; // asked on 04/11 10:00
+        let november = pg.launch(&carlos, "2026-11").await;
+        pg.deliver(&ScheduledSalaryRejected {
+            company_id: pg.world.company_id,
+            launch_id: november.id(),
+            code: "partner_not_employee".to_string(),
+        })
+        .await;
+
+        let early = run_job(&pg, at(date("2026-11-04"), "20:00")).await;
+        assert_eq!(
+            early.retried, 0,
+            "10 h after the request: neither 12 h nor 24 h"
+        );
+        let next_day = run_job(&pg, at(date("2026-11-05"), "00:05")).await;
+        assert_eq!(next_day.retried, 1, "the rejected November after 14 h");
+        let same_run = run_job(&pg, at(date("2026-11-05"), "00:06")).await;
+        assert_eq!(same_run.retried, 0);
+        let two_days = run_job(&pg, at(date("2026-11-06"), "00:05")).await;
+        // December has been requested since 04/11 10:00 (38 h) and November since
+        // 05/11 00:05 (24 h exactly, not older): only December.
+        assert_eq!(two_days.retried, 1);
+
+        let nov = pg.launch(&carlos, "2026-11").await;
+        let dec = pg.launch(&carlos, "2026-12").await;
+        assert_eq!((nov.id(), nov.attempts()), (november.id(), 2));
+        assert_eq!(dec.attempts(), 2);
+        assert_eq!(dec.status(), SalaryLaunchStatus::Requested);
+    }
+
+    /// Termination keeps the month that pays it, withdraws later ones; undoing it before
+    /// finance answered keeps the month (no withdrawal reaches finance).
+    #[sqlx::test(migrations = false)]
+    async fn qa_terminate_then_undo_before_the_answer_keeps_the_month(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let november = pg.launch(&carlos, "2026-11").await;
+        let december = pg.launch(&carlos, "2026-12").await;
+        pg.deliver(&pg.registered(&november)).await;
+
+        let terminated = pg
+            .terminate_usecase("2026-11-10")
+            .handle(
+                &owner(pg.world.company_id),
+                TerminateEmployeeRequest {
+                    id: carlos.id(),
+                    terminated_on: Some(date("2026-10-31")),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            terminated
+                .withdrawn_months
+                .iter()
+                .map(|month| month.label())
+                .collect::<Vec<_>>(),
+            ["2026-12"]
+        );
+        assert!(
+            pg.launch(&carlos, "2026-12")
+                .await
+                .withdrawal_requested_at()
+                .is_some()
+        );
+
+        update_usecase(&pg, "2026-11-11")
+            .handle(
+                &owner(pg.world.company_id),
+                UpdateEmployeeRequest {
+                    terminated_on: Some(None),
+                    ..UpdateEmployeeRequest::new(carlos.id())
+                },
+            )
+            .await
+            .unwrap();
+        pg.deliver(&pg.registered(&december)).await;
+
+        assert_eq!(
+            pg.statuses(&carlos).await,
+            [
+                ("2026-11".to_string(), SalaryLaunchStatus::Launched),
+                ("2026-12".to_string(), SalaryLaunchStatus::Launched),
+            ]
+        );
+        assert!(
+            events(&pool, "EmployeeSalaryLaunchWithdrawn")
+                .await
+                .is_empty()
+        );
+    }
+
+    /// Termination of a launched month, finance cancels it, then the termination is
+    /// undone: the month comes back as a new launch (new key), never two live rows.
+    #[sqlx::test(migrations = false)]
+    async fn qa_terminate_cancel_then_undo_relaunches_the_month_once(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let december = pg.launch(&carlos, "2026-12").await;
+        pg.deliver(&pg.registered(&december)).await;
+        pg.terminate_usecase("2026-11-10")
+            .handle(
+                &owner(pg.world.company_id),
+                TerminateEmployeeRequest {
+                    id: carlos.id(),
+                    terminated_on: Some(date("2026-10-31")),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            pg.launch(&carlos, "2026-12").await.status(),
+            SalaryLaunchStatus::Withdrawing
+        );
+        pg.deliver(&ScheduledSalaryCanceled {
+            company_id: pg.world.company_id,
+            launch_id: december.id(),
+        })
+        .await;
+        // The job does not relaunch for a terminated employee.
+        assert_eq!(run_job(&pg, moment("2026-11-12")).await.launched, 0);
+
+        update_usecase(&pg, "2026-11-13")
+            .handle(
+                &owner(pg.world.company_id),
+                UpdateEmployeeRequest {
+                    terminated_on: Some(None),
+                    ..UpdateEmployeeRequest::new(carlos.id())
+                },
+            )
+            .await
+            .unwrap();
+        run_job(&pg, moment("2026-11-14")).await;
+
+        let live: Vec<_> = amounts(&pg, &carlos).await;
+        assert_eq!(
+            live.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
+            ["2026-11", "2026-12"]
+        );
+        assert_eq!(
+            pg.count("salary_launches").await,
+            3,
+            "the withdrawn row stays"
+        );
+        let new_december = pg.launch(&carlos, "2026-12").await;
+        assert_ne!(new_december.id(), december.id());
+        assert_eq!(new_december.status(), SalaryLaunchStatus::Requested);
+    }
+
+    /// N1 with the other answers: a removed employee still receives Registered (→
+    /// withdrawing, reason removed) and Rejected (→ withdrawn) for months that were only
+    /// requested; then Canceled and CancelRefused; purge succeeds with `kept` rows.
+    #[sqlx::test(migrations = false)]
+    async fn qa_removed_employee_requested_months_follow_every_answer_then_purge(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let november = pg.launch(&carlos, "2026-11").await;
+        let december = pg.launch(&carlos, "2026-12").await;
+        let boss = owner(pg.world.company_id);
+
+        let removed = remove_usecase(&pg, "2026-11-05")
+            .handle(&boss, RemoveEmployeeRequest { id: carlos.id() })
+            .await
+            .unwrap();
+        assert_eq!(removed.withdrawn_months.len(), 2);
+        assert!(
+            events(&pool, "EmployeeSalaryLaunchWithdrawn")
+                .await
+                .is_empty(),
+            "no withdrawal before finance answered the request"
+        );
+        let refused = purge_usecase(&pg)
+            .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+            .await;
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "employee_has_salary_launches",
+                ref message,
+            })) if message == "Remova o funcionário antes: isso cancela os salários lançados ainda não pagos."
+        ));
+
+        pg.deliver(&pg.registered(&november)).await;
+        pg.deliver(&ScheduledSalaryRejected {
+            company_id: pg.world.company_id,
+            launch_id: december.id(),
+            code: "partner_not_employee".to_string(),
+        })
+        .await;
+        let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
+        assert_eq!(withdrawn.len(), 1);
+        assert_eq!(withdrawn[0]["launch_id"], json!(november.id()));
+        assert_eq!(withdrawn[0]["reason"], "removed");
+        pg.deliver(&ScheduledSalaryCancelRefused {
+            company_id: pg.world.company_id,
+            launch_id: november.id(),
+            code: "title_has_settlements".to_string(),
+        })
+        .await;
+        assert_eq!(
+            pg.statuses(&carlos).await,
+            [
+                ("2026-11".to_string(), SalaryLaunchStatus::Kept),
+                ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
+            ]
+        );
+
+        purge_usecase(&pg)
+            .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+            .await
+            .unwrap();
+        assert_eq!(pg.count("salary_launches").await, 0);
+        assert_eq!(pg.count("employee_salaries").await, 0);
+        // A late duplicate after the purge is acknowledged.
+        pg.deliver(&ScheduledSalaryCanceled {
+            company_id: pg.world.company_id,
+            launch_id: november.id(),
+        })
+        .await;
+    }
+
+    /// M1, another pair of writers: remove racing ScheduledSalaryRegistered, both orders.
+    #[sqlx::test(migrations = false)]
+    async fn qa_remove_racing_registered_withdraws_in_both_orders(pool: PgPool) {
+        // Order 1: remove holds the employee row; the answer waits.
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let december = pg.launch(&carlos, "2026-12").await;
+        let mut tx = pool.begin().await.unwrap();
+        let mut removed = carlos.clone();
+        removed.remove();
+        let actor = owner(pg.world.company_id);
+        save_in(
+            &mut tx,
+            &removed,
+            &[],
+            &LedgerCommand::Remove,
+            &actor,
+            moment("2026-11-10"),
+        )
+        .await
+        .unwrap();
+        let subscriber = pg.subscriber(ScheduledSalaryRegistered::TYPE);
+        let envelope = EventEnvelope::new(&Caller::system(None), &pg.registered(&december));
+        let b = tokio::spawn(async move {
+            subscriber
+                .handle(&envelope)
+                .await
+                .map_err(|e| e.to_string())
+        });
+        pg.waiting_on_a_lock().await;
+        assert!(!b.is_finished());
+        tx.commit().await.unwrap();
+        b.await.unwrap().unwrap();
+        let stored = pg.launch(&carlos, "2026-12").await;
+        assert_eq!(stored.status(), SalaryLaunchStatus::Withdrawing);
+        assert_eq!(stored.version(), december.version() + 2);
+        let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
+        assert_eq!(withdrawn.len(), 1);
+        assert_eq!(withdrawn[0]["reason"], "removed");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn qa_remove_racing_registered_when_the_answer_commits_first(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let december = pg.launch(&carlos, "2026-12").await;
+        let mut tx = pool.begin().await.unwrap();
+        assert!(
+            answer_in(
+                &mut tx,
+                pg.world.company_id,
+                &LedgerCommand::Registered {
+                    launch_id: december.id(),
+                    employee_payment_id: Uuid::now_v7(),
+                    title_id: Uuid::now_v7(),
+                },
+                &shared_kernel::Actor::system(None, pg.world.company_id),
+                moment("2026-11-10"),
+                &InboxEntry {
+                    event_id: Uuid::now_v7(),
+                    subscriber: "staff.ScheduledSalaryRegistered",
+                },
+            )
+            .await
+            .unwrap()
+        );
+        let usecase = remove_usecase(&pg, "2026-11-10");
+        let company_id = pg.world.company_id;
+        let carlos_id = carlos.id();
+        let a = tokio::spawn(async move {
+            usecase
+                .handle(&owner(company_id), RemoveEmployeeRequest { id: carlos_id })
+                .await
+                .map(|response| response.withdrawn_months.len())
+        });
+        pg.waiting_on_a_lock().await;
+        assert!(!a.is_finished());
+        tx.commit().await.unwrap();
+        assert_eq!(a.await.unwrap().unwrap(), 2);
+        let stored = pg.launch(&carlos, "2026-12").await;
+        assert_eq!(stored.status(), SalaryLaunchStatus::Withdrawing);
+        assert_eq!(stored.version(), december.version() + 2);
+        let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
+        assert_eq!(withdrawn.len(), 1);
+        assert_eq!(withdrawn[0]["launch_id"], json!(december.id()));
+    }
+
+    /// M1: the job and a terminate serialize on the employee row: a termination
+    /// committed while the job waits is seen by the job (it launches nothing after the
+    /// month that pays the termination).
+    #[sqlx::test(migrations = false)]
+    async fn qa_job_waiting_on_a_terminate_sees_the_termination(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let mut tx = pool.begin().await.unwrap();
+        let mut terminated = carlos.clone();
+        terminated
+            .terminate(Some(date("2026-11-30")), None)
+            .unwrap();
+        let actor = owner(pg.world.company_id);
+        save_in(
+            &mut tx,
+            &terminated,
+            &[],
+            &LedgerCommand::Reconcile {
+                today: date("2026-11-30"),
+                retry_rejected: false,
+            },
+            &actor,
+            moment("2026-11-30"),
+        )
+        .await
+        .unwrap();
+        let ledger = Arc::new(pg.ledger());
+        let b = tokio::spawn(async move {
+            LaunchSalariesUseCase::new(
+                ledger,
+                Arc::new(FixedClock(at(date("2026-12-01"), "00:05"))),
+            )
+            .handle(&Caller::system(None), LaunchSalariesRequest)
+            .await
+            .map(|response| response.data.launched)
+            .map_err(|e| e.to_string())
+        });
+        pg.waiting_on_a_lock().await;
+        assert!(!b.is_finished());
+        tx.commit().await.unwrap();
+
+        assert_eq!(
+            b.await.unwrap().unwrap(),
+            0,
+            "January is after the paying month"
+        );
+        assert_eq!(
+            pg.statuses(&carlos).await,
+            [requested("2026-11"), requested("2026-12")]
+        );
+    }
+
+    /// L5 isolation: company B's answer naming company A's launch id writes nothing in
+    /// either company.
+    #[sqlx::test(migrations = false)]
+    async fn qa_an_answer_from_another_company_with_a_real_launch_id_writes_nothing(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let other = Pg {
+            pool: pool.clone(),
+            world: World::new(),
+        };
+        let other_carlos = other.carlos().await;
+        let november = pg.launch(&carlos, "2026-11").await;
+        let other_november = other.launch(&other_carlos, "2026-11").await;
+
+        other
+            .deliver(&ScheduledSalaryRegistered {
+                company_id: other.world.company_id,
+                launch_id: november.id(),
+                employee_payment_id: Uuid::now_v7(),
+                title_id: Uuid::now_v7(),
+            })
+            .await;
+
+        assert_eq!(pg.launch(&carlos, "2026-11").await, november);
+        assert_eq!(other.launch(&other_carlos, "2026-11").await, other_november);
+        assert!(
+            actions(&pool, "staff.employee.salary_launch")
+                .await
+                .is_empty()
+        );
+    }
+
+    /// N2: salarios_lancados.csv carries the due month and the reference month (U-2).
+    #[sqlx::test(migrations = false)]
+    async fn qa_the_export_has_both_months_of_each_launch(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let november = pg.launch(&carlos, "2026-11").await;
+        let december = pg.launch(&carlos, "2026-12").await;
+
+        let files = export_company(&pool, pg.world.company_id).await.unwrap();
+        let file = files
+            .iter()
+            .find(|file| file.path() == "funcionarios/salarios_lancados.csv")
+            .unwrap();
+        let csv = String::from_utf8(file.bytes().to_vec()).unwrap();
+        let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').lines().collect();
+
+        assert!(lines[0].starts_with("Id;Id do funcionário;Mês do vencimento;Mês de referência;"));
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].starts_with(&format!(
+            "{};{};11/2026;10/2026;",
+            november.id(),
+            carlos.id()
+        )));
+        assert!(lines[1].contains("07/11/2026"));
+        assert!(lines[2].starts_with(&format!(
+            "{};{};12/2026;11/2026;",
+            december.id(),
+            carlos.id()
+        )));
+        let elsewhere = export_company(&pool, Uuid::now_v7()).await.unwrap();
+        assert!(elsewhere.is_empty());
+    }
+
+    /// A PJ hired in November with day 10: December and January on the 10th; the job's
+    /// month turn keeps the day even on a Sunday (10/01/2027 is a Sunday).
+    #[sqlx::test(migrations = false)]
+    async fn qa_a_pj_keeps_his_day_across_the_month_turn(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let pj = RegisterEmployeeUseCase::new(
+            pg.employees(),
+            Arc::new(pg.world.partners()),
+            Arc::new(pg.world.memberships()),
+            pg.ports("2026-11-04"),
+        )
+        .handle(
+            &owner(pg.world.company_id),
+            RegisterEmployeeRequest {
+                partner_id: pg.world.carlos_partner,
+                kind: Some("contractor".to_string()),
+                user_id: None,
+                job_title: Some("Manutenção".to_string()),
+                admitted_on: Some(date("2026-11-01")),
+                notes: None,
+                salary: Some(400_000),
+                pay_day: Some(10),
+                salary_category_id: Some(pg.world.salary_category),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+        run_job(&pg, at(date("2027-01-01"), "00:05")).await;
+
+        assert_eq!(
+            amounts(&pg, &pj).await,
+            [
+                ("2026-12".to_string(), 400_000, date("2026-12-10")),
+                ("2027-01".to_string(), 400_000, date("2027-01-10")),
+                ("2027-02".to_string(), 400_000, date("2027-02-10")),
+            ]
+        );
+    }
+}
