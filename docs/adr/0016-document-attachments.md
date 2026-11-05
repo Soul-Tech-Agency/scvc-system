@@ -9,6 +9,16 @@
 - the HEIC conversion keeping the capture date (Decision 5);
 - the existing export (Decision 10);
 - the final payroll names `is_payroll` / `PAYROLL_READ` (Decision 9).
+
+**Amendment 2 (2026-11-05):** folds in the user's follow-ups ("1a 2b", [decisions](../delivery/decisions.md), "ADR 0016 Amendment 1 follow-ups") and the design's API needs (`build/design-attachments` @ 8b30180f, section 12). It changes the following:
+- the blocked company while the deletion .zip waits for a download, with reminders and the platform-owner notice (Decision 13);
+- the original file name in the shared attachment layer, also for signed contracts (Decision 14);
+- a single `POST /documents` with many targets;
+- XML preview and duplicate checks before saving;
+- `Idempotency-Key`;
+- `net` per settlement;
+- payroll flags for the frontend;
+- indicator and filter names aligned with the design (Decision 3, API).
 **Spec:** [document-attachments](../product/features/document-attachments.md) (PO, `build/po-payment-receipts` @ 0cd9cbc0), from the user's brief `inbox/specs/user-attachments-spec-2026-11-05.md`.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05 "document attachments Q-1..Q-6".
 **Related:** [finance contract attachments](../../backend/crates/finance/docs/contract-attachments.md) (#68 slice 6, the pattern reused here), [kernel file storage](../../backend/crates/shared_kernel/docs/file-storage.md), [titles and settlements](../../backend/crates/finance/docs/titles-and-settlements.md), [company-data-export](../product/features/company-data-export.md), [invoice-import](../product/features/invoice-import.md) (`build/po-invoice-import` @ c0cc6887), ADR 0001/0004/0005 (assistant), ADR 0003 (offsets), ADR 0015 (scheduled salary), payroll ADR in progress (`build/arch-payroll`).
@@ -191,7 +201,9 @@ These definitions use the following terms:
 How the indicators are computed and kept fast:
 
 - **One SQL definition.** The indicators live as views in schema `finance`: `finance.document_live_links`, `finance.payment_proof_balances (document_id, company_id, linked_effective_total, active_settlements)` and `finance.title_document_flags (title_id, company_id, sem_comprovante, sem_nota_fiscal, com_divergencia)`. They are plain views, never materialized. Both the list filter and the responses read them, so the two cannot drift. This follows the `signed` EXISTS filter precedent in `contract_repository.rs`.
-- **Filters.** `GET /titles` adds `comprovante=com|sem`, `nota_fiscal=com|sem` and `divergencia=true`, combined with every existing filter (each is an `EXISTS`/`NOT EXISTS` on the views, correlated by `title_id`) and with the `meta.totals`. Each title in the list and in the get carries `indicators: { sem_comprovante, sem_nota_fiscal, com_divergencia }`.
+- **Filters (names per Amendment 2).** `GET /titles` adds `receipt=with|without`, `invoice=with|without` and `mismatch=true`, combined with every existing filter (each is an `EXISTS`/`NOT EXISTS` on the views, correlated by `title_id`) and with the `meta.totals`.
+  - `receipt=with` means the title has at least one active settlement and every active settlement has a receipt. A title with no settlement is in neither list (design open point 1, for the PO).
+  - Each title in the list and in the get carries `indicators: { missing_receipt, missing_invoice, receipt_mismatch }`, `documents_count` and `documents_restricted` (see the API sketch). These are the SQL `sem_comprovante`, `sem_nota_fiscal` and `com_divergencia` above.
 - **Speed.**
   - The partial indexes on live links by `title_id`/`settlement_id`.
   - A new `settlements (title_id) WHERE deleted_at IS NULL AND kind = 'payment'`.
@@ -205,7 +217,12 @@ How the indicators are computed and kept fast:
 ### Upload and attach
 
 - **Routes:**
-  - `POST /titles/{id}/documents` and `POST /settlements/{id}/documents`: multipart with the parts `doc_type`, optional `captured_at` (ISO 8601, photos only), and then `file`, one file per request.
+  - **Amendment 2:** one create route, `POST /documents` (see the API sketch), takes one file and **one or more targets** (`links`), so one PIX can be linked to 5 settlements in one request.
+    - The checks before the body, the limit and the audit below apply to **every** target.
+    - The title rows of all targets are locked in ascending id order, so two requests cannot deadlock.
+    - It writes one `finance.document.create` plus one `finance.document.link` per extra target.
+    - The per-target routes below are dropped.
+  - ~~`POST /titles/{id}/documents` and `POST /settlements/{id}/documents`~~: multipart with the parts `doc_type`, optional `captured_at` (ISO 8601, photos only), and then `file`, one file per request.
   - The `file` part's `filename` (or `filename*`, RFC 5987) becomes `original_name`:
     - only the last path segment is kept;
     - it is NFC-normalized and trimmed;
@@ -214,7 +231,7 @@ How the indicators are computed and kept fast:
     - an empty result is `NULL`.
   - It is never logged and never used in a key, a path or a header (D-4).
   - `captured_at` must not be in the future and not before 2000-01-01, otherwise it is ignored.
-  - `POST /documents/{id}/links` with `{ title_id }` or `{ settlement_id }`: links an existing document.
+  - `POST /documents/{id}/links` with `{ links: [ { target, id } ] }` (1 to 50 targets): links an existing document ("Ligar a mais contas").
 - **Before reading the body:**
   - Permission (Decision 8).
   - The target exists in the company and is alive. A reversed settlement answers 422 `settlement_reversed`.
@@ -243,7 +260,7 @@ How the indicators are computed and kept fast:
 
 ### Unlink (user Q-3)
 
-- `DELETE /documents/{id}/links/{link_id}` sets `unlinked_*` on that link only (204).
+- `DELETE /documents/{id}/links/{link_id}` sets `unlinked_*` on that link only. It answers 200 `{ last_link: bool, outcome: "kept" | "retained" | "purged" }`, so the screen can say what happened.
 - When the **last** live link goes, the document disappears from the UI:
   - For `outro`, its objects are purged right away: mark `purged_at` on the document and its versions, delete the satellite (none for `outro`), delete the objects after the commit, and log a failed delete at `warn` for the job to retry.
   - For every other type, it enters legal retention.
@@ -252,7 +269,7 @@ How the indicators are computed and kept fast:
 
 ### Replace and versions (AC-28)
 
-- `POST /documents/{id}/versions` (multipart) stores a new version and marks the previous one `superseded_*`. An XML re-reads the fields.
+- `POST /documents/{id}/replace` (multipart; it was `/versions` before Amendment 2) stores a new version and marks the previous one `superseded_*`. An XML re-reads the fields.
 - Prior versions are listed and served only to the owner: `GET /documents/{id}/versions` and `GET /documents/{id}/versions/{vid}/file`. Members get 403, and the routes never show in the assistant.
 - Prior versions follow the document's retention or purge.
 
@@ -412,8 +429,7 @@ This is one definition, agreed with the payroll Architect (`build/arch-payroll`)
     2. `data_export` publishes `CompanyExportDownloaded { export_id, company_id, user_id, downloaded_at }` on the first complete download.
     3. `party`'s `PurgeCompanyUseCase` starts on `CompanyExportDownloaded` instead of `CompanyExportReady`. The purge request keeps `export_generated_at`, `downloaded_by` and `downloaded_at`.
     4. Each module then runs its `CompanyPurged` handler as today: files first, then rows.
-  - **While the company waits:** it stays removed (nobody opens it), and its data and files are kept. The export file is not expired by the 30-day job while its purge waits for a download. The requester gets reminders by e-mail and WhatsApp.
-  - **Open, for the PO and the user:** what happens if nobody ever downloads it (reminder cadence, another owner allowed to download, or cancelling the purge).
+  - **While the company waits:** it is **blocked** (Decision 13). Its data and files are kept, and the export file is not expired by the 30-day job while its purge waits for a download.
   - **Spec impact:** `company-data-export.md` flow step 4 ("When the .zip is saved, the company's data is deleted") changes. The PO updates it.
 
 ## Decision 11: assistant (MCP)
@@ -445,18 +461,131 @@ This is one definition, agreed with the payroll Architect (`build/arch-payroll`)
 - The NFC-e QR code carries the `chNFe`/`p=` key, so it lands in `document_receipts.nfce_access_key` through the same `AccessKey`.
 - Phase 1 publishes nothing extra.
 
-## API sketch (for parallel frontend work with MSW)
+## Decision 13: blocked company while the deletion .zip waits for a download (Amendment 2, user "1a")
 
-Document object:
+This decision is owned by `party`, `data_export`, `notification` and `app`, in slice S6. Finance is not involved.
+
+- **State.** The purge request (`party.company_purge_requests`) gains the status `AwaitingDownload`, between `Exporting` and `Purged`, plus the columns `export_ready_at`, `downloaded_by` and `downloaded_at`. The change is additive: one `CHECK` widened and nullable columns.
+  - On `CompanyExportReady` the request becomes `AwaitingDownload`.
+  - On `CompanyExportDownloaded` (Amendment 1) it records who and when, and publishes `CompanyPurged`.
+- **Blocked means what a removed company already gets today, plus one route.** After the 24 h the company is already removed:
+  - a member's request with `X-Company-Id` gets 403;
+  - an integration key gets 401;
+  - the assistant gets 403 through the same membership check (`app/src/middleware/mod.rs`, tests `a_member_of_a_removed_company…`, `a_key_whose_company_was_removed…`).
+  - So no new gate is needed for "no use, no edits". The ADR adds only a regression test that every company-scoped route of the OpenAPI spec answers 403 for a blocked company: no read, no write, no file.
+- **Routes that stay open** (they take the `Caller`, not the company):
+  - `/auth/*`, `/me` and the user's own profile;
+  - `GET /companies`, the user's companies, where the blocked one is listed with `status: "awaiting_download"` and `export_id`, so the screen shows "Companhia bloqueada: baixe o arquivo para concluir a exclusão" with the download button;
+  - `GET /company-exports` and `GET /company-exports/{id}/download`.
+  - Nothing else: no cancel (the 24 h to cancel have passed) and no other company route.
+- **Who downloads.** Today only the requester can download. The reminders go to "the company owner", so the requester is the one who can download, and the reminders go to the requester.
+  - If the requester is no longer a user (account purged), every owner at removal time may download, and the download is recorded with its user.
+  - This is flagged to the PO for the spec wording.
+- **Reminder job (`data_export`).** A new daily job, "Export download reminders" at 09:00 Brasília, runs `RemindExportDownloadsUseCase` as `System`. For each purge export `Ready` with no recorded download:
+  - at **7, 30 and 60 days** after `ready_at`, it publishes `CompanyExportDownloadReminder { export_id, company_id, requester_id, days }`, and `notification` sends e-mail and WhatsApp with a new template, "A exclusão da companhia {nome} está aguardando o download do arquivo";
+  - at **90 days**, it publishes `CompanyExportUndownloaded { export_id, company_id, ready_at }` for the platform owner.
+  - It is idempotent through `data_export.export_reminders (export_id, milestone SMALLINT CHECK IN (7,30,60,90), sent_at, PRIMARY KEY (export_id, milestone))`, and it catches up on a missed milestone at the next run.
+- **Platform-owner notice while #23 (platform admin) is parked.** No admin list exists yet. `notification` therefore sends `CompanyExportUndownloaded` to an operator contact from the environment:
+  - `PLATFORM_OWNER_EMAIL` (required to enable the notice) and an optional `PLATFORM_OWNER_WHATSAPP`, both documented in `app/CLAUDE.md` and the deploy docs;
+  - if unset, the job logs at `warn` once per milestone and the request keeps waiting.
+  - When #23 lands, the recipients become the platform admins and the variables are dropped (forward-only change).
+- **The platform owner decides** through two `app` console commands, run from the EasyPanel console like the other operator commands:
+  - `app company-purge extend <request_id>` restarts the reminder clock;
+  - `app company-purge without-download <request_id> --reason "<text>"` records `downloaded_by = NULL`, the operator decision, its reason and time, audits `party.company_purge.forced`, and publishes `CompanyPurged`.
+  - Neither command exposes company data. A cancel (restoring the company) is not offered; it needs the user's decision if it is ever wanted.
+- **Expiry.** `ExpireCompanyExportsUseCase` skips exports whose purge is `AwaitingDownload`. After the purge, the usual 30 days count from `downloaded_at`.
+
+## Decision 14: original file name in the shared attachment layer (Amendment 2, user "2b")
+
+- **Kernel.** A new `shared_kernel::storage::OriginalName` value object holds the cleaning rule of Decision 4: last path segment, NFC, trimmed, control and bidi characters removed, 1 to 255 characters, otherwise `None`.
+  - It has a helper that reads it from a multipart part's `filename` or `filename*`.
+  - Its `Debug` hides the value, so it never lands in logs.
+  - One rule serves every module.
+- **Documents** (`document_versions.original_name`) use it as described in Amendment 1.
+- **Signed-contract attachments** (`finance.contract_attachments`) use it too:
+  - Additive migration: `ADD COLUMN original_name TEXT NULL` plus the same `CHECK`, metadata-only in PG16. **No backfill**: existing rows stay `NULL`, and nothing tries to recover old names.
+  - `send.rs` stores it on new uploads, and the response adds `original_name` (null for old ones).
+  - The contract's downloads keep `contrato-<número>-<n>.<ext>`.
+  - The export CSV `anexos_dos_contratos.csv` adds the column.
+  - The audit (`finance.contract_attachment.create`) adds `original_name` marked personal. This changes the "no personal field" rule in `contract-attachments.md`.
+  - The topic doc's decision D-1 is superseded for new uploads (finance backend-dev updates `contract-attachments.md` and the kernel `file-storage.md` "The original file name is never kept" line).
+  - **Search:** visible on the contract's attachments. A contracts-list search by attachment name is not asked for, so it is not added.
+  - **Assistant:** `finance_contract_get` exposes `original_name` with the other attachment metadata.
+- **Tasks** (observation photos and videos) are unchanged. The kernel type makes adding it there a one-column change if the user asks.
+
+## API sketch (for parallel frontend work with MSW; Amendment 2)
+
+### Endpoints
+
+| Method and path | Purpose | Who | Assistant class |
+|---|---|---|---|
+| `POST /documents` | create: multipart, parts in this order: `type`, typed fields (flat, by the satellite names), `links` (JSON `[ { "target": "title" \| "settlement", "id" } ]`, 1 to 50), optional `captured_at`, optional `confirm_duplicate=true`, then `file` last; header `Idempotency-Key`. Answers 201 with the document (200 for a replay or the same bytes on the same targets) | per target (Decision 8) | closed |
+| `POST /documents/xml-preview` | multipart `file` (XML ≤ 1 MB): parse and verify the signature through `nfe::read_verified`, **store nothing**. Answers `{ fields, signature: "valid", fiscal_note: { invoice_id } \| null, existing_document: { id, file_name } \| null, duplicates }`, or 422 as on create | anyone who may attach to some target (owner, `settlement:create` or `title:update`) | closed |
+| `GET /documents/duplicates?sha256=&access_key=&transaction_id=` | non-blocking check before saving. The browser computes the SHA-256 with WebCrypto; at least one parameter is required. Answers `{ duplicates: [ { document_id, file_name, reason: "same_file" \| "same_access_key" \| "same_transaction", targets: [...] } ], restricted_count }`. Documents the caller cannot see (payroll, or no `settlement:read`) count only in `restricted_count`, never in detail | same as xml-preview | closed |
+| `GET /documents?type=&from=&to=&title_id=&settlement_id=&q=&duplicate=` | list, paged ≤ 100 | `title:read` (filtered by visibility) | read |
+| `GET /documents/{id}` | one document | visibility | read |
+| `PATCH /documents/{id}` | typed fields plus `version` (optimistic) | Decision 8 | closed |
+| `POST /documents/{id}/replace` | new version: multipart (`captured_at`, `file`) plus `Idempotency-Key` | Decision 8 | closed |
+| `POST /documents/{id}/links`, `DELETE /documents/{id}/links/{link_id}` | link more targets / unlink one (Decision 4) | Decision 8 | closed |
+| `GET /documents/{id}/file`, `/preview` | bytes through the session (Decision 5) | visibility | closed |
+| `GET /documents/{id}/versions`, `/versions/{n}/file` | prior versions | owner | closed |
+| `GET /titles/{id}/documents` | the account's documents plus its settlements' | `title:read` (+ `settlement:read` for the settlements part) | read |
+| `GET /settlements/{id}/documents` | one settlement's documents | `settlement:read` | read |
+
+The same per-settlement block (`documents_count`, `receipt_missing`) is also embedded in each settlement of `GET /titles/{id}`, so the "Baixas" column needs no extra call.
+
+### Idempotency-Key (uploads)
+
+- The header is required on `POST /documents` and `POST /documents/{id}/replace`. It is a UUID made by the browser per attempt and kept for "Tentar enviar de novo". A missing or malformed key answers 400.
+- **Table** `finance.document_idempotency (company_id, user_id, key UUID, request_hash TEXT, document_id UUID, version_id UUID, created_at)`, `PRIMARY KEY (company_id, user_id, key)`.
+  - `request_hash` is the SHA-256 of `type`, links, fields and the file's SHA-256.
+  - The row is inserted in the save transaction.
+- **Replay:**
+  - The same key with the same hash answers **200** with the saved document, and deletes the objects just stored.
+  - The same key with another hash answers 422 `idempotency_key_reused` ("Esta tentativa já foi usada para outro arquivo.").
+  - Two requests at once with one key: the loser hits the primary key, deletes its objects and answers the winner's result.
+- Rows are deleted after 24 h by the daily documents job (Decision 4).
+- This complements the same-bytes rule and makes a retry after a lost answer exact, including when one request has several targets.
+
+### Settlement amount used by divergence
+
+- Every settlement in responses already carries **`net`** (`amount + interest − discount`, `settlement.rs`). That is the "effective amount" of user Q-2 and the same figure as AC-44. No new field is added.
+- A receipt's `warnings.divergence` carries `{ amount, linked_net_total, settlements: [ { id, net } ] }`, so the screen's text is exact.
+
+### Payroll flag and permission (how the frontend knows)
+
+- A title (list and get) carries `payroll: bool` (`Title::is_payroll()`) and `documents_restricted: bool`. The second is true when `payroll` is set and the caller is neither owner nor holder of `payroll:read`.
+  - When restricted, `documents_count`, `indicators` and the documents section are `null` or omitted. The screen shows the design's line, or nothing (design open point 3, PO).
+- A category carries `is_payroll` and can be changed by the owner only, in `PATCH /categories/{id}`.
+- The member's own permission comes from what the frontend already reads (`membership.permissions` in `src/lib/permissions.ts`, with the owner implied). The string is `payroll:read`, labelled "Folha" in `permissionLines`.
+- Until the payroll ADR makes `payroll:read` grantable, the string never appears for a member, and only owners see payroll documents.
+
+### Document object
+
 ```json
-{ "id", "doc_type", "file_name", "original_name", "captured_at", "version": { "id", "number", "media", "content_type", "size_bytes", "sha256", "uploaded_by": {"user_id","name"}, "uploaded_at" },
+{ "id", "type", "file_name", "original_name", "captured_at", "version", "description": null,
+  "current_version": { "id", "number", "media", "content_type", "size_bytes", "sha256", "uploaded_by": {"user_id","name"}, "uploaded_at" },
+  "previous_versions_count",  /* owner only, else omitted */
   "fields": { /* per type, null when the type has none */ }, "fields_source": "manual|xml|digitable_line", "locked_fields": ["..."],
   "links": [ { "id", "target": "title|settlement", "title_id", "settlement_id", "settlement_reversed": false, "linked_by": {...}, "linked_at" } ],
-  "warnings": { "divergence": { "amount", "linked_effective_total" } | null, "duplicates": [ { "document_id", "reason": "same_file|same_transaction" } ] },
-  "fiscal_invoice_id": null, "versions_count": 1 }
+  "links_count",
+  "warnings": { "divergence": { "amount", "linked_net_total", "settlements": [ { "id", "net" } ] } | null, "duplicates": [ { "document_id", "reason": "same_file|same_transaction" } ] },
+  "fiscal_invoice_id": null }
 ```
-- `GET /titles/{id}/documents` answers `{ data: { own: [doc], settlements: [ { settlement_id, reversed, kind: "payment|offset", offset: { id, contract_id, contract_number, sale_id, fiscal_notes: [ { invoice_id, access_key } ] } | null, documents: [doc] } ], by_type: { <doc_type>: count } } }`, which drives AC-4's grouping by type and the barter link (D-1).
-- Errors: `attachment_limit` 422; `invalid` on `file` (type, size, empty, "Este XML não é de uma NF-e.", "A chave de acesso não confere."); `invalid` on a field (access key "Chave de acesso inválida.", line "Linha digitável inválida."); `settlement_reversed` 422; `possible_duplicate` 409 with `duplicates`; `field_read_from_file` 422; `conflict` 409 (version).
+
+- `version` is the document's optimistic-lock counter. It is unrelated to file versions.
+- `description` exists only if the PO keeps the design's free "Descrição" for Contrato, Pedido and Outro (design open point 5). If so, it is `documents.description TEXT NULL` (≤ 200, trimmed, personal in the audit), an additive column.
+- `GET /titles/{id}/documents` answers `{ data: { own: [doc], settlements: [ { settlement_id, reversed, kind: "payment|offset", net, offset: { id, contract_id, contract_number, sale_id, fiscal_notes: [ { invoice_id, access_key } ] } | null, documents: [doc] } ], by_type: { <type>: count } } }`. This drives AC-4's grouping by type and the barter link (D-1).
+- A document linking a payable and a receivable at once is allowed by the schema; the PO confirms (design open point 4).
+- **Errors:**
+  - `attachment_limit` 422 (it names the target);
+  - `invalid` on `file`: type, size, empty, "Este XML não é de uma NF-e.", "A assinatura digital deste XML não confere.";
+  - `invalid` on a field: "Chave de acesso inválida.", "Linha digitável inválida.";
+  - `settlement_reversed` 422;
+  - `possible_duplicate` 409 with `duplicates` (resend with `confirm_duplicate=true`);
+  - `field_read_from_file` 422;
+  - `idempotency_key_reused` 422;
+  - `conflict` 409 (version).
 
 ## Slices and file ownership
 
@@ -470,7 +599,8 @@ The rule is one owner per module (repo `CLAUDE.md`). Shared files go through one
 | **S3 App integration** | backend-dev (integration) | `app/src/router.rs` (upload limits on the new routes), `adapters/` (`FiscalNoteDirectory`, `DocumentDirectory`), `jobs/expired_documents.rs` + snapshot `Job::once`, `assistant-operations.txt`, `openapi.json`, `docs/jobs.md`, deploy notes (proxy body timeout on the new upload routes) | S1, S2 | — |
 | **S4 FE documents UI** | frontend-dev (`Owns: finance`) | `features/finance/components/{document-*,title-documents-section,settlement-documents}`, settlement-dialog retry, HEIC WASM decode (shared `src/lib/` change through FE integration) | designer spec, API sketch | S1/S2 |
 | **S5 FE filters and indicators** | same frontend-dev | `titles-page` filters, badges, the `q` search, "Compensado na troca" links | S4 | — |
-| **S6 Purge gated on download (D-2)** | backend-dev (`Owns: data_export`) + backend-dev (`Owns: party`), or one after the other; `notification` templates for reminders | `data_export` (`export_downloads` table, download recording, event, expiry exception), `party` (purge trigger, the recorded fields), the kernel event (integration), `notification` | PO update of company-data-export.md + the open "never downloaded" answer | S1–S5 (independent of finance) |
+| **S6 Purge gated on download (D-2)** | backend-dev (`Owns: data_export`) + backend-dev (`Owns: party`), or one after the other; `notification` templates for reminders | `data_export` (`export_downloads` table, download recording, event, expiry exception), `party` (purge trigger, the recorded fields), the kernel event (integration), `notification` | PO update of company-data-export.md; Decision 13 | S1–S5 (independent of finance) |
+| **S7 Original name in the shared layer** (Decision 14) | backend-dev (integration) for the kernel; finance backend-dev A for contract attachments | `shared_kernel/src/storage/original_name.rs`, `crates/finance` contract-attachment migration, send, response, export, audit, docs | S0 | S1 |
 | Design | Product Designer | `frontend/docs/design/screens/finance/documents.md` | spec | S0–S2 |
 
 Gates: QA [Backend] and QA [Frontend] per slice; Code Reviewer; QA [Security] (file upload, XML parsing, isolation, payroll visibility, new dependency); Database Architect on S1/S2 migrations and views; QA [Integration & E2E] for the settle-then-upload-retry journey and the export.
@@ -504,7 +634,7 @@ Possible later expand/contract steps, not part of this ADR: contract attachments
 4. **XML attack surface.** The kernel parser keeps fiscal's depth guard, its DOCTYPE refusal and the 1 MB limit. QA [Security] reviews the move.
 5. **HEIC WASM decoder and EXIF reader.** They are new frontend dependencies, with a supply-chain review. Without the decoder, HEIC from Android or Windows browsers is refused. The EXIF read must not ship the GPS anywhere, so a QA test asserts that the request carries only `captured_at`.
 10. **Original name as personal free text** (D-4): it is visible to `title:read` members and the assistant. It is mitigated by the audit personal marking, clearing on purge and output escaping. Users should be told that file names are kept; the PO writes the copy.
-11. **Purge waiting on a download** (D-2): a company may stay removed indefinitely if nobody downloads the file. The rule for that case is open for the PO and the user.
+11. **Purge waiting on a download** (D-2): the company is blocked until someone downloads the file. After 90 days the platform owner decides through an operator command (Decision 13). Without #23 there is no screen for this, only the console.
 6. **Deadlocks** when one document is linked to many targets. Links are added one target per request, each locking a single title row.
 7. **Payroll permission.** `payroll:read` is not grantable until the payroll ADR assigns it to a module, so until then only owners see payroll documents.
 9. **XML signature verification** in the kernel is new crypto code. It must be reviewed by QA [Security], and a wrong verdict would refuse valid notes. It is tested against real authorized NF-e fixtures from both companies.
