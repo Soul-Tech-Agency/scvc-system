@@ -545,3 +545,23 @@ fn the_batch_hash_matches_the_vector_shared_with_the_api() {
         "e60964a6f41219150fbdef212b9bc3cae95d28397f588ae7b164f09504b3a645"
     );
 }
+
+#[tokio::test]
+async fn qa_partner_previews_without_a_phone_are_accepted() {
+    let (server, _ledger) = writer().await;
+    let cases = [
+        json!({ "action": "create", "body": { "name": "Sem", "document": "52998224725", "types": ["producer"] } }),
+        json!({ "action": "create", "body": { "name": "Vazio", "document": "12345678909", "types": ["producer"], "phones": [] } }),
+        json!({ "action": "create", "body": { "name": "Nulo", "document": "39053344705", "types": ["producer"], "phone": null } }),
+        json!({ "action": "create", "body": { "name": "Com", "document": "39053344705", "types": ["producer"], "phones": [{"phone":"(14) 98888-7777","is_main":true}] } }),
+        json!({ "action": "create", "body": { "name": "Com1", "document": "39053344705", "types": ["producer"], "phone": "(14) 98888-7777" } }),
+        json!({ "action": "create", "body": { "name": "X", "types": ["producer"] } }),
+        json!({ "action": "update", "id": PARTNER, "body": { "phones": [] } }),
+        json!({ "action": "update", "id": PARTNER, "body": { "phone": "(14) 98888-7777" } }),
+        json!({ "action": "update", "id": PARTNER, "body": { "name": "Y" } }),
+    ];
+    for c in cases {
+        let (e, s) = preview(&server, "party_preview_partners", json!([c.clone()])).await;
+        assert!(!e, "{c} => {s}");
+    }
+}

@@ -576,6 +576,20 @@ mod tests {
     }
 
     #[test]
+    fn a_partner_without_a_phone_answers_a_null_phone_and_no_phones() {
+        use crate::application::usecases::fixtures::partner;
+        use crate::enterprise::value_objects::partner::phones::PartnerPhones;
+
+        let mut stored = partner(Uuid::now_v7(), "João", "52998224725");
+        stored.change_phones(PartnerPhones::empty());
+
+        let json = serde_json::to_value(PartnerData::from(&stored)).unwrap();
+
+        assert_eq!(json["phone"], serde_json::Value::Null);
+        assert_eq!(json["phones"], serde_json::json!([]));
+    }
+
+    #[test]
     fn the_list_query_reads_the_type_filter() {
         let query: PartnerListQuery =
             serde_json::from_value(serde_json::json!({ "type": "carrier", "search": "joao" }))
