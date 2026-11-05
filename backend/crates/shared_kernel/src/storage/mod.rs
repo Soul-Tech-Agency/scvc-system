@@ -1,5 +1,6 @@
 mod media;
 mod memory;
+mod original_name;
 
 use std::fmt;
 
@@ -9,8 +10,12 @@ use futures_util::stream::BoxStream;
 
 use crate::error::{RepositoryError, UseCaseError};
 
-pub use media::{DOCUMENT_LIMIT, MediaKind, MediaPolicy, MediaType, PHOTO_OR_VIDEO_REFUSED};
+pub use media::{
+    ARCHIVE_LIMIT, DOCUMENT_LIMIT, MediaKind, MediaPolicy, MediaType, PHOTO_OR_VIDEO_REFUSED,
+    XML_LIMIT,
+};
 pub use memory::InMemoryFileStorage;
+pub use original_name::{ORIGINAL_NAME_MAX_CHARS, OriginalName};
 
 pub type ByteStream = BoxStream<'static, Result<Bytes, UseCaseError>>;
 

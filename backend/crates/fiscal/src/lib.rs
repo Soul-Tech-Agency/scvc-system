@@ -107,4 +107,27 @@ mod tests {
 
         assert_eq!(table.as_deref(), Some("fiscal._sqlx_migrations"));
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_invoice_has_a_version_that_starts_at_zero(pool: PgPool) {
+        migrate(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, issuer_document, issuer_name,
+                issued_on, total, created_at)
+             VALUES ($1, $2, 'received', 'other', '1', '11222333000181', 'X', CURRENT_DATE, 0, now())",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(uuid::Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let versions: Vec<i64> = sqlx::query_scalar("SELECT version FROM fiscal.invoices")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(versions, [0]);
+    }
 }

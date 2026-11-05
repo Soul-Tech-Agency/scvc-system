@@ -74,6 +74,7 @@ tower-http = { version = "0.7", features = ["cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-normalization = "0.1"
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
 utoipa = { version = "6", features = ["chrono", "uuid"] }
 utoipa-scalar = { version = "0.4", features = ["axum"] }
 uuid = { version = "1", features = ["serde", "v7"] }

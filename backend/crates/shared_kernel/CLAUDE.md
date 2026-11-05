@@ -8,13 +8,14 @@ This file is the index of the kernel's docs: the features and the structure are 
 
 | File | What it covers | Read it when |
 |---|---|---|
-| `crates/shared_kernel/docs/value-objects.md` | How enums are stored, `Document` (CPF and CNPJ), and every other shared value object (`Phone`, `Email`, `Permission`, `Channel`, `Address`, `CompanyKind`, `PartnerType`, ...) | using, adding, or changing a shared value object or enum |
+| `crates/shared_kernel/docs/value-objects.md` | How enums are stored, `Document` (CPF and CNPJ), and every other shared value object (`Phone`, `Email`, `Permission` and `PAYROLL_READ`, `Channel`, `Address`, `CompanyKind`, `PartnerType`, ...), `text::normalize_for_search`, and `retention` | using, adding, or changing a shared value object or enum, a search normalizer, or a retention period |
 | `crates/shared_kernel/docs/caller-and-actor.md` | `CallerKind`, `Caller`, `Actor`, `Origin`, and their permission checks | changing who calls or the permission checks, or building actors in tests |
 | `crates/shared_kernel/docs/errors-and-http.md` | `DomainError`, `RepositoryError`, `UseCaseError`, their HTTP status, code, and message, the HTTP extractors, and pagination (`PageRequest`, `Page`, `PageMeta`) | changing an error, its response, an extractor, or pagination |
 | `crates/shared_kernel/docs/events.md` | `Event`, `EventEnvelope`, `EventSubscriber`, `InboxEntry`, `ActionPerformed`, `RequestHandled`, and the catalog of every event | adding or changing an event or its payload, or writing a subscriber |
 | `crates/shared_kernel/docs/outbox-and-inbox.md` | The outbox and inbox functions and their SQL | changing the outbox or the inbox, or a repository that writes events |
 | `crates/shared_kernel/docs/data-export.md` | `ExportEntry`, `CsvWriter`, and `CsvField` for the company data export | writing or changing a module's `export_company` |
-| `crates/shared_kernel/docs/file-storage.md` | The `FileStorage` gateway, the bucket's keys, `S3FileStorage` and the development folder, and the rules for users' files (types, limits, sending, viewing, removal, export, purge, personal data) | storing, serving, or removing a file, or changing the storage or its configuration |
+| `crates/shared_kernel/docs/nfe.md` | The NF-e/CT-e XML reader (`nfe::read`, `read_verified`), `AccessKey` with the alphanumeric CNPJ, the H2 locator, the hostile-input pre-scan, signature verdicts, `TrustAnchors`, `company_role` | reading an NF-e or CT-e XML, an access key, or a signature verdict |
+| `crates/shared_kernel/docs/file-storage.md` | The `FileStorage` gateway, the bucket's keys, `S3FileStorage` and the development folder, and the rules for users' files (types, limits, sending, viewing, removal, export, purge, personal data, `OriginalName`) | storing, serving, or removing a file, or changing the storage or its configuration |
 
 ## Features
 
@@ -24,7 +25,9 @@ This file is the index of the kernel's docs: the features and the structure are 
 | `postgres` | the `outbox` and `inbox` functions (sqlx) | modules (for `infra/database`) and `app` |
 | `http` | `IntoResponse` for `UseCaseError`, the extractors (axum), and the OpenAPI schemas of `ErrorBody` and `PageMeta` (utoipa) | modules (for `infra/http`) and `app` |
 | `export` | `ExportEntry` and the CSV writer of the company data export (chrono-tz, rust_decimal); see `crates/shared_kernel/docs/data-export.md` | the modules with an `export_company` query, `data_export`, and `app` |
-| `storage` | the `FileStorage` gateway, `MediaType::sniff` and `sniff_for` with `MediaPolicy`, and the `InMemoryFileStorage` fake; see `crates/shared_kernel/docs/file-storage.md` | the modules that keep files (`data_export`, `tasks`) and `app` |
+| `storage` | the `FileStorage` gateway, `MediaType::sniff` and `sniff_for` with `MediaPolicy`, `OriginalName`, and the `InMemoryFileStorage` fake; see `crates/shared_kernel/docs/file-storage.md` | the modules that keep files (`data_export`, `tasks`) and `app` |
+| `nfe` | the NF-e/CT-e reader `nfe` (roxmltree); see `crates/shared_kernel/docs/nfe.md` | `fiscal` (and, with ADR 0016/0018, `finance`) |
+| `nfe-testing` | `nfe` plus `TrustAnchors::empty()`, for tests only | other crates' dev-dependencies |
 
 The crate's own tests enable every feature (a dev-dependency on itself), so `cargo test -p shared_kernel` runs every test.
 
@@ -43,6 +46,9 @@ src/
 │   └── <module>.rs     # the events each module publishes: party.rs, auth.rs, inventory.rs, weighing.rs
 ├── export/             # feature export: entry.rs (ExportEntry), csv.rs (CsvWriter, CsvField)
 ├── postgres/           # feature postgres: outbox.rs, inbox.rs
-├── storage/            # feature storage: FileStorage, MediaType, the in-memory fake
+├── storage/            # feature storage: FileStorage, MediaType, OriginalName, the in-memory fake
+├── nfe/                # feature nfe: access_key, depth, locate, read, verdict, anchors
+├── text.rs             # normalize_for_search
+├── retention.rs        # FISCAL_DOCUMENT_YEARS, COUNTING, retained_until, purgeable_through
 └── value_objects/      # one file per value object
 ```

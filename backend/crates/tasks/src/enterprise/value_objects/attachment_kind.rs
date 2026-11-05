@@ -39,7 +39,7 @@ impl TryFrom<MediaKind> for AttachmentKind {
         match kind {
             MediaKind::Photo => Ok(AttachmentKind::Photo),
             MediaKind::Video => Ok(AttachmentKind::Video),
-            MediaKind::Document => Err(DomainError::Invalid {
+            MediaKind::Document | MediaKind::Archive => Err(DomainError::Invalid {
                 field: "file",
                 message: PHOTO_OR_VIDEO_REFUSED.to_string(),
             }),
