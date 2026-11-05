@@ -140,7 +140,7 @@ mod tests {
         let title = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.producer,
+            partner_id: Some(kit.producer),
             description: "Compra de Soja",
             category_id: kit.category("Compra de grão").id(),
             origin: TitleOrigin::Purchase(purchase.id()),

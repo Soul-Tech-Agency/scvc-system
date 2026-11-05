@@ -11,7 +11,7 @@ Aggregate: loaded and saved together with its installments, with a `version` (se
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | kind | `TitleKind` | `Payable` or `Receivable` |
-| partner_id | `Uuid` | who pays or gets paid; must exist in the company (`PartnerDirectory`) |
+| partner_id | `Option<Uuid>` | who pays or gets paid; must exist in the company (`PartnerDirectory`). Optional only on a manual payable (kind `Payable` and origin `Manual`): the member may leave "Pagar a" empty for an energy bill, a tax, or a fee, and the screens show "Sem favorecido" (the API answers `null`). A receivable and every generated payable (any other origin) keep their partner: `new` answers `DomainError::Invalid` on `partner_id` without it, and a generated title never changes its partner. The database enforces it with `titles_partner_check` (`partner_id IS NOT NULL OR (kind = 'payable' AND origin = 'manual')`) |
 | description | `String` | required |
 | category_id | `Uuid` | an `Expense` category for a payable, an `Income` one for a receivable (`DomainError::Rule` with code `category_kind_mismatch`); a generated title gets its system category (see Category in `docs/categories-and-report.md`) |
 | origin | `TitleOrigin` | `Manual`, or the operation that generated it: `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, `InputPurchase(id)`, `Brokerage(id)`, `MonthlyWithholding(id)`, or `EmployeePayment(id)` |
@@ -78,8 +78,8 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `title:create` | a manual title, with its category and installments |
-| get / list | owner or `title:read` | `list` is ordered by the next open due date; filters: `kind`, `partner_id`, `category_id`, status (open, overdue, settled), a due period, the origin, and `planting_id` |
-| update | owner or `title:update` | the description, the category, and a manual payable's plantio, and the installments while none has a settlement; a generated title keeps its total (`DomainError::Rule` with code `title_total_fixed`); a brokerage's payable never has its installments edited: its date comes from the contract ("A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.", see The payable in `docs/brokerage.md`) |
+| get / list | owner or `title:read` | `list` is ordered by the next open due date; filters: `kind`, `partner_id` (a payee-less title never matches it), `category_id`, status (open, overdue, settled), a due period, the origin, and `planting_id` |
+| update | owner or `title:update` | the description, the category, a manual payable's plantio, a manual payable's payee (`partner_id`: set or changed at any time, cleared with `null` only while it has no settlement (`invalid` on `partner_id` otherwise); any other title answers `invalid` on `partner_id`), and the installments while none has a settlement; a generated title keeps its total (`DomainError::Rule` with code `title_total_fixed`); a brokerage's payable never has its installments edited: its date comes from the contract ("A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.", see The payable in `docs/brokerage.md`) |
 | remove | owner or `title:delete` | only a manual title without settlements (`title_generated`, `title_has_settlements`) |
 | purge | owner only | same rule as `remove` |
 

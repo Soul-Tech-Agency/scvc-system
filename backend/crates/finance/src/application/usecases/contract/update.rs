@@ -1700,7 +1700,7 @@ mod tests {
             assert_eq!(kit.commissions()[0].brokerage_id(), brokerage.id());
             assert_eq!(
                 kit.broker_payable(brokerage.id()).unwrap().partner_id(),
-                other
+                Some(other)
             );
         }
 
@@ -1990,7 +1990,10 @@ mod tests {
             assert_eq!(next.broker_id(), other);
             assert_eq!(values(&kit), [Some(50_000), Some(20_000)]);
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 50_000);
-            assert_eq!(kit.broker_payable(next.id()).unwrap().partner_id(), other);
+            assert_eq!(
+                kit.broker_payable(next.id()).unwrap().partner_id(),
+                Some(other)
+            );
         }
 
         #[tokio::test]
@@ -2107,10 +2110,10 @@ mod tests {
             assert_eq!(commissions[1].brokerage_id(), next.id());
             assert_eq!(values(&kit), [Some(5_000), Some(5_000)]);
             let paid = kit.broker_payable(brokerage.id()).unwrap();
-            assert_eq!(paid.partner_id(), kit.broker);
+            assert_eq!(paid.partner_id(), Some(kit.broker));
             assert_eq!(paid.amount(), 5_000);
             let new = kit.broker_payable(next.id()).unwrap();
-            assert_eq!(new.partner_id(), other);
+            assert_eq!(new.partner_id(), Some(other));
             assert_eq!(new.amount(), 5_000);
         }
 

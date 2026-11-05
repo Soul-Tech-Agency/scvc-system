@@ -292,7 +292,7 @@ mod tests {
         assert_eq!(titles[0].origin(), TitleOrigin::Purchase(purchase.id()));
         assert_eq!(titles[0].installments().len(), 2);
         assert_eq!(titles[0].description(), "Compra de Soja em 10/03/2026");
-        assert_eq!(titles[0].partner_id(), kit.producer);
+        assert_eq!(titles[0].partner_id(), Some(kit.producer));
         let event: PurchaseRegistered = decode(&kit.store.events()[0]);
         assert_eq!(event.quantity, sacks(360));
         assert_eq!(event.harvest_id, Some(kit.harvest.id));
@@ -949,7 +949,7 @@ mod tests {
         assert_eq!(months.len(), 1);
         assert_eq!(months[0].description(), "Funrural retido em 03/2026");
         assert_eq!(months[0].amount(), 48_900);
-        assert_eq!(months[0].partner_id(), kit.government);
+        assert_eq!(months[0].partner_id(), Some(kit.government));
         assert_eq!(months[0].kind(), TitleKind::Payable);
         assert_eq!(months[0].installments()[0].due_on(), date("2026-04-20"));
         assert_eq!(
@@ -1017,7 +1017,7 @@ mod tests {
                 (
                     title.amount(),
                     title.installments()[0].due_on(),
-                    title.partner_id(),
+                    title.partner_id().unwrap(),
                 )
             })
             .collect();
@@ -1493,6 +1493,7 @@ mod tests {
                 amount,
             }]),
             planting_id: None,
+            partner_id: None,
         };
 
         usecase
@@ -1585,7 +1586,7 @@ mod tests {
             assert_eq!(commission.status(), CommissionStatus::Earned);
             let payable = kit.broker_payable(brokerage.id()).unwrap();
             assert_eq!(payable.kind(), TitleKind::Payable);
-            assert_eq!(payable.partner_id(), kit.broker);
+            assert_eq!(payable.partner_id(), Some(kit.broker));
             assert_eq!(payable.amount(), 5_000);
             assert_eq!(
                 payable.description(),

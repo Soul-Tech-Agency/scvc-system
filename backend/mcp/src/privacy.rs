@@ -165,6 +165,12 @@ pub fn apply(
             }
         }
         "party_partner_get" if is_employee(&body["data"]) => return Err(UNAVAILABLE),
+        "finance_title_list" => {
+            if let Some(items) = body["data"].as_array_mut() {
+                items.iter_mut().for_each(name_missing_payee);
+            }
+        }
+        "finance_title_get" => name_missing_payee(&mut body["data"]),
         _ => {}
     }
     if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
@@ -176,6 +182,19 @@ pub fn apply(
         return Err(BLOCKED);
     }
     Ok(())
+}
+
+const NO_PAYEE: &str = "Sem favorecido";
+
+fn name_missing_payee(title: &mut Value) {
+    if let Value::Object(fields) = title
+        && fields.get("partner_id").is_some_and(Value::is_null)
+    {
+        fields.insert(
+            "partner_name".to_owned(),
+            Value::String(NO_PAYEE.to_owned()),
+        );
+    }
 }
 
 pub fn apply_full(body: &mut Value) -> Result<(), &'static str> {
@@ -351,6 +370,22 @@ mod tests {
             json!({ "id": "t1", "amount": "100.00", "category_name": "Salário" })
         );
         assert_eq!(body["data"][1]["partner_name"], "Produtor");
+    }
+
+    #[test]
+    fn a_title_without_a_payee_is_listed_as_sem_favorecido() {
+        let mut body = json!({ "data": [
+            { "id": "t1", "amount": "850.00", "partner_id": null, "partner_name": null },
+            { "id": "t2", "amount": "50.00", "partner_id": "p1", "partner_name": "Produtor" },
+        ] });
+        apply("finance_title_list", &mut body, &employees()).unwrap();
+        assert_eq!(body["data"][0]["partner_name"], "Sem favorecido");
+        assert_eq!(body["data"][0]["partner_id"], Value::Null);
+        assert_eq!(body["data"][1]["partner_name"], "Produtor");
+
+        let mut one = json!({ "data": { "id": "t1", "partner_id": null, "partner_name": null } });
+        apply("finance_title_get", &mut one, &employees()).unwrap();
+        assert_eq!(one["data"]["partner_name"], "Sem favorecido");
     }
 
     #[test]

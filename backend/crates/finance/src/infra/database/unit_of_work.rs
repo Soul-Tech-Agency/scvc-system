@@ -1132,7 +1132,7 @@ async fn apply_months(
                     Title::new(TitleDraft {
                         company_id,
                         kind: TitleKind::Payable,
-                        partner_id: month.payee_id(),
+                        partner_id: Some(month.payee_id()),
                         description: &payable.description,
                         category_id: payable.category_id,
                         origin: TitleOrigin::MonthlyWithholding(month.id()),
@@ -1829,7 +1829,7 @@ mod tests {
         let title = Title::new(TitleDraft {
             company_id,
             kind: TitleKind::Payable,
-            partner_id: Uuid::now_v7(),
+            partner_id: Some(Uuid::now_v7()),
             description: "Energia",
             category_id: category.id(),
             origin: TitleOrigin::Manual,

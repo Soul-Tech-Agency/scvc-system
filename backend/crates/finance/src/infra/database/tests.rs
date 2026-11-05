@@ -121,7 +121,7 @@ impl Pg {
         Title::new(TitleDraft {
             company_id: self.company_id(),
             kind,
-            partner_id: self.kit.supplier,
+            partner_id: Some(self.kit.supplier),
             description: "Conta",
             category_id: category.id(),
             origin: TitleOrigin::Manual,
@@ -363,7 +363,7 @@ async fn removing_a_category_while_a_title_is_registered_never_leaves_a_live_tit
                 &owner,
                 RegisterTitleRequest {
                     kind: "payable".to_string(),
-                    partner_id: pg.kit.supplier,
+                    partner_id: Some(pg.kit.supplier),
                     description: "Conta".to_string(),
                     category_id: category.id(),
                     installments: vec![InstallmentInput {
@@ -823,6 +823,7 @@ async fn recategorizing_a_title_while_its_new_category_is_removed_never_leaves_a
                     category_id: Some(target.id()),
                     installments: None,
                     planting_id: None,
+                    partner_id: None,
                 }
             ),
             remove.handle(&owner, RemoveCategoryRequest { id: target.id() }),
@@ -1049,7 +1050,7 @@ async fn the_title_list_of_the_database_matches_the_fake_for_every_filter(pool: 
     let generated = Title::new(TitleDraft {
         company_id: pg.company_id(),
         kind: TitleKind::Receivable,
-        partner_id: pg.kit.buyer,
+        partner_id: Some(pg.kit.buyer),
         description: "Venda",
         category_id: income.id(),
         origin: TitleOrigin::Sale(Uuid::now_v7()),
@@ -1691,7 +1692,7 @@ mod purge_and_defaults {
         let mut payable = Title::new(TitleDraft {
             company_id,
             kind: TitleKind::Payable,
-            partner_id: supplier,
+            partner_id: Some(supplier),
             description: "Energia",
             category_id: categories[4].id(),
             origin: TitleOrigin::Manual,
@@ -1943,7 +1944,7 @@ mod purge_and_defaults {
         let input_title = Title::new(TitleDraft {
             company_id,
             kind: TitleKind::Payable,
-            partner_id: supplier,
+            partner_id: Some(supplier),
             description: "Compra de insumos",
             category_id: categories[6].id(),
             origin: TitleOrigin::InputPurchase(input.id()),
@@ -2038,7 +2039,7 @@ mod purge_and_defaults {
             Title::new(TitleDraft {
                 company_id,
                 kind: TitleKind::Payable,
-                partner_id: employee_payment.employee_id(),
+                partner_id: Some(employee_payment.employee_id()),
                 description: &employee_payment.describe(),
                 category_id: employee_payment.category_id(),
                 origin: TitleOrigin::EmployeePayment(employee_payment.id()),
@@ -5136,7 +5137,7 @@ mod brokerages {
         let mut title = Title::new(TitleDraft {
             company_id: pg.company_id(),
             kind: TitleKind::Payable,
-            partner_id: brokerage.broker_id(),
+            partner_id: Some(brokerage.broker_id()),
             description: "Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)",
             category_id: category.id(),
             origin: TitleOrigin::Brokerage(brokerage.id()),
@@ -5468,10 +5469,10 @@ mod brokerages {
         assert_eq!(brokerages[1].broker_id(), other);
         let old = payable(&pg, first.id()).await.unwrap();
         assert_eq!((old.amount(), old.settled()), (50_000, 30_000));
-        assert_eq!(old.partner_id(), pg.kit.broker);
+        assert_eq!(old.partner_id(), Some(pg.kit.broker));
         let new = payable(&pg, brokerages[1].id()).await.unwrap();
         assert_eq!((new.amount(), new.settled()), (20_000, 0));
-        assert_eq!(new.partner_id(), other);
+        assert_eq!(new.partner_id(), Some(other));
         let commissions: i64 =
             sqlx::query_scalar("SELECT count(*) FROM finance.commissions WHERE status = 'earned'")
                 .fetch_one(&pool)
@@ -5746,7 +5747,7 @@ mod employee_payments {
         let title = Title::new(TitleDraft {
             company_id: pg.company_id(),
             kind: TitleKind::Payable,
-            partner_id: daily.employee_id(),
+            partner_id: Some(daily.employee_id()),
             description: &daily.describe(),
             category_id: category.id(),
             origin: TitleOrigin::EmployeePayment(daily.id()),
@@ -6052,7 +6053,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
     let register = RegisterTitleUseCase::new(pg.repositories.clone(), pg.ports());
     let payable = |description: &str, planting_id| RegisterTitleRequest {
         kind: "payable".to_string(),
-        partner_id: pg.kit.supplier,
+        partner_id: Some(pg.kit.supplier),
         description: description.to_string(),
         category_id: expense.id(),
         installments: vec![
@@ -6099,6 +6100,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
                 category_id: None,
                 installments: None,
                 planting_id: Some(Some(talhao_b)),
+                partner_id: None,
             },
         )
         .await
@@ -6272,7 +6274,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
     );
     let payable = |description: &str, category_id, partner_id| RegisterTitleRequest {
         kind: "payable".to_string(),
-        partner_id,
+        partner_id: Some(partner_id),
         description: description.to_string(),
         category_id,
         installments: vec![
@@ -6326,6 +6328,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
                 category_id: None,
                 installments: None,
                 planting_id: Some(None),
+                partner_id: None,
             },
         )
         .await
@@ -6593,7 +6596,7 @@ mod barter {
         let payable = Title::new(TitleDraft {
             company_id: pg.company_id(),
             kind: TitleKind::Payable,
-            partner_id: pg.kit.buyer,
+            partner_id: Some(pg.kit.buyer),
             description: "Compra de insumos",
             category_id: expense.id(),
             origin: TitleOrigin::InputPurchase(purchase.id()),
@@ -7304,6 +7307,79 @@ mod barter {
                 .count(),
             2
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_payable_without_a_payee_is_stored_listed_exported_and_guarded_by_the_database(
+        pool: PgPool,
+    ) {
+        use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let register = RegisterTitleUseCase::new(pg.repositories.clone(), pg.ports());
+        let request = |description: &str, partner_id| RegisterTitleRequest {
+            kind: "payable".to_string(),
+            partner_id,
+            description: description.to_string(),
+            category_id: expense.id(),
+            installments: vec![InstallmentInput {
+                due_on: date("2026-04-10"),
+                amount: 85_000,
+            }],
+            planting_id: None,
+        };
+        let bare = register
+            .handle(&pg.owner(), request("Energia 10/2026", None))
+            .await
+            .unwrap()
+            .data
+            .title;
+        register
+            .handle(&pg.owner(), request("Frete", Some(pg.kit.supplier)))
+            .await
+            .unwrap();
+
+        let list = ListTitlesUseCase::new(pg.repositories.clone(), pg.ports());
+        let all = list
+            .handle(&pg.owner(), ListTitlesRequest::default())
+            .await
+            .unwrap();
+        assert_eq!(all.data.len(), 2);
+        assert!(all.data.iter().any(|title| title.partner_id().is_none()));
+        let by_partner = list
+            .handle(
+                &pg.owner(),
+                ListTitlesRequest {
+                    partner_id: Some(pg.kit.supplier),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(by_partner.data.len(), 1);
+        assert!(by_partner.data.iter().all(|title| title.id() != bare.id()));
+
+        let entries = crate::infra::database::export::export_company(&pool, pg.company_id())
+            .await
+            .unwrap();
+        let entry = entries
+            .iter()
+            .find(|entry| entry.path() == "financeiro/titulos.csv")
+            .unwrap();
+        let csv = String::from_utf8(entry.bytes().to_vec()).unwrap();
+        assert!(!csv.contains("Sem favorecido"));
+        let row = csv
+            .lines()
+            .find(|line| line.starts_with(&bare.id().to_string()))
+            .unwrap();
+        assert_eq!(row.split(';').nth(2), Some(""));
+
+        let receivable_without_partner =
+            sqlx::query("UPDATE finance.titles SET kind = 'receivable' WHERE id = $1")
+                .bind(bare.id())
+                .execute(&pool)
+                .await;
+        assert!(receivable_without_partner.is_err());
     }
 
     #[sqlx::test(migrations = false)]
