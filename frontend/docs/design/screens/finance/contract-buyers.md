@@ -60,8 +60,8 @@ The form prevents these cases, and when it still gets the API's answer it shows 
 | 422 `invalid` on `additional_buyer_ids` ("O contrato aceita no máximo 9 compradores além do principal." · "O comprador principal já está no contrato." · "Um comprador aparece mais de uma vez." · the two above) | under the list, tied to the group with `aria-describedby`; the group opens; focus on the picker |
 | 422 `contract_buyer_in_use` "Este comprador já tem entregas neste contrato." | `Alert` destructive inside the group: the API's message **and the button "Recarregar compradores"**, which puts the saved list back. The answer does not say which buyer, so the form does not guess; the page of the contract lists the deliveries |
 | 422 `barter_several_buyers` "A troca ainda não aceita mais de um comprador." | `Alert` destructive at the top with the API's message |
-| 404 `not_found` (a partner removed meanwhile) | the contract form's existing 404 row: `Alert` at the top and the contract is refetched (in the dialog it stays open with the API's message). A refetch replaces the unsaved list, so the alert adds "A lista foi atualizada." |
-| 409 `conflict` | the form's existing `Alert` with "Atualizar" |
+| 404 `not_found` (a partner removed meanwhile) | the contract form's existing 404 row: `Alert` at the top and the contract is refetched in the background (in the dialog it stays open with the API's message) and the unsaved list is **kept** |
+| 409 `conflict` | the form's existing `Alert` with "Atualizar". In the dialog, "Atualizar" is the only thing that reloads the list and replaces the unsaved one; it then shows "A lista foi atualizada." |
 
 ## On a closed contract: "Mudar os compradores"
 
