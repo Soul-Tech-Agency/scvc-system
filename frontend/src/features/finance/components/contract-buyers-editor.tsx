@@ -34,6 +34,7 @@ export const BUYERS_TEXTS = {
   barterBlocks: "A troca ainda não aceita mais de um comprador. Tire a troca para incluir outros compradores.",
   reload: "Recarregar compradores",
   loading: "Carregando…",
+  removeLoading: "comprador",
 };
 
 export type BuyerInfo = { id: string; name: string | null; document: string | null };
@@ -169,8 +170,9 @@ export function ContractBuyersEditor({
                 className="self-end max-md:h-11 md:self-center"
                 ref={(element) => {
                   removers.current[row.id] = element;
+                  if (index === 0 && !canAdd) pickerRef?.(element);
                 }}
-                aria-label={`Remover ${loading(row.id) ? BUYERS_TEXTS.loading : (row.name ?? REMOVED_PARTNER_LABEL)}`}
+                aria-label={`Remover ${loading(row.id) ? BUYERS_TEXTS.removeLoading : (row.name ?? REMOVED_PARTNER_LABEL)}`}
                 onClick={() => remove(index)}
               >
                 Remover

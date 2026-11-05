@@ -5,6 +5,7 @@ import { ChevronRight, CircleAlert, Info } from "lucide-react";
 import { useId, useState } from "react";
 import { useController, useWatch, type UseFormReturn } from "react-hook-form";
 
+import { FocusedAlertAction } from "@/components/shared/focused-alert";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -90,9 +91,7 @@ export function ContractBuyersSection({
             <CircleAlert aria-hidden="true" />
             <AlertDescription className="flex flex-col items-start gap-2">
               {error?.message}
-              <Button type="button" variant="outline" onClick={reload}>
-                {BUYERS_TEXTS.reload}
-              </Button>
+              <FocusedAlertAction onClick={reload}>{BUYERS_TEXTS.reload}</FocusedAlertAction>
             </AlertDescription>
           </Alert>
         ) : null}

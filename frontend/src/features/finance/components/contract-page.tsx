@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -221,11 +221,13 @@ function AboutSection({
   today,
   onNumber,
   onBuyers,
+  buyersButton,
 }: {
   contract: Contract;
   today: string;
   onNumber: () => void;
   onBuyers: () => void;
+  buyersButton: RefObject<HTMLButtonElement | null>;
 }) {
   const kind = kindOfContract(contract.kind);
   const canPartner = useCan("partner:read");
@@ -251,7 +253,7 @@ function AboutSection({
               <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <NamedLink name={contract.partner_name} href={partnerPath(contract.partner_id)} canOpen={canPartner} />
                 {canChangeBuyers ? (
-                  <Button type="button" variant="ghost" className="max-sm:h-11" onClick={onBuyers}>
+                  <Button ref={buyersButton} type="button" variant="ghost" className="max-sm:h-11" onClick={onBuyers}>
                     {BUYERS_DIALOG_TEXTS.change}
                   </Button>
                 ) : null}
@@ -531,6 +533,7 @@ function ContractView({ contract }: { contract: Contract }) {
   const fixationsHeading = useRef<HTMLHeadingElement>(null);
   const linksHeading = useRef<HTMLHeadingElement>(null);
   const copiesHeading = useRef<HTMLHeadingElement>(null);
+  const buyersButton = useRef<HTMLButtonElement>(null);
   const focusAfter = useRef<"page" | "fixations" | "links" | null>(null);
   const title = contractTitle(contract);
   const partner = contract.partner_name ?? REMOVED_PARTNER_LABEL;
@@ -695,7 +698,7 @@ function ContractView({ contract }: { contract: Contract }) {
         }
       />
       <Notices contract={contract} today={today} />
-      <AboutSection contract={contract} today={today} onNumber={() => show({ kind: "number" })} onBuyers={() => show({ kind: "buyers" })} />
+      <AboutSection contract={contract} today={today} onNumber={() => show({ kind: "number" })} onBuyers={() => show({ kind: "buyers" })} buyersButton={buyersButton} />
       {contract.barter ? <BarterSection contract={contract} barter={contract.barter} /> : null}
       <SignedCopiesSection contract={contract} headingRef={copiesHeading} />
       {kind === "sale" ? <QualitySection contract={contract} /> : null}
@@ -788,6 +791,11 @@ function ContractView({ contract }: { contract: Contract }) {
         onOpenChange={changeVisible}
         contract={opened?.kind === "buyers" ? contract : null}
         onGone={refreshContract}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (buyersButton.current) buyersButton.current.focus();
+          else focusPageHeading();
+        }}
       />
       <BrokerDueDateDialog
         open={visible && opened?.kind === "broker-date"}
