@@ -1,6 +1,6 @@
 # Funcionário PJ e salário lançado (formulário e meses lançados)
 
-**Routes:** `/funcionarios/novo` (register, steps) · `/funcionarios/{id}/editar` (edit) · `/funcionarios/{id}` (section "Salário lançado") · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission:** as `employee-form.md` and `employee.md`; the salary fields and the launched-months section also need `employee_payment:read` (see Q-D1) · **Company kinds:** farm and grain merchant · Desktop first, works at 360 px
+**Routes:** `/funcionarios/novo` (register, steps) · `/funcionarios/{id}/editar` (edit) · `/funcionarios/{id}` (section "Salário lançado") · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission:** as `employee-form.md` and `employee.md`; the salary fields and the launched-months section also need `employee_payment:read` (Q-D1, decided: 1.5) · **Company kinds:** farm and grain merchant · Desktop first, works at 360 px
 
 This spec **extends** `employee-form.md` and `employee.md`; it does not replace them. Where it says "changes", the frontend developer applies it on top of those files, and the designer folds it into them at integration. Feature: `docs/product/features/employees.md`, "PJ kind and the scheduled salary" (AC-17 to AC-27) and `employee-pay.md` (AC-13 to AC-17). Patterns: `design-system.md` 6.3, 6.6, 6.9, 6.20, 7.1, 7.4, 7.6, 9.
 
@@ -18,7 +18,7 @@ Step 2 "O trabalho" (and the edit page's section) now offers three option cards 
 | 2 | PJ | "Presta serviço por uma empresa (CNPJ). Salário fixo por mês." |
 | 3 | Diarista | "Paga por dia trabalhado." |
 
-The line "O tipo não muda depois de salvo." stays. A `PJ` uses the same date words as Registrado ("Admissão"); badge in lists and on the page: **PJ** (`outline` neutral, like Registrado and Diarista). The employees list gets "PJ" as an option of the kind filter ("Todos os tipos, Registrado, PJ, Diarista").
+The line "O tipo não muda depois de salvo." stays. **Without `employee_payment:read` the group offers only Diarista** (1.5). A `PJ` uses the same date words as Registrado ("Admissão"); badge in lists and on the page: **PJ** (`outline` neutral, like Registrado and Diarista). The employees list gets "PJ" as an option of the kind filter ("Todos os tipos, Registrado, PJ, Diarista").
 
 **Step 1, document.** "CPF" becomes "CPF ou CNPJ" (`DocumentInput` accepting both, 7.6), because a PJ partner may have a CNPJ (AC-17). The form does not tie document type to kind; the API is the authority. Everything else in step 1 is as today.
 
@@ -73,7 +73,20 @@ The body sends only the changed fields; `kind` is never sent. 409 `conflict` and
 
 ### 1.5 Where the salary is seen
 
-`employee.md` said "nobody else sees a salary". That stays true: the salary, the day, the category, and the launched months show only to the owner and to members with `employee_payment:read`. Without it, step 3 and the "Salário" section are **not drawn** (no hint they exist). **Q-D1:** AC-18 makes the salary mandatory at registration for Registrado and PJ, so a manager with `employee:create` but without `employee_payment:read` cannot complete a registration of those kinds. Default assumed: such a manager can register only as Diarista from this form, and the cards for Registrado and PJ show the line "Peça ao dono para informar o salário." and stay selectable only for the owner and members with `employee_payment:read`. The PO decides.
+`employee.md` said "nobody else sees a salary". That stays true: the salary, the day, the category, and the launched months show only to the owner and to members with `employee_payment:read`. Without it, step 3 and the "Salário" section are **not drawn** (no hint they exist). **Q-D1 (decided by the user, 2026-11-05).** Registering a Registrado or a PJ requires `employee_payment:read` (AC-18 makes the salary mandatory, and the member who cannot see salaries cannot set one). Without it, the form offers only the kinds without a fixed salary. What the member (owner always has the permission) sees, step by step, with no dead end:
+
+| Where | Without `employee_payment:read` |
+|---|---|
+| Step 2, "Tipo" | the `RadioGroup` has **one card, "Diarista"**, already selected; the Registrado and PJ cards are **not drawn** (a disabled card would be a dead end that only explains itself). Under the card, plain `text-sm text-muted-foreground` text with `Info`: "Para cadastrar um funcionário Registrado ou PJ, peça a quem tem acesso aos salários." The line is text, not a link or a control; it does not name the permission or say who that is |
+| Progress | "Etapa 2 de 2" (Diarista has no step 3); the step 3 "O salário" is never drawn and the polite status of the tipo change never fires |
+| Step 1 | "CPF ou CNPJ" as for everybody; if a CNPJ is typed, the API's answer is the authority (1.1). The form does not guess the kind from the document |
+| Edit page, employee Registrado or PJ | the section "Salário" is not drawn (no hint it exists) and the body never carries `salary`, `pay_day` or `salary_category_id`; the "Tipo" is read-only as today, so nothing else changes. All other fields save as before; AC-26's "Este funcionário ainda não tem salário" alert is **not** shown to this member (it would ask for what he cannot give) |
+| Employee page | the section "Salário lançado" is not drawn (section 2) |
+| Employees list | the kind filter keeps "Registrado" and "PJ" (filtering and the badge reveal no salary); nothing else changes |
+| Permission revoked while the form is open on a Registrado or PJ card | the API answers 403 `forbidden` on save: `Alert` destructive at the top of the last step, "Você não tem mais permissão para informar o salário. Seus dados continuam aqui; você pode cadastrar como Diarista ou sair." with the button "Cadastrar como Diarista" (switches the tipo, keeps the typed data, shows step 2). Focus goes to the `Alert`. No data is lost |
+| Permission granted later | the next load of the form shows the three cards; nothing to do |
+
+The owner and members with `employee_payment:read` see the three cards and step 3 as in 1.1 and 1.2. **API note for the Architect/Backend:** the rule must also hold on the server (`POST /employees` with Registrado or PJ without `employee_payment:read` is 403 `forbidden`); the form hides the cards but is not the guard.
 
 ## 2. Launched months (employee page)
 
@@ -134,7 +147,7 @@ Text is always in the badge (color is not the only signal); "Vencida" also has t
 
 ## 4. Open points for the PO
 
-- **Q-D1** Who may register Registrado and PJ without `employee_payment:read` (1.5).
+- **Q-D1** Answered by the user (2026-11-05): registering Registrado or PJ needs `employee_payment:read`; without it only Diarista is offered (1.5). Backend/Architect confirm the 403 on the server.
 - **Q-D2** Does the API give the first due dates as a preview (1.2)? Architect.
 - **Q-D3** If the launch fails after saving, is it retried by the daily job (1.3)? Backend.
 - **Q-D4** A way to stop launching without terminating (1.4)?
