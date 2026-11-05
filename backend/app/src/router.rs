@@ -4048,6 +4048,8 @@ mod tests {
         assert_eq!(kept["data"]["status"], "closed", "{kept}");
     }
 
+    mod qa_negstock;
+
     fn code_in(message: &notification::Message) -> String {
         message
             .body
