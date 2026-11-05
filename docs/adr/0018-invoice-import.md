@@ -1,6 +1,6 @@
 # ADR 0018: Invoice import by XML or PDF (`fiscal` import batches, shared NF-e reader, notes in the bucket)
 
-**Status:** Proposed (2026-11-05). Not built. **Amendment 1 (2026-11-05)** adopts the QA [Security] design review (`inbox/reports/sec-review-adr-0018.md`, approved with conditions: 0 critical, 2 high, 8 medium, 7 low). Where Amendment 1 and the text below differ, Amendment 1 wins. A second amendment is expected from the Database Architect's review. Waiting for the user's approval of the schema and the migration plan, then for the Database Architect's review (migrations M1 and M2, the expand/contract of `fiscal.invoice_files`) and QA [Security]'s review (signature verification, zip, PDF reading in the browser).
+**Status:** Proposed (2026-11-05). Not built. **Amendment 1 (2026-11-05)** adopts the QA [Security] design review (`inbox/reports/sec-review-adr-0018.md`, approved with conditions: 0 critical, 2 high, 8 medium, 7 low). **Amendment 2 (2026-11-05)** adopts the Database Architect's review (`inbox/reports/dba-review-adr-0018.md`, approved with conditions: 2 high, 9 medium, 12 low) and the alphanumeric CNPJ finding. Where the amendments and the text below differ, the later amendment wins. Waiting for the user's approval of the schema and the migration plan, then for the Database Architect's review (migrations M1 and M2, the expand/contract of `fiscal.invoice_files`) and QA [Security]'s review (signature verification, zip, PDF reading in the browser).
 **Spec:** [invoice-import](../product/features/invoice-import.md) (PO, `build/po-invoice-import` @ dba98637), AC-1 to AC-33. Every business question was answered on 2026-11-05.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05: "invoice import Q-1..Q-9", the "never moves stock" rule, and the attachments decisions Q-4, Q-5, D-3 and D-4 (with the 1a 2b follow-ups).
 **Aligned with:** [ADR 0016](0016-document-attachments.md) (document attachments, `build/arch-attachments` @ 6be57436), Decisions 6 and 14 and the extension points (a) to (e). The payroll ADR 0017 (`build/arch-payroll`) owns `PAYROLL_READ`.
@@ -1052,3 +1052,263 @@ Each must give `UnsupportedAlgorithm`, with no transform executed.
 
 - Verify the `protNFe` SEFAZ signature against the ICP chain (M1).
 - Expect Amendment 2 from the Database Architect's review of M1, M2 and the expand/contract.
+
+
+## Amendment 2 (2026-11-05): Database Architect review conditions and the alphanumeric access key
+
+Source: `inbox/reports/dba-review-adr-0018.md` (on 35520d63). Verdict: **approved with conditions**, with 2 high, 9 medium and 12 low findings. Every condition is adopted as written. The items below name what changes. **The DBA has not yet reviewed Amendment 1's schema additions**:
+- the statuses `upgrade_available`, `upgraded`, `conflicting_content` and `confirming`;
+- the kind `received_xml_superseded`;
+- the `DocumentDirectory` fields `xml_sha256` and `signed_digest`.
+
+Those go to the DBA at the S2 gate, or earlier on request.
+
+### H1. A fresh object key for every write (replaces Decision 8's key scheme)
+
+- **Keys.** Every write of a received file, by an E2 writer, the move job, a restore, an upgrade (Amendment 1, M8) or a re-attach, stores at a **fresh key** `fiscal/<company_id>/<file_uuid_v7>`, recorded in `invoice_files.storage_key`.
+  - An object is never overwritten.
+  - Idempotency comes from the column, not from the key's name.
+  - The key `fiscal/<company_id>/<invoice_id>.<kind>` is withdrawn.
+  - An imported file keeps its staged key, which is already a file id.
+- **The move job's update:** `UPDATE fiscal.invoice_files SET storage_key = $new WHERE invoice_id = $i AND kind = $k AND sha256 = $sha_read AND content IS NOT NULL`.
+  - It writes `storage_key` only; `content` is kept for B1 (see M4).
+  - When it matches 0 rows, the job deletes the object it just put.
+- **A replace** (upgrade, a restore adding a file) enqueues the previous key in `pending_object_deletions` inside its transaction. The object is deleted after the commit (H2 pattern).
+- **Index:** `CREATE UNIQUE INDEX invoice_files_storage_key ON fiscal.invoice_files (storage_key) WHERE storage_key IS NOT NULL`.
+- **Test:** `a_file_replaced_while_the_move_job_runs_keeps_the_new_bytes`, using two connections.
+
+### H2. Purges delete the rows first, under a lock, and leave tombstones (replaces Decision 14's "objects first, then rows")
+
+New table **`fiscal.pending_object_deletions`** `(storage_key TEXT PK, company_id UUID NOT NULL, reason TEXT NOT NULL CHECK IN ('retention','owner_purge','replace','batch_expiry'), created_at TIMESTAMPTZ NOT NULL)`, with an index on `(created_at)`.
+
+**Retention purge.** Each note runs in one transaction:
+1. `SELECT … FROM fiscal.invoices WHERE company_id = $1 AND id = $2 AND direction = 'received' AND deleted_at IS NOT NULL FOR UPDATE SKIP LOCKED`.
+2. Re-check that the note is purgeable, with the shared retention function (L8).
+3. Collect the note's `storage_key`s.
+4. `DELETE` the invoice. The cascades remove its files, details, duplicatas and operation link.
+5. Insert one tombstone per key.
+6. Enqueue the audit record and `FiscalNoteChanged` (with the version bumped, M5).
+7. Commit.
+
+After the commit, the job deletes the objects and then their tombstones. **Every run starts by retrying the leftover tombstones.**
+
+**Selection** uses keyset order, `ORDER BY issued_on, id`, in batches of 500. It is served by the index `invoices (issued_on, id) WHERE direction = 'received' AND deleted_at IS NOT NULL` (L3).
+
+**Restore** (import, and the hand attach, M3):
+- It takes `FOR UPDATE` on the target row, without `SKIP LOCKED`.
+- It runs `UPDATE fiscal.invoices SET deleted_at = NULL, version = version + 1 WHERE id = $1 AND deleted_at IS NOT NULL RETURNING id`.
+- Zero rows means the note was purged meanwhile, and the item becomes a new import.
+
+The **owner `purge`**, replaces, and the **batch expiry** (M1) use the same tombstone table.
+
+**Tests:**
+- `a_restore_committed_during_the_retention_purge_keeps_the_files`;
+- `a_failed_object_delete_after_a_purge_is_retried`.
+
+### M1. A staged object is owned by reference, and expiry locks the batch
+
+This replaces the status-based list in Decision 3's "Expiry" and refines Amendment 1, M6.
+
+**Ownership.** A staged object is deleted only when `NOT EXISTS (SELECT 1 FROM fiscal.invoice_files WHERE storage_key = $key)`. The H1 unique index serves this check.
+
+**Expiry order:**
+1. Lock the batch `FOR UPDATE`.
+2. Set `status = 'expired'` (a confirmed batch stays `confirmed`).
+3. Enqueue the unreferenced keys as tombstones, with reason `batch_expiry`.
+4. Commit.
+5. Delete the objects.
+6. Stamp `object_deleted_at`.
+
+### M2. Confirm is serialized by a `confirming` status
+
+This gives the `confirming` status from Amendment 1, L5 its exact semantics.
+
+**Claiming the confirm.** The first statement is `UPDATE fiscal.invoice_imports SET status = 'confirming', confirm_started_at = now() WHERE id = $1 AND company_id = $2 AND status = 'open' AND expires_at > now() RETURNING id`. Only one caller wins. The losers get:
+- on `confirming`: 409 `invoice_import_in_progress`, "A importação deste lote já está em andamento.";
+- on `confirmed`: the stored summary (200).
+
+**Each item** runs in its own transaction. It:
+- locks the batch `FOR SHARE`;
+- writes the note;
+- writes the row's **final status and result**.
+
+A crashed confirm can therefore be resumed, and rows already final are skipped.
+
+**The last statement** sets `confirmed`, `confirmed_at` and `confirmed_by`.
+
+**Expiry and confirm** do not race. Expiry ignores a `confirming` batch younger than 1 h. It resumes an older one through the same usecase, as `System` on behalf of `confirmed_by = created_by`, with the decisions already stored per row in M1 (column `decision JSONB NULL` on `invoice_import_files`, written at confirm start).
+
+**Schema:**
+- `invoice_imports` gains `confirm_started_at TIMESTAMPTZ NULL`;
+- the status `CHECK` includes `confirming`;
+- `CHECK ((status = 'confirmed') = (confirmed_at IS NOT NULL))`;
+- `CHECK ((confirmed_at IS NULL) = (confirmed_by IS NULL))`.
+
+### M3. One record per access key: the restore target, the error mapping, issued notes, and the hand attach
+
+- **Restore target.** It is deterministic: `ORDER BY deleted_at DESC, id DESC LIMIT 1` among the removed records of the key, locked as in H2.
+- **Error mapping.** A `23505` on `invoices_access_key_key` maps to `already_imported`. This holds both for the import `INSERT` and for the restore `UPDATE`, inside the item's transaction.
+- **Issued notes.** The key index also covers notes the system **issued**. Analysis looks across both directions. An imported XML of a note the system issued answers `already_imported`, with the wording "Esta nota foi emitida pelo sistema." (the PO confirms the text).
+- **Hand attach of a removed key.** **The existing hand attach (`POST /invoices`) also restores**, in the **same release** as the import (S2), not as a follow-up. Decision 3's sentence "aligning it is a follow-up for the PO" is withdrawn.
+  - Why: without this, a second `invoice_id` per key appears, and `titles_fiscal_invoice_key` would then allow a second payable from the same duplicatas.
+  - The PO is told; only the wording is the PO's.
+- **Tests:**
+  - `two_batches_confirming_the_same_key_create_one_note`;
+  - `a_restore_racing_a_new_import_of_the_key_yields_one_live_note`;
+  - `a_hand_attach_of_a_removed_key_restores_the_note`.
+
+### M4. Expand/contract phases and their rollback (replaces Decision 8's table and Amendment 1's M6 step B)
+
+| Phase | What | Rollback |
+|---|---|---|
+| **E1** (R1, migration M1) | `CHECK (content IS NOT NULL OR storage_key IS NOT NULL)` ("at least one place") **instead of** `invoice_files_one_place`; `CHECK (storage_key IS NULL OR kind IN ('received_xml','received_pdf','received_xml_superseded'))`; readers prefer `storage_key` when set | R1 → R0 only while no `storage_key` exists (M1 down refuses otherwise) |
+| **E2** (R2) | received-file writers put to a fresh key and write `storage_key` with `content = NULL` | R2 → R1 any time (R1 reads both) |
+| **B1** copy (job) | put to a fresh key, **read back with `get` and hash the stream**; on a match set `storage_key` (H1 guarded update) and **keep `content`**; on a mismatch log the id and delete the object; `pg_try_advisory_lock` so two servers never run it | `UPDATE … SET storage_key = NULL` + delete the objects |
+| **B2** release (separate run, recorded in the delivery log) | only after B1 covers every received row **and a fresh base backup exists**: `UPDATE … SET content = NULL WHERE storage_key IS NOT NULL AND content IS NOT NULL AND kind IN (…) AND sha256 = $sha` in batches of 50; then `VACUUM (ANALYZE) fiscal.invoice_files` once, sizes before/after recorded (L7) | only by a reverse job (bucket → BYTEA), kept in the code until C, or from the pre-B2 backup |
+| **C** (R3, migration M3, **user approval**) | `invoice_files_received_in_bucket CHECK (kind NOT IN ('received_xml','received_pdf') OR content IS NULL)` with the DO-block proof (zero count) | `DROP CONSTRAINT` |
+
+### M5. `fiscal.invoices.version` is bumped on every write
+
+- **Ordering.** M1 sorts **after**, and depends on, ADR 0016 S0's fiscal migration that adds `invoices.version BIGINT NOT NULL DEFAULT 0`. Decision 4's "no column change" refers only to this ADR's own changes.
+- **The bump.** The repository's `save` always sets `version = version + 1`, and `FiscalNoteChanged` carries the value after the bump. This covers every write: import insert, restore, upgrade, link or unlink (including `title`), removal (which unlinks), retention purge and owner purge. Purge events carry `version + 1`, read under the H2 lock.
+- **Finance's projection:**
+  - it maps `operation = 'title'` to `fiscal_notes.title_id`, with `operation` and `operation_id` set to NULL;
+  - `CHECK (NOT (operation IS NOT NULL AND title_id IS NOT NULL))`;
+  - upserts use `WHERE source_version < EXCLUDED.source_version`.
+
+### M6. A per-key lock links an attachment and a note atomically (finance side, recorded in both ADRs)
+
+- **The lock.** Finance's document attach transaction and its `FiscalNoteChanged` subscriber transaction both take `pg_advisory_xact_lock(hashtextextended('finance-nfe:' || company_id || ':' || access_key, 0))`.
+- **The attach** then fills `fiscal_invoice_id` from `finance.fiscal_notes` (active, same key), falling back to the port.
+- **The subscriber** updates `document_invoices` and upserts the projection in one transaction.
+- **Test:** `an_attach_racing_an_import_of_the_same_key_ends_linked`.
+- **ADR 0016** must carry this as well. It is for the Maestro to reconcile.
+
+### M7. The `received_invoice_details` CHECKs (replaces Decision 4's rule)
+
+- `CHECK (source = 'pdf_typed' OR signature IN ('valid','valid_unchained') OR (signature_kept_by IS NOT NULL AND signature_kept_at IS NOT NULL))`. Under Amendment 1, H1, a `valid_unchained` note also needs the member's confirmation, so the usecase stamps `signature_kept_*` for it as well. The CHECK stays permissive here, because the usecase is stricter.
+- `CHECK ((signature_kept_by IS NULL) = (signature_kept_at IS NULL))`.
+- `CHECK ((signature = 'invalid') = (signature_problem IS NOT NULL))`.
+- `CHECK (source <> 'pdf_typed' OR signature = 'absent')`.
+- `CHECK (protocol_status IS NULL OR protocol_status BETWEEN 100 AND 999)`.
+
+A restore or upgrade that adds an XML **upserts** the row.
+
+### M8. Batches are deleted 7 days after expiry or confirmation
+
+- **The job.** The expiry job deletes `invoice_imports` rows, which cascade their files and `analysis`, once `status IN ('expired','confirmed')`, `coalesce(confirmed_at, expires_at) < now() - interval '7 days'`, and no tombstone of the batch remains.
+- **The summary CSV** stays downloadable for those 7 days. **The PO confirms the 7 days.**
+- **Indexes:** `(expires_at) WHERE status = 'expired'` and `(confirmed_at) WHERE status = 'confirmed'`.
+- **What survives.** `received_invoice_details.import_id` has no FK and outlives the batch.
+- This corrects Decision 14's sentence "deleted with the batch" (it now has a job behind it).
+
+### M9. Alphanumeric CNPJ in the access key: confirmed, cross-cutting
+
+**What the rule is.** NT Conjunta 2025.001 v1.00 (Receita Federal / ENCAT, 25 Apr 2025), in force from **July 2026**, says:
+- The key stays 44 characters, with the layout `^[0-9]{6}[0-9A-Z]{12}[0-9]{26}$`. Positions 7 to 20 hold the issuer's CNPJ: 12 alphanumeric characters and 2 numeric check digits.
+- The key's check digit stays **mod-11 over all 43 characters, each valued at its ASCII code − 48** (`'0'..'9'` → 0..9, `'A'` → 17, `'Z'` → 42), with the same weights 2..9 from the right. For digit-only keys the result is identical to today's.
+- The DANFE barcode can no longer be CODE-128C (digits only) for such keys. The NT's Annex covers the barcode change.
+- Authorizers reject alphanumeric keys before the activation date.
+
+These sources are secondary summaries of the official NT; the backend dev of S0a checks the official PDF's Annex II before coding: the [official NT on the NF-e portal](https://www.nfe.fazenda.gov.br/portal/exibirArquivo.aspx?conteudo=5ZkvIZt10mQ%3D), [Tecnospeed](https://blog.tecnospeed.com.br/novo-cnpj-nota-tecnica/), [NS Tecnologia](https://blog.nstecnologia.com.br/nt-2025-001-v1-00-cnpj-alfanumerico/), [NFE.io](https://nfe.io/docs/release-notes/2026-3-cnpj-alfanumerico/documentacao-tecnica/).
+
+**What it changes, and where.** This is a cross-cutting item. The kernel `Document` already accepts an alphanumeric CNPJ (`shared_kernel/docs/value-objects.md`), so `party` partner documents are already correct.
+
+| Where | Today | Change | Slice |
+|---|---|---|---|
+| `shared_kernel::nfe::AccessKey` (moved from `fiscal/enterprise/value_objects/access_key.rs`) | digits only; `check_digit` uses `digit - b'0'` | accept `[0-9]{6}[0-9A-Z]{12}[0-9]{26}`, uppercase input, value = ASCII − 48; `parts()` returns the CNPJ as text; the CNPJ inside the key is validated with the kernel `Document` | **S0a (both features)** |
+| `fiscal.invoices.access_key` CHECK `^[0-9]{44}$` | | widen to `^[0-9]{6}[0-9A-Z]{12}[0-9]{26}$` in M1; widening is additive, so a superset needs only the trivial DO block | M1 |
+| `invoice_import_files.access_key` (this ADR) | | the widened pattern | M1 |
+| ADR 0016 `document_invoices.access_key` and `document_receipts.nfce_access_key` | | the widened pattern | ADR 0016 S1 (Maestro to reconcile) |
+| pdf.js key search (Decision 5) | 44 digits | the alphanumeric pattern, validated by the same algorithm | S6 |
+| XMLDSig signer check (Decision 2, step 7) | compares the 8-digit root | compares the 8-character alphanumeric root; the e-CNPJ `otherName` may carry letters | S0b |
+| **existing** `fiscal/infra/gateways/certificate_reader.rs` | `digits()` drops every non-digit from the e-CNPJ SAN, so an alphanumeric certificate yields no CNPJ and the company's A1 is refused | keep `[0-9A-Z]`, validate with `Document` | **outside this ADR** (issuing) |
+| **existing** `fiscal/infra/gateways/danfe/barcode.rs` (`code128c`) | digits only, so a key with letters gets no barcode | CODE-128 set B (or the NT's layout) for alphanumeric keys | **outside this ADR** (issuing) |
+| **existing** `fiscal/infra/gateways/danfe/data.rs::document` | formats only all-digit documents | format alphanumeric CNPJs too | outside this ADR |
+| **existing** issuing through `fiscal-core` 0.7's `xml_builder` | not known whether it builds keys and check digits for alphanumeric CNPJs | verify upstream; a fork or an update may be needed | outside this ADR (Plugin Researcher or Architect) |
+| `fiscal`'s CT-e attach (`received_xml::read`) | | same `AccessKey`, so it benefits automatically | S0a |
+
+**Fixtures.**
+- An access key with an alphanumeric CNPJ, built from the kernel's test CNPJ `12ABC34501DE35`.
+- A tampered letter, which must fail the check digit.
+- Lowercase input, which `new` normalizes to uppercase.
+
+**Flag to Maestro.** The four "existing" rows concern the company **issuing** with an alphanumeric CNPJ of its own. New companies have been able to get one since July 2026. They likely need an Architect or backend slice of their own in `fiscal` issuing, outside this ADR.
+
+### Low items
+
+- **L1. Company-scoped composite foreign keys.**
+  - `fiscal.invoices` gains `UNIQUE (id, company_id)`. It is a superset of the PK, so it cannot reject an existing row; the migration says so.
+  - `received_invoice_details` and `invoice_duplicatas` point at `(invoice_id, company_id) → invoices (id, company_id) ON DELETE CASCADE`.
+  - `invoice_import_files`:
+    - `(import_id, company_id) → invoice_imports (id, company_id)`, which needs `UNIQUE (id, company_id)` on `invoice_imports`;
+    - `UNIQUE (id, import_id)` and `(parent_file_id, import_id) → invoice_import_files (id, import_id)`.
+  - `invoice_files`:
+    - `CHECK (storage_key IS NULL OR storage_key ~ '^fiscal/[0-9a-f-]{36}/[0-9a-f-]{36}$')`;
+    - every read joins `invoices` and adds `AND (f.storage_key IS NULL OR f.storage_key LIKE 'fiscal/' || i.company_id || '/%')`.
+- **L2. Constraints are added plainly.** On these small tables, constraints are a plain `ADD CONSTRAINT`, not `NOT VALID` plus `VALIDATE` in the same transaction (this corrects Decision 4 and the migration plan). Each CHECK added over existing rows carries the DO-block proof from `production-data.md`. `DROP NOT NULL` changes metadata only.
+- **L3. Indexes to add.**
+  - `invoice_import_files (parent_file_id) WHERE parent_file_id IS NOT NULL`;
+  - `invoice_import_files (created_at) WHERE status = 'expanding'`;
+  - `fiscal.invoices (issued_on, id) WHERE direction = 'received' AND deleted_at IS NOT NULL`;
+  - the unique `storage_key` index (H1).
+- **L4. Limit races.**
+  - Batch creation takes `pg_advisory_xact_lock` per company before counting open batches.
+  - An upload re-checks the 100-file limit and the byte caps (Amendment 1, M5) in its insert transaction, with the batch `FOR UPDATE`.
+  - Identical bytes use `INSERT … ON CONFLICT (import_id, sha256) DO NOTHING RETURNING id`. The loser deletes its own object and answers the winner's row.
+  - A failed insert after the put deletes the object on a best-effort basis; the company purge covers what remains.
+- **L5. `finance.titles.fiscal_invoice_id` (M2).**
+  - Add `CHECK (fiscal_invoice_id IS NULL OR origin = 'manual')`, with the trivial DO block.
+  - The usecase catches `23505` on `titles_fiscal_invoice_key` and answers the existing title with `created: false`. It does not use `ON CONFLICT` inference.
+  - The precedent is `planting_id`, not `purchase_request_id` (Decision 9 corrected).
+  - The down migration refuses while any value is set.
+  - "Sem nota fiscal" gets a **third `NOT EXISTS`** inside ADR 0016's set-shaped `finance.titles_missing_invoice`, not an `OR`. It is included in the generic-plan EXPLAIN test.
+- **L6. The double-payable race is closed.** Fiscal's link (`PATCH /invoices/{id}`) and finance's `CreateTitleFromFiscalNote` both take `pg_advisory_xact_lock(hashtextextended('nfe-title:' || invoice_id, 0))` before reading the other side through the port.
+  - **Risk 6 is closed** and no longer accepted.
+  - Test: `linking_and_creating_a_title_for_the_same_note_at_once_leaves_one_payable`, using two connections.
+- **L7. Sizes are measured before B.** Before B1, the operator runs `SELECT kind, count(*), sum(size), max(size) FROM fiscal.invoice_files GROUP BY kind`, plus `pg_total_relation_size` of the table and of its TOAST, and records counts only in the delivery log.
+  - After B2, run `VACUUM (ANALYZE)`.
+  - `VACUUM FULL` or pg_repack is used only if the measured TOAST is large, and only with the user's approval.
+- **L8. One retention rule, used by both ADRs.**
+  - **The module** is `shared_kernel::retention` (replacing the bare constant of Decision 14), with:
+    - `pub const FISCAL_DOCUMENT_YEARS: i32 = 5;`
+    - `pub enum Counting { FromDocumentDate, FromNextJanuaryFirst }` and `pub const COUNTING: Counting = Counting::FromDocumentDate;`
+    - `pub fn retained_until(document_date: NaiveDate) -> NaiveDate`, for display: "Guardada até {data}";
+    - `pub fn purgeable_through(today_brasilia: NaiveDate) -> NaiveDate`, the latest document date that may be purged today.
+  - **How the counting modes work.**
+    - `FromDocumentDate`: `retained_until = document_date + 5 years`, and a document is purgeable when `retained_until < today`.
+    - `FromNextJanuaryFirst` follows CTN art. 173 I: `retained_until = make_date(year(document_date) + 6, 1, 1) - 1 day`, which can be up to a year longer.
+  - **SQL never computes the period.** Fiscal's retention job and finance's documents job (ADR 0016) pass `purgeable_through(today)` as a parameter (`WHERE document_date <= $1`). ADR 0016's `finance.document_retention` view therefore exposes the document date only, and the API computes `retained_until` in Rust.
+  - A property test pins that `retained_until(d) < today ⇔ d <= purgeable_through(today)` for both modes over 20 years of dates.
+  - **For the accountant:** which counting the law requires. Switching means changing `COUNTING` in one place, with the same DB shape.
+- **L9. Migration order.**
+  - Fiscal M1 sorts after ADR 0016 S0's fiscal `version` migration.
+  - Finance M2 is a migration of its own, not merged into ADR 0016's. It sorts after `20261105120000_add_employee_payment_origin` and after ADR 0016 S1's documents migration, since it edits that view.
+  - Timestamps are picked at rebase.
+  - C is a separate fiscal migration, M3.
+- **L10. Fiscal company purge order.**
+  1. `delete_prefix("fiscal/<company_id>/")`;
+  2. `pending_object_deletions`;
+  3. `invoice_import_files`, then `invoice_imports`;
+  4. `invoice_duplicatas` and `received_invoice_details`;
+  5. `invoices` (with its cascades), then today's tax tables.
+
+  Every new table is added to `CompanyFiscalCounts` and to the purge test, with a second company left intact.
+- **L11. Party lookup by document, removed partners included.**
+  - Add `CREATE INDEX partners_company_document_removed_idx ON party.partners (company_id, document) WHERE deleted_at IS NOT NULL` (party S4).
+  - `find_partners_by_document` is a `UNION ALL` of the live probe and the removed probe, one query per batch (`document = ANY($docs)`).
+  - Documents are passed in canonical `Document` form, and removed matches are ordered `deleted_at DESC`.
+- **L12. The link-suggestion query.**
+  - It runs once per batch with `unnest($partner_ids, $totals)`, over a ± 365-day window around `issued_on`, so the existing date indexes apply.
+  - Input-purchase and freight totals come from a stored value or a grouped subquery limited to that window, never from a sum over the whole company.
+
+### Also changed
+
+- **Risks.** Risk 6 is closed (L6). Risk 9 gains "multi-CNPJ", and the alphanumeric CNPJ of the company itself, for issuing (M9).
+- **Not done by the DBA, handed on.** `business_name::suggest` over the current partner names will be run after S0c by whoever holds the authorized read-only access, reporting counts only and never names.
+- **DBA gates re-run on:**
+  - S1: the `invoice_files` part of M1, the dual read and the purge order;
+  - S2: M1's tables, the job queries, the confirm locking, the retention purge, **and Amendment 1's schema additions**;
+  - S3: M2 and the EXPLAIN test;
+  - E2/B: the job, the read-back and the measured sizes;
+  - C: the zero count.
