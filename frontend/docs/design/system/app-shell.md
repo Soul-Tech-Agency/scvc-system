@@ -86,13 +86,17 @@ An item shows only when the active company's `kind` is in the row's `kinds` **an
 `h-14`, `border-b`, `bg-background`, sticky. From left to right:
 
 1. `SidebarTrigger` (icon button, `aria-label` "Abrir ou fechar o menu").
-2. `CompanySwitcher`.
+2. `CompanySwitcher`, then the "Safra padrão" button (below).
 3. Space.
 4. `UserMenu`.
 
 **CompanySwitcher** (`Popover` + `Command`). The trigger is an outline `Button` showing the company name (truncated at 240 px, full name in `title`) and a `ChevronsUpDown` icon; from 768 px a small neutral `Badge` with the kind ("Fazenda" or "Cerealista") sits between. The popover lists the user's companies (`GET /companies`): name, kind, and the document masked in `text-muted-foreground`; the active one has a `Check`. With more than 5 companies, a search field appears at the top ("Buscar companhia"). At the bottom, after a `Separator`, the item "Criar companhia" (`Plus`) goes to `/companhias/nova`. Under it, "Companhias removidas" (`Archive`) goes to `/companhias/removidas`; it is shown only when the user owns at least one removed company (3.7).
 
 Choosing another company: store its id in `localStorage` (`active_company_id`), clear the query cache, go to `/`, and announce "Companhia ativa: {nome}" in a polite live region. No confirmation, no toast. Choosing the active one only closes the popover. With a single company the switcher still opens (to offer "Criar companhia").
+
+**Safra padrão** (user request 2026-11-04). A `ghost` button right after the switcher, with a `CalendarRange` icon; when a safra is chosen, its name follows the icon from 768 px (truncated at `max-w-32`, full name in `title`). Its accessible name is "Safra padrão", or "Safra padrão: {safra}" when one is chosen. It opens a `DropdownMenu` titled "Safra padrão" with the line "A safra que as telas mostram ao abrir. Em cada tela você ainda pode escolher outra." and a radio group: "Todas as safras", then the company's safras (`GET /harvests`, newest first, name and period). Choosing applies at once, closes the menu, and announces "Safra padrão: {safra}" politely. Shown only to members with `harvest:read`.
+
+The choice is kept in `localStorage` per user and company (`safra_padrao:{user id}:{company id}`), never sent to the API; storage blocked or missing, or a stored safra that is no longer in the list, means "Todas as safras". It is a default, not a lock: how the lists use it is in `patterns-filters.md` ("Safra padrão").
 
 The same list is used by the `CompanyPickerDialog` that opens on `400 company_required` (see `screens/party/company-picker.md`).
 

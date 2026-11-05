@@ -103,6 +103,19 @@ impl Employees {
         value["id"].as_str().is_some_and(|id| self.is_id(id))
     }
 
+    fn names_only_one(&self, value: &Value) -> bool {
+        let Some(fields) = value.as_object() else {
+            return false;
+        };
+        value["partner_id"]
+            .as_str()
+            .is_some_and(|id| self.is_id(id))
+            && fields.keys().all(|key| {
+                key.starts_with("partner_")
+                    || matches!(key.as_str(), "name" | "document" | "principal")
+            })
+    }
+
     fn is_named(&self, text: &str) -> bool {
         self.names.contains(&normalized(text))
     }
@@ -137,6 +150,7 @@ impl Employees {
             Value::Array(items) => {
                 items.retain(|item| {
                     !self.is_one(item)
+                        && !self.names_only_one(item)
                         && !item
                             .as_str()
                             .is_some_and(|text| self.is_id(text) || self.is_named(text))
@@ -158,6 +172,9 @@ pub fn apply(
     }
     employees.redact(body);
     drop_fields(body, is_payment_account);
+    if let Some(data) = body.get_mut("data") {
+        drop_phone_labels(data);
+    }
     match operation_id {
         "party_partner_list" => {
             if let Some(items) = body["data"].as_array_mut() {
@@ -179,6 +196,9 @@ pub fn apply(
 }
 
 pub fn apply_full(body: &mut Value) -> Result<(), &'static str> {
+    if let Some(data) = body.get_mut("data") {
+        drop_phone_labels(data);
+    }
     if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
         items
             .iter_mut()
@@ -201,6 +221,28 @@ fn is_personal(key: &str) -> bool {
         .iter()
         .any(|name| key == *name || key.ends_with(&format!("_{name}")))
         || matches!(key, "street" | "zip" | "state_registration")
+}
+
+fn drop_phone_labels(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            for (key, child) in fields.iter_mut() {
+                if key == "phones"
+                    && let Value::Array(phones) = child
+                {
+                    for phone in phones.iter_mut() {
+                        if let Value::Object(phone) = phone {
+                            phone.remove("label");
+                        }
+                    }
+                } else {
+                    drop_phone_labels(child);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_phone_labels),
+        _ => {}
+    }
 }
 
 fn is_payment_account(key: &str) -> bool {
@@ -308,6 +350,48 @@ mod tests {
     }
 
     #[test]
+    fn one_partner_keeps_its_phones_without_their_labels() {
+        let phones = json!([
+            { "phone": "+5514988887777", "label": "Celular", "is_main": true },
+            { "phone": "+551432221111", "label": "Casa da mãe", "is_main": false },
+        ]);
+        let unlabeled = json!([
+            { "phone": "+5514988887777", "is_main": true },
+            { "phone": "+551432221111", "is_main": false },
+        ]);
+        for full in [false, true] {
+            let mut body = json!({ "data": {
+                "name": "Produtor", "types": ["producer"],
+                "phone": "+5514988887777", "phones": phones,
+            } });
+            if full {
+                apply_full(&mut body).unwrap();
+            } else {
+                apply("party_partner_get", &mut body, &Employees::default()).unwrap();
+            }
+            assert_eq!(body["data"]["phone"], "+5514988887777", "{full}");
+            assert_eq!(body["data"]["phones"], unlabeled, "{full}");
+            assert!(!body.to_string().contains("Casa da mãe"));
+        }
+    }
+
+    #[test]
+    fn a_label_outside_the_phones_of_a_record_is_kept() {
+        let mut body = json!({ "data": { "label": "Conta", "tags": [{ "label": "x" }] } });
+        apply("tasks_task_get", &mut body, &Employees::default()).unwrap();
+        assert_eq!(
+            body["data"],
+            json!({ "label": "Conta", "tags": [{ "label": "x" }] })
+        );
+        let mut preview = json!({ "items": [{ "label": "Editar parceiro", "after": {
+            "phones": [{ "phone": "1", "label": "Celular", "is_main": true }]
+        } }] });
+        let unchanged = preview.clone();
+        apply("", &mut preview, &Employees::default()).unwrap();
+        assert_eq!(preview, unchanged);
+    }
+
+    #[test]
     fn one_record_keeps_what_the_screen_shows() {
         let mut body = json!({ "data": { "name": "Produtor", "document": "52998224725", "types": ["producer"] } });
         apply("party_partner_get", &mut body, &Employees::default()).unwrap();
@@ -337,6 +421,19 @@ mod tests {
             json!({ "id": "e1", "name": "José  da Silva", "document": "11144477735", "types": ["employee"] }),
         ]);
         employees
+    }
+
+    #[test]
+    fn an_employee_among_a_contracts_buyers_leaves_no_empty_item() {
+        let mut body = json!({ "data": { "id": "c1", "additional_buyers_count": 2, "buyers": [
+            { "partner_id": "p1", "name": "Comprador", "document": "11222333000181", "principal": true },
+            { "partner_id": "e1", "name": "José da Silva", "document": "11144477735", "principal": false },
+        ] } });
+        apply("finance_contract_get", &mut body, &employees()).unwrap();
+        assert_eq!(
+            body["data"]["buyers"],
+            json!([{ "partner_id": "p1", "name": "Comprador", "document": "11222333000181", "principal": true }])
+        );
     }
 
     #[test]

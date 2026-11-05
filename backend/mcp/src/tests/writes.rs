@@ -35,7 +35,7 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
-async fn write(
+pub(super) async fn write(
     ledger: Shared,
     headers: HeaderMap,
     method: &str,
@@ -66,13 +66,24 @@ async fn write(
         );
     };
     let sent = json!({ "method": method, "path": path, "body": body });
+    let mut previewed = items[index].clone();
+    if let Some(item) = previewed.as_object_mut() {
+        item.remove("summary");
+    }
     if batch.trim_start_matches("batch=") != batch_sha256(items.as_array().unwrap())
-        || items[index] != sent
+        || previewed != sent
     {
         return error(
             StatusCode::CONFLICT,
             "confirmation_changed",
             "O lote mudou depois da prévia. Gere uma nova prévia.",
+        );
+    }
+    if (0..items.as_array().map_or(0, Vec::len)).all(|index| ledger.answers.contains_key(&index)) {
+        return error(
+            StatusCode::CONFLICT,
+            "confirmation_used",
+            "Esta confirmação já foi usada.",
         );
     }
     if let Some((status, answer)) = ledger.answers.get(&index) {
@@ -85,6 +96,16 @@ async fn write(
             json!({ "error": { "code": "partner_document_in_use", "message": "Este documento já é de um parceiro da empresa." } }),
         ),
         Some("boom") => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        _ if body.get("phones").is_some() => (
+            StatusCode::OK,
+            json!({ "data": {
+                "id": PARTNER, "name": "Produtor", "phone": "+5514977776666",
+                "phones": [
+                    { "phone": "+5514977776666", "label": null, "is_main": true },
+                    { "phone": "+551432221111", "label": "Casa da mãe", "is_main": false },
+                ],
+            } }),
+        ),
         _ => (
             StatusCode::CREATED,
             json!({ "data": { "id": PARTNER, "name": body["name"] } }),
@@ -102,6 +123,7 @@ pub(super) fn write_api(resource: String, ledger: Shared) -> Router {
     let previews = ledger.clone();
     let creates = ledger.clone();
     let partner_updates = ledger.clone();
+    let partner_edits = ledger.clone();
     let title_creates = ledger.clone();
     fake_api(resource)
         .route(
@@ -111,12 +133,18 @@ pub(super) fn write_api(resource: String, ledger: Shared) -> Router {
                 async move {
                     let items = body["items"].clone();
                     ledger.lock().unwrap().previews.push(items.clone());
+                    let production = items.to_string().contains("Ambiente: produção");
                     (
                         StatusCode::CREATED,
                         Json(json!({ "data": {
                             "confirmation": "scc_test",
                             "expires_at": "2026-10-27T12:10:00Z",
                             "batch_sha256": batch_sha256(items.as_array().unwrap()),
+                            "approval": if production {
+                                json!({ "required": true, "url": "https://app.example.com/assistente/aprovar?c=0190a8a8-7b1c-7c3e-8f00-000000000099" })
+                            } else {
+                                Value::Null
+                            },
                         } })),
                     )
                 }
@@ -127,6 +155,14 @@ pub(super) fn write_api(resource: String, ledger: Shared) -> Router {
             post(move |headers: HeaderMap, Json(body): Json<Value>| {
                 write(creates.clone(), headers, "POST", "/partners".to_owned(), body)
             }),
+        )
+        .route(
+            "/partners/{id}",
+            axum::routing::patch(
+                move |headers: HeaderMap, Path(id): Path<String>, Json(body): Json<Value>| {
+                    write(partner_edits.clone(), headers, "PATCH", format!("/partners/{id}"), body)
+                },
+            ),
         )
         .route(
             "/titles/{id}",
@@ -300,6 +336,93 @@ async fn each_item_answers_on_its_own_and_a_repeat_replays_without_running_again
     assert_eq!(second["items"][0]["data"], json!({ "id": PARTNER }));
     assert_eq!(second["items"][1], first["items"][1]);
     assert_eq!(ledger.lock().unwrap().runs, runs + 1);
+}
+
+#[tokio::test]
+async fn a_partner_update_preview_shows_the_current_phones_without_their_labels() {
+    let (server, _) = writer().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([{ "action": "update", "id": PARTNER, "body": {
+            "phone": "(14) 97777-6666",
+            "phones": [{ "phone": "(14) 97777-6666", "is_main": true }],
+        } }]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    let before = &shown["items"][0]["before"];
+    assert_eq!(before["phone"], "+5514988887777");
+    assert_eq!(
+        before["phones"],
+        json!([
+            { "phone": "+5514988887777", "is_main": true },
+            { "phone": "+551432221111", "is_main": false },
+        ])
+    );
+    let text = shown.to_string();
+    assert!(!text.contains("Celular do João"), "{text}");
+    assert!(!text.contains("Casa da mãe"), "{text}");
+    assert!(
+        shown["items"][0]["lines"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(
+                "Os rótulos dos telefones que continuam na lista são mantidos."
+            )),
+        "{shown}"
+    );
+    let sent = &shown["apply"]["items"][0]["body"]["phones"][0];
+    assert!(sent.get("label").is_none(), "{sent}");
+}
+
+#[tokio::test]
+async fn an_update_without_phones_has_no_label_line() {
+    let (server, _) = writer().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([{ "action": "update", "id": PARTNER, "body": { "name": "Outro" } }]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    assert!(
+        !shown.to_string().contains("Os rótulos dos telefones"),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn apply_confirmed_answers_the_phones_without_their_labels() {
+    let (server, _) = writer().await;
+    let (_, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([{ "action": "update", "id": PARTNER, "body": {
+            "phones": [
+                { "phone": "(14) 97777-6666", "is_main": true },
+                { "phone": "(14) 3222-1111", "is_main": false },
+            ],
+        } }]),
+    )
+    .await;
+
+    let (is_error, applied) = apply(&server, &shown["apply"]).await;
+
+    assert!(!is_error, "{applied}");
+    assert_eq!(applied["items"][0]["status"], "done", "{applied}");
+    assert_eq!(
+        applied["items"][0]["data"]["phones"],
+        json!([
+            { "phone": "+5514977776666", "is_main": true },
+            { "phone": "+551432221111", "is_main": false },
+        ])
+    );
+    assert!(!applied.to_string().contains("Casa da mãe"), "{applied}");
 }
 
 #[tokio::test]

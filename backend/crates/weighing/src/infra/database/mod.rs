@@ -349,6 +349,18 @@ pub(crate) mod testing {
             self.inner.awaiting_complete(after, limit).await
         }
 
+        async fn repost_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
+            self.inner.repost_due(limit).await
+        }
+
+        async fn clear_repost_due(
+            &self,
+            company_id: Uuid,
+            id: Uuid,
+        ) -> Result<(), RepositoryError> {
+            self.inner.clear_repost_due(company_id, id).await
+        }
+
         async fn awaiting_alerts(
             &self,
             arrived_before: DateTime<Utc>,

@@ -36,6 +36,7 @@ macro_rules! text_enum {
 pub mod awaiting_alert;
 pub mod direction;
 pub mod discount_values;
+pub mod negative_balance;
 pub mod normalized_name;
 pub mod participant_link;
 pub mod period;

@@ -60,7 +60,7 @@ impl StockDirectory for FakeStockDirectory {
             .iter()
             .filter(|((company, _, _, harvest), quantity)| {
                 *company == company_id
-                    && **quantity > 0
+                    && **quantity != 0
                     && harvest_id.is_none_or(|id| *harvest == Some(id))
             })
             .map(

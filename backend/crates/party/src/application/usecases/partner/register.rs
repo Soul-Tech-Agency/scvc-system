@@ -42,7 +42,7 @@ impl RegisterPartnerUseCase {
     ) -> Result<RegisterPartnerResponse, UseCaseError> {
         actor.require("partner:create")?;
 
-        let phones = match phones(request.phone.as_deref(), request.phones.as_deref())? {
+        let phones = match phones(request.phone.as_deref(), request.phones.as_deref(), None)? {
             Some(phones) => phones,
             None => match request
                 .phone
@@ -352,7 +352,7 @@ mod tests {
     fn item(phone: &str, label: Option<&str>, is_main: bool) -> PartnerPhoneInput {
         PartnerPhoneInput {
             phone: phone.to_string(),
-            label: label.map(str::to_string),
+            label: label.map(|label| Some(label.to_string())),
             is_main,
         }
     }

@@ -62,9 +62,13 @@ impl From<PartnerAddressInput> for AddressFields {
 pub struct PartnerPhoneInput {
     #[schema(example = "(14) 98888-7777")]
     phone: String,
-    #[serde(default)]
-    #[schema(example = "Celular", max_length = 30)]
-    label: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(
+        value_type = Option<String>,
+        example = "Celular",
+        max_length = 30
+    )]
+    label: Option<Option<String>>,
     is_main: bool,
 }
 
@@ -375,7 +379,7 @@ pub async fn get(
     ),
     request_body(
         content = UpdatePartnerBody,
-        description = "Only the fields that change; `null` in `state_registration` or `address` clears it"
+        description = "Only the fields that change; `null` in `state_registration` or `address` clears it. `phones` replaces the list; in each item, an omitted `label` keeps the label already stored for the same number of the partner (none for a new or changed number), `null` or blank clears it, text sets it"
     ),
     responses(
         (status = 200, description = "The partner with the changes", body = PartnerBody),
@@ -523,12 +527,15 @@ mod tests {
         let body = body(serde_json::json!({
             "phones": [
                 { "phone": "(14) 98888-7777", "is_main": true },
-                { "phone": "(14) 3222-1111", "label": "Fazenda", "is_main": false }
+                { "phone": "(14) 3222-1111", "label": "Fazenda", "is_main": false },
+                { "phone": "(14) 3222-2222", "label": null, "is_main": false }
             ]
         }));
         let phones = phone_inputs(body.phones).unwrap();
-        assert_eq!(phones.len(), 2);
-        assert_eq!(phones[1].label.as_deref(), Some("Fazenda"));
+        assert_eq!(phones.len(), 3);
+        assert_eq!(phones[0].label, None);
+        assert_eq!(phones[1].label, Some(Some("Fazenda".to_string())));
+        assert_eq!(phones[2].label, Some(None));
         assert!(phones[0].is_main);
         assert!(
             serde_json::from_value::<UpdatePartnerBody>(serde_json::json!({

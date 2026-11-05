@@ -23,6 +23,7 @@ use crate::enterprise::entities::ticket::{
 };
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::DiscountWeight;
+use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 
@@ -32,7 +33,8 @@ macro_rules! select_tickets {
                 t.tare_weight_kg, t.gross_weight_kg, t.first_weighing_at, t.second_weighing_at,
                 t.tractor_plate, t.trailer_plates, t.third_party, t.sent_fingerprint,
                 t.last_sent_fingerprint, t.version, t.created_at, t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
-                k.harvest_id, k.stock_weight_grams, k.alerted_at
+                k.harvest_id, k.stock_weight_grams, k.alerted_at, k.negative_balance_grams,
+                k.negative_balance_harvest_id, k.repost_due
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
     };
@@ -83,7 +85,8 @@ macro_rules! filter_tickets {
                        JOIN weighing.product_aliases pa ON pa.id = p.alias_id
                        WHERE p.ticket_id = t.id
                          AND (p.name ILIKE $15 ESCAPE '\\'
-                              OR ($17::text IS NOT NULL AND pa.normalized_name LIKE $17))))"
+                              OR ($17::text IS NOT NULL AND pa.normalized_name LIKE $17))))
+            AND ($18::boolean IS NULL OR (k.negative_balance_grams IS NOT NULL) = $18)"
     };
 }
 
@@ -113,6 +116,9 @@ struct TicketRow {
     harvest_id: Option<Uuid>,
     stock_weight_grams: Option<i64>,
     alerted_at: Option<DateTime<Utc>>,
+    negative_balance_grams: Option<i64>,
+    negative_balance_harvest_id: Option<Uuid>,
+    repost_due: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -188,7 +194,15 @@ impl TicketRow {
                 self.stock_weight_grams,
                 self.alerted_at,
             )
-            .map_err(corrupt)?,
+            .and_then(|stock| {
+                stock.with_negative_balance(
+                    self.negative_balance_grams
+                        .map(|grams| NegativeBalance::new(self.negative_balance_harvest_id, grams))
+                        .transpose()?,
+                )
+            })
+            .map_err(corrupt)?
+            .with_repost_due(self.repost_due),
             created_at: self.created_at,
             deleted_at: self.deleted_at,
             version: self.version,
@@ -443,8 +457,9 @@ async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     sqlx::query(
         "INSERT INTO weighing.ticket_stock
            (ticket_id, stock_status, stock_movement_id, stock_rejection, harvest_id,
-            stock_weight_grams, alerted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            stock_weight_grams, alerted_at, negative_balance_grams, negative_balance_harvest_id,
+            repost_due)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(ticket.id())
     .bind(stock.status().as_str())
@@ -453,6 +468,13 @@ async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .bind(stock.harvest_id())
     .bind(stock.weight_grams())
     .bind(stock.alerted_at())
+    .bind(stock.negative_balance().map(|balance| balance.grams()))
+    .bind(
+        stock
+            .negative_balance()
+            .and_then(|balance| balance.harvest_id()),
+    )
+    .bind(stock.repost_due())
     .execute(&mut *conn)
     .await?;
     write_children(conn, ticket).await
@@ -491,7 +513,8 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     sqlx::query(
         "UPDATE weighing.ticket_stock
          SET stock_status = $2, stock_movement_id = $3, stock_rejection = $4, harvest_id = $5,
-             stock_weight_grams = $6, alerted_at = $7
+             stock_weight_grams = $6, alerted_at = $7, negative_balance_grams = $8,
+             negative_balance_harvest_id = $9, repost_due = $10
          WHERE ticket_id = $1",
     )
     .bind(ticket.id())
@@ -501,6 +524,13 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .bind(stock.harvest_id())
     .bind(stock.weight_grams())
     .bind(stock.alerted_at())
+    .bind(stock.negative_balance().map(|balance| balance.grams()))
+    .bind(
+        stock
+            .negative_balance()
+            .and_then(|balance| balance.harvest_id()),
+    )
+    .bind(stock.repost_due())
     .execute(&mut *conn)
     .await?;
     write_children(conn, ticket).await
@@ -838,7 +868,7 @@ impl TicketRepository for PgTicketRepository {
         let rows = sqlx::query_as::<_, TicketRow>(concat!(
             select_tickets!(),
             filter_tickets!(),
-            " ORDER BY t.second_weighing_at DESC, t.id DESC LIMIT $18 OFFSET $19"
+            " ORDER BY t.second_weighing_at DESC, t.id DESC LIMIT $19 OFFSET $20"
         ))
         .bind(company_id)
         .bind(filter.scale_id)
@@ -857,6 +887,7 @@ impl TicketRepository for PgTicketRepository {
         .bind(text.as_deref())
         .bind(plate.as_deref())
         .bind(name.as_deref())
+        .bind(filter.negative_balance)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&mut *conn)
@@ -883,6 +914,7 @@ impl TicketRepository for PgTicketRepository {
         .bind(text.as_deref())
         .bind(plate.as_deref())
         .bind(name.as_deref())
+        .bind(filter.negative_balance)
         .fetch_one(&mut *conn)
         .await?;
         let items = hydrate(&mut conn, rows).await?;
@@ -1058,6 +1090,41 @@ impl TicketRepository for PgTicketRepository {
                 second_weighing_at,
             })
             .collect())
+    }
+
+    async fn repost_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT t.company_id, t.id, t.second_weighing_at
+             FROM weighing.ticket_stock k
+             JOIN weighing.tickets t ON t.id = k.ticket_id
+             WHERE k.repost_due
+             ORDER BY t.second_weighing_at, t.id
+             LIMIT $1",
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(company_id, id, second_weighing_at)| TicketKey {
+                company_id,
+                id,
+                second_weighing_at,
+            })
+            .collect())
+    }
+
+    async fn clear_repost_due(&self, company_id: Uuid, id: Uuid) -> Result<(), RepositoryError> {
+        sqlx::query(
+            "UPDATE weighing.ticket_stock k SET repost_due = false
+             FROM weighing.tickets t
+             WHERE k.ticket_id = t.id AND t.id = $2 AND t.company_id = $1 AND k.repost_due",
+        )
+        .bind(company_id)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     async fn awaiting_alerts(
@@ -1529,6 +1596,145 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_negative_balance_is_saved_with_the_ticket_and_filters_the_list(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let negative = pg.import(pg.request()).await;
+        let mut request = pg.request();
+        request.external_id = "9002".to_string();
+        let other = pg.import(request).await;
+        pg.link().await;
+        crate::infra::jobs::request_ticket_stock(pool, None)
+            .await
+            .unwrap();
+        let balance = NegativeBalance::new(Some(pg.world.harvest), -2_540_500).unwrap();
+        for (id, fact) in [(negative.id(), Some(balance)), (other.id(), None)] {
+            let mut ticket = pg.stored(id).await;
+            assert!(ticket.record_posted(Uuid::now_v7(), fact));
+            pg.tickets().save(&ticket, &action(id), &[]).await.unwrap();
+        }
+
+        assert_eq!(
+            pg.stored(negative.id()).await.stock().negative_balance(),
+            Some(balance)
+        );
+        assert_eq!(pg.stored(other.id()).await.stock().negative_balance(), None);
+        for (filter, expected) in [
+            (Some(true), vec![negative.id()]),
+            (Some(false), vec![other.id()]),
+        ] {
+            assert_eq!(
+                ids(
+                    &pg,
+                    TicketFilter {
+                        negative_balance: filter,
+                        ..TicketFilter::default()
+                    }
+                )
+                .await,
+                expected
+            );
+        }
+        let mut reverting = pg.stored(negative.id()).await;
+        reverting.revert().unwrap();
+        pg.tickets()
+            .save(&reverting, &action(negative.id()), &[])
+            .await
+            .unwrap();
+        assert_eq!(
+            pg.stored(negative.id()).await.stock().negative_balance(),
+            Some(balance)
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_database_keeps_a_negative_balance_only_below_zero_and_on_a_posted_ticket(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = pg.import(pg.request()).await;
+        let set = |grams: i64, status: &'static str| {
+            sqlx::query(
+                "UPDATE weighing.ticket_stock
+                 SET negative_balance_grams = $2, stock_status = $3,
+                     stock_movement_id = CASE WHEN $3 = 'posted' THEN gen_random_uuid() END
+                 WHERE ticket_id = $1",
+            )
+            .bind(ticket.id())
+            .bind(grams)
+            .bind(status)
+            .execute(&pool)
+        };
+
+        assert!(set(0, "posted").await.is_err());
+        assert!(set(-1, "awaiting_links").await.is_err());
+        set(-1, "posted").await.unwrap();
+        assert!(
+            sqlx::query(
+                "UPDATE weighing.ticket_stock SET negative_balance_grams = NULL,
+                   negative_balance_harvest_id = gen_random_uuid() WHERE ticket_id = $1",
+            )
+            .bind(ticket.id())
+            .execute(&pool)
+            .await
+            .is_err()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_rollout_list_spans_companies_oldest_weighing_first_and_clears_per_company(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let other = PgWorld::new(pool.clone()).await;
+        let later = pg.import(pg.request()).await;
+        let mut request = other.request();
+        request.first_weighing_at = moment("2026-10-01T08:00:00-03:00");
+        request.second_weighing_at = moment("2026-10-01T09:00:00-03:00");
+        let older = other.import(request).await;
+        let mut request = pg.request();
+        request.external_id = "9002".to_string();
+        let unflagged = pg.import(request).await;
+        sqlx::query("UPDATE weighing.ticket_stock SET repost_due = true WHERE ticket_id = ANY($1)")
+            .bind(vec![later.id(), older.id()])
+            .execute(&pool)
+            .await
+            .unwrap();
+        let due = |limit| {
+            let tickets = pg.tickets();
+            async move {
+                tickets
+                    .repost_due(limit)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|key| (key.company_id, key.id))
+                    .collect::<Vec<_>>()
+            }
+        };
+
+        assert_eq!(
+            due(100).await,
+            [
+                (other.company_id(), older.id()),
+                (pg.company_id(), later.id())
+            ]
+        );
+        assert_eq!(due(1).await, [(other.company_id(), older.id())]);
+        pg.tickets()
+            .clear_repost_due(pg.company_id(), older.id())
+            .await
+            .unwrap();
+        assert_eq!(due(100).await.len(), 2);
+        pg.tickets()
+            .clear_repost_due(other.company_id(), older.id())
+            .await
+            .unwrap();
+        assert_eq!(due(100).await, [(pg.company_id(), later.id())]);
+        assert!(!pg.stored(unflagged.id()).await.stock().repost_due());
+        assert!(pg.stored(later.id()).await.stock().repost_due());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn purge_deletes_the_ticket_and_frees_its_id_but_never_one_in_the_stock(pool: PgPool) {
         let pg = PgWorld::new(pool.clone()).await;
         let ticket = pg.import(pg.request()).await;
@@ -1684,7 +1890,10 @@ mod race_tests {
                 &system(company_id),
                 ApplyStockResultRequest {
                     ticket_id,
-                    result: StockResult::Posted { movement_id },
+                    result: StockResult::Posted {
+                        movement_id,
+                        negative_balance: None,
+                    },
                     inbox: entry,
                 },
             )

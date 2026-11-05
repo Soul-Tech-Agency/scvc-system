@@ -22,7 +22,9 @@ pub use infra::database::queries::{
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
-pub use infra::jobs::{alert_awaiting_tickets, dispatch_awaiting_alerts, request_ticket_stock};
+pub use infra::jobs::{
+    alert_awaiting_tickets, dispatch_awaiting_alerts, repost_due_tickets, request_ticket_stock,
+};
 
 pub const PERMISSIONS: &[&str] = &[
     "scale:create",

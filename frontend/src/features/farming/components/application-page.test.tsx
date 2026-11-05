@@ -88,7 +88,7 @@ describe("ApplicationPage", () => {
     expect(screen.getByText("Registre a entrada do produto no estoque e lance de novo.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver movimentos do produto" })).toHaveAttribute(
       "href",
-      `/estoque/movimentos?produto=${DISPERSE_ID}`,
+      `/estoque/movimentos?produto=${DISPERSE_ID}&safra=todas`,
     );
     expect(screen.getAllByText("ainda sem custo").length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: "Lançar de novo" }));

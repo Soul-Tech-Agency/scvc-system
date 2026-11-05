@@ -474,6 +474,7 @@ export function aContract(overrides: Partial<ContractData> = {}): ContractData {
     barter: null,
     signed: false,
     attachments: [],
+    additional_buyers_count: 0,
     ...overrides,
   };
 }
