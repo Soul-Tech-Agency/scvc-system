@@ -68,7 +68,7 @@ describe("DefaultHarvestMenu", () => {
   });
 
   it("shows no dot for all harvests and keeps the retry item outside the radio group", async () => {
-    server.use(http.get("/harvests", ({ response }) => response(500).json({ title: "Erro", status: 500 })));
+    server.use(http.get("/harvests", ({ response }) => response(500).json({ error: { code: "internal_error", message: "Erro" } })));
     const user = userEvent.setup();
     renderInCompany(<DefaultHarvestMenu />, { company, userId: USER });
 
