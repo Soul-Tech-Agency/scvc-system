@@ -53,19 +53,22 @@ At 360 px: the "Registrar teste" button goes under the title, full width (3.5); 
 
 ## The two backups
 
-One section per backup, the same shape. API (proposed): `GET /admin/backups` → `{ checked_at, database: Backup, files: Backup, alert_recipients: [{ name, email, phone }], last_alert_at }`, `Backup` = `{ status: on_time | late | unreachable, last_backup_at, size_bytes, copies, bucket, prefix }`. The 26-hour rule is the API's (`status`); the screen never computes it.
+One section per backup, the same shape. API (proposed): `GET /admin/backups` → `{ checked_at, database: Backup, files: Backup, alert_recipients: [{ name, email, phone }], last_alert_at }`, `Backup` = `{ status: on_time | late | unreachable | not_configured, last_backup_at, late_since, last_run_failed_at, size_bytes, copies, bucket, prefix, restore_test_due, last_worked_test_on }` (ADR 0014, Decision 7). The 26-hour rule is the API's (`status`, `late_since`); the screen never computes it. `size_bytes` and `copies` are `null` when unknown and their rows are hidden.
 
 | Label | Value | Shown when |
 |---|---|---|
-| (h2) "Banco de dados" (`Database`) / "Arquivos" (`FolderArchive`), then the badge | **Em dia** (`success`, `CheckCircle2`), **Atrasado** (`destructive`, `TriangleAlert`), **Sem consulta** (`destructive`, `CloudOff`) (6.9, Platform) | always |
+| (h2) "Banco de dados" (`Database`) / "Arquivos" (`FolderArchive`), then the badge | **Em dia** (`success`, `CheckCircle2`), **Atrasado** (`destructive`, `TriangleAlert`), **Sem consulta** (`destructive`, `CloudOff`), **Não configurado** (`secondary`, `CircleOff`; the service has no destination yet, see below) (6.9, Platform) | always |
 | Último backup | "hoje, 03:01", "ontem, 03:00", or "02/11/2026 03:10" (7.4, the exception for this panel, AC-9); "Nenhum backup encontrado" when the bucket has none | `status` ≠ `unreachable` |
 | Atrasado desde | `dd/MM/yyyy HH:mm` (the last copy + 26 h) in `text-destructive` with `TriangleAlert` | `status` = `late` |
 | Tamanho | `FileSize` of the last copy (7.11, with GB) | a copy exists |
 | Cópias guardadas | the count, `tabular-nums` | a copy exists |
-| Destino | `{bucket}/{prefix}/` in `font-mono`; never the endpoint or keys | always |
+| A última execução falhou | line in `text-destructive`: "A última execução falhou em {dd/MM/yyyy HH:mm}." (from `last_run_failed_at`) | status on time or late and `last_run_failed_at` set |
+| Destino | `{bucket}/{prefix}/` in `font-mono`; never the endpoint or keys; `—` when the API sends no bucket | always |
 | Fazer um backup agora | the console command as text with "Copiar" (6.3: names "Copiar o comando do banco de dados" / "Copiar o comando dos arquivos", hidden status "Comando copiado."), and the line "Rode no console do servidor. O nome do contêiner pode ter um prefixo do EasyPanel." | always |
 
-The commands are fixed text in the frontend, from the runbook: database `docker exec scvc-backup sh backup.sh`; files `docker exec scvc-backup-files sh /backup-files.sh` (DevOps confirms the files one when `build/deploy-backup-r2` is merged).
+The commands are fixed text in the frontend, from the runbook (`docs/deploy/easypanel.md`, confirmed in F1): database `docker exec scvc-backup sh /backup-db.sh once`; files `docker exec scvc-backup-files sh /backup-files.sh once`.
+
+**Not configured:** the badge "Não configurado" and, in place of the figures, a neutral `Alert` (`role="status"`) "Destino do backup não configurado."; "Destino" shows `—` and the command stays. It is not an alarm by itself: the API decides whether the admins are warned.
 
 **Unreachable (AC-11):** the section shows the badge "Sem consulta", the `Alert` destructive "Não foi possível consultar o destino do backup." with the sentence "Confira o token de leitura do R2 no EasyPanel. Os administradores serão avisados como se o backup estivesse atrasado.", and keeps "Destino" and the command.
 
@@ -80,12 +83,13 @@ A short text section (no form; the recipients are the admins, AC-10):
 
 ## Testes de restauração
 
-- **Reminder (AC-12):** when no test with "Funcionou" exists in the last 90 days, an `Alert` `warning` (`role="status"`) titled "Faça um teste de restauração." with the sentence "O último teste que funcionou foi em {dd/MM/yyyy}." or, with none, "Nenhum teste que funcionou foi registrado." and, always, "Restaure no console, em scvc_teste, confira e apague, como diz o roteiro do EasyPanel."
-- **History:** `DataTable` (newest first, 20 per page, the pager only past 20), `GET /admin/restore-tests?page&per_page`:
+- **Reminder (AC-12, per backup, ADR 0014 Q-3 (b)):** the reminder sits **on the card of that backup** (last item of its section), not in this section. When that backup has no test with "Funcionou" in the last 90 days (`restore_test_due`), an `Alert` `warning` (`role="status"`) titled "Faça um teste de restauração." with "O último teste que funcionou foi em {dd/MM/yyyy}." (`last_worked_test_on`) or, with none, "Nenhum teste que funcionou foi registrado." and a hint by backup: database, "Restaure no console, em scvc_teste, confira e apague, como diz o roteiro do EasyPanel."; files, "Restaure uma cópia em uma pasta de teste, confira e apague, como diz o roteiro do EasyPanel." (the runbook restores files with `rclone`, there is no `scvc_teste` for them). A test of one backup never clears the other's reminder.
+- **History:** `DataTable` (newest first, 20 per page, the pager only past 20), `GET /admin/restore-tests?page&per_page` (the API also accepts `backup`; slice 1 has no filter control, the "Testado" column is enough for the 20-per-page history; add a filter if the log grows):
 
 | Column | Content | Align |
 |---|---|---|
 | Data do teste | `dd/MM/yyyy` | right |
+| Testado | "Banco de dados" or "Arquivos" | left |
 | Resultado | **Funcionou** (`success`, `CheckCircle2`) or **Falhou** (`destructive`, `XCircle`) | left |
 | Observações | first 120 characters; longer ones end in "…" and a `link` "Ver tudo" opening a `Popover` with the whole text (`whitespace-pre-wrap`); "—" when empty | left |
 | Registrado por | the admin's name and, under it, `dd/MM/yyyy HH:mm` in `text-muted-foreground` | left |
@@ -96,15 +100,16 @@ No edit and no delete: a record is a fact (it is a change record with actor `Adm
 
 ## Dialog "Registrar teste de restauração"
 
-Opened by the primary "Registrar teste" (`Plus`). `Dialog`, `max-w-lg`, a 3-question form (6.3, one page).
+Opened by the primary "Registrar teste" (`Plus`). `Dialog`, `max-w-lg`, a 4-question form (6.3, one page; "O que foi testado" first).
 
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
+| O que foi testado | `RadioGroup` (inline from 640 px): "Banco de dados", "Arquivos" | — | yes | none chosen | "Escolha o que foi testado." | `backup` (`database`, `files`) |
 | Data do teste | `DateInput` (7.5) | `dd/mm/aaaa` | yes | today (Brasília) | "Informe uma data."; "Data inválida. Use dd/mm/aaaa."; future: "A data não pode ser depois de hoje." | `tested_on` (`yyyy-MM-dd`) |
 | Resultado | `RadioGroup`, two options side by side from 640 px: "Funcionou", "Falhou" | — | yes | none chosen | "Escolha se o teste funcionou." | `result` (`worked`, `failed`) |
 | Observações (opcional) | `Textarea`, 4 rows, counter "{n} de 1.000" | — | no | empty | over 1,000: "Use no máximo 1.000 caracteres." | `notes` |
 
-Helper under Observações: "Por exemplo: qual cópia foi restaurada, quanto tempo levou, o que foi conferido." Footer: `Cancelar` (outline) and "Registrar teste" (submit, pending "Registrando…"). `POST /admin/restore-tests` → 201. Success: closes, toast "Teste registrado.", the history and the reminder refetch, focus returns to "Registrar teste". 422 `invalid` goes to its field. A dirty dialog closed by Esc or `Cancelar` asks "Descartar as alterações?" (6.3). A "second factor required" answer opens the code dialog on top, keeping the form (`admin-verify.md`).
+Helper under Observações: "Por exemplo: qual cópia foi restaurada, quanto tempo levou, o que foi conferido." Footer: `Cancelar` (outline) and "Registrar teste" (submit, pending "Registrando…"). `POST /admin/restore-tests` → 201. Success: closes, toast "Teste registrado.", the history and the reminder refetch, focus returns to "Registrar teste". A 422 on `backup`, `tested_on`, `result` or `notes` goes to its field; the ADR's code `validation` without a field goes to an `Alert` at the top. Clicking outside the dialog does not close it (typed data is easy to lose); Esc, X and `Cancelar` ask first when dirty. A dirty dialog closed by Esc or `Cancelar` asks "Descartar as alterações?" (6.3). A "second factor required" answer opens the code dialog on top, keeping the form (`admin-verify.md`).
 
 ## Actions
 
@@ -146,4 +151,4 @@ AC-9 (last backup, size, copies, destination without keys), AC-10 (Atrasado, the
 ## Open points
 
 - The shape of `GET /admin/backups` and the files backup's "copies" (rclone keeps one synced tree plus dated folders of deleted files; what "cópias guardadas" counts for files is the backend's to define; hide the row when the API sends null).
-- Whether a restore test names which backup was tested (see the report's question).
+- Closed (ADR 0014 Q-3 (b)): the test names the backup, required; the reminder is per backup.
