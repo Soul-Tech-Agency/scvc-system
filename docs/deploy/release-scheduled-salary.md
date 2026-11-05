@@ -5,7 +5,7 @@ Affects: `staff` and `finance` migrations (`20261105120000_add_employee_salaries
 ## Rollout rules
 
 - **Roll forward only.** The `staff` down migration is for development: it refuses to run once a `PJ` (`contractor`) employee exists, and nothing restores the salary rows. If the release is bad, fix forward.
-- **Single replica during the rollout, before anyone registers a PJ.** An old build that reads a `contractor` employee cannot parse that kind, and the new events (`EmployeeSalaryLaunchRequested`, `EmployeeSalaryLaunchWithdrawn`, `ScheduledSalary*`) have subscribers only in the new build, so they would sit unprocessed in the outbox. Run one `api` replica until the new build is the only one running, then scale back. Only then announce PJ to users.
+- **Single replica during the rollout, before anyone registers a PJ.** An old build that reads a `contractor` employee cannot parse that kind, and the new events (`EmployeeSalaryLaunchRequested`, `EmployeeSalaryLaunchWithdrawn`, `ScheduledSalary*`) have subscribers only in the new build, so an old build does not process them. Run one `api` replica until the new build is the only one running, then scale back. Only then announce PJ to users.
 - The finance migration adds columns with defaults (`origin = 'manual'`) and a partial unique index; the staff migration adds two tables and widens one CHECK. Both take short locks (`lock_timeout` 5 s); apply in quiet hours anyway.
 
 ## What starts running

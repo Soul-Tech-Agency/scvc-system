@@ -165,14 +165,23 @@ fn carries_salary(body: &Value) -> bool {
 }
 
 /// The employee a staff write targets, for the operations the salary gate checks against the
-/// employee's terms (update, terminate, remove).
-pub fn employee_of_salary_target(operation: &Operation, parameters: &Parameters) -> Option<Uuid> {
-    matches!(
+/// employee's terms (update, terminate, remove). `Ok(None)` for any other operation; a target
+/// whose id cannot be read is refused (fail closed).
+pub fn employee_of_salary_target(
+    operation: &Operation,
+    parameters: &Parameters,
+) -> Result<Option<Uuid>, Refusal> {
+    if !matches!(
         operation.id.as_str(),
         "staff_employee_update" | "staff_employee_terminate" | "staff_employee_remove"
-    )
-    .then(|| parameters.get("id").and_then(|id| Uuid::parse_str(id).ok()))
-    .flatten()
+    ) {
+        return Ok(None);
+    }
+    parameters
+        .get("id")
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .map(Some)
+        .ok_or(Refusal::EmployeeSalary)
 }
 
 fn grants_owner(body: &Value) -> bool {
@@ -482,9 +491,16 @@ mod tests {
             "staff_employee_remove",
         ] {
             let operation = operation(operation_id, Class::Write, true);
-            assert_eq!(employee_of_salary_target(&operation, &parameters), Some(id));
+            assert_eq!(
+                employee_of_salary_target(&operation, &parameters),
+                Ok(Some(id))
+            );
+            assert_eq!(
+                employee_of_salary_target(&operation, &Parameters::new()),
+                Err(Refusal::EmployeeSalary)
+            );
         }
         let register = operation("staff_employee_register", Class::Write, true);
-        assert_eq!(employee_of_salary_target(&register, &parameters), None);
+        assert_eq!(employee_of_salary_target(&register, &parameters), Ok(None));
     }
 }

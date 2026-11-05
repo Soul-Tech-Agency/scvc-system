@@ -7022,6 +7022,73 @@ mod tests {
         }
     }
 
+    #[sqlx::test]
+    async fn a_confirmation_made_before_the_salary_exists_is_refused_at_execution(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
+        // A `Registrado` registered before the salary feature has no terms row.
+        let employee =
+            salaried_employee(&api, &session, &company, "529.982.247-25", Some(300_000)).await;
+        sqlx::query("DELETE FROM staff.employee_salaries")
+            .execute(&api.pool)
+            .await
+            .unwrap();
+        let terminate = format!("/employees/{employee}/terminate");
+        let (token, batch) =
+            preview(&api.router, &access, &[("POST", &terminate, json!({}))]).await;
+        let (_, _, category) = api
+            .call(
+                "POST",
+                "/categories",
+                Some(&session),
+                Some(&company),
+                Some(json!({ "name": "Salários depois", "kind": "expense" })),
+            )
+            .await;
+        let (status, _, updated) = api
+            .call(
+                "PATCH",
+                &format!("/employees/{employee}"),
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "salary": 250_000,
+                    "salary_category_id": category["data"]["id"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{updated}");
+        let before = confirmation_items_started(&api.pool).await;
+        let header = format!("{token}; item=0; batch={batch}");
+        let (status, answer) = mcp_send(
+            &api.router,
+            "POST",
+            &terminate,
+            &access,
+            Some(&header),
+            &json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer["error"]["message"], message);
+        assert_eq!(confirmation_items_started(&api.pool).await, before);
+        let (_, _, stored) = api
+            .call(
+                "GET",
+                &format!("/employees/{employee}"),
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_ne!(stored["data"]["status"], "terminated", "{stored}");
+    }
+
     async fn an_employee_write_is_refused_in_scope(pool: PgPool, scope: &str) {
         let Connected { api, access, .. } = connect_assistant_with(pool, scope).await;
         for body in [json!({ "salary": 1 }), json!({ "job_title": "Operador" })] {
