@@ -1,6 +1,6 @@
 # ADR 0015: PJ employees and the scheduled salary (launcher, events, calendar, contract)
 
-**Status:** proposed (2026-11-05, Software Architect; amended 2026-11-05 with the user's answers to Q-D1 and Q-D4; Erratum 1 2026-11-05 with the Database Architect's conditions; Erratum 2 2026-11-05 with rulings on S2 delta 1; Erratum 3 2026-11-05 on the assistant and salaries; Erratum 4 2026-11-05 with the user's answers 1a, 2a, 3a, `inbox/reports/dba-review-adr-0015.md`, approved with conditions 0/3/8/6 on `f6ce8bba`), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
+**Status:** proposed (2026-11-05, Software Architect; amended 2026-11-05 with the user's answers to Q-D1 and Q-D4; Erratum 1 2026-11-05 with the Database Architect's conditions; Erratum 2 2026-11-05 with rulings on S2 delta 1; Erratum 3 2026-11-05 on the assistant and salaries; Erratum 4 2026-11-05 with the user's answers 1a, 2a, 3a; Erratum 5 2026-11-05 on the audit migration review and S1 rulings, `inbox/reports/dba-review-adr-0015.md`, approved with conditions 0/3/8/6 on `f6ce8bba`), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
 
 ## Context
 
@@ -549,7 +549,7 @@ Source: `docs/delivery/decisions.md`, "User decisions (2026-11-05, "1a, 2a, 3a")
 **Rule.** When salary terms are set for the first time on an employee whose `admitted_on` is before the first day of C, `staff` decides whether the payable due in C is launched. This covers AC-26 and Q-E7 (existing employees), and a register with an earlier admission date.
 - It asks `finance` whether the employee's partner has a `Registered` (not canceled) payment of kind `Salary` for `reference_month_for(C)`. Payments of any origin count, manual ones included.
 - **None:** `starts_month = C`. The payable due in C is launched: under AC-19 it is due on the 5th business day of C, or on the PJ day of C. It is the salary the user calls "the previous month's".
-- **One exists:** `starts_month = C + 1`. Launches start with the next due month, which is the user's "current month's salary". The two-month window refills at the next month turn.
+- **One exists:** `starts_month = C + 1`. Launches start with the next due month, which is the user's "current month's salary". Superseded by E5-5: C + 1 and C + 2 are launched at once, keeping two open months (Q1).
 - The job is unchanged: it already starts at `max(starts_month, month(admitted_on))` (Decision 3). Only the value stored in `starts_month` at the first set depends on the answer.
 
 **Not affected.**
@@ -566,7 +566,7 @@ Source: `docs/delivery/decisions.md`, "User decisions (2026-11-05, "1a, 2a, 3a")
 - `app` implements the port with that query (S4, `PartyPartnerDirectory`'s neighbour `FinanceSalaryDirectory`, or the existing staff `FinanceDirectory` adapter).
 
 **Where staff calls it (S1).**
-- In register or update (first terms), inside the usecase's transaction, after `lock_employee` and before deciding the window (E1-M1 order).
+- Superseded by E5-4: the port is read before the usecase's transaction; the employee's version check guards concurrent staff changes.
 - The read doesn't lock finance rows. A manual payment committed after the read is the accepted race of AC-14 below. There is no cross-schema lock and no deadlock risk, because the port only reads.
 - The preview (`GET /employees/salary-preview`) applies the same check. It gains an optional `partner_id` parameter, used on register, so the form shows "11/2026 já pago manualmente: os lançamentos começam em 12/2026" (copy by the designer). With `employee_id`, the partner is the employee's.
 
@@ -660,6 +660,49 @@ END $$;
   - an anonymized record (amount becomes `"[anonymized]"`);
   - a non-employee-payment record (unchanged).
 - Running the up twice yields the same rows.
+
+## Erratum 5 (2026-11-05): review of the audit migration (`build/be-audit-salary-amount` `1e7eeff3`) and two S1 rulings
+
+The Architect agrees with all three deviations of the audit migration. They replace the matching parts of E4-3.
+
+### E5-1: anonymize by purged subject, not by `anonymized_at` (agreed)
+
+- E4-3's predicate was wrong. `UserPurged` sets `anonymized_at` on every record whose **actor** is the purged user, and leaves `before`/`after` as they are. Under E4-3, a payment recorded by a clerk who was later purged would have had its amount anonymized, and that can't be undone.
+- The rule now: a record's `/amount` is anonymized only when its `subject_ids` hold a `replacement_id` from `audit.purged_subjects`. That is the id both purge paths write in place of the purged subject, so it is exactly the audit's own condition for anonymizing `personal_fields`. An employee-payment record has only the employee's partner as subject (finance's Audit rule).
+- Suggestion, not a condition: restrict the subquery to `kind = 'partner'`. The result is the same today (a user or company replacement never appears in these records' `subject_ids`), and it states the intent.
+- Required test, present: `by_purged_actor` leaves the amount clear but marked.
+- The migration's other robustness changes are accepted as written:
+  - the pre-check also aborts on an unexpected shape;
+  - the post-check also proves no clear amount is left on purged-subject records;
+  - the mark update also sets `read_permission` on a row already holding `/amount`;
+  - the `jsonb_typeof` form of "has a clear amount".
+
+### E5-2: the migration takes the purges' advisory lock (agreed)
+
+- `SELECT pg_advisory_xact_lock(<PURGES_LOCK>)` before the checks. The constant is the one in `audit/src/infra/database/mod.rs`, and a test pins it.
+- This serializes the migration with any anonymization still running. Without it, an old pod's `PartnerPurged` batch could read a record before the mark and write it back after the migration's update: a lost update of `personal_fields`, or a clear amount left behind.
+- `lock_timeout = '5s'` applies to advisory locks as well, so a long purge makes the migration fail and the app restart. It is not blocked indefinitely. DevOps reruns the deploy after the purge ends.
+
+### E5-3: the outbox pre-check counts failed rows too (agreed)
+
+- Failed `ActionPerformed` rows aren't sensitive, so `requeue-failed` can replay them after the migration, and they would land unmarked.
+- DevOps check #1 at deploy time: `pending` **and** `failed` must both be 0 for `ActionPerformed` events whose `payload -> 'payload' ->> 'entity' = 'employee_payment'`. This replaces E4-3's query, which counted pending only.
+- If failed rows exist, DevOps neither requeues nor deletes them on its own; it reports them to Maestro. After the deploy, the requeued records can be marked by rerunning the same idempotent SQL in a new migration.
+- The dev's other read-only checks (size, pre-check) go into the release task.
+
+### E5-4: S1 reads the finance port before the transaction (CR D2-L1; amends E4-1, "Where staff calls it")
+
+- S1 calls `FinanceDirectory.salary_payment_months` before opening the usecase's transaction, not after `lock_employee`. That is correct:
+  - The port only reads, from another schema, and takes no lock, so holding the staff row lock while reading adds nothing against a concurrent manual payment. That race is the accepted AC-14 case either way.
+  - A concurrent staff change to the same employee (a second first-set, a termination) is caught by the employee's `version` check (409 `conflict`), or by `salary_launches_month_key`, so the decision can't be applied twice.
+- The job doesn't call the port: it only uses the stored `starts_month`.
+
+### E5-5: a skipped month still leaves two open months (D2-I2; amends E4-1 and Decision 3)
+
+- When the payable due in C is skipped, the code launches C + 1 and C + 2 at once. Ruling: this follows the user's Q1, "always two open months", so it is the intended behaviour.
+- Decision 3's window end is restated as `window_end = max(current, starts_month) + 1 month`.
+- The month turn into C + 1 then launches nothing (C + 2 already exists), and the next turn launches C + 3. The employee always has two open months.
+- The preview shows the same months.
 
 ## Consequences
 
