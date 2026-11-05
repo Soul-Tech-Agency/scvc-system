@@ -801,3 +801,84 @@ As written: the talhão's share goes to the plantio of the field whose safra cov
   - R-1 is mitigated by A1-3.
   - **New R-9:** two debits for one DARF in the bank account (A1-3 limitation).
   - **New R-10:** the provision average by amount vs the accountant's average by hours (A1-5 note).
+
+## Amendment 2 (2026-11-05): answers to the payroll design's technical questions, and the API
+
+Source: `build/design-payroll` `c63e79ed`, `frontend/docs/design/screens/payroll/*.md`, and the report `inbox/reports/design-payroll.md`. The Maestro takes Q-PF7, Q-PF14 and Q-PF15 to the user, so they are not answered here. Where the design and this ADR differ, this ADR rules and the designer updates the specs.
+
+### Corrections for the design
+
+- **Aggregates are gated by `payroll_summary:read`** ("Custos de pessoal (totais)", user U-2a), not `finance_report:read`. This applies to the cost-center screen, the monthly summary and the comparison.
+- **Q-PF6 is answered by U-3a** (A1-3):
+  - The member types the DARF breakdown by revenue code.
+  - **The divergence compares only the employer part:** estimated INSS patronal + RAT×FAP + terceiros against the breakdown's lines of those components. A guide without a breakdown uses the deduction, marked "guia sem discriminação".
+  - Employee INSS and IRRF are withholdings, so they are not compared as charges. Their own check against the run's deductions is shown apart.
+  - The Funrural goes to its own category and payable, outside payroll.
+  - The design's recommended "whole guide" comparison is dropped.
+- **Q-PF2 is answered by U-2a.** Holders of "Custos de pessoal (totais)" see the totals even for a cost center with a single employee. The user accepted this, so nothing is hidden or merged.
+- **The permissions screen** shows two resources in the generic grid:
+  - "Folha" (`payroll`): Ver, Criar, Editar, and no Remover.
+  - "Custos de pessoal (totais)" (`payroll_summary`): Ver.
+  
+  This replaces Decision 12's "one checkbox". The owner grants actions one by one, as for every resource, and a Folha writer needs `payroll:read` too.
+- **The employee's "área cadastrada" is the staff field `cost_center_id`** (A1-7), not a staff `area`/sector. "Pendente de revisão" is derived: no split and no staff field. "Confirmar" saves a split, so a bulk confirm saves 100% Administrativo (or the chosen center) as the default split of the selected employees.
+- **After a reversal, the right payroll is a new version of the same run**, not a new run: the run's key is unique per competência and type. The reversal dialog's line should read "Para registrar a folha certa depois, registre uma nova versão." A version recorded after a reversal makes the run count again.
+- **"Registrar guia" is not one payroll call**, because modules can't write each other's tables. The screen calls finance's `POST /titles` (one payable per destination, A1-3), attaches the guide PDF as a finance document (ADR 0016), then calls `POST /payroll/guides` to link the titles with the breakdown. This replaces the design's single `payroll_guide_create` that "creates the payable in finance".
+
+### Answers
+
+| Question | Answer |
+|---|---|
+| **Q-PF1** server-side draft | **No draft in phase 1.** The run is posted whole and atomically. Long runs go through the import, which is the intended path. A draft table would hold salaries outside the append-only history, for little gain. Revisit if users complain. |
+| **Q-PF3** tolerance in the totals comparison | **R$ 0,00.** The accountant's totals are sums of the same printed lines, so any difference is a typing error, and the check is exact. The R$ 1,00 tolerance applies only to estimated vs actual charges (AC-14). |
+| **Q-PF4** uniqueness | `monthly`, `thirteenth_first`, `thirteenth_second` and `advance` are **unique per competência** (`label` must be `NULL`: `CHECK (run_type IN ('vacation','termination') OR label IS NULL)`). `vacation` and `termination` may be **several per competência**, each with a required distinct `label`, prefilled with the employee's name(s) by the screen. **A rubric may repeat on one employee** (accountants print, for example, two 150 lines with different references), so `position` orders the lines and a repeat is a **warning** in the form and the import ("Rubrica 150 aparece 2 vezes para Fulano"), not an error. `run_exists` (409) carries the existing run id. |
+| **Q-PF5** machine; which cost screens get "Mão de obra (folha)" | There is no machine entity. Machines are typed cost centers (A1-8). The line goes on **farming's plantio cost** (`GET /plantings/{id}/costs`, screen `lavoura/plantios/[id]`) and on **the safra comparison** (`GET /farming/reports/harvest`, screen `lavoura/comparacao`), both as the aggregate `labor_total`, shown with `field_cost:read`, with the "inclui rateio pendente de revisão" mark (`labor_pending: bool`). **Not** `inventory/harvest-costs` (per product per safra, with no talhão). A cost per machine or silo is payroll's own cost-center report, since no other exists. |
+| **Q-PF8** editing an unconfirmed profile version | **Allowed while unconfirmed**, as a **supersession**. `PATCH /payroll/charge-profiles/{id}` with `version` writes a new row with the same `valid_from` and marks the old one `superseded_*`, so the screen sees an edit and the history keeps both. A confirmed version can't be edited (409 `profile_confirmed`); a change needs a new vigência. A new vigência must start after the latest start (422 `invalid` on `valid_from`). |
+| **Q-PF9** missing month | **The API decides**, in `GET /payroll/runs` `meta.missing_competences`. A competência M is missing when there's no non-void `monthly` run for M, `staff` reports at least one employee active in M (admitted on or before the last day of M, not terminated before its first day, not removed, kind `registered`), and today (Brasília) is on or after day **10** of M+1. The constant is `MISSING_RUN_DAY = 10` in `payroll::enterprise`. The search runs from the company's first recorded run (or, with none, from the previous month only) up to the previous month. |
+| **Q-PF10** reversal and consumed provisions | **Yes, the balance comes back**, by derivation: a void run's lines count for nothing. The statement shows the original consumption and an opposite "Estorno do consumo" row dated at the reversal version's `created_at`. Both rows are read from `run_versions`, and nothing is stored. A correction (version n+1) shows as "Ajuste do consumo" with the difference. |
+| **Q-PF11** import limits, retention, parsing | **The API parses** (the authority): separator `;`/`,`/tab, decimal comma or point, and encoding are detected by the API and returned in the dry run with the detected header (the client may preview the header but never validates). Limits: **5 MB, 5.000 data rows**, `.csv`/`.xlsx` (`.xls` refused: "Salve como .xlsx."). Dry run: `POST /payroll/imports` stores the file in `payroll.documents` (`import_file`) and an import row with `status = 'validated'` or `'failed'` and the problems; **no parsed rows are kept**. `commit` re-parses the same stored file with the same mapping inside its transaction, so a catalog changed in between shows up as 422 with problems. It works for **24 h** after validation (410 `import_expired`) and is idempotent: a second commit returns the same run (`imports.run_version_id`). The import file is kept 5 years like the PDF (Q5). |
+| **Q-PF12** permission to adjust a payable | **Finance's own permissions, plus Folha:** `payroll:read` (to see the net) and `employee_payment:read`, `:create` and `:delete` (it cancels and registers payments). `payroll:update` alone is not enough, because the action writes finance's records (Decision 11, A1-1). Without the finance permissions, the reconciliation still shows the payable's amount and status to `payroll:read` holders (payroll reads them through `FinanceDirectory`, and Folha already sees the net), and the button is replaced by "Peça a quem lança pagamentos de funcionários para ajustar." |
+| **Q-PF13** provision base and rounding | Base = the line's `base_salary` + the variable-pay average of the last 12 monthly runs or fewer (A1-5, user U-5b). Per employee, per month, per kind: the accrual is rounded half up to the cent (`i128`). The charges on the provision are computed on the rounded accrual with the profile in effect and rounded half up per employee. The screen's "Como é calculado" text: "Base: salário da folha mais a média das variáveis (horas extras, DSR, gratificação...) dos últimos 12 meses registrados. Férias: 1/12 da base mais 1/3; 13º: 1/12 da base; cada um com os encargos do perfil." |
+
+### Schema deltas from this amendment
+
+- `payroll.runs`: `CHECK (run_type IN ('vacation', 'termination') OR label IS NULL)` and `CHECK (run_type NOT IN ('vacation', 'termination') OR label IS NOT NULL)`.
+- `payroll.run_versions`: a `recorded` version after a `reversal` is allowed (void → counted again).
+- `payroll.rubrics`: `active BOOLEAN NOT NULL DEFAULT true` replaces removal. A rubric used by any line can't be removed, only deactivated (an inactive rubric is not offered and is refused by the import, "Rubrica 937 inativa"). `deleted_at` stays only for a rubric never used. `usage_count` is derived.
+- `payroll.imports`: `status IN ('validated', 'failed', 'recorded')`, plus `mapping_snapshot JSONB NOT NULL` (the mapping used), `run_type`, `competence`, `validated_at`, `run_version_id UUID REFERENCES payroll.run_versions (id)` (set on commit), and `CHECK ((status = 'recorded') = (run_version_id IS NOT NULL))`.
+- `payroll.allocations`: the soft "back to default" is a supersession of the month row (`superseded_at`), with no delete.
+
+### API (contract for parallel work; the OpenAPI goes in `crates/payroll/docs/api.md` in P0)
+
+Every route is company-scoped. The 403 descriptions follow `` Missing `perm` (`forbidden`) ``. Assistant classes are noted for P7: **R** = `read`, **FR** = `full_read`, **C** = `closed`.
+
+| Route | Permission | Class | Notes |
+|---|---|---|---|
+| `GET /payroll/charge-profiles[?competence=]` | `payroll_summary:read` or `payroll:read` | R | all versions or the one in effect; derived `valid_to`, `rat_adjusted` (RAT×FAP), `third_parties_total`, `confirmed`, `superseded` |
+| `POST /payroll/charge-profiles` · `PATCH /payroll/charge-profiles/{id}` · `POST .../{id}/confirm` | `payroll:create` · `payroll:update` · `payroll:update` | C | new vigência · supersede an unconfirmed one · confirm |
+| `GET /payroll/rubrics` · `POST` · `PATCH /{id}` · `POST /{id}/deactivate` · `/reactivate` | `payroll:read` · `payroll:create` · `payroll:update` | FR / C | 409 `rubric_code_exists`; `usage_count`, `in_provision_average` |
+| `GET /payroll/cost-centers` · `POST` · `PATCH /{id}` · `DELETE /{id}` | `payroll_summary:read`, `payroll:read` or `employee:read` · `payroll:create` · `payroll:update` · `payroll:update` | R / C | 409 `cost_center_exists`; 422 `cost_center_in_use`; Administrativo not removable |
+| `GET /payroll/revenue-codes` · `POST` · `PATCH /{id}` | `payroll:read` · `payroll:create` · `payroll:update` | FR / C | A1-3 |
+| `GET /payroll/runs` | `payroll:read` | FR | filters of the design; `meta.missing_competences`, `meta.counts`; derived `totals_status` (`matches`/`differs`) |
+| `GET /payroll/runs/draft-defaults?competence=&run_type=` | `payroll:create` | C | active staff employees of M with the last monthly line's job title, base salary and hours |
+| `POST /payroll/runs` | `payroll:create` | C | the whole run, atomic; 422 with indexed paths (`employees[2].lines[0].amount`); 409 `run_exists` with `run_id` |
+| `GET /payroll/runs/{id}[?version=]` · `GET /payroll/runs/{id}/versions` · `GET /payroll/runs/{id}/versions/{n}/diff?against=` | `payroll:read` | FR | derived totals, bases, warnings; the diff per employee and line |
+| `POST /payroll/runs/{id}/versions` · `POST /payroll/runs/{id}/reverse` | `payroll:create` | C | a correction (`reason` required) · a reversal |
+| `POST /payroll/runs/{id}/documents` · `GET /payroll/documents/{id}/file` | `payroll:create` · `payroll:read` | C / FR | the accountant's PDF (kernel upload middleware) |
+| `GET /payroll/import-template?format=csv\|xlsx` | `payroll:create` | C | |
+| `POST /payroll/imports` · `POST /payroll/imports/{id}/commit` · `GET /payroll/imports/{id}/problems` | `payroll:create` | C | Q-PF11 |
+| `GET /payroll/charges?competence=` | `payroll_summary:read` for the company groups; `payroll:read` for `fgts_by_employee` | R (group part) | groups FGTS / previdenciário (employer part) with estimated, actual, difference, `status` (`ok`, `divergent`, `no_guide`, `no_breakdown`), `cost_basis` (`guide`/`estimate`), guides with their titles and `consistency` |
+| `POST /payroll/guides` · `PATCH /payroll/guides/{id}` (breakdown, titles) · `DELETE /payroll/guides/{id}` | `payroll:create` · `payroll:update` · `payroll:update` | C | links finance titles (A1-3); 422 `guide_category_payroll` / `guide_category_not_payroll`; the title of another company answers 404 |
+| `GET /payroll/reconciliation?competence=` | `payroll:read` | FR | per employee: net, payments of the month (amount, status, settled), difference, `action` (`replace`, `complement`, `launch`, `warn_only`, `none`), `blocked_reason` |
+| `POST /employee-payments/net-adjustments/preview` · `POST /employee-payments/net-adjustments` (**finance**) | `payroll:read` + `employee_payment:read`, `:create`, `:delete` | C | body `{ items: [{ payroll_run_employee_id, expected_current_amount }] }`; one transaction for all items; 409 `payment_changed` when any payable moved or got settled since the preview; 409 `payroll_changed` when the version is no longer current; 409 `already_adjusted`. Replaces A1-1's two routes with one bulk pair; the per-item effect is A1-1's |
+| `GET /payroll/provisions?competence=` · `GET /payroll/provisions/{employee_id}?from=&to=` | `payroll:read` | FR | balances; the statement with accrual, consumption, estorno, opening, `base_salary`, `variable_average`, `months_counted` |
+| `POST /payroll/provision-openings` · `PATCH /{id}` | `payroll:create` · `payroll:update` | C | A1-6 |
+| `GET /payroll/allocations?competence=&view=month\|default&pending=` | `payroll:read` | FR | rows with the effective split, `source` (`month`, `default`, `employee_field`, `fallback`), derived `pending` |
+| `PUT /payroll/allocations/{employee_id}` · `POST /payroll/allocations/bulk` · `DELETE /payroll/allocations/{employee_id}/months/{competence}` | `payroll:create` | C | `{ scope, valid_from\|competence, lines[], version }`; 422 `allocation_sum`; bulk sets the same split on many employees; DELETE supersedes the month override |
+| `GET /payroll/reports/monthly` · `/cost-centers` · `/compare` | `payroll_summary:read` (compare: in each company; a side without it is `forbidden: true`) | R | aggregates only; `/cost-centers` never returns `employees[]` to a caller without `payroll:read` |
+| `GET /payroll/reports/employee-cost` | `payroll:read` | FR | |
+| report downloads (`?format=csv` on each report) | the report's permission | as the report | AC-30 |
+| staff (P8): `cost_center_id` on `POST/PATCH /employees`, and `cost_center_id`/`cost_center_name` on the employee | `employee:create`/`:update`/`:read` | staff's classes | A1-7 |
+
+- **The compare report's cross-company read** goes through the member's memberships (`party::find_membership` for each requested company). The DBA and the Architect review that path in S6.
+- Every write goes in the audit (Decision 12, A1-3, A1-6). The profile seed is per company kind (Decision 2).
