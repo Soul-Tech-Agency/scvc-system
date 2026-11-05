@@ -1,6 +1,6 @@
 # ADR 0015: PJ employees and the scheduled salary (launcher, events, calendar, contract)
 
-**Status:** proposed (2026-11-05, Software Architect), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
+**Status:** proposed (2026-11-05, Software Architect; amended 2026-11-05 with the user's answers to Q-D1 and Q-D4), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
 
 ## Context
 
@@ -91,12 +91,23 @@ If the user answers Q-E5 otherwise: "also Carnival/Corpus Christi" → salary us
 
 If the user answers Q-E2 otherwise: "keep the future payables" → terminate stops launching and withdraws nothing (drop the withdrawal path; the events remain unused); "cancel also the termination month" → the bound becomes `> month(terminated_on) − 1`. If Q-D4 ("Parar de lançar" without terminating) is answered yes → `PATCH` with `salary: null` deletes the terms and withdraws unpaid months after the current one with the same path (additive).
 
-## Decision 7: permissions (Q-D1, recommendation for the user)
+## Decision 7: permissions (Q-D1, decided by the user 2026-11-05)
 
-- `staff` adds its own permissions: **`employee_salary:read`** (see the terms, the launched months, the preview's amounts) and **`employee_salary:update`** (set or change the terms, at register or update). Owners have them; `System` passes. Rationale: modules check only their own permissions; the terms create payables, so they are more sensitive than `employee:*`.
-- Without `employee_salary:read`, responses carry `salary`, `pay_day`, `salary_category_id`, `salary_category_name` as `null` and `GET /employees/{id}/salary-launches` answers 403. Sending any salary field without `employee_salary:update` answers 403 `forbidden`.
-- **Recommended answer to Q-D1 (option B):** the terms are optional in the API for `Registrado` and `PJ` (as for existing employees, AC-26). A manager with `employee:create` but without `employee_salary:update` registers any kind; the employee is saved without a salary and nothing is launched until someone with the permission sets it (the page shows "Salário ainda não informado"). For a member who has the permission, the screen requires the group (AC-18 becomes a screen rule). Option A (design default): the API requires the salary for `Registrado`/`PJ`, so such a manager registers only `Diarista`. Option C: reuse `finance`'s `employee_payment:read`/`:create` (no new permissions to grant, but a module checking another's permission, which the project avoids).
-- Note for the user: whoever has `title:read` already sees each salary as a payable with the employee as payee (decision of #37, "nothing hidden from them"); `employee_salary:read` protects the employee record, the schedule and the audit values, not the payables.
+User decision: registering a `Registrado` or `PJ` employee requires `finance`'s existing **`employee_payment:read`** ("ver pagamentos de funcionários"); without it a manager registers only kinds without a fixed salary (today only `Diarista`, design `900ed82c`). No new permission is introduced.
+
+| Action | Needs (owner passes all) |
+|---|---|
+| register a `Diarista` | `employee:create` (unchanged) |
+| register a `Registrado` or `PJ` (terms required, AC-18) | `employee:create` + `employee_payment:read` + `employee_payment:create` |
+| set or change the terms on `update` (incl. AC-26 existing employees) | `employee:update` + `employee_payment:read` + `employee_payment:create` |
+| see `salary`, `pay_day`, `salary_category_*`, `salary_starts_month`; preview; `GET /employees/{id}/salary-launches` | `employee:read` (or the usecase's own) + `employee_payment:read` |
+| terminate, remove (which withdraw launches) | unchanged (`employee:update`, `employee:delete`): stopping payables must not be blocked by a finance permission; `finance` runs the cancellation as `System` |
+
+- **Why `employee_payment:create` for writes:** setting terms makes the system register `EmployeePayment`s and their payables month after month, the exact effect of `finance`'s `register`, which needs `employee_payment:create`. Allowing it with `:read` alone would let a reader create payables indirectly. `:update` doesn't exist in `finance` (payments aren't updated), and `:delete` is cancellation. If the user meant `:read` alone to be enough, only the two write rows change (drop `:create`). Maestro to confirm with the user.
+- **API rule:** `kind` `registered`/`contractor` without `employee_payment:read` or `employee_payment:create` answers 403 `forbidden`; with them, the terms are required (422 `invalid` on the missing field, AC-18). A `PATCH` with any salary field without them answers 403. Responses carry the salary fields as `null` to a caller without `employee_payment:read`.
+- **Convention exception (accepted here):** `staff` checks permissions it doesn't export (`actor.require("employee_payment:read")`). The strings are `finance`'s; `staff` declares them as constants with a test that they are in `finance::PERMISSIONS` through `app`'s catalog test (S4), so a rename breaks the build. No module crate depends on `finance`.
+- **Audit:** the `read_permission` of `staff.employee.salary_set` and `.salary_launch` is `employee_payment:read`.
+- Note for the user: whoever has `title:read` already sees each salary as a payable with the employee as payee (decision of #37, "nothing hidden from them"); `employee_payment:read` protects the employee record, the schedule and the audit values, not the payables.
 
 ## Decision 8: preview of the first due dates (Q-D2: yes)
 
@@ -182,8 +193,8 @@ CREATE UNIQUE INDEX employee_payments_origin_key
 
 ## Decision 11: audit and LGPD
 
-- Salary terms are personal data (pay of an identifiable person). They are **not** put in `staff.employee.register`/`.update` records (whose `/job_title` and `/notes` stay readable with the audit permission). A separate record `staff.employee.salary_set` (entity `employee`, before/after of `{amount, due_rule, pay_day, category_id}`), with `personal_fields` `["/amount", "/pay_day"]`, `read_permission("employee_salary:read")`, the partner in `subject_ids`, is written in the same transaction whenever terms are set or changed.
-- `staff.employee.salary_launch` (on `ScheduledSalaryRegistered`): employee, month, `launch_id`, `employee_payment_id`, `title_id`, amount; `/amount` personal, `read_permission("employee_salary:read")`, partner in `subject_ids` (AC-27). `staff.employee.salary_launch_cancel` on the withdrawal outcome (`withdrawn` or `kept`). The job's run record carries counts only.
+- Salary terms are personal data (pay of an identifiable person). They are **not** put in `staff.employee.register`/`.update` records (whose `/job_title` and `/notes` stay readable with the audit permission). A separate record `staff.employee.salary_set` (entity `employee`, before/after of `{amount, due_rule, pay_day, category_id}`), with `personal_fields` `["/amount", "/pay_day"]`, `read_permission("employee_payment:read")`, the partner in `subject_ids`, is written in the same transaction whenever terms are set or changed.
+- `staff.employee.salary_launch` (on `ScheduledSalaryRegistered`): employee, month, `launch_id`, `employee_payment_id`, `title_id`, amount; `/amount` personal, `read_permission("employee_payment:read")`, partner in `subject_ids` (AC-27). `staff.employee.salary_launch_cancel` on the withdrawal outcome (`withdrawn` or `kept`). The job's run record carries counts only.
 - `finance` records `finance.employee_payment.register` / `.cancel` with actor `System` as today (amount unmarked, unchanged finance rule).
 - The salary is kept out of the frontend form draft (design 1.2). The MCP assistant cannot reach `/employees*` or `/employee-payments*` (existing catalog test must keep passing with the new routes).
 - Export: `funcionarios/funcionarios.csv` gains (appended) `salario`, `dia_do_pagamento`, `categoria_do_salario_id`, kind `PJ`; new `funcionarios/salarios_lancados.csv` (launch id, employee id, month `mm/aaaa`, amount, due date, category id, status in words, payment id, title id, created at); `financeiro/pagamentos_a_funcionarios.csv` gains `lancado_automaticamente` (`Sim`/`Não`) and `lancamento_id` (AC-17).
@@ -217,7 +228,7 @@ components:
     EmployeeSalaryFields:                                 # added to Employee (response)
       type: object
       properties:
-        salary:               { type: integer, format: int64, nullable: true }   # null: not set, or caller lacks employee_salary:read
+        salary:               { type: integer, format: int64, nullable: true }   # null: not set, or caller lacks employee_payment:read
         pay_day:              { type: integer, minimum: 1, maximum: 28, nullable: true }  # PJ only
         salary_due_rule:      { $ref: SalaryDueRule, nullable: true }
         salary_category_id:   { type: string, format: uuid, nullable: true }
@@ -260,13 +271,13 @@ paths:
       requestBody:
         properties:
           kind:               { $ref: EmploymentKind }
-          salary:             { type: integer, format: int64 }          # optional (see Decision 7); > 0, <= R$ 100 bi
+          salary:             { type: integer, format: int64 }          # required for registered/contractor (AC-18); > 0, <= R$ 100 bi
           pay_day:            { type: integer, minimum: 1, maximum: 28 } # PJ with salary: required; others: refused
           salary_category_id: { type: string, format: uuid }            # required with salary
       responses:
         "201":
           data: Employee + EmployeeSalaryFields + { launched_months: [LaunchedMonth] }   # usually current + next, status pending
-        "403": forbidden            # salary fields without employee_salary:update
+        "403": forbidden            # kind registered/contractor or salary fields without employee_payment:read + employee_payment:create
         "422":
           - invalid (salary): "Informe um valor maior que zero." | Diarista: "Diarista é pago por dia trabalhado."
           - invalid (pay_day): "Escolha o dia do pagamento, de 1 a 28." | Registrado: "O Registrado recebe no 5º dia útil do mês." | Diarista: "Diarista é pago por dia trabalhado."
@@ -278,13 +289,13 @@ paths:
     patch:
       requestBody:   # optional, only changed fields; kind still refused (400)
         properties:
-          salary:             { type: integer, format: int64 }   # null → 422 invalid "Para parar de lançar, desligue o funcionário." (Q-D4 default)
+          salary:             { type: integer, format: int64 }   # null → 422 invalid "Para parar de lançar, desligue o funcionário." (Q-D4 decided: no "Parar de lançar")
           pay_day:            { type: integer, minimum: 1, maximum: 28 }
           salary_category_id: { type: string, format: uuid }
           version:            { type: integer }
       responses:
         "200": Employee + EmployeeSalaryFields + { launched_months: [LaunchedMonth] }   # rows created by this change (first terms, or termination undone)
-        "403": salary fields without employee_salary:update
+        "403": salary fields without employee_payment:read + employee_payment:create
         "409": conflict (version)
         "422": as register; setting terms on a terminated employee: invalid (salary) "Funcionário desligado: nenhum mês novo é lançado."
   /employees/{id}/terminate:
@@ -292,7 +303,7 @@ paths:
       responses:
         "200": Employee + { canceled_months: ["2026-12"] }   # months whose withdrawal started (status canceling/canceled)
   /employees/salary-preview:
-    get:    # owner, employee:create or employee:update; nothing saved
+    get:    # owner, or (employee:create or employee:update) + employee_payment:read; nothing saved
       parameters:
         - kind:        { $ref: EmploymentKind, required: true }       # day_laborer → { months: [] }
         - pay_day:     { type: integer, minimum: 1, maximum: 28 }     # required for contractor
@@ -307,7 +318,7 @@ paths:
               - { reference_month: "2026-12", due_on: "2026-12-05", overdue: false }
         "422": invalid (pay_day | kind | admitted_on)
   /employees/{id}/salary-launches:
-    get:    # owner, or employee:read + employee_salary:read; 404 for another company's employee
+    get:    # owner, or employee:read + employee_payment:read; 404 for another company's employee
       parameters:
         - page, per_page   # standard pagination; default order: reference_month DESC
       responses:
@@ -347,14 +358,14 @@ Gates: QA [Backend] on S1 and S2; Code Reviewer on all; QA [Security] (personal 
 | Q-E5 holidays | federal list + Sexta-feira Santa, computed | Decision 5 |
 | Q-E6 PJ day 1–28 | 1–28 | "last day of month": `due_rule = last_day` (new enum value, additive) |
 | Q-E7 existing employees | manager sets salary; nothing automatic | nothing else changes |
-| Q-D1 permissions | option B (Decision 7) | A: API requires terms for Registrado/PJ (validation only); C: swap permission strings |
-| Q-D4 stop without terminating | not offered (`salary: null` → 422) | accept `null` and withdraw (Decision 6) |
+| Q-D1 permissions | **decided 2026-11-05**: `employee_payment:read` (+ `:create` for writes, to confirm), Decision 7 | — |
+| Q-D4 stop without terminating | **decided 2026-11-05**: not offered; only termination stops launches (`salary: null` → 422) | later: accept `null` and withdraw (Decision 6) |
 | Q-P1 duplicate month warning | warning only | none in the backend |
 | Admission in a future month | first launched month = admission month, due date as the rule says, even before admission | prorating or starting the month after: change in `SalarySchedule` only |
 
 ## Questions for the user
 
-- **U-1 (Q-D1), before the form's step 3 is finalized:** who sets and sees salaries. Recommended: new permissions "Ver salários" / "Alterar salários" (`employee_salary:read`/`:update`), and a manager without them registers any kind without a salary, completed later by the owner (option B).
+- **U-1 (Q-D1): answered 2026-11-05** (Decision 7). Open point for Maestro: confirm that writing the terms also needs `employee_payment:create` (recommended) and not `:read` alone.
 - **U-2, before release (implementation proceeds with the default):** the salary due on 07/11 is the salary of **November** (as AC-19 says, built) or of **October** (the month worked, as the manual "Pagamento a funcionário" rule and CLT do)? With "month worked", the description becomes "Salário 10/2026", the reports count it in October, and a new hire would get his first payable in the month after admission; the window of the two open months shifts accordingly.
 
 ## Consequences
