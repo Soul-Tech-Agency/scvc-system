@@ -1,0 +1,80 @@
+# Invoice import (importar notas por XML ou PDF)
+
+**Status:** proposed (open questions below, each with a recommended default) · **Backlog:** to be numbered by the Maestro · **Modules:** `fiscal` (received notes, reuses the existing "keep a note issued elsewhere"), `finance` (links to purchases, input purchases, freights, sales; titles), `party` (partner lookup by CNPJ/CPF), `shared_kernel` (file storage), `data_export`, `audit`; the assistant ([mcp-assistant](mcp-assistant.md)) · **Company kinds:** `Farm`, `GrainMerchant` (see Q-9)
+
+Rules reused: [fiscal, Invoices](../../../backend/crates/fiscal/docs/invoices.md) ("Keeping a note issued elsewhere", `POST /invoices`, `invoice:create`, a repeated `access_key` conflicts), [fiscal, Issuing](../../../backend/crates/fiscal/docs/issuing.md), [fiscal, Integration](../../../backend/crates/fiscal/docs/integration.md), [file-storage](file-storage.md), [titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [company-data-export](company-data-export.md), [mcp-assistant](mcp-assistant.md) (NF-e issuing through the preview; attachments and XML wait for an upload link, Q-C).
+
+## Problem
+
+- User request (2026-11-05): "quero que seja possível eu importar as notas por XML ou PDF."
+- **What exists today [fact]:** the system issues its own NF-e and can already **keep one received/issued-elsewhere note** (`Received` direction): one note per upload, XML (up to 1 MB), PDF (up to 5 MB) or both, fields read from the XML (typed by hand when only a PDF), optionally linked to a purchase, sale, freight or input purchase; a repeated access key is refused. Files sit in `fiscal.invoice_files` (database).
+- **What is missing:** nothing reads many notes at once, creates the partner when the CNPJ is unknown, proposes the purchase/payable the note represents, or reads a PDF. Each note is entered one by one and linked by hand.
+- The word "import" can mean three things (keep the note, create the purchase, create the payable); Q-2 settles it.
+
+## Goals
+
+- Send one or many NF-e XML files and have them kept with their data read automatically.
+- Know which supplier/producer the note is from, and link it to the operation it represents, without retyping.
+- Keep the PDF (DANFE) when there is no XML, with the data confirmed by the member.
+- Nothing is created in stock or finance without a member's confirmation (default).
+
+## User stories
+
+- As a financial clerk, I want to drop the XML of a supplier's note and see it kept with number, issuer, date and total, so that I do not type them.
+- As a clerk, I want to drop 40 XMLs (or a .zip) from the accountant at once, so that the month is loaded in minutes.
+- As an owner, I want the system to say that a note was already imported, so that nothing is counted twice.
+- As a clerk, I want an unknown supplier's CNPJ to offer creating the partner with the XML's data, so that I do not leave the screen.
+- As a clerk, I want to link the note to a purchase, input purchase, freight or contract, or create the payable from it after reviewing, so that the payable matches the note.
+- As an owner, I want the assistant to import notes for me with a preview, so that I do it by talking.
+
+## Acceptance criteria
+
+- **AC-1.** Given a member who may create invoices (`invoice:create`, or the owner), then the "Importar notas" screen takes NF-e (model 55) XML files; each is read, and the result per file is one of: imported, already imported, refused with the reason. One file's failure never stops the others.
+- **AC-2.** Given a valid XML, then the note is kept as the existing received/issued-elsewhere note, with access key, number, series, issuer and recipient (name, CNPJ/CPF), issue date, total, and the original XML stored; the fields come from the XML and are not editable (the existing rule `invoice_read_from_xml`).
+- **AC-3.** Given an XML whose recipient or issuer is not the active company's document, then the file is refused ("Esta nota não é desta empresa.") unless the member confirms keeping it as a note of a third party **[Q-1]**; another company's data is never created in this company silently.
+- **AC-4.** Given the same access key already kept in the company (even removed notes: shown as "removida", restorable only by importing again after the member confirms **[assumption]**), then the file answers "Já importada" with a link to the existing note and creates nothing; the same file twice in one batch counts once.
+- **AC-5.** Given the XML's limits and safety, then the existing checks apply (size 1 MB, nesting 64, no document type declaration); a file that is not an NF-e/CT-e XML is refused as `invalid` on `file` without being stored.
+- **AC-6.** Given the XML's issuer document matches a partner of the company, then the note shows that partner; given none, then the review offers "Cadastrar parceiro" pre-filled with the XML's name, document and address, created only after the member confirms (a CPF or CNPJ is validated; nothing is created from a refused or unconfirmed file). **[Q-5]**
+- **AC-7.** Given an imported note, then the member may link it to one purchase, input purchase, freight or sale (the existing link), suggested by the system when exactly one open operation of the same partner and same total exists; the suggestion is never applied without confirmation. **[Q-4]**
+- **AC-8.** Given an imported incoming note, then, by default, **nothing else is created**: no stock movement, no contract, no payable. The note shows "Sem operação" until linked, and a list filter shows these. **[Q-2]**
+- **AC-9.** Given a PDF (DANFE) alone, then the system tries to read the 44-digit access key from it; with a key, the note is kept with the PDF and the data typed or confirmed by the member (the existing PDF-only path), and marked "Sem XML"; with no key found, the PDF is kept as an attachment and the member types the fields. The system **never** presents data guessed from a PDF as read from the XML. **[Q-3]**
+- **AC-10.** Given a PDF limit, then it is accepted up to 5 MB (existing) and an image-only/scanned PDF is accepted as an attachment; no OCR in this slice.
+- **AC-11.** Given the XML's electronic signature and authorization, then the import records whether the XML carries a protocol of authorization (`protNFe`, status 100) and shows "Com protocolo" or "Sem protocolo (não verificada)"; the signature's cryptographic validity and a live SEFAZ status query are **not** done in the first slice. **[Q-6]**
+- **AC-12.** Given a bulk import, then up to 100 files per batch (and a .zip of the same, up to 50 MB uncompressed, with nesting and file-count limits against zip bombs), each processed independently with a final summary (imported, already imported, refused) the member can download; files are processed as a batch job and the screen shows progress. **[Q-7]**
+- **AC-13.** Given a member without `invoice:create`, then the screen is not offered and the routes answer 403; another company's notes never appear; without a session 401. Notes imported are readable to `invoice:read` only.
+- **AC-14.** Given an imported note, then the audit records who imported, when, the access key, the files' SHA-256 and the result, never the file content; an import by the assistant adds the "via assistente" mark (mcp-assistant AC-40).
+- **AC-15.** Given the assistant, then it may import notes only through a preview and a confirmation, and only with an upload link (files do not pass through the chat; mcp-assistant Q-C); the preview lists, per file, the note's number, issuer, total and result ("nova", "já importada", "recusada"), and one confirmation covers the batch up to the assistant's batch limits. It reads the imported notes' data (no file content). **[Q-8]**
+- **AC-16.** Given the company's export, then the imported files are in the .zip as the existing received-note files; given the company purge, they are deleted with it. Removing an imported note deletes its files for good (existing `invoice remove`), and the audit keeps who removed it. **[Q-10]**
+- **AC-17.** Given an incoming note of services or inputs (not grain), then it is kept the same way; only linking differs: input purchases and freights exist as operations to link; other expense notes stay "Sem operação" until a later spec. **[Q-4]**
+- **AC-18.** Given the import, then amounts and dates already in the books never change: importing or linking a note changes no title, stock, or account balance (unless the member confirms creating a payable, Q-2 option b).
+
+## Out of scope
+
+- OCR or AI reading of a PDF to fill the fields (Q-3 option b, a later slice if chosen).
+- Fetching the XML from SEFAZ by access key (needs the company's certificate and the "download de NF-e" web service; a later slice).
+- The cryptographic validation of the XML signature; manifestation of the recipient (ciência/confirmação da operação).
+- Importing the company's own notes issued elsewhere as sales (see Q-1) and CT-e/NFS-e other than keeping the file.
+- Creating contracts, tickets, stock entries or tax withholdings from a note.
+- Tax rules/accounting classification of the note's items.
+
+## Open questions
+
+Each has a recommended default (first option); until answered the spec uses it.
+
+- **Q-1. Which notes.** (a) Incoming notes (the company is the recipient) and the company's own notes issued elsewhere, both kept as received/issued-elsewhere; others refused [recommended]; (b) only incoming; (c) any note of any company.
+- **Q-2. What it creates.** (a) Only the fiscal record, linked by hand or by suggestion; nothing in stock or finance [recommended]; (b) also a draft purchase/payable the member confirms; (c) the payable automatically.
+- **Q-3. PDF.** (a) Keep the PDF and read the access key only; data typed or confirmed by the member [recommended]; (b) read data with OCR/AI and the member reviews (later slice); (c) PDF as an attachment only.
+- **Q-4. Linking.** (a) Manual link plus a suggestion when exactly one operation matches partner and total [recommended]; (b) manual only; (c) automatic when it matches.
+- **Q-5. Unknown CNPJ.** (a) Offer to create the partner, pre-filled, after confirmation [recommended]; (b) create it automatically; (c) refuse until the partner exists.
+- **Q-6. Validity.** (a) Show the protocol found in the XML; no signature or SEFAZ check yet [recommended]; (b) also check the signature; (c) also query SEFAZ by access key (needs the certificate).
+- **Q-7. Bulk.** (a) Many XMLs and a .zip, up to 100 files per batch [recommended]; (b) one file at a time; (c) a larger limit.
+- **Q-8. Assistant.** (a) Yes, with preview and an upload link; reads data, never file content [recommended]; (b) no; the screen only.
+- **Q-9. Company kinds.** (a) Farm and grain merchant [recommended]; (b) grain merchant only; (c) every kind.
+- **Q-10. LGPD and retention.** (a) Keep while the note exists; deleted on removal or company purge; copies in the backups end with the rotation; notes are fiscal data and the company decides to remove (the 5-year duty is the company's, as in the export spec) [recommended]; (b) block removal for 5 years.
+- **Q-11 (open for the Architect).** The imported files stay in the database (`invoice_files`, today's rule) or move to the bucket with the shared storage; a bulk import of many files and a 1 MB / 5 MB limit may favor the bucket. Recommended: move to the bucket.
+
+## For the team
+
+- Software Architect: the import route (a batch job with per-file results), reuse of the attach usecase, the zip limits, the access-key scan of a PDF, the files' storage (Q-11), the suggestion query, and the assistant's upload link.
+- Product Designer: the import screen, per-file result list, the partner creation and linking review, the "Sem operação" mark and filter.
+- QA: isolation by company, duplicates (same batch and past), malformed or hostile XML/zip, partial failures, permissions, audit, export/purge, assistant preview.
