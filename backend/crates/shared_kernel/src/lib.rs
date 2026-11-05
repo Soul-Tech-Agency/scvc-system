@@ -13,6 +13,7 @@ mod pagination;
 mod postgres;
 #[cfg(feature = "storage")]
 pub mod storage;
+pub mod text;
 pub mod value_objects;
 
 pub use actor::{Actor, Caller, CallerKind, Origin};
