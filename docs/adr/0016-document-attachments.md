@@ -1,6 +1,19 @@
 # ADR 0016: Document attachments on payables, receivables and settlements (`finance` documents)
 
-**Status:** Proposed (2026-11-05), not built. Waiting for the user's approval of the schema and migration plan. The Database Architect reviews the schema next.
+**Status:** Accepted (2026-11-05, user, on condition that every point below is in the ADR; none is missing), not built. The Database Architect approved it with conditions, applied in Amendment 3, and re-checks them at the S1, S2 and S6 gates. The security review of ADR 0018 binds it through Amendment 5.
+
+**User approval traceability (2026-11-05):**
+
+| # | Point | Where |
+|---|---|---|
+| 1 | Account documents and settlement receipts, N:N links | Decision 1; Decision 2 (`document_links`, the type-vs-target CHECK); Decision 4 "Upload and attach", "Unlink"; API sketch (`POST /documents` with `links`, `POST /documents/{id}/links`) |
+| 2 | Required type and structured fields; NF-e XML auto-filled | Decision 2 (`doc_type NOT NULL`, satellites, field rules); Decision 6 (the kernel reader fills the NF fields); Amendments 4 and 5 (`read_verified`, confirm-to-keep) |
+| 3 | Indicators derived from all sources, Folha-restricted documents included | Decision 3 (sources, including fiscal notes and `titles.fiscal_invoice_id`); Decision 9 "Indicators always see every document"; Amendment 3 H1 (counting links), M4 (set views), M7 (sticky restriction) |
+| 4 | One note record across attachments and "Importar notas" | Decision 6 (the key identifies the note, `fiscal_invoice_id`, `FiscalNoteChanged`); Amendment 4 (shared interface and ports); Amendment 5 M8 (conflicting content, upgrade) |
+| 5 | Access only when logged in, no signed links | Decision 5 (viewing, "No pre-signed URLs", user D-3); Amendment 5 M2 (byte-route headers) |
+| 6 | Standardized download name plus stored original name, also for signed contracts (new uploads only) | Decision 5 "File names"; Decision 2 (`original_name`, `original_name_search`); Decision 14 (shared `OriginalName`, contract attachments with no backfill); Amendment 3 L1, L11 |
+| 7 | HEIC → JPEG without location, capture date kept | Decision 5 "HEIC"; Decision 2 (`captured_at`); Amendment 3 L2 |
+| 8 | Company deletion only after the .zip download; reminders at 7/30/60 days; platform-owner notice at 90 days | Decision 10 "Purge gated on download"; Decision 13 (blocked state, reminder job, `PLATFORM_OWNER_EMAIL` notice while #23 is parked, operator commands); Amendment 3 M6 (durable evidence in `data_export`) |
 **Amendment 1 (2026-11-05):** folds in the user's answers D-1..D-6 (all "a", with notes; see [decisions](../delivery/decisions.md), "attachments ADR 0016 D-1..D-6"). It changes the following:
 - the barter link on compensated accounts (Decision 3);
 - the purge gated on a recorded download (Decision 10);
@@ -769,7 +782,7 @@ How attachments use it:
 | Side | Port or query | Use |
 |---|---|---|
 | finance → fiscal | `FiscalNoteDirectory::by_access_key` | link an attached NF to the existing note (Decision 6) |
-| fiscal → finance | `DocumentDirectory::by_access_key` | import sees a key held only by a finance document |
+| fiscal → finance | `DocumentDirectory::by_access_key(company_id, key) -> Option<DocumentNoteRef { document_id, restricted, signature, signed_digest, xml_sha256 }>` | import sees a key held only by a finance document. `xml_sha256` is the SHA-256 of the document's current version when its media is `xml` (`NULL` otherwise); `signed_digest` and `signature` come from `document_invoices`. With them ADR 0018 (Amendment 1, 9a137b3b) detects conflicting content and upgrades on the attachment-only path. `restricted` follows Decision 9, so fiscal hides the document's details from a member without Folha |
 | finance → fiscal | `FiscalNoteReader::note_for_title` (new, ADR 0018) | the documents view shows the note linked to a manual title, or the one that produced it from duplicatas |
 | fiscal → finance | `FinanceDirectory::{matching_operations, title_by_fiscal_invoice, payroll_titles}` (new, ADR 0018) | `payroll_titles` reads this ADR's `finance.payroll_titles` view, so import never suggests or exposes a payroll account to a member without Folha |
 | fiscal → party | `PartnerDirectory::by_documents` | ADR 0018 only |
