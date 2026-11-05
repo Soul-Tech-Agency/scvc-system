@@ -723,7 +723,7 @@ Errors:
 
 **Data movement:** only step B of Decision 8, a job with checks, never a migration. Contract step C needs the user's approval.
 
-**No back-fill** of `received_invoice_details` for old notes: they show "não verificada (anterior à importação)". They can be checked by importing again, which answers `already_imported` and does not re-verify. Re-verifying old notes is a follow-up if the user wants it.
+**No back-fill** of `received_invoice_details` for old notes: they show "não verificada (anterior à importação)". Importing their XML again verifies it, and the row answers `upgrade_available` (Amendment 1, M8, with the exact rules in Amendment 2, M10). That gives an old note a details row and a verdict.
 
 ## Slices and file ownership (parallel plan)
 
@@ -878,7 +878,7 @@ The rule covers `attached_to`, `link_suggestion`, `matching_operations` and the 
 
 ### M6. Integrity of the move and of expiry (changes Decision 8 step B and Decision 3 expiry)
 
-- **Step B.** After `put`, the stored object is verified by reading it back and hashing it, or through the store's SHA-256 checksum when the provider supports one. Only then is `content = NULL` set.
+- **Step B.** After `put`, the stored object is verified by reading it back with `get` and hashing the stream. The provider's multipart checksum is never used, because it is not the file's SHA-256 (Amendment 2, M4). Only then is `content = NULL` set.
 - **Serving and export.** A bucket-backed received file is hashed while it streams and compared with `invoice_files.sha256`. On a mismatch the request is aborted, the export build fails, and an alert is logged by id.
 - **Expiry.** The job deletes a staged object only when no `invoice_files.storage_key` references it. This is checked in the same transaction as the row's status update.
 - **Test.** An expired batch with imported and refused rows deletes only the refused objects.
@@ -1186,7 +1186,7 @@ A crashed confirm can therefore be resumed, and rows already final are skipped.
 
 ### M7. The `received_invoice_details` CHECKs (replaces Decision 4's rule)
 
-- `CHECK (source = 'pdf_typed' OR signature IN ('valid','valid_unchained') OR (signature_kept_by IS NOT NULL AND signature_kept_at IS NOT NULL))`. Under Amendment 1, H1, a `valid_unchained` note also needs the member's confirmation, so the usecase stamps `signature_kept_*` for it as well. The CHECK stays permissive here, because the usecase is stricter.
+- `CHECK (source = 'pdf_typed' OR signature = 'valid' OR (signature_kept_by IS NOT NULL AND signature_kept_at IS NOT NULL))`. A `valid_unchained` note needs the member's confirmation, exactly like `invalid` and `absent` (Amendment 1, H1), and the database enforces it.
 - `CHECK ((signature_kept_by IS NULL) = (signature_kept_at IS NULL))`.
 - `CHECK ((signature = 'invalid') = (signature_problem IS NOT NULL))`.
 - `CHECK (source <> 'pdf_typed' OR signature = 'absent')`.
@@ -1301,6 +1301,70 @@ These sources are secondary summaries of the official NT; the backend dev of S0a
 - **L12. The link-suggestion query.**
   - It runs once per batch with `unnest($partner_ids, $totals)`, over a ± 365-day window around `issued_on`, so the existing date indexes apply.
   - Input-purchase and freight totals come from a stored value or a grouped subquery limited to that window, never from a sum over the whole company.
+
+### Folded in from the DBA's review of Amendment 1 (same report, section "Amendment 1 (9a137b3b)")
+
+**M2, the rest: the confirm claim is committed.**
+- The claim is the committed `UPDATE … SET status = 'confirming' … WHERE status = 'open' AND expires_at > now() RETURNING` from M2 above. It is never a lock held across items.
+- Each item's transaction re-checks `status = 'confirming'` under `FOR SHARE`, then writes the row's final status.
+- A batch that stays in `confirming` for more than 1 h is **resumed** by the expiry job. It is **never expired**.
+- `confirmed_at` and `confirmed_by` are tied to `confirmed` only.
+
+**M4, the rest: the move job.**
+- **Read-back.** Read-back means `get` plus hashing the stream. The S3 multipart checksum is never accepted, because it is a checksum of part checksums.
+- **Backup.** A fresh base backup is taken and recorded **before B starts** (B1), and again before B2.
+- **Rollback.** The rollback table in M4 above is part of the ADR.
+- **Reverse job.** The reverse job (bucket → BYTEA) stays in the code until C.
+- **Concurrency.** The job holds `pg_try_advisory_lock`.
+- **Phasing.** The DBA now accepts the single-step `<>` CHECK when a read-back and a backup are in place. This ADR keeps B1/B2 with "at least one place" as the safer option. The backend dev may collapse it only with the DBA's agreement at the E2/B gate.
+
+**M1, the rest: expiry.**
+- **Lock and transition.** Expiry takes `FOR UPDATE` on the batch.
+  - An `open` batch past `expires_at` is first moved to `expired` in that transaction. After that no confirm can claim it, since the claim needs `status = 'open' AND expires_at > now()`.
+  - A `confirming` batch is skipped, and resumed as above.
+- **Which batches.** Objects are released only for batches in `expired` or `confirmed`, and only when no `invoice_files` row references them.
+- **Deletion.** Deletion is IO. It runs **after the commit**, through `pending_object_deletions`, and never inside the transaction.
+
+**M10. Exact rules for upgrade and conflict.** These replace Amendment 1, M8's sentence "when the signed digest, or the SHA-256, differs → `conflicting_content`".
+
+| Signed `DigestValue` vs the existing XML | SHA-256 | Existing record | Result |
+|---|---|---|---|
+| equal | equal | verified (`valid`) | `already_imported` |
+| equal | equal | weaker (`invalid`, `absent`, `valid_unchained`, or no details row) | `upgrade_available`, no new file; only the verdict is re-computed (for example, the anchors were updated) |
+| equal | different (whitespace, a different `nfeProc` wrapper or protocol) | any | `upgrade_available`. The old `received_xml` row is **re-kinded in place** to `received_xml_superseded`: an `UPDATE` of `kind` that reuses its object, so nothing is copied. Then the new `received_xml` row is inserted |
+| different | any | any | `conflicting_content` (the new file is not kept) |
+| (the existing note has no XML: `pdf_typed`, or an old note without a file) | — | — | `upgrade_available`; the XML is added |
+
+- **At most one superseded XML per note.** The PK `(invoice_id, kind)` stays as it is and is never widened. A second upgrade that would need another superseded row answers `already_imported`, "Esta nota já foi atualizada por um XML; para trocar de novo, remova e importe.".
+- **`received_xml_superseded` joins every list of received kinds:**
+  - the storage-allowed `CHECK`;
+  - the C constraint `invoice_files_received_in_bucket`;
+  - the move job's filter;
+  - the retention and owner purges (tombstones);
+  - the export (`notas/recebidas/<key>-substituido.xml`);
+  - the company purge.
+
+  The kind `CHECK` is widened in M1, with its DO block.
+- **The upgrade runs in one transaction.** It:
+  - locks the invoice `FOR UPDATE`;
+  - re-reads the fields from the XML and locks them;
+  - upserts `received_invoice_details`, with `signature_kept_*` set back to NULL when the note becomes `valid`;
+  - replaces `invoice_duplicatas` **only** when no title exists from them; otherwise it keeps them and warns;
+  - bumps `version`;
+  - publishes `FiscalNoteChanged`;
+  - is audited as `fiscal.invoice.upgrade`.
+- **It never changes a title or a link.** When the re-read changes `total`, `issued_on` or the duplicatas while the note has a link or a title, the row and the audit carry `total_differs` / `dates_differ` for the member to act on. Retention is derived from `issued_on`, so a changed date needs no data fix.
+- **Statuses.** `upgrade_available` is an analysis result and `upgraded` a final one. Both follow the reference-based object ownership of M1, so the new object of an `upgraded` row is kept. The object of a `conflicting_content` file is released with the batch.
+
+**L13. The staged-bytes caps are counted under the batch lock.** This refines Amendment 1, M5.
+- The authoritative check runs in the row's insert transaction, with the batch `FOR UPDATE`. Including the new row:
+  - `SELECT coalesce(sum(size_bytes), 0) FROM fiscal.invoice_import_files WHERE import_id = $1 AND object_deleted_at IS NULL` must be ≤ 200 MB;
+  - `count(*) … WHERE media = 'zip' AND status = 'expanding'` must be ≤ 5.
+- On a breach, the transaction rolls back and the object just stored is deleted: first on a best-effort basis, then through `pending_object_deletions`.
+- A zip counts until its object is deleted after expansion. Its entries count from their insert.
+- No new index is needed. `UNIQUE (import_id, sha256)` serves the scan.
+
+**L14** (`document_invoices.signed_digest` and `valid_unchained` in ADR 0016's `signature` `CHECK`) belongs to ADR 0016's S1. The Maestro sends it to the attachments developer.
 
 ### Also changed
 
