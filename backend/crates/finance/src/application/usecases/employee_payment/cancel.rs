@@ -51,7 +51,8 @@ impl CancelEmployeePaymentUseCase {
             )
             .before(employee_payment_json(&stored))
             .after(employee_payment_json(&payment))
-            .personal_fields(["/notes"])
+            .personal_fields(["/notes", "/amount"])
+            .read_permission("employee_payment:read")
             .subject_ids([payment.employee_id()]),
         );
         for mut title in self
@@ -125,7 +126,11 @@ mod tests {
             .find(|action| action.action == "finance.employee_payment.cancel")
             .unwrap();
         assert_eq!(action.subject_ids, [jose]);
-        assert_eq!(action.personal_fields, ["/notes"]);
+        assert_eq!(action.personal_fields, ["/notes", "/amount"]);
+        assert_eq!(
+            action.read_permission.as_deref(),
+            Some("employee_payment:read")
+        );
     }
 
     #[tokio::test]

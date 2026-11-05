@@ -181,6 +181,22 @@ impl TitleRepository for PgTitleRepository {
         .await
     }
 
+    async fn find_employee_payment_title_any(
+        &self,
+        company_id: Uuid,
+        payment_id: Uuid,
+    ) -> Result<Option<Title>, RepositoryError> {
+        self.load(
+            concat!(
+                select_titles!(),
+                " WHERE t.company_id = $1 AND t.origin = 'employee_payment' AND t.origin_id = $2"
+            ),
+            company_id,
+            payment_id,
+        )
+        .await
+    }
+
     async fn by_origins(
         &self,
         company_id: Uuid,

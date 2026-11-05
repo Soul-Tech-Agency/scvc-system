@@ -5900,13 +5900,11 @@ mod employee_payments {
         duplicate
             .employee_payments
             .push(Stored::New(launched(launch_id, pg.company_id())));
-        assert!(
-            pg.repositories
-                .unit_of_work
-                .commit(duplicate)
-                .await
-                .is_err()
-        );
+        assert!(matches!(
+            pg.repositories.unit_of_work.commit(duplicate).await,
+            Err(shared_kernel::RepositoryError::Conflict(constraint))
+                if constraint == "employee_payments_origin_key"
+        ));
 
         // the key is per company: another company may reuse the id
         let other_company = Uuid::now_v7();
