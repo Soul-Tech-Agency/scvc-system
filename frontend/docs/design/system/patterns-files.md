@@ -31,7 +31,7 @@ Arquivo (after choosing):  [ Trocar arquivo ]  nf-4821.xml  (310 KB)  [x]
 - **Accessibility:** each button is the label of its input, with the focus ring; the choice is announced politely ("3 arquivos adicionados."); every row has a remove button named with the file ("Remover a foto 2 da lista"); progress is written in words and a polite status says when a file ends, never at every percent.
 - **Not kept in a draft:** the files of a step form are never written to `sessionStorage` (6.20).
 
-**Documents variant** (PDF or photo of a record, up to 10 files, 20 MB each): the multiple variant with `accept` PDF and photos, no video, and the device's file name never shown ("PDF 1", "Foto 1"). First use: the signed contract, `screens/finance/contract-signed-copies.md`.
+**Documents variant** (PDF or photo of a record, up to 10 files, 20 MB each): the multiple variant with `accept` PDF and photos, no video, and the device's file name never shown ("PDF 1", "Foto 1"). First use: the signed contract, `screens/finance/contract-signed-copies.md`. **Exception (2026-11-05):** `screens/finance/document-attachments.md` shows the file's own name ("nf-4821.xml", "boleto-energia.pdf") because for fiscal documents the name carries meaning; it also accepts HEIC and the NF-e XML, as a single file per document (the single variant) with a preview of the XML.
 
 ### 6.18 Downloading and viewing a file
 
