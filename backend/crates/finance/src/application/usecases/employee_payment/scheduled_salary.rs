@@ -166,6 +166,8 @@ impl RegisterScheduledSalaryUseCase {
                         after["origin_id"] = json!(launch_id);
                         after
                     })
+                    .personal_fields(["/amount"])
+                    .read_permission("employee_payment:read")
                     .subject_ids([payment.employee_id()]),
                 );
                 answered(
@@ -195,23 +197,17 @@ impl RegisterScheduledSalaryUseCase {
         company_id: Uuid,
         payment: EmployeePayment,
     ) -> Result<Prepared, UseCaseError> {
+        // Whatever the payment's status: a clerk may have canceled it (its payable is then
+        // removed), and the month keeps its key, so the answer is the same.
         let title = self
             .repositories
             .titles
-            .by_origins(company_id, &[TitleOrigin::EmployeePayment(payment.id())])
+            .find_employee_payment_title_any(company_id, payment.id())
             .await?
-            .into_iter()
-            .next();
-        Ok(match title {
-            Some(title) => Prepared::Answer {
-                employee_payment_id: payment.id(),
-                title_id: title.id(),
-            },
-            // Canceled by a clerk after it was launched: the month is never launched again.
-            // Not in ADR 0015's set; `staff` shows its generic refusal text for it.
-            None => Prepared::Rejected {
-                code: "payment_canceled".to_string(),
-            },
+            .ok_or(UseCaseError::NotFound("title"))?;
+        Ok(Prepared::Answer {
+            employee_payment_id: payment.id(),
+            title_id: title.id(),
         })
     }
 
@@ -413,7 +409,8 @@ impl CancelScheduledSalaryUseCase {
             )
             .before(employee_payment_json(&stored))
             .after(employee_payment_json(&payment))
-            .personal_fields(["/notes"])
+            .personal_fields(["/notes", "/amount"])
+            .read_permission("employee_payment:read")
             .subject_ids([payment.employee_id()]),
         );
         changes.events.push(EventEnvelope::new(
@@ -597,6 +594,11 @@ mod tests {
         );
         assert_eq!(state.actions[0].actor, shared_kernel::CallerKind::System);
         assert_eq!(state.actions[0].action, "finance.employee_payment.register");
+        assert_eq!(state.actions[0].personal_fields, ["/amount"]);
+        assert_eq!(
+            state.actions[0].read_permission.as_deref(),
+            Some("employee_payment:read")
+        );
     }
 
     #[tokio::test]
@@ -725,7 +727,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_launch_canceled_by_the_clerk_is_not_launched_again() {
+    async fn a_launch_canceled_by_the_clerk_answers_registered_with_the_same_ids_and_is_not_launched_again()
+     {
         let kit = Kit::new();
         let jose = kit.employee("José");
         let launch_id = Uuid::now_v7();
@@ -749,13 +752,19 @@ mod tests {
             .await
             .unwrap();
 
+        let state = kit.store.state();
         assert_eq!(
             outcome,
-            RegisterScheduledSalaryOutcome::Rejected {
-                code: "payment_canceled".to_string()
+            RegisterScheduledSalaryOutcome::Registered {
+                employee_payment_id: payment.id(),
+                title_id: state.titles[0].id(),
             }
         );
-        assert_eq!(kit.store.state().employee_payments.len(), 1);
+        assert_eq!(state.employee_payments.len(), 1);
+        assert_eq!(
+            state.events.last().unwrap().event_type,
+            ScheduledSalaryRegistered::TYPE
+        );
     }
 
     /// Events are unordered: a withdrawal handled before its request leaves nothing to cancel,

@@ -145,7 +145,8 @@ impl RegisterEmployeePaymentUseCase {
                 payment.id(),
             )
             .after(after)
-            .personal_fields(["/notes"])
+            .personal_fields(["/notes", "/amount"])
+            .read_permission("employee_payment:read")
             .subject_ids([payment.employee_id()]),
         );
         changes.employee_payments.push(Stored::New(payment.clone()));

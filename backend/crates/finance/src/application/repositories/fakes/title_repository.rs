@@ -57,6 +57,22 @@ impl TitleRepository for FakeFinance {
             .cloned())
     }
 
+    async fn find_employee_payment_title_any(
+        &self,
+        company_id: Uuid,
+        payment_id: Uuid,
+    ) -> Result<Option<Title>, RepositoryError> {
+        Ok(self
+            .state()
+            .titles
+            .iter()
+            .find(|title| {
+                title.company_id() == company_id
+                    && title.origin() == TitleOrigin::EmployeePayment(payment_id)
+            })
+            .cloned())
+    }
+
     async fn by_origins(
         &self,
         company_id: Uuid,
