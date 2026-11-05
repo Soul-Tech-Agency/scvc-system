@@ -80,6 +80,7 @@ None open for the business. Q-1..Q-9 were **answered by the user on 2026-11-05**
 - **AC-31 (Q-8a, assistant).** The assistant may import notes **with a preview and a confirmation**, through an upload link (files do not pass through the chat); it reads the notes' data, never the file contents (AC-15).
 - **AC-32 (Q-9a, company kinds).** Farm and grain merchant.
 - **AC-33 (same record).** Importing a note whose access key already exists as an **attachment of type Nota fiscal** on an account uses **that same record** (no second one), as AC-19 and [document-attachments](document-attachments.md) AC-46 say; the result row shows "Já cadastrada como anexo da conta X" with a link.
+- **AC-34.** (user rule, 2026-11-05) **Importing a note, or linking it to a purchase, a freight, an input purchase, a sale or an account, never moves stock** (no entry, exit or adjustment, and no change to stock balances). Stock changes only through its own flows: receiving (ticket), pickup (withdrawal) and transfer. So an old note imported as history never creates a grain entry, not even twice, and linking it to a purchase later changes nothing in stock. The "Criar conta a pagar a partir das duplicatas" action (AC-25) creates a payable only, never a stock movement. A stock test covers it: import, link, unlink and re-import leave `inventory` untouched.
 
 ## For the team
 
