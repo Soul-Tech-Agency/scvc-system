@@ -28,6 +28,7 @@ beforeEach(() => {
 describe("partner phones, extra QA checks", { timeout: 30_000 }, () => {
   it("treats the same number typed in different formats as a duplicate", async () => {
     renderInCompany(<PartnerNewPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar telefone" }));
     await userEvent.click(screen.getByRole("textbox", { name: "Telefone" }));
     await userEvent.paste("14999992222");
     await userEvent.click(screen.getByRole("button", { name: "Adicionar telefone" }));
@@ -65,7 +66,7 @@ describe("partner phones, extra QA checks", { timeout: 30_000 }, () => {
   it("disables add at five rows and enables it again after removing one", async () => {
     renderInCompany(<PartnerNewPage />);
     const add = screen.getByRole("button", { name: "Adicionar telefone" });
-    for (let i = 0; i < 4; i += 1) await userEvent.click(add);
+    for (let i = 0; i < 5; i += 1) await userEvent.click(add);
     expect(add).toBeDisabled();
     expect(screen.getByText("Limite de 5 telefones.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remover telefone 5" }));
