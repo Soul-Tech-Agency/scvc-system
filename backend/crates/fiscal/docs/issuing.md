@@ -19,6 +19,8 @@
 
 ## Issuing a note for a sale
 
+> Proposed, not built: the recipient chosen among the sale contract's buyers (`recipient_partner_id`), and the `SaleInvoiceChanged` event that moves the receivable to it: `docs/adr/0012-sale-contract-several-buyers.md` (at the repository root).
+
 `IssueInvoiceUseCase` receives a `finance` sale:
 
 1. Checks: the profile is complete, with a valid certificate (`fiscal_profile_incomplete`); the sale exists and is `Priced` (`FinanceDirectory`); it has no issued note `Processing` or `Authorized` (`sale_already_invoiced`); the buyer has a name, a document, and an address, plus a state registration if he has one (`PartnerDirectory`, `recipient_incomplete`); the product has a `ProductTax` (`product_without_ncm`); and there is a rule for it (see Choosing a note's tax rule in `docs/tax-rules.md`, `tax_rule_missing`).

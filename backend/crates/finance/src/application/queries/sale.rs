@@ -34,4 +34,5 @@ pub struct SaleSummary {
     pub value: i64,
     pub installments: Vec<SaleSummaryInstallment>,
     pub freight: Option<SaleSummaryFreight>,
+    pub contract_buyer_ids: Vec<Uuid>,
 }

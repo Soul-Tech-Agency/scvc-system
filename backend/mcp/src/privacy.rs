@@ -103,6 +103,19 @@ impl Employees {
         value["id"].as_str().is_some_and(|id| self.is_id(id))
     }
 
+    fn names_only_one(&self, value: &Value) -> bool {
+        let Some(fields) = value.as_object() else {
+            return false;
+        };
+        value["partner_id"]
+            .as_str()
+            .is_some_and(|id| self.is_id(id))
+            && fields.keys().all(|key| {
+                key.starts_with("partner_")
+                    || matches!(key.as_str(), "name" | "document" | "principal")
+            })
+    }
+
     fn is_named(&self, text: &str) -> bool {
         self.names.contains(&normalized(text))
     }
@@ -137,6 +150,7 @@ impl Employees {
             Value::Array(items) => {
                 items.retain(|item| {
                     !self.is_one(item)
+                        && !self.names_only_one(item)
                         && !item
                             .as_str()
                             .is_some_and(|text| self.is_id(text) || self.is_named(text))
@@ -407,6 +421,19 @@ mod tests {
             json!({ "id": "e1", "name": "José  da Silva", "document": "11144477735", "types": ["employee"] }),
         ]);
         employees
+    }
+
+    #[test]
+    fn an_employee_among_a_contracts_buyers_leaves_no_empty_item() {
+        let mut body = json!({ "data": { "id": "c1", "additional_buyers_count": 2, "buyers": [
+            { "partner_id": "p1", "name": "Comprador", "document": "11222333000181", "principal": true },
+            { "partner_id": "e1", "name": "José da Silva", "document": "11144477735", "principal": false },
+        ] } });
+        apply("finance_contract_get", &mut body, &employees()).unwrap();
+        assert_eq!(
+            body["data"]["buyers"],
+            json!([{ "partner_id": "p1", "name": "Comprador", "document": "11222333000181", "principal": true }])
+        );
     }
 
     #[test]
