@@ -414,9 +414,47 @@ This is one definition, agreed with the payroll Architect (`build/arch-payroll`)
   - The user decided (payroll Q2, 2026-11-05) that "Folha" is a **new, separate permission** from `employee_payment:read`. This ADR uses only `PAYROLL_READ`.
   - The final names are agreed with the payroll Architect: `finance.categories.is_payroll` and `shared_kernel::value_objects::permission::PAYROLL_READ = "payroll:read"`.
 - **Scope:** only the *documents* are hidden. The title itself stays visible to `title:read` (finance's current rule for employee-payment payables).
-  - For a caller without `payroll:read`, the `indicators` of a payroll title are `null`.
-  - For that caller, the documents filters skip payroll titles.
+  - **Indicators always see every document (user condition, Amendment 2).** The indicator views (`title_document_flags`, `payment_proof_balances`, `document_live_links`) and the filters `receipt`, `invoice` and `mismatch` are computed over **all** documents, Folha-restricted ones included. Visibility never enters those views.
+    - A member without `payroll:read` therefore sees correct `missing_receipt`, `missing_invoice` and `receipt_mismatch` on a payroll title.
+    - Filtering by them includes payroll titles like any other.
+    - The visibility filter applies only where documents are **listed or read**: `GET /titles/{id}/documents`, `/settlements/{id}/documents`, `/documents`, `/documents/{id}`, files, previews, duplicates and xml-preview.
+  - **Restricted document.** A document is restricted when **any** of its live links targets a payroll title or a settlement of one, so one PIX paying a salary and another bill is restricted everywhere. A caller without `payroll:read` never sees a restricted document, not even under the non-payroll title it is also linked to. That title's indicators still count it.
+  - **What a member without Folha sees on a title touched by restricted documents:** the title itself and its settlements (as today, `title:read`/`settlement:read`, including each settlement's `net`), the three indicator booleans, and `documents_restricted: true`.
+  - **What that member never sees:**
+    - restricted documents in any list;
+    - their type, names, fields or links;
+    - `documents_count`, which is `null` when any restricted document is linked, because a count would reveal how many there are;
+    - the per-settlement document block, which is `null`;
+    - the divergence detail, so no `amount`, no `linked_net_total` and no per-settlement breakdown;
+    - duplicate matches with restricted documents, which do not appear in `duplicates` and do not count in `restricted_count`;
+    - the restricted document in `xml-preview`'s `existing_document`, which is `null`.
+  - **Side channels checked:**
+    - `receipt_mismatch` reveals only that a receipt's amount differs from the `net` already visible on the settlements, not the receipt's amount.
+    - `linked_net_total` would only repeat visible settlement values, but it is withheld because with `amount` it gives the receipt's value. The whole `warnings.divergence` object is `null` for this caller.
+    - Duplicate warnings ignore restricted documents. A non-Folha member may therefore store a duplicate, which is a warning-only rule anyway.
+    - **One residual case:** creating a Nota fiscal whose access key belongs to a restricted document cannot link to it, because that would expose a payroll document under a visible title. It also cannot create a second one (finance keeps one document per key). It answers 409 `restricted_note` "Esta nota já está anexada em uma conta restrita. Peça a quem acessa a Folha para vincular.". This reveals only that a note with a key the member already holds exists in a restricted account. Notes are rare on payroll titles (guides are boletos or DARFs). The leak is accepted as minimal and listed under Risks.
+    - The audit records of restricted documents carry `read_permission: payroll:read`.
+  - Test: `a_member_without_folha_sees_correct_indicators_on_a_payroll_account_with_a_restricted_receipt_and_an_empty_documents_list`.
+    - Setup: a payroll title with two settlements, one with a restricted receipt whose amount differs from its `net`, and one without a receipt.
+    - For a member with `title:read` and `settlement:read` but no `payroll:read`, it asserts:
+      - `missing_receipt = true` and `receipt_mismatch = true`;
+      - the title appears in `receipt=without` and `mismatch=true`;
+      - `GET /titles/{id}/documents` has empty `own`, a null document block per settlement and `documents_restricted: true`;
+      - `documents_count` is `null` and there is no `warnings.divergence`;
+      - `GET /documents/{id}` and its file give 404, and the duplicates check by the receipt's SHA-256 returns no match and `restricted_count = 0`.
+    - The same request by an owner and by a `payroll:read` member shows everything.
 - **Payroll run PDFs** belong to the payroll module's own records. They follow the same kernel pattern (`FileStorage`, `MediaPolicy`, a table of its own), not finance's link table, because cross-module FKs are not allowed. Guides recorded as finance payables carry their PDF as finance documents (`boleto`/`comprovante`) under this ADR.
+
+## New schema pieces in Amendment 2 (for the Database Architect)
+
+| Piece | Module | Kind |
+|---|---|---|
+| `finance.document_idempotency (company_id, user_id, key UUID, request_hash TEXT, document_id UUID, version_id UUID, created_at)`, PK `(company_id, user_id, key)`, rows deleted after 24 h | finance | new table |
+| `data_export.export_reminders (export_id, milestone SMALLINT CHECK IN (7,30,60,90), sent_at)`, PK `(export_id, milestone)` | data_export | new table |
+| `data_export.export_downloads (id, export_id, company_id, user_id, downloaded_at, bytes_sent)`, append-only (from Amendment 1, listed again) | data_export | new table |
+| `party.company_purge_requests`: status `CHECK` widened with `awaiting_download`; new nullable `export_ready_at`, `downloaded_by`, `downloaded_at`, and for the operator decision `forced_by_operator_at`, `forced_reason` | party | additive columns and a widened CHECK |
+| `finance.contract_attachments.original_name TEXT NULL` with `CHECK (char_length BETWEEN 1 AND 255)`; no backfill | finance | additive column |
+| `finance.documents.description TEXT NULL` (only if the PO keeps the free "Descrição") | finance | conditional additive column |
 
 ## Decision 10: export (AC-30, AC-41)
 
@@ -527,7 +565,7 @@ This decision is owned by `party`, `data_export`, `notification` and `app`, in s
 |---|---|---|---|
 | `POST /documents` | create: multipart, parts in this order: `type`, typed fields (flat, by the satellite names), `links` (JSON `[ { "target": "title" \| "settlement", "id" } ]`, 1 to 50), optional `captured_at`, optional `confirm_duplicate=true`, then `file` last; header `Idempotency-Key`. Answers 201 with the document (200 for a replay or the same bytes on the same targets) | per target (Decision 8) | closed |
 | `POST /documents/xml-preview` | multipart `file` (XML ≤ 1 MB): parse and verify the signature through `nfe::read_verified`, **store nothing**. Answers `{ fields, signature: "valid", fiscal_note: { invoice_id } \| null, existing_document: { id, file_name } \| null, duplicates }`, or 422 as on create | anyone who may attach to some target (owner, `settlement:create` or `title:update`) | closed |
-| `GET /documents/duplicates?sha256=&access_key=&transaction_id=` | non-blocking check before saving. The browser computes the SHA-256 with WebCrypto; at least one parameter is required. Answers `{ duplicates: [ { document_id, file_name, reason: "same_file" \| "same_access_key" \| "same_transaction", targets: [...] } ], restricted_count }`. Documents the caller cannot see (payroll, or no `settlement:read`) count only in `restricted_count`, never in detail | same as xml-preview | closed |
+| `GET /documents/duplicates?sha256=&access_key=&transaction_id=` | non-blocking check before saving. The browser computes the SHA-256 with WebCrypto; at least one parameter is required. Answers `{ duplicates: [ { document_id, file_name, reason: "same_file" \| "same_access_key" \| "same_transaction", targets: [...] } ], restricted_count }`. Documents the caller cannot see for lack of `settlement:read` count only in `restricted_count`, never in detail; Folha-restricted documents are left out entirely for a caller without `payroll:read` (Decision 9) | same as xml-preview | closed |
 | `GET /documents?type=&from=&to=&title_id=&settlement_id=&q=&duplicate=` | list, paged ≤ 100 | `title:read` (filtered by visibility) | read |
 | `GET /documents/{id}` | one document | visibility | read |
 | `PATCH /documents/{id}` | typed fields plus `version` (optimistic) | Decision 8 | closed |
@@ -555,13 +593,17 @@ The same per-settlement block (`documents_count`, `receipt_missing`) is also emb
 
 ### Settlement amount used by divergence
 
-- Every settlement in responses already carries **`net`** (`amount + interest − discount`, `settlement.rs`). That is the "effective amount" of user Q-2 and the same figure as AC-44. No new field is added.
+- The user's rule (Q-2) is value + interest + **fine (multa)** − discount. **Settlements have no separate fine field.** `finance.settlements.interest` is documented as "juros e multa" (`titles-and-settlements.md`, Settlement: "interest: cents (juros e multa)"), and the settlement screen has one field for both. So the fine is already inside `interest`.
+- Every settlement in responses already carries **`net`** (`amount + interest − discount`, `settlement.rs`), which is therefore value + interest + fine − discount. That is the effective amount, the same figure as AC-44. No new field is added.
+- **Proposal:** keep it so (treat the fine as part of `interest`, as the system already does).
+  - If the user ever wants the two apart, the change is an additive `fine BIGINT NOT NULL DEFAULT 0` on `settlements` with `net = amount + interest + fine − discount`. The divergence would not change.
+  - The PO states it in the spec ("juros e multa" as one figure).
 - A receipt's `warnings.divergence` carries `{ amount, linked_net_total, settlements: [ { id, net } ] }`, so the screen's text is exact.
 
 ### Payroll flag and permission (how the frontend knows)
 
 - A title (list and get) carries `payroll: bool` (`Title::is_payroll()`) and `documents_restricted: bool`. The second is true when `payroll` is set and the caller is neither owner nor holder of `payroll:read`.
-  - When restricted, `documents_count`, `indicators` and the documents section are `null` or omitted. The screen shows the design's line, or nothing (design open point 3, PO).
+  - When `documents_restricted` is true, the `indicators` are still present and correct (computed over all documents, Decision 9). Only the documents section, the fields, `documents_count`, the per-settlement document block and `warnings.divergence` are `null` or omitted. The screen shows the indicators and the design's line, or no line (design open point 3, PO).
 - A category carries `is_payroll` and can be changed by the owner only, in `PATCH /categories/{id}`.
 - The member's own permission comes from what the frontend already reads (`membership.permissions` in `src/lib/permissions.ts`, with the owner implied). The string is `payroll:read`, labelled "Folha" in `permissionLines`.
 - Until the payroll ADR makes `payroll:read` grantable, the string never appears for a member, and only owners see payroll documents.
@@ -639,12 +681,13 @@ Possible later expand/contract steps, not part of this ADR: contract attachments
 3. **List performance.** Correlated EXISTS over the views is covered by the partial indexes and a seeded EXPLAIN test. Materialized views are rejected because they would store derived state.
 4. **XML attack surface.** The kernel parser keeps fiscal's depth guard, its DOCTYPE refusal and the 1 MB limit. QA [Security] reviews the move.
 5. **HEIC WASM decoder and EXIF reader.** They are new frontend dependencies, with a supply-chain review. Without the decoder, HEIC from Android or Windows browsers is refused. The EXIF read must not ship the GPS anywhere, so a QA test asserts that the request carries only `captured_at`.
-10. **Original name as personal free text** (D-4): it is visible to `title:read` members and the assistant. It is mitigated by the audit personal marking, clearing on purge and output escaping. Users should be told that file names are kept; the PO writes the copy.
-11. **Purge waiting on a download** (D-2): the company is blocked until someone downloads the file. After 90 days the platform owner decides through an operator command (Decision 13). Without #23 there is no screen for this, only the console.
-6. **Deadlocks** when one document is linked to many targets. Links are added one target per request, each locking a single title row.
-7. **Payroll permission.** `payroll:read` is not grantable until the payroll ADR assigns it to a module, so until then only owners see payroll documents.
-9. **XML signature verification** in the kernel is new crypto code. It must be reviewed by QA [Security], and a wrong verdict would refuse valid notes. It is tested against real authorized NF-e fixtures from both companies.
-8. **Privacy heuristics in `privacy.rs`** are name-based. Backend QA must test that a list hides `*_document` values and a get shows them.
+6. **Original name as personal free text** (D-4): it is visible to `title:read` members and the assistant. It is mitigated by the audit personal marking, clearing on purge and output escaping. Users should be told that file names are kept; the PO writes the copy.
+7. **Purge waiting on a download** (D-2): the company is blocked until someone downloads the file. After 90 days the platform owner decides through an operator command (Decision 13). Without #23 there is no screen for this, only the console.
+8. **Deadlocks** when one document is linked to many targets. Since Amendment 2, one request may carry several targets: their title rows are locked in ascending id order, so two requests cannot deadlock.
+9. **Payroll permission.** `payroll:read` is not grantable until the payroll ADR assigns it to a module, so until then only owners see payroll documents.
+10. **XML signature verification** in the kernel is new crypto code. It must be reviewed by QA [Security], and a wrong verdict would refuse valid notes. It is tested against real authorized NF-e fixtures from both companies.
+11. **Restricted note by access key** (Decision 9): a non-Folha member who types or uploads the key of a note already in a payroll account learns that it exists there. This is accepted as minimal and needs QA [Security]'s look.
+12. **Privacy heuristics in `privacy.rs`** are name-based. Backend QA must test that a list hides `*_document` values and a get shows them.
 
 ## Validation expectations
 
@@ -660,6 +703,7 @@ Possible later expand/contract steps, not part of this ADR: contract attachments
 - Export: the ZIP has the files and the 3 CSVs (AC-41). Purge job: `outro` immediately, others after `retain_until`, idempotent.
 - MCP: classification and catalog tests; no byte or write route is exposed.
 - Stock invariant: `attaching_or_linking_a_document_never_moves_stock` (Decision 6, item 5).
+- Payroll visibility: `a_member_without_folha_sees_correct_indicators_on_a_payroll_account_with_a_restricted_receipt_and_an_empty_documents_list` (Decision 9), plus `a_document_linked_to_a_payroll_and_a_normal_title_is_hidden_under_both_for_a_member_without_folha` and `a_note_key_held_by_a_restricted_document_answers_restricted_note`.
 - Amendment 1:
   - `original_name` sanitation: path segments, control and bidi characters, 255 characters; it never appears in `Content-Disposition` or logs; `q` search with escaped wildcards; it is cleared on purge; it is marked personal and anonymized on a partner purge.
   - `captured_at` bounds; the stored JPEG has no EXIF (frontend test); the request carries no GPS.
