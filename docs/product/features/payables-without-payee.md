@@ -1,6 +1,6 @@
 # Payables without a payee (contas a pagar sem favorecido)
 
-**Status:** ready (user decision 2026-11-04; open questions below have a recommended default) · **Modules:** `finance` (Title, settlements, reports, export, audit); `mcp`/assistant (finance tools); frontend: the payable form and every list that shows a partner · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** ready (user decisions 2026-11-04 and 2026-11-05; no open questions) · **Modules:** `finance` (Title, settlements, reports, export, audit); `mcp`/assistant (finance tools); frontend: the payable form and every list that shows a partner · **Company kinds:** `Farm`, `GrainMerchant`
 
 Backlog #73. Rules today: [finance, Title](../../../backend/crates/finance/docs/titles-and-settlements.md#title) (`partner_id` is required, "who pays or gets paid"), [Title usecases](../../../backend/crates/finance/docs/titles-and-settlements.md#title-1), [Settlement](../../../backend/crates/finance/docs/titles-and-settlements.md#settlement), [finance integration](../../../backend/crates/finance/docs/integration.md). The backend-owned docs are updated by the backend developer in the implementation change; this file is the product source. Decision: `docs/delivery/decisions.md`, "2026-11-04 — Payables without a payee".
 
@@ -18,6 +18,9 @@ For an energy bill, a tax, or a fee the member does not need to say who is paid,
 | Display | a title without a payee shows "Sem favorecido" |
 | Filter | a partner filter leaves a payee-less title out |
 | Rejected | optional partner on receivables too |
+| Payee after creation (Q1, 2026-11-05) | on a manual payable the payee can be set at any time and cleared only while it has no settlements; generated payables never change theirs |
+| Reports grouped by partner (Q2, 2026-11-05) | one "Sem favorecido" line at the end of the list |
+| Duplicated-bill warning (Q3, 2026-11-05) | does not apply to payee-less titles |
 
 ## User stories
 
@@ -37,17 +40,14 @@ For an energy bill, a tax, or a fee the member does not need to say who is paid,
 - **AC-9** Given the audit, then `finance.title.register` and `.update` on a payee-less title record `partner_id` as absent (null); nothing else about personal-data fields changes, and a partner's purge never touches these titles.
 - **AC-10** Given a title that already has a payee created before this change, then it is unchanged and nothing is migrated ([production data](../../../backend/docs/production-data.md)); the change only widens the rule (the column becomes nullable for payables).
 - **AC-11** Given the same company, then a payee-less title is visible to whoever has `title:read`, as any title.
+- **AC-12** (Q1) Given a manual payable with no settlements, when the clerk sets, changes or clears "Pagar a", then it is saved. Given a manual payable with at least one settlement, when the clerk tries to clear the payee, then 422 `invalid` on `partner_id`, and setting or changing it stays as the existing title rules allow. Given a generated payable, then its payee never changes or clears (422 `invalid`).
+- **AC-13** (Q2) Given a report that groups by partner, when payee-less titles exist in the filter, then they appear as one line "Sem favorecido" after all partners' lines, with the sum of those titles; with none, the line does not appear.
+- **AC-14** (Q3) Given a manual payable with no payee, when it has the same amount and due date as another payee-less title, then the duplicated-bill warning is not shown; the warning keeps working for titles with a payee.
 
 ## Out of scope
 
 - Optional partner on receivables.
 - A "payee name" free-text field on payee-less titles (the description carries it).
-
-## Open questions (each with the default to build if the user does not answer)
-
-- **Q1 Adding or clearing the payee after creation.** Default: on a manual payable the payee can be set at any time and cleared only while it has no settlements; generated payables never change theirs.
-- **Q2 Grouping in reports by partner.** Default: reports that group by partner (if any) show one line "Sem favorecido" at the end of the list.
-- **Q3 Duplicated-bill warning** (same partner, amount, and due date). Default: not applied to payee-less titles.
 
 ## Suggested slices
 
