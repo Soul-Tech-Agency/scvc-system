@@ -54,17 +54,73 @@ beforeEach(() => {
 });
 
 describe("partner phones in the form", { timeout: 30_000 }, () => {
-  it("starts with one row, without the radio nor the remove button", () => {
+  it("starts with no rows, the empty line and an optional legend", () => {
     renderInCompany(<PartnerNewPage />);
-    expect(field("Telefone")).toBeInTheDocument();
+    expect(screen.getByText("Telefones (opcional)")).toBeInTheDocument();
+    expect(screen.getByText("Nenhum telefone cadastrado.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /^Telefone/ })).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Remover telefone/ })).toBeNull();
     expect(screen.queryByRole("textbox", { name: /Rótulo/ })).toBeNull();
+  });
+
+  it("registers a partner with only the document, sending no phones", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/partners", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(201).json({ data: aPartner() });
+      }),
+    );
+    renderInCompany(<PartnerNewPage />);
+    await paste("Nome", "João da Silva");
+    await paste("CPF ou CNPJ", "52998224725");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Produtor" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar parceiro" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ phones: [] });
+    expect(screen.queryByText("Informe o telefone com DDD.")).toBeNull();
+  });
+
+  it("a single row has no radio, the first added row is the principal, and removing it returns to the empty line", async () => {
+    renderInCompany(<PartnerNewPage />);
+    const add = screen.getByRole("button", { name: "Adicionar telefone" });
+    await userEvent.click(add);
+    expect(field("Telefone")).toHaveFocus();
+    expect(screen.queryByRole("radio")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Remover telefone 1" }));
+    expect(screen.getByText("Nenhum telefone cadastrado.")).toBeInTheDocument();
+    expect(add).toHaveFocus();
+    expect(screen.getAllByRole("status").some((el) => el.textContent === "Telefone removido. Nenhum telefone.")).toBe(true);
+  });
+
+  it("keeps an empty row as an error on save", async () => {
+    renderInCompany(<PartnerNewPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar telefone" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar parceiro" }));
+    expect(await screen.findByText("Informe o telefone com DDD.")).toBeInTheDocument();
+  });
+
+  it("removing the last stored phone on edit sends an empty list", async () => {
+    servePartner(aPartner({ id: "p1", phones: [{ phone: "+5514999991111", label: null, is_main: true }] }));
+    const bodies = servePatch();
+    await openEdit();
+    await userEvent.click(screen.getByRole("button", { name: "Remover telefone 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ phones: [] });
+  });
+
+  it("says there is no phone in the read-only view", async () => {
+    servePartner(aPartner({ id: "p1", phone: null, phones: [] }));
+    renderInCompany(<PartnerEditPage id="p1" />, { membership: restrictedTo("partner:read") });
+    await screen.findByRole("heading", { level: 1, name: "João da Silva" });
+    expect(screen.getByText("Nenhum telefone cadastrado.")).toBeInTheDocument();
   });
 
   it("adds a row with focus, announces it, and stops at five with the limit text", async () => {
     renderInCompany(<PartnerNewPage />);
     const add = screen.getByRole("button", { name: "Adicionar telefone" });
+    await userEvent.click(add);
     await userEvent.click(add);
     expect(field("Telefone 2")).toHaveFocus();
     expect(screen.getAllByRole("status").some((el) => el.textContent === "Telefone adicionado. 2 telefones.")).toBe(true);
@@ -90,6 +146,7 @@ describe("partner phones in the form", { timeout: 30_000 }, () => {
     renderInCompany(<PartnerNewPage />);
     await paste("Nome", "João da Silva");
     await paste("CPF ou CNPJ", "52998224725");
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar telefone" }));
     await paste("Telefone", "14999992222");
     await userEvent.click(screen.getByRole("button", { name: "Adicionar telefone" }));
     await userEvent.click(field("Telefone 2"));
@@ -109,6 +166,7 @@ describe("partner phones in the form", { timeout: 30_000 }, () => {
 
   it("flags the same number twice under the second row and an empty extra row", async () => {
     renderInCompany(<PartnerNewPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar telefone" }));
     await paste("Telefone", "14999992222");
     await userEvent.click(screen.getByRole("button", { name: "Adicionar telefone" }));
     await userEvent.click(field("Telefone 2"));

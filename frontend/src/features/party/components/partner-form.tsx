@@ -64,7 +64,7 @@ import {
 } from "../schemas/partner-schema";
 import { READ_ONLY_TEXT } from "./member-form";
 import { PARTNERS_PATH, newPaymentAccountPath } from "./partner-labels";
-import { EmptyPhoneRow, PHONE_LABEL_ENABLED, PartnerPhonesField } from "./partner-phones-field";
+import { PHONE_LABEL_ENABLED, PartnerPhonesField } from "./partner-phones-field";
 import { PartnerSectionNav } from "./partner-section-nav";
 import { NEW_PAYMENT_ACCOUNT_LABEL } from "./payment-account-labels";
 
@@ -101,7 +101,7 @@ function defaultsOf(partner: Partner | null): PartnerInput {
     document: partner?.document ?? "",
     phones: partner
       ? partner.phones.map((row) => ({ phone: row.phone, label: row.label, is_main: row.is_main }))
-      : [EmptyPhoneRow(true)],
+      : [],
     types: partner ? [...partner.types] : [],
     state_registration: registration,
     exempt: registration === STATE_REGISTRATION_EXEMPT,
@@ -482,6 +482,9 @@ function ReadOnlyPartner({ partner }: { partner: Partner }) {
         <LabeledValue
           label={partner.phones.length > 1 ? "Telefones" : "Telefone"}
           value={
+            partner.phones.length === 0 ? (
+              <span className="text-muted-foreground">Nenhum telefone cadastrado.</span>
+            ) : (
             <ul className="flex flex-col gap-1">
               {partner.phones.map((row) => (
                 <li key={row.phone} className="flex flex-wrap items-center gap-2">
@@ -493,6 +496,7 @@ function ReadOnlyPartner({ partner }: { partner: Partner }) {
                 </li>
               ))}
             </ul>
+            )
           }
         />
         <LabeledValue

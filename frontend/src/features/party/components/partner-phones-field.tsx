@@ -43,6 +43,7 @@ export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { lab
   const watched = useWatch({ control, name: "phones" });
   const mainIndex = (watched ?? []).findIndex((row) => row.is_main);
   const box = useRef<HTMLFieldSetElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const apiError = errors.phones?.root?.type === "invalid" || errors.phones?.type === "invalid";
 
   useEffect(() => {
@@ -67,7 +68,7 @@ export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { lab
 
   const add = () => {
     if (atLimit) return;
-    append(EmptyPhoneRow(false), { shouldFocus: false });
+    append(EmptyPhoneRow(fields.length === 0), { shouldFocus: false });
     pendingFocus.current = fields.length;
     setStatus(`Telefone adicionado. ${countText(fields.length + 1)}.`);
     revalidate();
@@ -75,8 +76,13 @@ export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { lab
 
   const removeAt = (index: number) => {
     remove(index);
-    pendingFocus.current = Math.max(0, index - 1);
-    setStatus(`Telefone removido. ${countText(fields.length - 1)}.`);
+    if (fields.length === 1) {
+      addButton.current?.focus();
+      setStatus("Telefone removido. Nenhum telefone.");
+    } else {
+      pendingFocus.current = Math.max(0, index - 1);
+      setStatus(`Telefone removido. ${countText(fields.length - 1)}.`);
+    }
     window.setTimeout(() => void trigger("phones"), 0);
   };
 
@@ -91,8 +97,11 @@ export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { lab
   return (
     <FieldSet ref={box} aria-describedby={listError ? errorId : undefined} data-invalid={listError ? true : undefined}>
       <FieldLegend variant="label" id={legendId}>
-        Telefones
+        Telefones (opcional)
       </FieldLegend>
+      {fields.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nenhum telefone cadastrado.</p>
+      ) : null}
       <RadioGroup
         aria-label="Telefone principal"
         value={mainIndex >= 0 ? String(mainIndex) : ""}
@@ -139,8 +148,8 @@ export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { lab
                 )}
               />
             ) : null}
-            {many ? (
-              <div className="flex items-center justify-between gap-2 md:pt-6">
+            <div className="flex items-center justify-between gap-2 md:pt-6">
+              {many ? (
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm md:min-h-9">
                   <RadioGroupItem
                     value={String(index)}
@@ -149,7 +158,8 @@ export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { lab
                   />
                   <span aria-hidden="true">Principal</span>
                 </label>
-                <Button
+              ) : null}
+              <Button
                   type="button"
                   variant="ghost"
                   size="icon"
@@ -159,13 +169,13 @@ export function PartnerPhonesField({ labelEnabled = PHONE_LABEL_ENABLED }: { lab
                 >
                   <Trash2 aria-hidden="true" />
                 </Button>
-              </div>
-            ) : null}
+            </div>
           </div>
         ))}
       </RadioGroup>
       {listError ? <FieldErrorMessage id={errorId} message={listError} /> : null}
       <Button
+        ref={addButton}
         type="button"
         variant="outline"
         className="self-start max-md:h-11 max-md:w-full"

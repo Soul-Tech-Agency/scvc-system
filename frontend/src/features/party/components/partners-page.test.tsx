@@ -71,6 +71,15 @@ async function openActions(name: string) {
 describe("PartnersPage", { timeout: 20_000 }, () => {
   beforeEach(() => resetNavigation());
 
+  it("shows a dash with the hidden text for a partner without phone", async () => {
+    servePartners(() => [aPartner({ id: "p3", name: "Sem Fone", phone: null })], 1);
+    renderPartners();
+    const table = await screen.findByRole("table", { name: "Lista de parceiros" });
+    const [, row] = within(table).getAllByRole("row");
+    expect(within(row).getByText("Sem telefone")).toBeInTheDocument();
+    expect(within(row).getByText("529.982.247-25")).toBeInTheDocument();
+  });
+
   it("lists the partners with masked documents and phones and their types", async () => {
     const served = servePartners();
     renderPartners();
