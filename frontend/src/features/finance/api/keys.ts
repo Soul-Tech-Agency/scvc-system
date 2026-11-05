@@ -26,9 +26,7 @@ export type WithholdingTaxListParams = ListParams<"finance_withholding_tax_list"
 export type PurchaseWithholdingListParams = ListParams<"finance_purchase_withholding_list">;
 export type CommissionListParams = ListParams<"finance_commission_list">;
 export type QualityStandardListParams = ListParams<"finance_quality_standard_list">;
-type GeneratedEmployeePaymentListParams = ListParams<"finance_employee_payment_list">;
-// Contract difference: openapi.json lists `origin` as a required query parameter; it is optional in the API.
-export type EmployeePaymentListParams = Omit<GeneratedEmployeePaymentListParams, "origin"> & { origin?: string };
+export type EmployeePaymentListParams = ListParams<"finance_employee_payment_list">;
 export type EmployeePaymentSummaryParams = ListParams<"finance_employee_payment_summary">;
 
 function resourceKeys<TParams>(resource: string) {

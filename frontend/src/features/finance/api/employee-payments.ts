@@ -8,7 +8,7 @@ import {
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, dataOf } from "@/lib/api/client";
-import type { components, operations } from "@/lib/api/schema";
+import type { components } from "@/lib/api/schema";
 
 import {
   categoryReportKeys,
@@ -28,13 +28,11 @@ export type EmployeeMonth = components["schemas"]["EmployeeMonthData"];
 export type RegisterEmployeePaymentBody = components["schemas"]["RegisterEmployeePaymentBody"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
 
-type GeneratedQuery = NonNullable<operations["finance_employee_payment_list"]["parameters"]["query"]>;
-
 export async function fetchEmployeePayments(
   params: EmployeePaymentListParams,
   signal?: AbortSignal,
 ): Promise<EmployeePaymentPage> {
-  return dataOf(await api.GET("/employee-payments", { params: { query: params as GeneratedQuery }, signal }));
+  return dataOf(await api.GET("/employee-payments", { params: { query: params }, signal }));
 }
 
 export async function fetchEmployeePayment(id: string, signal?: AbortSignal): Promise<EmployeePayment> {
