@@ -108,7 +108,7 @@ describe("stock params", () => {
 
   it("builds the query of a balance, with the harvest only for grain", () => {
     expect(balanceQuery({ product_id: "d1", owner_id: null, harvest_id: null, category: "fuel" })).toBe(
-      "produto=d1&dono=companhia",
+      "produto=d1&dono=companhia&safra=todas",
     );
     expect(balanceQuery({ product_id: "p1", owner_id: "o1", harvest_id: null, category: "grain" })).toBe(
       "produto=p1&dono=o1&safra=sem-safra",

@@ -22,6 +22,7 @@ import { ProductCombobox } from "@/components/shared/product-combobox";
 import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
@@ -351,13 +352,17 @@ function ContractsList() {
   const listFilters = useListFilters(contractFilters);
   const { setFilters, clearFilters } = listFilters;
   const filters = isFarm ? { ...listFilters.filters, tipo: null } : listFilters.filters;
-  const activeKeys = isFarm ? listFilters.activeKeys.filter((key) => key !== "tipo") : listFilters.activeKeys;
+  const harvest = useHarvestFilter(filters.safra);
+  const harvestId = harvest.harvestId;
+  const activeKeys = harvest.activeKeys(
+    isFarm ? listFilters.activeKeys.filter((key) => key !== "tipo") : listFilters.activeKeys,
+  );
   const filterParams: ContractsTotalsParams = {
     ...statusParam(filters.situacao),
     ...signedQuery(filters.assinado === null ? null : filters.assinado === "sim"),
     ...(filters.numero ? { number: filters.numero } : {}),
     ...(isFarm ? { kind: "sale" as const } : filters.tipo ? { kind: filters.tipo } : {}),
-    ...(filters.safra ? { harvest_id: filters.safra } : {}),
+    ...(harvestId ? { harvest_id: harvestId } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
     ...(filters.parceiro ? { partner_id: filters.parceiro } : {}),
     ...(filters.corretor ? { broker_id: filters.corretor } : {}),
@@ -368,7 +373,7 @@ function ContractsList() {
   const partnerMissing = useMissingPartner(filters.parceiro);
   const brokerMissing = useMissingPartner(filters.corretor);
   const productMissing = useMissingProduct(filters.produto);
-  const harvestMissing = useMissingHarvest(filters.safra);
+  const harvestMissing = useMissingHarvest(harvestId);
 
   useEffect(() => {
     if (harvestMissing) setFilters({ safra: null });
@@ -376,7 +381,7 @@ function ContractsList() {
   const partnerChipName = usePartnerChipName(filters.parceiro);
   const brokerChipName = usePartnerChipName(filters.corretor);
   const productChipName = useProductChipName(filters.produto);
-  const harvestChipName = useHarvestChipName(filters.safra);
+  const harvestChipName = useHarvestChipName(harvestId);
   const otherFilters = activeKeys.filter((key) => key !== "situacao");
   const defaultView = activeKeys.length === 0;
   const emptyDefault = defaultView && contracts.data?.meta.total === 0;
@@ -501,9 +506,11 @@ function ContractsList() {
     }),
   ]);
 
+  const clearAll = () => clearWithHarvest(harvest, clearFilters, setFilters);
+
   let empty: ReactNode;
   if (filters.numero) {
-    empty = <FilteredEmpty description={numberNotFoundText(filters.numero)} onClear={clearFilters} />;
+    empty = <FilteredEmpty description={numberNotFoundText(filters.numero)} onClear={clearAll} />;
   } else if (filters.assinado === "nao" && otherFilters.length === 1 && !contracts.isPending) {
     empty = (
       <EmptyState
@@ -511,14 +518,14 @@ function ContractsList() {
         title="Nada encontrado"
         description="Todos os contratos desta lista têm via assinada."
         action={
-          <Button type="button" variant="outline" onClick={clearFilters}>
+          <Button type="button" variant="outline" onClick={clearAll}>
             {CLEAR_FILTERS_LABEL}
           </Button>
         }
       />
     );
   } else if (otherFilters.length > 0 || filters.situacao === "closed") {
-    empty = <FilteredEmpty description={CONTRACTS_TEXTS.filteredText} onClear={clearFilters} />;
+    empty = <FilteredEmpty description={CONTRACTS_TEXTS.filteredText} onClear={clearAll} />;
   } else if (emptyDefault && anyContract.isPending) {
     empty = <LoadingState rows={3} mobileRows={3} />;
   } else if (filters.situacao === "todos" || (emptyDefault && anyContract.data?.meta.total === 0)) {
@@ -561,7 +568,7 @@ function ContractsList() {
         key: "safra",
         label: "Safra",
         value: harvestChipName,
-        onRemove: () => setFilters({ safra: null }),
+        onRemove: () => setFilters({ safra: harvest.clearedParam }),
       },
     ]),
     ...hiddenChips([
@@ -580,7 +587,7 @@ function ContractsList() {
   const moreActiveCount = (["tipo", "produto", "parceiro", "corretor", "pagamento"] as const).filter((key) =>
     activeKeys.includes(key),
   ).length;
-  const sheetActiveCount = moreActiveCount + (activeKeys.includes("safra") ? 1 : 0);
+  const sheetActiveCount = moreActiveCount + (harvestId !== null ? 1 : 0);
 
   const search = (
     <NumberSearch
@@ -623,8 +630,8 @@ function ContractsList() {
                 label="Safra"
                 allLabel="Todas"
                 allOptionLabel="Todas as safras"
-                value={draft.safra}
-                onChange={(safra) => change({ safra })}
+                value={harvest.shown(draft.safra)}
+                onChange={(safra) => change({ safra: harvest.toParam(safra) })}
               />
             </FilterField>
           </>
@@ -691,7 +698,7 @@ function ContractsList() {
         activeCount={activeKeys.filter((key) => key !== "numero").length}
         sheetActiveCount={sheetActiveCount}
         isFiltered={isFiltered}
-        onClear={clearFilters}
+        onClear={clearAll}
       />
     </div>
   );
