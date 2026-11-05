@@ -38,6 +38,14 @@ The binding text is the section [Amendment 3: database rules](#amendment-3-datab
 - S0 split into S0a, S0b and S0c.
 
 The binding text is in [Amendment 4: shared interface with ADR 0018](#amendment-4-shared-interface-with-adr-0018), and the affected statements are corrected in place.
+
+**Amendment 5 (2026-11-05):** applies the QA [Security] review of ADR 0018, section "Interaction with ADR 0016" (`inbox/reports/sec-review-adr-0018.md`):
+- H1: `valid_unchained` is not verified;
+- one shared `read_verified`;
+- M2: headers on the byte routes;
+- M8: conflicting content and the upgrade to a verified XML.
+
+The binding text is in [Amendment 5: security rules](#amendment-5-security-rules), with the corrections made in place.
 **Spec:** [document-attachments](../product/features/document-attachments.md) (PO, `build/po-payment-receipts` @ 0cd9cbc0), from the user's brief `inbox/specs/user-attachments-spec-2026-11-05.md`.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05 "document attachments Q-1..Q-6".
 **Related:** [finance contract attachments](../../backend/crates/finance/docs/contract-attachments.md) (#68 slice 6, the pattern reused here), [kernel file storage](../../backend/crates/shared_kernel/docs/file-storage.md), [titles and settlements](../../backend/crates/finance/docs/titles-and-settlements.md), [company-data-export](../product/features/company-data-export.md), [invoice-import](../product/features/invoice-import.md) (`build/po-invoice-import` @ c0cc6887), ADR 0001/0004/0005 (assistant), ADR 0003 (offsets), ADR 0015 (scheduled salary), payroll ADR in progress (`build/arch-payroll`).
@@ -349,7 +357,13 @@ How the indicators are computed and kept fast:
 - **Viewing:**
   - `GET /documents/{id}/file` and `/preview` stream through the API behind the session and `X-Company-Id`.
   - Cache and disposition headers are as for contract attachments, with `ETag: "<sha256>"`.
-  - A PDF or an XML is served as `Content-Disposition: attachment` (an XML as `application/xml`, never rendered inline), and a photo `inline`.
+  - **Every byte route** (`/documents/{id}/file`, `/preview`, `/versions/{n}/file`) sends, for every media (Amendment 5, M2):
+    - `Content-Disposition: attachment; filename="<file_name>"`, ASCII only, with the system name. A photo is no longer `inline`: the screens fetch the bytes as a blob and display it from the blob, so the disposition never matters to them.
+    - `X-Content-Type-Options: nosniff`.
+    - `Content-Security-Policy: default-src 'none'; sandbox`.
+    - A fixed `Content-Type` taken from the stored, sniffed media: `image/jpeg`, `image/png`, `application/pdf` or `application/xml`. The sent content type is never used.
+  - `original_name` is never sent in a header (D-4).
+  - The same headers apply to the contract attachment byte routes when S7 touches them, so the two features keep one rule.
   - Another company's document, a purged one, or one the caller cannot see answers **404**. Without a session the answer is 401, and without permission 403.
 - **No pre-signed URLs (user D-3, decided: no signed links).** The platform rule is "never a pre-signed link". The bucket is RustFS on the internal compose network: a pre-signed link would require exposing it publicly, and the link would be a bearer token that works for anyone it is forwarded to, for its whole validity. API streaming meets the intent (private and short-lived: every request is checked against the session) more strictly.
 - **File names (user D-4).**
@@ -386,8 +400,8 @@ How the indicators are computed and kept fast:
      - the company check helper;
      - **digital-signature verification** (Amendment 4, ADR 0018 Decision 2): `read_verified(bytes, &TrustAnchors) -> Result<(NfeData, SignatureVerdict), DomainError>`. It checks XMLDSig enveloped over `infNFe` with the kernel's **own inclusive C14N**, the reference and anti-wrapping, the digest, and RSA over SHA-1/SHA-256 with the embedded certificate. It also checks that the certificate's e-CNPJ/e-CPF is the issuer, that it was valid at issue, and the ICP-Brasil chain. It is built from `rsa`, `x509-cert`, `sha1` and `sha2`, already in `Cargo.lock`, because `fiscal-crypto` only signs and has no verify API. The trust anchors are handed in by the caller (`TrustAnchors::from_der(roots, intermediates)`, built once by `app` from the bundled ICP-Brasil roots), so the kernel stays pure. QA [Security] reviews it.
    - One entry point, `nfe::read_verified`, serves import and attachments, under **one verdict policy** (ADR 0018):
-     - `Valid` (with or without `chain_checked`) is kept.
-     - `Invalid` or `Absent` answers 422 `signature_not_verified`, "Não foi possível verificar a assinatura digital deste XML.", unless the request carries `confirm_unverified_signature=true`. The document is then kept and marked "Assinatura não verificada".
+     - `Valid` with `chain_checked = true` (`SignatureVerdict::is_valid()`) is kept as verified. `Valid` with `chain_checked = false` (`valid_unchained`) is **not verified** and goes the unverified path below (Amendment 5, H1).
+     - `valid_unchained`, `Invalid` or `Absent` answers 422 `signature_not_verified`, "Não foi possível verificar a assinatura digital deste XML.", unless the request carries `confirm_unverified_signature=true`. The document is then kept and marked "Assinatura não verificada".
      - Refused always: homologation notes (`tpAmb = 2`), "Nota de homologação, sem valor fiscal.", and any model other than 55, "Este XML não é de uma NF-e.".
    - `finance.document_invoices` gains `signature TEXT NULL CHECK (signature IN ('valid','valid_unchained','invalid','absent'))` with `CHECK ((signature IS NULL) = (source <> 'xml'))`. It is nullable only because a nota fiscal typed by hand or from a PDF has no XML to verify; ADR 0018's values are used unchanged. A replace by a new XML re-verifies it.
 2. **The note record is fiscal's.** The key identifies the note. On save of a nota fiscal document with a key (from the XML or typed), finance calls a new **read port** `FiscalNoteDirectory::by_access_key(company_id, key) -> Option<FiscalNoteRef { invoice_id, direction, active }>`, implemented in `app` over a fiscal public query.
@@ -746,7 +760,7 @@ pub fn company_role(&NfeData, &[Document]) -> Option<CompanyRole>;
 ```
 
 How attachments use it:
-- **Reading the XML:** `read_verified` with the `TrustAnchors` that `app` hands to finance's document usecases. `SignatureVerdict` maps to `document_invoices.signature` as `valid`, `valid_unchained` (`chain_checked = false`), `invalid` or `absent`.
+- **Reading the XML:** `read_verified` with the `TrustAnchors` that `app` hands to finance's document usecases. `SignatureVerdict` maps to `document_invoices.signature` as `valid`, `valid_unchained` (`chain_checked = false`), `invalid` or `absent`. The `valid_unchained` value is shown and treated as "Assinatura não verificada" (Amendment 5, H1).
 - **Fields:** the NF fields come from `NfeData` (`access_key`, `number`, `series`, `issuer`, `recipient`, `issued_on`, `total`). `Duplicatas` are not stored by attachments; "criar conta a partir das duplicatas" is ADR 0018's.
 - **Company role:** `company_role` with the company's documents (from party) gives the received/issued direction shown on the document. `None` is the PO's warning (exploration report, section 12).
 - **Media:** `MediaType::Zip` is not accepted by `DOCUMENTS_POLICY`; .zip batches are fiscal's import route only.
@@ -762,6 +776,42 @@ How attachments use it:
 
 - **One record per key:** a key held only by a finance document becomes a fiscal note when it is imported, and `FiscalNoteChanged` back-fills `fiscal_invoice_id` (Decision 6). The bytes may exist twice; the record is one.
 - **`titles.fiscal_invoice_id`** is ADR 0018's column (a title created from duplicatas, unique per note). This ADR only reads it in `titles_missing_invoice`. Its migration belongs to ADR 0018's finance slice and must land before or with S2.
+
+## Amendment 5: security rules
+
+**H1. A chain not checked is not verified.**
+- For attachments as for import, `valid_unchained`, `invalid` and `absent` take the confirm-to-keep path: 422 `signature_not_verified`, then a resend with `confirm_unverified_signature=true`, and the document is marked "Assinatura não verificada". The stored and audited value stays `valid_unchained`.
+- `xml-preview` returns the real verdict, and the screen shows `valid_unchained` as not verified.
+- `SignatureVerdict::is_valid()` is false without a checked chain.
+- In a production build, `app` startup fails when the fiscal anchor bundle (roots and intermediates) is empty or does not parse, and the documents usecases receive the same `TrustAnchors` as fiscal. `TrustAnchors::empty()` exists only in tests.
+- Test: `an_attached_xml_verified_without_the_chain_needs_confirmation_and_is_marked_not_verified`.
+
+**One verifier, one code path.**
+- Finance calls only `shared_kernel::nfe::read_verified`, the same function and policy as import. Finance has no XML reading, signature check or verdict mapping of its own beyond storing the verdict.
+- `MediaType::Xml` sniffing hands the bytes to `read_verified`, whose hostile-input pre-scan (depth guard, DOCTYPE/entity refusal, size) and node-identity rules (ADR 0018 security H2: exactly one `infNFe`/`NFe`/`Signature` at the fixed path, reference resolved to the same node, every field except `protocol` from inside the signed `infNFe`) apply unchanged to attachments.
+- The verifier is built from `rsa`, `x509-cert`, `sha1` and `sha2` with the kernel's own C14N, **not** on `fiscal-crypto`, which only signs (Decision 6 text corrected in Amendment 4; no other mention remains).
+- The protocol (`protNFe`) is never used for any decision. If it is shown at all, it reads "Protocolo informado no arquivo (não consultado na SEFAZ)", only when `status == 100 && key_matches && digest_matches` (ADR 0018 security M1).
+- Test: `attachments_and_import_share_read_verified`, a wiring test that finance's XML path calls the kernel function and has no other parser.
+
+**M2. Byte routes.** Every byte route sends `attachment`, `nosniff`, `CSP: default-src 'none'; sandbox` and the fixed sniffed `Content-Type` (Decision 5).
+- Test: `every_document_byte_route_sends_attachment_nosniff_sandbox_csp_and_the_stored_type`, which covers photo, PDF, XML, preview and a prior version.
+
+**M8. Conflicting content and upgrade, for the same access key.**
+- `document_invoices` gains `signed_digest TEXT NULL`, the `DigestValue` of the signed `infNFe` from `read_verified`. It is `NULL` for an NF typed by hand or from a PDF.
+- `FiscalNoteDirectory::by_access_key` returns the fiscal note's `signed_digest` too.
+- On an XML upload, or a typed key, matching an existing finance document or fiscal note with the same key:
+  - **Same digest:** link the existing document, as before (Decision 4).
+  - **Different digest:** 409 `conflicting_content`, "O conteúdo deste XML é diferente da nota já cadastrada com esta chave.".
+    - The new file is not kept.
+    - The answer offers to link the existing document (`link_existing=true`).
+    - The audit records `finance.document.conflict_detected` (key, both digests, the existing record's ids; no content).
+    - The same check runs against the fiscal copy, and a mismatch between the finance copy and fiscal's is flagged the same way.
+  - **Existing record unverified** (`valid_unchained`, `invalid`, `absent`, or no XML, i.e. typed or PDF) **and the new XML verifies** (`is_valid()`): 409 `verified_xml_available`, "Este XML tem assinatura verificada. Substituir a nota anexada por ele?".
+    - With `upgrade_existing=true`, the XML becomes a new version of the existing document, through the replace path (Decision 4).
+    - The fields are re-read and locked, `signature` and `signed_digest` are updated, and the audit records `finance.document.replace` with `reason: "verified_xml"`.
+    - The document then links to the target as well.
+    - The fiscal note's own upgrade is ADR 0018's.
+- Tests: `a_different_signed_digest_for_the_same_key_is_flagged_as_conflicting_content` and `a_verified_xml_upgrades_an_unverified_note_document_with_an_audited_replace`.
 
 ## API sketch (for parallel frontend work with MSW; Amendment 2)
 
