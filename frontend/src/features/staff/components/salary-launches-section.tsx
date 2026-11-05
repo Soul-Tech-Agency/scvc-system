@@ -17,7 +17,8 @@ import { formatCalendarDate } from "@/lib/formatters";
 import { todayInBrasilia } from "@/lib/period";
 
 import { useSalaryLaunches } from "../api/salary";
-import type { Employee, SalaryLaunch } from "../api/salary-types";
+import type { Employee } from "../api/employees";
+import type { SalaryLaunch } from "../api/salary";
 import { editEmployeeHref, nameOf, paymentsHref } from "../lib/labels";
 import { dueRuleText, monthText, orderLaunches, overdueSummary, salaryIsSet, situationOf, type LaunchSituation } from "../lib/salary";
 
@@ -109,7 +110,11 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
           </div>
         ) : (
           <div className="flex flex-col items-start gap-2">
-            <p>Nenhum salário lançado. Este funcionário ainda não tem salário. Informe o salário para lançar os meses.</p>
+            <p>
+              {canEdit
+                ? "Nenhum salário lançado. Este funcionário ainda não tem salário. Informe o salário para lançar os meses."
+                : "Nenhum salário lançado. Este funcionário ainda não tem salário."}
+            </p>
             {canEdit ? (
               <Button asChild>
                 <Link href={editEmployeeHref(employee.id)}>Informar o salário</Link>

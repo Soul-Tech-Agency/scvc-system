@@ -8,7 +8,7 @@ import {
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, dataOf } from "@/lib/api/client";
-import type { components } from "@/lib/api/schema";
+import type { components, operations } from "@/lib/api/schema";
 
 import {
   categoryReportKeys,
@@ -22,19 +22,19 @@ import {
   type EmployeePaymentSummaryParams,
 } from "./keys";
 
-export type PaymentOrigin = "manual" | "scheduled_salary";
-// `origin` is not in schema.ts yet (ADR 0015); replace with the generated type after S4.
-export type EmployeePayment = components["schemas"]["EmployeePaymentData"] & { origin?: PaymentOrigin };
-export type EmployeePaymentPage = Omit<components["schemas"]["EmployeePaymentListBody"], "data"> & { data: EmployeePayment[] };
+export type EmployeePayment = components["schemas"]["EmployeePaymentData"];
+export type EmployeePaymentPage = components["schemas"]["EmployeePaymentListBody"];
 export type EmployeeMonth = components["schemas"]["EmployeeMonthData"];
 export type RegisterEmployeePaymentBody = components["schemas"]["RegisterEmployeePaymentBody"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
+
+type GeneratedQuery = NonNullable<operations["finance_employee_payment_list"]["parameters"]["query"]>;
 
 export async function fetchEmployeePayments(
   params: EmployeePaymentListParams,
   signal?: AbortSignal,
 ): Promise<EmployeePaymentPage> {
-  return dataOf(await api.GET("/employee-payments", { params: { query: params as never }, signal })) as EmployeePaymentPage;
+  return dataOf(await api.GET("/employee-payments", { params: { query: params as GeneratedQuery }, signal }));
 }
 
 export async function fetchEmployeePayment(id: string, signal?: AbortSignal): Promise<EmployeePayment> {

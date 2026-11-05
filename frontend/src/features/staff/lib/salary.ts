@@ -1,7 +1,8 @@
 import { formatCalendarDate } from "@/lib/formatters";
 import { formatYearMonth } from "@/lib/month";
 
-import type { Employee, EmploymentKind, SalaryLaunch } from "../api/salary-types";
+import type { Employee, EmploymentKind } from "../api/employees";
+import type { SalaryLaunch } from "../api/salary";
 
 export const NO_SALARY_TEXT =
   "Este funcionário ainda não tem salário. Informe o salário para que os meses passem a ser lançados em Contas a pagar. Nada é lançado antes disso.";

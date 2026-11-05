@@ -69,6 +69,7 @@ export function aPartner(overrides: Partial<PartnerData> = {}): PartnerData {
     name: "João da Silva",
     document: "52998224725",
     phone: "+5514999992222",
+    phones: [],
     types: ["producer"],
     state_registration: null,
     address: null,

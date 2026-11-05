@@ -1,7 +1,5 @@
 import type { components } from "@/lib/api/schema";
 
-import type { EmployeeSalaryFields } from "../api/salary-types";
-
 type S = components["schemas"];
 
 export const EMPLOYEE_ID = "01960000-0000-7000-8000-000000005e01";
@@ -10,8 +8,8 @@ export const USER_ID = "01960000-0000-7000-8000-000000005u01";
 export const MANAGER_ID = "01960000-0000-7000-8000-000000005m01";
 
 export function anEmployee(
-  overrides: Partial<S["EmployeeData"]> & EmployeeSalaryFields = {},
-): S["EmployeeData"] & EmployeeSalaryFields {
+  overrides: Partial<S["EmployeeData"]> = {},
+): S["EmployeeData"] {
   return {
     id: EMPLOYEE_ID,
     partner_id: PARTNER_ID,
@@ -29,6 +27,12 @@ export function anEmployee(
     version: 3,
     created_at: "2024-03-01T12:00:00Z",
     deleted_at: null,
+    pay_day: null,
+    salary: null,
+    salary_category_id: null,
+    salary_category_name: null,
+    salary_due_rule: null,
+    salary_starts_month: null,
     ...overrides,
   };
 }

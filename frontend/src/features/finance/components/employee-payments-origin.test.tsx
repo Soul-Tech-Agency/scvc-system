@@ -16,7 +16,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 40_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const launched = { ...anEmployeePayment(), origin: "scheduled_salary" } as ReturnType<typeof anEmployeePayment>;
+const launched = anEmployeePayment({ origin: "scheduled_salary" });
 
 describe("employee payments, scheduled salary origin", () => {
   beforeEach(() => resetNavigation());

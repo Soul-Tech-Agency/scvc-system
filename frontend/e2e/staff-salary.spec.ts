@@ -47,7 +47,7 @@ test("the form takes a PJ through the salary step", async ({ page }) => {
     "GET /categories": () => ({ status: 200, body: categories }),
     "GET /employees/salary-preview": () => ({
       status: 200,
-      body: { data: { today: "2026-11-05", months: [{ reference_month: "2026-10", due_on: "2026-11-10", overdue: false }, { reference_month: "2026-11", due_on: "2026-12-10", overdue: false }] } },
+      body: { data: { today: "2026-11-05", months: [{ reference_month: "2026-10", due_month: "2026-11", due_on: "2026-11-10", overdue: false }, { reference_month: "2026-11", due_month: "2026-12", due_on: "2026-12-10", overdue: false }] } },
     }),
   });
   await page.goto("/funcionarios/novo");

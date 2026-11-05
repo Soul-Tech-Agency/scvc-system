@@ -60,8 +60,8 @@ describe("EmployeeCreatePage, salary", () => {
     const bodies: Record<string, unknown>[] = [];
     serveRegister(bodies);
     const queries = serveSalaryPreview([
-      { reference_month: "2026-09", due_on: "2026-10-10", overdue: true },
-      { reference_month: "2026-10", due_on: "2026-11-10", overdue: false },
+      { reference_month: "2026-09", due_month: "2026-10", due_on: "2026-10-10", overdue: true },
+      { reference_month: "2026-10", due_month: "2026-11", due_on: "2026-11-10", overdue: false },
     ]);
     renderPage(<EmployeeCreatePage />);
     const user = userEvent.setup();
@@ -200,8 +200,8 @@ describe("EmployeeEditPage, salary", () => {
       http.patch("/employees/{id}", async ({ request, response }) => {
         patches.push(await jsonOf(request));
         return response(200).json({
-          data: { ...anEmployee(), launched_months: [{ reference_month: "2026-09", due_on: "2026-10-07", status: "pending" }, { reference_month: "2026-10", due_on: "2026-11-05", status: "pending" }] },
-        } as never);
+          data: { ...anEmployee(), launched_months: [{ reference_month: "2026-09", due_month: "2026-10", due_on: "2026-10-07", status: "pending" }, { reference_month: "2026-10", due_month: "2026-11", due_on: "2026-11-05", status: "pending" }] },
+        });
       }),
     );
     vi.spyOn(notify, "success");
