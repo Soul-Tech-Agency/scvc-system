@@ -593,3 +593,88 @@ fn the_fixture_adds_up_to_the_accountant_s_totals() {
     cpfs.dedup();
     assert_eq!(cpfs.len(), 5);
 }
+
+fn overtime_only(farm: &Farm, amount: i64) -> Vec<RunEmployeeInput> {
+    let overtime = farm
+        .rubrics
+        .iter()
+        .find(|rubric| rubric.code() == "150")
+        .unwrap()
+        .id();
+    let mut first = farm.inputs[0].clone();
+    first.lines.retain(|line| line.rubric_id == overtime);
+    first.lines[0].amount = amount;
+    first.inss_base = amount;
+    vec![first]
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_window_holds_twelve_months_and_drops_the_thirteenth(pool: PgPool) {
+    let farm = Farm::new(pool, CompanyKind::Farm).await;
+    let mut month = Competence::of(2025, 10).unwrap();
+    for index in 0..13 {
+        let amount = if index == 0 { 1_300 } else { 100 };
+        farm.record(
+            &month.first_day().to_string(),
+            overtime_only(&farm, amount),
+            REPORTED_NET,
+        )
+        .await;
+        month = month.next().unwrap();
+    }
+
+    assert_eq!(
+        provision_bases(&farm.pool, farm.company, "2026-09-01").await,
+        [base(290_000, 200, 12)]
+    );
+    assert_eq!(
+        provision_bases(&farm.pool, farm.company, "2026-10-01").await,
+        [base(290_000, 100, 12)]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn turning_off_the_provision_flag_re_derives_the_average(pool: PgPool) {
+    let farm = Farm::new(pool, CompanyKind::Farm).await;
+    farm.record("2026-10-01", farm.inputs.clone(), REPORTED_NET)
+        .await;
+    let overtime = farm
+        .rubrics
+        .iter()
+        .find(|rubric| rubric.code() == "150")
+        .unwrap()
+        .clone();
+
+    crate::application::usecases::rubric::update::UpdateRubricUseCase::new(Arc::new(
+        PgRubricRepository::new(farm.pool.clone()),
+    ))
+    .handle(
+        &farm.actor,
+        crate::application::usecases::rubric::update::UpdateRubricRequest {
+            id: overtime.id(),
+            version: overtime.version(),
+            terms: crate::application::usecases::rubric::RubricTermsInput {
+                description: overtime.description().to_string(),
+                nature: "earning".to_string(),
+                in_inss_base: true,
+                in_fgts_base: true,
+                in_irrf_base: true,
+                management_category: "overtime".to_string(),
+                in_provision_average: Some(false),
+            },
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        provision_bases(&farm.pool, farm.company, "2026-10-01").await,
+        [
+            base(163_000, 1_172, 1),
+            base(190_000, 0, 1),
+            base(290_000, 13_382, 1),
+            base(290_000, 23_282, 1),
+            base(360_725, 0, 1),
+        ]
+    );
+}

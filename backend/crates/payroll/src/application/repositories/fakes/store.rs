@@ -1,9 +1,10 @@
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::Utc;
-use shared_kernel::RepositoryError;
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::charge_profile_repository::{
@@ -13,18 +14,25 @@ use crate::application::repositories::traits::cost_center_repository::CostCenter
 use crate::application::repositories::traits::defaults_repository::{
     Defaults, DefaultsRepository, SeededCounts,
 };
+use crate::application::repositories::traits::document_repository::DocumentRepository;
+use crate::application::repositories::traits::import_repository::ImportRepository;
 use crate::application::repositories::traits::provision_opening_repository::ProvisionOpeningRepository;
+use crate::application::repositories::traits::purge_repository::{PurgeCounts, PurgeRepository};
 use crate::application::repositories::traits::rubric_repository::{RubricRepository, RubricUsage};
 use crate::application::repositories::traits::run_repository::{
-    RUN_CHANGED, RUN_EXISTS, RunRepository,
+    IMPORT_RECORDED, LastLine, MonthlyHistory, RUN_CHANGED, RUN_EXISTS, RunCounts, RunFilter,
+    RunRepository, RunSummary,
 };
 use crate::enterprise::entities::charge_profile::{ChargeProfile, latest_live};
 use crate::enterprise::entities::cost_center::CostCenter;
+use crate::enterprise::entities::document::Document;
+use crate::enterprise::entities::import::{Import, Mapping};
 use crate::enterprise::entities::provision_opening::ProvisionOpening;
 use crate::enterprise::entities::rubric::Rubric;
-use crate::enterprise::entities::run::{Run, RunVersion};
+use crate::enterprise::entities::run::{Run, RunVersion, current};
+use crate::enterprise::entities::run_document::RunDocument;
 use crate::enterprise::value_objects::competence::Competence;
-use crate::enterprise::value_objects::kinds::RunType;
+use crate::enterprise::value_objects::kinds::{RunType, VersionKind};
 
 pub fn conflict(constraint: &str) -> RepositoryError {
     RepositoryError::Conflict(constraint.to_string())
@@ -38,6 +46,11 @@ pub struct FakeStore {
     pub runs: Mutex<Vec<Run>>,
     pub versions: Mutex<Vec<RunVersion>>,
     pub openings: Mutex<Vec<ProvisionOpening>>,
+    pub documents: Mutex<Vec<Document>>,
+    pub run_documents: Mutex<Vec<RunDocument>>,
+    pub imports: Mutex<Vec<Import>>,
+    pub mappings: Mutex<HashMap<(Uuid, Uuid), Mapping>>,
+    pub inbox: Mutex<Vec<InboxEntry>>,
     pub actions: Mutex<Vec<ActionPerformed>>,
 }
 
@@ -71,6 +84,18 @@ impl FakeStore {
 
     pub fn put_cost_center(&self, cost_center: CostCenter) {
         self.cost_centers.lock().unwrap().push(cost_center);
+    }
+
+    fn check_import(&self, version: &RunVersion) -> Result<(), RepositoryError> {
+        if version.import_id().is_some()
+            && self.versions.lock().unwrap().iter().any(|stored| {
+                stored.company_id() == version.company_id()
+                    && stored.import_id() == version.import_id()
+            })
+        {
+            return Err(conflict(IMPORT_RECORDED));
+        }
+        Ok(())
     }
 }
 
@@ -255,6 +280,34 @@ impl RubricRepository for FakeStore {
 
 #[async_trait]
 impl CostCenterRepository for FakeStore {
+    async fn in_use_from(
+        &self,
+        _company_id: Uuid,
+        _id: Uuid,
+        _at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(false)
+    }
+
+    async fn remove(
+        &self,
+        cost_center: &CostCenter,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut centers = self.cost_centers.lock().unwrap();
+        let Some(stored) = centers.iter_mut().find(|stored| {
+            stored.company_id() == cost_center.company_id()
+                && stored.id() == cost_center.id()
+                && stored.deleted_at().is_none()
+        }) else {
+            return Err(conflict("payroll.cost_centers"));
+        };
+        *stored = cost_center.clone();
+        drop(centers);
+        self.record(action);
+        Ok(())
+    }
+
     async fn list(&self, company_id: Uuid) -> Result<Vec<CostCenter>, RepositoryError> {
         let mut centers: Vec<CostCenter> = self
             .cost_centers
@@ -434,6 +487,157 @@ impl RunRepository for FakeStore {
             .cloned())
     }
 
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &RunFilter,
+        page: &PageRequest,
+    ) -> Result<Page<RunSummary>, RepositoryError> {
+        let runs = self.runs.lock().unwrap().clone();
+        let versions = self.versions.lock().unwrap().clone();
+        let mut summaries: Vec<RunSummary> = runs
+            .into_iter()
+            .filter(|run| run.company_id() == company_id)
+            .filter(|run| filter.from.is_none_or(|from| run.competence() >= from))
+            .filter(|run| filter.to.is_none_or(|to| run.competence() <= to))
+            .filter(|run| filter.run_type.is_none_or(|kind| run.run_type() == kind))
+            .filter_map(|run| {
+                let own: Vec<RunVersion> = versions
+                    .iter()
+                    .filter(|version| version.run_id() == run.id())
+                    .cloned()
+                    .collect();
+                let latest = current(&own)?.clone();
+                Some(RunSummary {
+                    current_number: latest.number(),
+                    void: latest.is_void(),
+                    totals: latest.totals(),
+                    reported: latest.reported(),
+                    employees: latest.employees().len() as i64,
+                    run,
+                })
+            })
+            .collect();
+        summaries.sort_by(|a, b| {
+            (b.run.competence(), b.run.created_at(), b.run.id()).cmp(&(
+                a.run.competence(),
+                a.run.created_at(),
+                a.run.id(),
+            ))
+        });
+        let total = summaries.len() as i64;
+        let items = summaries
+            .into_iter()
+            .skip(page.offset() as usize)
+            .take(page.limit() as usize)
+            .collect();
+        Ok(Page { items, total })
+    }
+
+    async fn counts(
+        &self,
+        company_id: Uuid,
+        filter: &RunFilter,
+    ) -> Result<RunCounts, RepositoryError> {
+        let all = RunRepository::list(
+            self,
+            company_id,
+            filter,
+            &PageRequest::new(Some(1), Some(100)).unwrap(),
+        )
+        .await?
+        .items;
+        Ok(RunCounts {
+            total: all.len() as i64,
+            void: all.iter().filter(|run| run.void).count() as i64,
+            differs: all
+                .iter()
+                .filter(|run| !run.void && !run.totals_match())
+                .count() as i64,
+        })
+    }
+
+    async fn monthly_history(&self, company_id: Uuid) -> Result<MonthlyHistory, RepositoryError> {
+        let runs = self.runs.lock().unwrap().clone();
+        let versions = self.versions.lock().unwrap().clone();
+        let mut history = MonthlyHistory {
+            first_run: runs
+                .iter()
+                .filter(|run| run.company_id() == company_id)
+                .map(Run::competence)
+                .min(),
+            ..MonthlyHistory::default()
+        };
+        for run in runs
+            .iter()
+            .filter(|run| run.company_id() == company_id && run.run_type() == RunType::Monthly)
+        {
+            let own: Vec<RunVersion> = versions
+                .iter()
+                .filter(|version| version.run_id() == run.id())
+                .cloned()
+                .collect();
+            if current(&own).is_some_and(|latest| latest.kind() == VersionKind::Recorded) {
+                history.recorded_monthly.insert(run.competence());
+            }
+        }
+        Ok(history)
+    }
+
+    async fn last_monthly_lines(
+        &self,
+        company_id: Uuid,
+        employee_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, LastLine>, RepositoryError> {
+        let runs = self.runs.lock().unwrap().clone();
+        let versions = self.versions.lock().unwrap().clone();
+        let mut latest: BTreeMap<
+            Uuid,
+            (
+                crate::enterprise::value_objects::competence::Competence,
+                LastLine,
+            ),
+        > = BTreeMap::new();
+        for run in runs
+            .iter()
+            .filter(|run| run.company_id() == company_id && run.run_type() == RunType::Monthly)
+        {
+            let own: Vec<RunVersion> = versions
+                .iter()
+                .filter(|version| version.run_id() == run.id())
+                .cloned()
+                .collect();
+            let Some(version) = current(&own).filter(|version| !version.is_void()) else {
+                continue;
+            };
+            for employee in version.employees() {
+                if !employee_ids.contains(&employee.employee_id()) {
+                    continue;
+                }
+                let newer = latest
+                    .get(&employee.employee_id())
+                    .is_none_or(|(competence, _)| run.competence() > *competence);
+                if newer {
+                    latest.insert(
+                        employee.employee_id(),
+                        (
+                            run.competence(),
+                            LastLine {
+                                job_title: employee.job_title().to_string(),
+                                base_salary: employee.base_salary(),
+                                monthly_hours: employee.monthly_hours(),
+                            },
+                        ),
+                    );
+                }
+            }
+        }
+        Ok(latest
+            .into_iter()
+            .map(|(id, (_, line))| (id, line))
+            .collect())
+    }
+
     async fn versions(
         &self,
         company_id: Uuid,
@@ -468,6 +672,7 @@ impl RunRepository for FakeStore {
         }
         runs.push(run.clone());
         drop(runs);
+        self.check_import(version)?;
         self.versions.lock().unwrap().push(version.clone());
         self.record(action);
         Ok(())
@@ -485,6 +690,14 @@ impl RunRepository for FakeStore {
                 && stored.number() == version.number()
         }) {
             return Err(conflict(RUN_CHANGED));
+        }
+        if version.import_id().is_some()
+            && versions.iter().any(|stored| {
+                stored.company_id() == version.company_id()
+                    && stored.import_id() == version.import_id()
+            })
+        {
+            return Err(conflict(IMPORT_RECORDED));
         }
         versions.push(version.clone());
         drop(versions);
@@ -514,12 +727,36 @@ impl ProvisionOpeningRepository for FakeStore {
             .collect())
     }
 
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ProvisionOpening>, RepositoryError> {
+        Ok(self
+            .openings
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|opening| opening.company_id() == company_id && opening.id() == id)
+            .cloned())
+    }
+
     async fn set(
         &self,
         opening: &ProvisionOpening,
-        action: &ActionPerformed,
+        action: &(dyn for<'x> Fn(Option<&'x ProvisionOpening>) -> ActionPerformed + Send + Sync),
     ) -> Result<(), RepositoryError> {
         let mut openings = self.openings.lock().unwrap();
+        let previous = openings
+            .iter()
+            .find(|stored| {
+                stored.company_id() == opening.company_id()
+                    && stored.employee_id() == opening.employee_id()
+                    && stored.kind() == opening.kind()
+                    && stored.superseded_at().is_none()
+            })
+            .cloned();
+        let recorded = action(previous.as_ref());
         for stored in openings.iter_mut().filter(|stored| {
             stored.company_id() == opening.company_id()
                 && stored.employee_id() == opening.employee_id()
@@ -541,7 +778,168 @@ impl ProvisionOpeningRepository for FakeStore {
         }
         openings.push(opening.clone());
         drop(openings);
+        self.record(&recorded);
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl DocumentRepository for FakeStore {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Document>, RepositoryError> {
+        Ok(self
+            .documents
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|document| document.company_id() == company_id && document.id() == id)
+            .cloned())
+    }
+
+    async fn run_documents(
+        &self,
+        company_id: Uuid,
+        run_id: Uuid,
+    ) -> Result<Vec<(RunDocument, Document)>, RepositoryError> {
+        let documents = self.documents.lock().unwrap().clone();
+        Ok(self
+            .run_documents
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|link| {
+                link.company_id() == company_id
+                    && link.run_id() == run_id
+                    && link.detached().is_none()
+            })
+            .filter_map(|link| {
+                documents
+                    .iter()
+                    .find(|document| document.id() == link.document_id())
+                    .map(|document| (link.clone(), document.clone()))
+            })
+            .collect())
+    }
+
+    async fn attach(
+        &self,
+        document: &Document,
+        link: &RunDocument,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.documents.lock().unwrap().push(document.clone());
+        self.run_documents.lock().unwrap().push(link.clone());
         self.record(action);
         Ok(())
+    }
+
+    async fn detach(
+        &self,
+        link: &RunDocument,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut links = self.run_documents.lock().unwrap();
+        let Some(stored) = links.iter_mut().find(|stored| {
+            stored.company_id() == link.company_id()
+                && stored.id() == link.id()
+                && stored.detached().is_none()
+        }) else {
+            return Err(conflict("payroll.run_documents"));
+        };
+        *stored = link.clone();
+        drop(links);
+        self.record(action);
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl ImportRepository for FakeStore {
+    async fn add(
+        &self,
+        document: &Document,
+        import: &Import,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.documents.lock().unwrap().push(document.clone());
+        self.imports.lock().unwrap().push(import.clone());
+        self.record(action);
+        Ok(())
+    }
+
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Import>, RepositoryError> {
+        Ok(self
+            .imports
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|import| import.company_id() == company_id && import.id() == id)
+            .cloned())
+    }
+
+    async fn find_mapping(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<Mapping>, RepositoryError> {
+        Ok(self
+            .mappings
+            .lock()
+            .unwrap()
+            .get(&(company_id, id))
+            .cloned())
+    }
+
+    async fn recorded_version(
+        &self,
+        company_id: Uuid,
+        import_id: Uuid,
+    ) -> Result<Option<(Uuid, i32)>, RepositoryError> {
+        Ok(self
+            .versions
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|version| {
+                version.company_id() == company_id && version.import_id() == Some(import_id)
+            })
+            .map(|version| (version.run_id(), version.number())))
+    }
+}
+
+#[async_trait]
+impl PurgeRepository for FakeStore {
+    async fn purge(
+        &self,
+        company_id: Uuid,
+        inbox: Option<InboxEntry>,
+        action: &(dyn for<'x> Fn(&'x PurgeCounts) -> ActionPerformed + Send + Sync),
+    ) -> Result<Option<PurgeCounts>, RepositoryError> {
+        if let Some(entry) = inbox {
+            let mut seen = self.inbox.lock().unwrap();
+            if seen.contains(&entry) {
+                return Ok(None);
+            }
+            seen.push(entry);
+        }
+        let mut counts = PurgeCounts::new();
+        macro_rules! purge {
+            ($field:ident, $name:literal) => {{
+                let mut rows = self.$field.lock().unwrap();
+                let before = rows.len();
+                rows.retain(|row| row.company_id() != company_id);
+                counts.insert($name, (before - rows.len()) as u64);
+            }};
+        }
+        purge!(versions, "run_versions");
+        purge!(runs, "runs");
+        purge!(run_documents, "run_documents");
+        purge!(imports, "imports");
+        purge!(openings, "provision_openings");
+        purge!(cost_centers, "cost_centers");
+        purge!(rubrics, "rubrics");
+        purge!(profiles, "charge_profiles");
+        purge!(documents, "documents");
+        self.record(&action(&counts));
+        Ok(Some(counts))
     }
 }

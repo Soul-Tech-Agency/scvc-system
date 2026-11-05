@@ -96,6 +96,10 @@ impl CostCenter {
         Ok(())
     }
 
+    pub fn remove(&mut self, at: DateTime<Utc>) {
+        self.deleted_at = Some(at);
+    }
+
     pub fn mark_saved(&mut self) {
         self.version += 1;
     }

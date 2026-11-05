@@ -3,6 +3,7 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError, now};
+use uuid::Uuid;
 
 use super::{
     ReportedTotalsInput, RunDetail, RunEmployeeInput, build_employees, personal_fields, subjects,
@@ -12,7 +13,8 @@ use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::rubric_repository::RubricRepository;
 use crate::application::repositories::traits::run_repository::{RUN_EXISTS, RunRepository};
 use crate::application::usecases::{
-    AUDIT_READ_PERMISSION, PAYROLL_CREATE, actor_id, conflict, map_conflict, require_write,
+    AUDIT_READ_PERMISSION, PAYROLL_CREATE, PAYROLL_READ, actor_id, conflict, map_conflict,
+    require_write,
 };
 use crate::enterprise::entities::run::{RecordedInput, Run, RunVersion};
 use crate::enterprise::value_objects::competence::Competence;
@@ -54,6 +56,30 @@ impl RecordRunUseCase {
             rubric_repository,
             employee_directory,
         }
+    }
+
+    pub async fn existing_run(
+        &self,
+        actor: &Actor,
+        request: &RecordRunRequest,
+    ) -> Result<Option<Uuid>, UseCaseError> {
+        actor.require(PAYROLL_READ)?;
+        let run_type: RunType = request.run_type.parse()?;
+        let label = request
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|label| !label.is_empty());
+        Ok(self
+            .run_repository
+            .find_by_key(
+                actor.company_id(),
+                Competence::new("competence", request.competence)?,
+                run_type,
+                label,
+            )
+            .await?
+            .map(|run| run.id()))
     }
 
     pub async fn handle(
@@ -120,8 +146,6 @@ impl RecordRunUseCase {
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
     use crate::application::usecases::fixtures::october::{
         record_request as october_request, seed,
@@ -210,6 +234,41 @@ mod tests {
             }]
         );
         assert_eq!(world.store.versions.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_existing_run_is_found_by_its_key_for_the_409_body() {
+        let mut world = World::farm();
+        let october = seed(&mut world);
+        let usecase = usecase(&world);
+        let recorded = usecase
+            .handle(
+                &folha(world.company_id),
+                october_request(&october, REPORTED_NET),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            usecase
+                .existing_run(
+                    &folha(world.company_id),
+                    &october_request(&october, REPORTED_NET)
+                )
+                .await
+                .unwrap(),
+            Some(recorded.data.run.id())
+        );
+        assert_eq!(
+            usecase
+                .existing_run(
+                    &folha(Uuid::now_v7()),
+                    &october_request(&october, REPORTED_NET)
+                )
+                .await
+                .unwrap(),
+            None
+        );
     }
 
     #[tokio::test]

@@ -24,6 +24,14 @@ pub fn folha(company_id: Uuid) -> Actor {
     )
 }
 
+pub fn minimal_pdf() -> Vec<u8> {
+    b"%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n".to_vec()
+}
+
+pub fn system(company_id: Uuid) -> Actor {
+    Actor::system(Some(Uuid::now_v7()), company_id)
+}
+
 pub struct World {
     pub company_id: Uuid,
     pub store: Arc<FakeStore>,

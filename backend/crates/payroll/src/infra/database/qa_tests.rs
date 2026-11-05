@@ -764,7 +764,7 @@ async fn qa_purge_bypass_is_for_that_company_only_and_only_for_delete(pool: PgPo
     let a = guarded(&pool).await;
     let b = guarded(&pool).await;
     let flag = format!(
-        "SELECT set_config('payroll.purging_company', '{}', true)",
+        "SELECT set_config('payroll.purging_company', '{}:' || txid_current(), true)",
         a.id
     );
 
@@ -848,7 +848,7 @@ async fn qa_purge_bypass_is_for_that_company_only_and_only_for_delete(pool: PgPo
     let c = guarded(&pool).await;
     let wrong_order = vec![
         format!(
-            "SELECT set_config('payroll.purging_company', '{}', true)",
+            "SELECT set_config('payroll.purging_company', '{}:' || txid_current(), true)",
             c.id
         ),
         format!("DELETE FROM payroll.runs WHERE company_id = '{}'", c.id),
@@ -1347,6 +1347,9 @@ async fn qa_run_versions_are_append_only_and_numbered(pool: PgPool) {
         assert_eq!(fails_in_tx(&pool, &[sql]).await.unwrap().0, CHECK);
     }
     // Employee once per version, line position once per employee, money bounded and non-negative.
+    // (P2: version 1 is closed now that version 2 exists, so these shape checks use an open version.)
+    let (_, v1) = add_run(&pool, &co, "2026-11-01", "monthly").await;
+    add_employee(&pool, &co, v1, e, &[(co.avg, "earning", 100)]).await;
     let twice = format!(
         "INSERT INTO payroll.run_employees (id, company_id, run_version_id, employee_id, partner_id, job_title,
             base_salary, monthly_hours, inss_base, fgts_base, fgts_amount, irrf_base)
@@ -1379,9 +1382,8 @@ async fn qa_run_versions_are_append_only_and_numbered(pool: PgPool) {
 // ----------------------------------------------------- findings under review
 
 /// QA-F1 (Low): `rubrics` and `cost_centers` have no UPDATE guard, so an unreferenced row can be
-/// moved to another company by changing `company_id`. Desired: refused. Ignored until decided.
+/// moved to another company by changing `company_id`. Desired: refused. Fixed in P2 by migration 20261106100300.
 #[sqlx::test(migrations = false)]
-#[ignore = "QA-F1: rubrics and cost_centers accept UPDATE of company_id when unreferenced"]
 async fn qa_f1_a_rubric_or_cost_center_cannot_change_company(pool: PgPool) {
     migrate(&pool).await;
     let co = base(&pool).await;
@@ -1394,9 +1396,8 @@ async fn qa_f1_a_rubric_or_cost_center_cannot_change_company(pool: PgPool) {
 
 /// QA-F2 (Low): nothing in the database stops an INSERT of extra employees or lines into an
 /// already superseded run version, which silently changes its derived totals after the fact.
-/// Desired: refused once a later version exists. Ignored until decided.
+/// Desired: refused once a later version exists. Fixed in P2 by migration 20261106100300.
 #[sqlx::test(migrations = false)]
-#[ignore = "QA-F2: lines can still be appended to a superseded run version"]
 async fn qa_f2_a_superseded_version_cannot_gain_lines(pool: PgPool) {
     migrate(&pool).await;
     let co = base(&pool).await;
@@ -1428,7 +1429,7 @@ async fn qa_migrations_go_up_down_up_leaving_nothing_behind(pool: PgPool) {
     migrate(&pool).await;
     let migrator = sqlx::migrate!();
     let first = shape(&pool).await;
-    assert_eq!((first.0, first.1), (19, 5), "19 tables and 5 views");
+    assert_eq!((first.0, first.1), (20, 5), "20 tables and 5 views");
 
     let mut conn = pool.acquire().await.unwrap();
     migrator.run(&mut *conn).await.unwrap(); // idempotent

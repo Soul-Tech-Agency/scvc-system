@@ -6,10 +6,11 @@ use shared_kernel::{Actor, UseCaseError, now};
 use uuid::Uuid;
 
 use super::opening_json;
+use super::save;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::provision_opening_repository::ProvisionOpeningRepository;
 use crate::application::usecases::{
-    AUDIT_READ_PERMISSION, PAYROLL_CREATE, actor_id, map_conflict, require_write,
+    AUDIT_READ_PERMISSION, PAYROLL_CREATE, actor_id, require_write,
 };
 use crate::enterprise::entities::provision_opening::ProvisionOpening;
 use crate::enterprise::value_objects::competence::Competence;
@@ -69,34 +70,29 @@ impl SetProvisionOpeningUseCase {
             actor_id(actor),
             now(),
         )?;
-        let previous = self
-            .provision_opening_repository
-            .list(company_id, Some(employee.id))
-            .await?
-            .into_iter()
-            .find(|stored| stored.kind() == kind);
-
-        let mut action = ActionPerformed::new(
-            actor,
-            "payroll.provision_opening.set",
-            "provision_opening",
-            opening.id(),
+        let partner_id = employee.partner_id;
+        let action = |previous: Option<&ProvisionOpening>| {
+            let action = ActionPerformed::new(
+                actor,
+                "payroll.provision_opening.set",
+                "provision_opening",
+                opening.id(),
+            )
+            .after(opening_json(&opening))
+            .personal_fields(["/amount"])
+            .subject_ids([partner_id])
+            .read_permission(AUDIT_READ_PERMISSION);
+            match previous {
+                Some(previous) => action.before(opening_json(previous)),
+                None => action,
+            }
+        };
+        save(
+            self.provision_opening_repository.as_ref(),
+            &opening,
+            &action,
         )
-        .after(opening_json(&opening))
-        .personal_fields(["/amount"])
-        .subject_ids([employee.partner_id])
-        .read_permission(AUDIT_READ_PERMISSION);
-        if let Some(previous) = &previous {
-            action = action.before(opening_json(previous));
-        }
-        self.provision_opening_repository
-            .set(&opening, &action)
-            .await
-            .map_err(|error| {
-                map_conflict(error, "provision_openings_document_fkey", || {
-                    UseCaseError::NotFound("document")
-                })
-            })?;
+        .await?;
         Ok(SetProvisionOpeningResponse { data: opening })
     }
 }

@@ -32,6 +32,14 @@ impl Competence {
         self.0.pred_opt()
     }
 
+    pub fn next(&self) -> Option<Self> {
+        self.0.checked_add_months(Months::new(1)).map(Self)
+    }
+
+    pub fn last_day(&self) -> Option<NaiveDate> {
+        self.next().and_then(|next| next.previous_day())
+    }
+
     pub fn months_before(&self, months: u32) -> Option<Self> {
         self.0.checked_sub_months(Months::new(months)).map(Self)
     }

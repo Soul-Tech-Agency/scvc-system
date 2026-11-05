@@ -1,5 +1,6 @@
 pub mod list;
 pub mod register;
+pub mod remove;
 pub mod update;
 
 use serde_json::{Value, json};

@@ -16,6 +16,9 @@ The design is ADR 0017 (`docs/adr/0017-payroll-and-employer-charges.md`) with Am
 - **Company isolation.** Every table has `company_id`, and every in-schema reference is a composite FK `(company_id, x_id)`. References to other modules (`employee_id`, `partner_id`, `title_id`, `field_id`) are plain UUIDs read through ports.
 - **Money** is integer cents capped at R$ 100 bilhões; rates are hundredths of a percent, the FAP ten-thousandths. Charges are computed in `i128` with one rounding at the end (`enterprise/services/charges.rs`).
 - **Defaults are lazy.** `EnsurePayrollDefaultsUseCase` seeds, on a company's first payroll access, the profile by company kind, the farm's October/2026 rubrics and the "Administrativo" cost center, each only once (A3-S). The router layer calls it before every payroll handler.
+- **Router.** `payroll::router(pool, Ports)` runs `EnsurePayrollDefaults` as a route layer before every handler, so `app` must mount it inside its auth and module (company kind) gates. Uploads: the PDF route takes up to 21 MB, the import 6 MB.
+- **Purge.** `PurgeCompanyPayrollUseCase` (owner or System) deletes `payroll/<company>/` files first, then every row through `authorize_purge`, once per event (`payroll.inbox`).
+- **`superseded_by`** on `charge_profiles` is the **replacement profile's id**, not a user; the user who superseded is that replacement's `created_by`. `confirmed_by` is a user id.
 - **Audit.** Every write records `payroll.<entity>.<action>`; amounts, job titles, labels and reasons are personal fields with `read_permission payroll:read`, and partners are the subjects.
 
 ## Glossary
@@ -43,8 +46,16 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `CompanyDirectory` | `kind(company_id)` | `party` company kind |
-| `EmployeeDirectory` | `find_many(company_id, ids)` → id, partner id | `staff` employee query (P8 adds the cost-center field) |
+| `EmployeeDirectory` | `find_many(company_id, ids)`, `all(company_id)` → id, partner id, registered, job title, admission, termination (not removed); `count_with_cost_center` (0 until P8) | `staff` employee query |
+| `PartnerDirectory` | `find_by_documents(company_id, cpfs)` → id, document, name | `party` partners |
 | `FarmingDirectory` | `find_field(company_id, field_id)` → id, name | `farming` fields |
+| `FileStorage` | the kernel's storage, keys `payroll/<company_id>/<document_id>` | `app`'s storage |
+
+## Topics
+
+| File | What it covers | Read it when |
+|---|---|---|
+| `docs/import-template.md` | the CSV template, detection, limits, mapping and problems | changing the import |
 
 ## Pending (do not implement until defined)
 

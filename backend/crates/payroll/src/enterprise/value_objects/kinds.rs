@@ -117,6 +117,28 @@ text_enum!(OpeningKind, "kind", "Tipo de saldo inicial inválido.", {
     ThirteenthProportional => "thirteenth_proportional",
 });
 
+text_enum!(DocumentPurpose, "purpose", "Finalidade do arquivo inválida.", {
+    AccountantReport => "accountant_report",
+    ImportFile => "import_file",
+});
+
+text_enum!(ImportFormat, "format", "Formato de importação inválido.", {
+    Csv => "csv",
+    Xlsx => "xlsx",
+    AccountantLayout => "accountant_layout",
+    Pdf => "pdf",
+});
+
+text_enum!(ImportStatus, "status", "Situação da importação inválida.", {
+    Validated => "validated",
+    Failed => "failed",
+});
+
+text_enum!(ProblemSeverity, "severity", "Gravidade inválida.", {
+    Error => "error",
+    Warning => "warning",
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;

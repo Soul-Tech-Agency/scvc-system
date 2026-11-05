@@ -18,6 +18,19 @@ pub trait CostCenterRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    async fn in_use_from(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<bool, RepositoryError>;
+
+    async fn remove(
+        &self,
+        cost_center: &CostCenter,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
     async fn save(
         &self,
         cost_center: &CostCenter,

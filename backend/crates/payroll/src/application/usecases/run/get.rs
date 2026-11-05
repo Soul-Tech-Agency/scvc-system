@@ -4,9 +4,12 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::RunDetail;
+use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::run_repository::RunRepository;
 use crate::application::usecases::PAYROLL_READ;
+use crate::enterprise::entities::document::Document;
 use crate::enterprise::entities::run::{RunVersion, current};
+use crate::enterprise::entities::run_document::RunDocument;
 
 pub struct GetRunRequest {
     pub id: Uuid,
@@ -24,15 +27,23 @@ pub struct VersionSummary {
 pub struct GetRunResponse {
     pub data: RunDetail,
     pub versions: Vec<VersionSummary>,
+    pub documents: Vec<(RunDocument, Document)>,
 }
 
 pub struct GetRunUseCase {
     run_repository: Arc<dyn RunRepository>,
+    document_repository: Arc<dyn DocumentRepository>,
 }
 
 impl GetRunUseCase {
-    pub fn new(run_repository: Arc<dyn RunRepository>) -> Self {
-        Self { run_repository }
+    pub fn new(
+        run_repository: Arc<dyn RunRepository>,
+        document_repository: Arc<dyn DocumentRepository>,
+    ) -> Self {
+        Self {
+            run_repository,
+            document_repository,
+        }
     }
 
     pub async fn handle(
@@ -69,9 +80,14 @@ impl GetRunUseCase {
                 created_at: version.created_at(),
             })
             .collect();
+        let documents = self
+            .document_repository
+            .run_documents(actor.company_id(), run.id())
+            .await?;
         Ok(GetRunResponse {
             data: RunDetail::of(run, chosen.clone(), current_number),
             versions: summaries,
+            documents,
         })
     }
 }
@@ -112,7 +128,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let usecase = GetRunUseCase::new(world.store.clone());
+        let usecase = GetRunUseCase::new(world.store.clone(), world.store.clone());
 
         let current = usecase
             .handle(

@@ -14,6 +14,7 @@ pub use adr0016_stub::PAYROLL_READ;
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::employee_directory::{DirectoryEmployee, EmployeeDirectory};
 pub use application::ports::farming_directory::{DirectoryField, FarmingDirectory};
+pub use application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
 pub use application::usecases::charge_profile::confirm::{
     ConfirmChargeProfileRequest, ConfirmChargeProfileUseCase,
 };
@@ -27,6 +28,9 @@ pub use application::usecases::charge_profile::supersede::{
     SupersedeChargeProfileRequest, SupersedeChargeProfileUseCase,
 };
 pub use application::usecases::charge_profile::{ChargeRatesInput, profile_json};
+pub use application::usecases::company::purge::{
+    PurgeCompanyPayrollRequest, PurgeCompanyPayrollResponse, PurgeCompanyPayrollUseCase,
+};
 pub use application::usecases::cost_center::cost_center_json;
 pub use application::usecases::cost_center::list::{
     ListCostCentersRequest, ListCostCentersUseCase,
@@ -66,8 +70,10 @@ pub use infra::database::charge_profile_repository::PgChargeProfileRepository;
 pub use infra::database::cost_center_repository::PgCostCenterRepository;
 pub use infra::database::defaults_repository::PgDefaultsRepository;
 pub use infra::database::provision_opening_repository::PgProvisionOpeningRepository;
+pub use infra::database::purge_repository::PgPurgeRepository;
 pub use infra::database::rubric_repository::PgRubricRepository;
 pub use infra::database::run_repository::PgRunRepository;
+pub use infra::http::{ApiDoc, Ports, router};
 
 pub const PERMISSIONS: &[&str] = &[
     "payroll:create",

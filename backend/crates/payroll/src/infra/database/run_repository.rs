@@ -1,14 +1,16 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{DomainError, RepositoryError, outbox};
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
-use crate::application::repositories::traits::run_repository::RunRepository;
+use crate::application::repositories::traits::run_repository::{
+    LastLine, MonthlyHistory, RunCounts, RunFilter, RunRepository, RunSummary,
+};
 use crate::enterprise::entities::run::{Bases, RubricLine, Run, RunEmployee, RunVersion, Totals};
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::RunType;
@@ -90,6 +92,38 @@ struct LineRow {
     amount: i64,
     position: i16,
 }
+
+#[derive(sqlx::FromRow)]
+struct SummaryRow {
+    #[sqlx(flatten)]
+    run: RunRow,
+    number: i32,
+    void: bool,
+    earnings: i64,
+    deductions: i64,
+    net: i64,
+    reported_earnings: Option<i64>,
+    reported_deductions: Option<i64>,
+    reported_net: Option<i64>,
+    employees: i64,
+    total: i64,
+}
+
+fn reported_of(earnings: Option<i64>, deductions: Option<i64>, net: Option<i64>) -> Option<Totals> {
+    match (earnings, deductions, net) {
+        (Some(earnings), Some(deductions), Some(net)) => Some(Totals {
+            earnings,
+            deductions,
+            net,
+        }),
+        _ => None,
+    }
+}
+
+const FILTER: &str = "r.company_id = $1
+  AND ($2::date IS NULL OR r.competence >= $2)
+  AND ($3::date IS NULL OR r.competence <= $3)
+  AND ($4::text IS NULL OR r.run_type = $4)";
 
 const SELECT_RUN: &str =
     "SELECT id, company_id, competence, run_type, label, created_by, created_at FROM payroll.runs";
@@ -319,6 +353,143 @@ impl RunRepository for PgRunRepository {
         .fetch_optional(&self.pool)
         .await?;
         row.map(|row| row.into_run().map_err(corrupt)).transpose()
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &RunFilter,
+        page: &PageRequest,
+    ) -> Result<Page<RunSummary>, RepositoryError> {
+        let rows: Vec<SummaryRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT r.id, r.company_id, r.competence, r.run_type, r.label, r.created_by, r.created_at,
+                    t.number, t.void, t.earnings, t.deductions, t.net, t.reported_earnings,
+                    t.reported_deductions, t.reported_net,
+                    (SELECT count(*) FROM payroll.run_employees e
+                     WHERE e.company_id = t.company_id AND e.run_version_id = t.run_version_id) AS employees,
+                    count(*) OVER () AS total
+             FROM payroll.runs r
+             JOIN payroll.run_totals t ON t.company_id = r.company_id AND t.run_id = r.id
+             WHERE {FILTER}
+             ORDER BY r.competence DESC, r.created_at DESC, r.id DESC
+             LIMIT $5 OFFSET $6"
+        )))
+        .bind(company_id)
+        .bind(filter.from.map(|competence| competence.first_day()))
+        .bind(filter.to.map(|competence| competence.first_day()))
+        .bind(filter.run_type.map(|run_type| run_type.as_str()))
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?;
+        let total = match rows.first() {
+            Some(row) => row.total,
+            None => self.counts(company_id, filter).await?.total,
+        };
+        let items = rows
+            .into_iter()
+            .map(|row| {
+                Ok(RunSummary {
+                    current_number: row.number,
+                    void: row.void,
+                    totals: Totals {
+                        earnings: row.earnings,
+                        deductions: row.deductions,
+                        net: row.net,
+                    },
+                    reported: reported_of(
+                        row.reported_earnings,
+                        row.reported_deductions,
+                        row.reported_net,
+                    ),
+                    employees: row.employees,
+                    run: row.run.into_run().map_err(corrupt)?,
+                })
+            })
+            .collect::<Result<Vec<_>, RepositoryError>>()?;
+        Ok(Page { items, total })
+    }
+
+    async fn counts(
+        &self,
+        company_id: Uuid,
+        filter: &RunFilter,
+    ) -> Result<RunCounts, RepositoryError> {
+        let (total, void, differs): (i64, i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*),
+                    count(*) FILTER (WHERE t.void),
+                    count(*) FILTER (WHERE NOT t.void AND NOT t.totals_match)
+             FROM payroll.runs r
+             JOIN payroll.run_totals t ON t.company_id = r.company_id AND t.run_id = r.id
+             WHERE {FILTER}"
+        )))
+        .bind(company_id)
+        .bind(filter.from.map(|competence| competence.first_day()))
+        .bind(filter.to.map(|competence| competence.first_day()))
+        .bind(filter.run_type.map(|run_type| run_type.as_str()))
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(RunCounts {
+            total,
+            void,
+            differs,
+        })
+    }
+
+    async fn monthly_history(&self, company_id: Uuid) -> Result<MonthlyHistory, RepositoryError> {
+        let first: Option<NaiveDate> =
+            sqlx::query_scalar("SELECT min(competence) FROM payroll.runs WHERE company_id = $1")
+                .bind(company_id)
+                .fetch_one(&self.pool)
+                .await?;
+        let recorded: Vec<NaiveDate> = sqlx::query_scalar(
+            "SELECT DISTINCT competence FROM payroll.run_totals
+             WHERE company_id = $1 AND run_type = 'monthly' AND NOT void",
+        )
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?;
+        let competence = |date: NaiveDate| Competence::new("competence", date).map_err(corrupt);
+        Ok(MonthlyHistory {
+            first_run: first.map(competence).transpose()?,
+            recorded_monthly: recorded
+                .into_iter()
+                .map(competence)
+                .collect::<Result<BTreeSet<_>, _>>()?,
+        })
+    }
+
+    async fn last_monthly_lines(
+        &self,
+        company_id: Uuid,
+        employee_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, LastLine>, RepositoryError> {
+        let rows: Vec<(Uuid, String, i64, i32)> = sqlx::query_as(
+            "SELECT DISTINCT ON (e.employee_id) e.employee_id, e.job_title, e.base_salary, e.monthly_hours
+             FROM payroll.runs r
+             JOIN payroll.current_run_versions v
+               ON v.company_id = r.company_id AND v.run_id = r.id AND v.kind = 'recorded'
+             JOIN payroll.run_employees e ON e.company_id = v.company_id AND e.run_version_id = v.id
+             WHERE r.company_id = $1 AND r.run_type = 'monthly' AND e.employee_id = ANY($2)
+             ORDER BY e.employee_id, r.competence DESC",
+        )
+        .bind(company_id)
+        .bind(employee_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, job_title, base_salary, monthly_hours)| {
+                (
+                    id,
+                    LastLine {
+                        job_title,
+                        base_salary,
+                        monthly_hours,
+                    },
+                )
+            })
+            .collect())
     }
 
     async fn versions(

@@ -51,6 +51,11 @@ impl OpeningRow {
     }
 }
 
+const SELECT: &str =
+    "SELECT id, company_id, employee_id, kind, as_of, amount, document_id, created_by,
+       created_at, superseded_at
+FROM payroll.provision_openings";
+
 #[async_trait]
 impl ProvisionOpeningRepository for PgProvisionOpeningRepository {
     async fn list(
@@ -58,14 +63,11 @@ impl ProvisionOpeningRepository for PgProvisionOpeningRepository {
         company_id: Uuid,
         employee_id: Option<Uuid>,
     ) -> Result<Vec<ProvisionOpening>, RepositoryError> {
-        let rows: Vec<OpeningRow> = sqlx::query_as(
-            "SELECT id, company_id, employee_id, kind, as_of, amount, document_id, created_by,
-                    created_at, superseded_at
-             FROM payroll.provision_openings
-             WHERE company_id = $1 AND superseded_at IS NULL
+        let rows: Vec<OpeningRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SELECT} WHERE company_id = $1 AND superseded_at IS NULL
                AND ($2::uuid IS NULL OR employee_id = $2)
-             ORDER BY employee_id, kind",
-        )
+             ORDER BY employee_id, kind"
+        )))
         .bind(company_id)
         .bind(employee_id)
         .fetch_all(&self.pool)
@@ -75,22 +77,51 @@ impl ProvisionOpeningRepository for PgProvisionOpeningRepository {
             .collect()
     }
 
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ProvisionOpening>, RepositoryError> {
+        let row: Option<OpeningRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SELECT} WHERE company_id = $1 AND id = $2"
+        )))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| row.into_opening().map_err(corrupt))
+            .transpose()
+    }
+
     async fn set(
         &self,
         opening: &ProvisionOpening,
-        action: &ActionPerformed,
+        action: &(dyn for<'x> Fn(Option<&'x ProvisionOpening>) -> ActionPerformed + Send + Sync),
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "UPDATE payroll.provision_openings SET superseded_at = $4
-             WHERE company_id = $1 AND employee_id = $2 AND kind = $3 AND superseded_at IS NULL",
-        )
+        let previous: Option<OpeningRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SELECT} WHERE company_id = $1 AND employee_id = $2 AND kind = $3
+               AND superseded_at IS NULL FOR UPDATE"
+        )))
         .bind(opening.company_id())
         .bind(opening.employee_id())
         .bind(opening.kind().as_str())
-        .bind(opening.created_at())
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
+        let previous = previous
+            .map(|row| row.into_opening().map_err(corrupt))
+            .transpose()?;
+        if let Some(previous) = &previous {
+            sqlx::query(
+                "UPDATE payroll.provision_openings SET superseded_at = $3
+                 WHERE company_id = $1 AND id = $2 AND superseded_at IS NULL",
+            )
+            .bind(previous.company_id())
+            .bind(previous.id())
+            .bind(opening.created_at())
+            .execute(&mut *tx)
+            .await?;
+        }
         sqlx::query(
             "INSERT INTO payroll.provision_openings
                (id, company_id, employee_id, kind, as_of, amount, document_id, created_by, created_at)
@@ -107,7 +138,7 @@ impl ProvisionOpeningRepository for PgProvisionOpeningRepository {
         .bind(opening.created_at())
         .execute(&mut *tx)
         .await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        outbox::enqueue(&mut tx, &action(previous.as_ref()), &[]).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -149,8 +180,14 @@ mod tests {
         let first = opening(company, employee, 100_000, None);
         let second = opening(company, employee, 120_000, None);
 
-        repository.set(&first, &action(first.id())).await.unwrap();
-        repository.set(&second, &action(second.id())).await.unwrap();
+        repository
+            .set(&first, &|_| action(first.id()))
+            .await
+            .unwrap();
+        repository
+            .set(&second, &|_| action(second.id()))
+            .await
+            .unwrap();
 
         assert_eq!(
             repository.list(company, Some(employee)).await.unwrap(),
@@ -163,7 +200,7 @@ mod tests {
         assert_eq!(total, 2);
         let foreign = opening(company, employee, 1, Some(Uuid::now_v7()));
         assert!(matches!(
-            repository.set(&foreign, &action(foreign.id())).await,
+            repository.set(&foreign, &|_| action(foreign.id())).await,
             Err(RepositoryError::Conflict(constraint)) if constraint == "provision_openings_document_fkey"
         ));
     }

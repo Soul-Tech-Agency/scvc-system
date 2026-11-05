@@ -1,6 +1,9 @@
 pub mod charge_profile;
+pub mod company;
 pub mod cost_center;
 pub mod defaults;
+pub mod document;
+pub mod import;
 pub mod provision_opening;
 pub mod rubric;
 pub mod run;
@@ -58,4 +61,33 @@ pub fn map_conflict(
         RepositoryError::Conflict(found) if found == constraint => mapped(),
         other => other.into(),
     }
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
+}
+
+pub fn single_chunk(bytes: Vec<u8>) -> shared_kernel::storage::ByteStream {
+    use futures_util::StreamExt;
+    futures_util::stream::once(async move { Ok(bytes::Bytes::from(bytes)) }).boxed()
+}
+
+pub async fn read_all(
+    file: shared_kernel::storage::StoredFile,
+    limit: u64,
+) -> Result<Vec<u8>, UseCaseError> {
+    use futures_util::StreamExt;
+    let mut body = file.body;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk?;
+        if (bytes.len() + chunk.len()) as u64 > limit {
+            return Err(UseCaseError::Repository(RepositoryError::Unexpected(
+                "stored file larger than its limit".into(),
+            )));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }

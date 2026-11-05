@@ -120,6 +120,56 @@ impl CostCenterRepository for PgCostCenterRepository {
         Ok(())
     }
 
+    async fn in_use_from(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM payroll.allocation_shares s
+               JOIN payroll.allocations a ON a.company_id = s.company_id AND a.id = s.allocation_id
+               WHERE s.company_id = $1 AND s.cost_center_id = $2 AND a.superseded_at IS NULL
+                 AND (a.valid_from >= date_trunc('month', ($3 AT TIME ZONE 'America/Sao_Paulo'))::date
+                      OR (a.scope = 'default' AND NOT EXISTS (
+                            SELECT 1 FROM payroll.allocations later
+                            WHERE later.company_id = a.company_id AND later.employee_id = a.employee_id
+                              AND later.scope = 'default' AND later.superseded_at IS NULL
+                              AND later.valid_from > a.valid_from))))",
+        )
+        .bind(company_id)
+        .bind(id)
+        .bind(at)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn remove(
+        &self,
+        cost_center: &CostCenter,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE payroll.cost_centers SET deleted_at = $4, version = version + 1
+             WHERE company_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+               AND system_key IS NULL",
+        )
+        .bind(cost_center.company_id())
+        .bind(cost_center.id())
+        .bind(cost_center.version())
+        .bind(cost_center.deleted_at())
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Err(conflict("payroll.cost_centers"));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     async fn save(
         &self,
         cost_center: &CostCenter,

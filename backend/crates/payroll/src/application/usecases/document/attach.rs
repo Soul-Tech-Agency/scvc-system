@@ -1,0 +1,200 @@
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::storage::{FileStorage, MediaKind, MediaPolicy, MediaType};
+use shared_kernel::{Actor, UseCaseError, now};
+use uuid::Uuid;
+
+use super::document_json;
+use crate::application::repositories::traits::document_repository::DocumentRepository;
+use crate::application::repositories::traits::run_repository::RunRepository;
+use crate::application::usecases::{
+    AUDIT_READ_PERMISSION, PAYROLL_CREATE, actor_id, require_write, sha256_hex, single_chunk,
+};
+use crate::enterprise::entities::document::{Document, NewDocument};
+use crate::enterprise::entities::run_document::RunDocument;
+use crate::enterprise::value_objects::kinds::DocumentPurpose;
+
+pub const ACCOUNTANT_REPORT: MediaPolicy = MediaPolicy {
+    kinds: &[MediaKind::Document],
+    refused_message: "Envie o relatório do contador em PDF.",
+    max_bytes: None,
+};
+
+pub struct AttachRunDocumentRequest {
+    pub run_id: Uuid,
+    pub document_date: Option<NaiveDate>,
+    pub bytes: Vec<u8>,
+}
+
+pub struct AttachRunDocumentResponse {
+    pub data: (RunDocument, Document),
+}
+
+pub struct AttachRunDocumentUseCase {
+    run_repository: Arc<dyn RunRepository>,
+    document_repository: Arc<dyn DocumentRepository>,
+    storage: Arc<dyn FileStorage>,
+}
+
+impl AttachRunDocumentUseCase {
+    pub fn new(
+        run_repository: Arc<dyn RunRepository>,
+        document_repository: Arc<dyn DocumentRepository>,
+        storage: Arc<dyn FileStorage>,
+    ) -> Self {
+        Self {
+            run_repository,
+            document_repository,
+            storage,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: AttachRunDocumentRequest,
+    ) -> Result<AttachRunDocumentResponse, UseCaseError> {
+        require_write(actor, PAYROLL_CREATE)?;
+
+        let company_id = actor.company_id();
+        let run = self
+            .run_repository
+            .find(company_id, request.run_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("payroll_run"))?;
+        let media = MediaType::sniff_for(&request.bytes, &ACCOUNTANT_REPORT)?;
+        ACCOUNTANT_REPORT.check_size(media, request.bytes.len() as u64)?;
+        let at = now();
+        let document = Document::new(NewDocument {
+            company_id,
+            purpose: DocumentPurpose::AccountantReport,
+            media_type: media.mime(),
+            size_bytes: request.bytes.len() as u64,
+            sha256: &sha256_hex(&request.bytes),
+            document_date: request
+                .document_date
+                .or_else(|| run.competence().last_day()),
+            uploaded_by: actor_id(actor),
+            now: at,
+        })?;
+        let link = RunDocument::new(company_id, run.id(), document.id(), actor_id(actor), at);
+        let action = ActionPerformed::new(
+            actor,
+            "payroll.run.document_attach",
+            "payroll_run",
+            run.id(),
+        )
+        .after(document_json(&link, &document))
+        .read_permission(AUDIT_READ_PERMISSION);
+
+        let key = document.storage_key();
+        self.storage.put(&key, single_chunk(request.bytes)).await?;
+        if let Err(error) = self
+            .document_repository
+            .attach(&document, &link, &action)
+            .await
+        {
+            if let Err(cleanup) = self.storage.delete(&key).await {
+                tracing::warn!(error = %cleanup, "payroll document left in storage after a failed attach");
+            }
+            return Err(error.into());
+        }
+        Ok(AttachRunDocumentResponse {
+            data: (link, document),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::storage::InMemoryFileStorage;
+
+    use super::*;
+    use crate::application::usecases::fixtures::october::{record_request, seed};
+    use crate::application::usecases::fixtures::{
+        World, folha, forbidden, invalid_field, member, minimal_pdf,
+    };
+    use crate::application::usecases::run::record::RecordRunUseCase;
+    use crate::farm_2026_10::REPORTED_NET;
+
+    #[tokio::test]
+    async fn stores_the_pdf_under_the_company_folder_and_links_it_to_the_run() {
+        let mut world = World::farm();
+        let october = seed(&mut world);
+        let actor = folha(world.company_id);
+        let run_id = RecordRunUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.directories(),
+        )
+        .handle(&actor, record_request(&october, REPORTED_NET))
+        .await
+        .unwrap()
+        .data
+        .run
+        .id();
+        let storage = Arc::new(InMemoryFileStorage::default());
+        let usecase = AttachRunDocumentUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            storage.clone(),
+        );
+        let request = |bytes: Vec<u8>| AttachRunDocumentRequest {
+            run_id,
+            document_date: None,
+            bytes,
+        };
+
+        let response = usecase
+            .handle(&actor, request(minimal_pdf()))
+            .await
+            .unwrap();
+
+        let (link, document) = response.data;
+        assert_eq!(link.run_id(), run_id);
+        assert_eq!(document.media_type(), "application/pdf");
+        assert_eq!(
+            document.document_date(),
+            Some("2026-10-31".parse().unwrap())
+        );
+        assert_eq!(storage.object(&document.storage_key()), Some(minimal_pdf()));
+        assert!(
+            document
+                .storage_key()
+                .starts_with(&format!("payroll/{}/", world.company_id))
+        );
+        assert_eq!(
+            world.store.action_names().last().unwrap(),
+            "payroll.run.document_attach"
+        );
+        assert_eq!(
+            invalid_field(
+                usecase
+                    .handle(&actor, request(b"just text".to_vec()))
+                    .await
+                    .map(|r| r.data)
+            ),
+            "file"
+        );
+        assert_eq!(
+            forbidden(
+                usecase
+                    .handle(
+                        &member(world.company_id, &["payroll:read"]),
+                        request(minimal_pdf())
+                    )
+                    .await
+                    .map(|response| response.data)
+            ),
+            "payroll:create"
+        );
+        assert!(matches!(
+            usecase
+                .handle(&folha(Uuid::now_v7()), request(minimal_pdf()))
+                .await,
+            Err(UseCaseError::NotFound("payroll_run"))
+        ));
+    }
+}

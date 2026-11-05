@@ -1,32 +1,11 @@
 use sqlx::{AssertSqlSafe, Connection, PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::purge_repository::{PURGE_ORDER, authorize_purge};
 use super::testing::migrate;
 
 const RESTRICT_VIOLATION: &str = "23001";
 const CHECK_VIOLATION: &str = "23514";
-
-const PURGE_ORDER: [&str; 19] = [
-    "run_rubric_lines",
-    "run_employees",
-    "run_documents",
-    "run_versions",
-    "runs",
-    "imports",
-    "import_mappings",
-    "guide_lines",
-    "guide_titles",
-    "guides",
-    "revenue_codes",
-    "allocation_shares",
-    "allocations",
-    "provision_openings",
-    "cost_centers",
-    "rubrics",
-    "charge_profile_third_parties",
-    "charge_profiles",
-    "documents",
-];
 
 fn seed_sql(company: Uuid) -> String {
     let id = |_: &str| Uuid::now_v7();
@@ -79,8 +58,9 @@ fn seed_sql(company: Uuid) -> String {
          INSERT INTO payroll.guides (id, company_id, competence, guide_kind, version, created_by,
             created_at)
          VALUES ('{guide}', '{company}', '2026-10-01', 'dctfweb_darf', 1, '{company}', now());
-         INSERT INTO payroll.guide_titles (company_id, guide_id, title_id, role, linked_by, linked_at)
-         VALUES ('{company}', '{guide}', '{id5}', 'personnel', '{company}', now());
+         INSERT INTO payroll.guide_titles (id, company_id, guide_id, title_id, role, linked_by,
+            linked_at)
+         VALUES ('{id8}', '{company}', '{guide}', '{id5}', 'personnel', '{company}', now());
          INSERT INTO payroll.guide_lines (id, company_id, guide_id, revenue_code_id, amount,
             created_by, created_at)
          VALUES ('{id6}', '{company}', '{guide}', '{code}', 36691, '{company}', now());
@@ -101,6 +81,7 @@ fn seed_sql(company: Uuid) -> String {
         id5 = Uuid::now_v7(),
         id6 = Uuid::now_v7(),
         id7 = Uuid::now_v7(),
+        id8 = Uuid::now_v7(),
     )
 }
 
@@ -261,11 +242,7 @@ async fn the_purge_deletes_only_its_own_company_and_only_inside_its_transaction(
     let mut conn = pool.acquire().await.unwrap();
 
     let mut tx = conn.begin().await.unwrap();
-    sqlx::query("SELECT set_config('payroll.purging_company', $1::text, true)")
-        .bind(a)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    authorize_purge(&mut tx, a).await.unwrap();
     for table in PURGE_ORDER {
         sqlx::query(AssertSqlSafe(format!(
             "DELETE FROM payroll.{table} WHERE company_id = $1"
@@ -287,11 +264,7 @@ async fn the_purge_deletes_only_its_own_company_and_only_inside_its_transaction(
     tx.rollback().await.unwrap();
 
     let mut tx = conn.begin().await.unwrap();
-    sqlx::query("SELECT set_config('payroll.purging_company', $1::text, true)")
-        .bind(a)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    authorize_purge(&mut tx, a).await.unwrap();
     for table in PURGE_ORDER {
         sqlx::query(AssertSqlSafe(format!(
             "DELETE FROM payroll.{table} WHERE company_id = $1"
@@ -478,4 +451,137 @@ async fn migrations_go_down_and_up_again_and_down_refuses_recorded_runs(pool: Pg
         .await
         .unwrap();
     assert_eq!(runs, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_config_down_migration_refuses_while_reference_data_exists(pool: PgPool) {
+    migrate(&pool).await;
+    sqlx::query(
+        "INSERT INTO payroll.cost_centers (id, company_id, kind, name, name_key, version, created_at)
+         VALUES ($1, $2, 'silo', 'Silo 3', 'silo 3', 1, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let migrator = sqlx::migrate!();
+    let mut conn = pool.acquire().await.unwrap();
+
+    assert!(migrator.undo(&mut *conn, 0).await.is_err());
+
+    let centers: i64 = sqlx::query_scalar("SELECT count(*) FROM payroll.cost_centers")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(centers, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_session_level_or_unbound_purge_setting_opens_nothing(pool: PgPool) {
+    migrate(&pool).await;
+    let company = Uuid::now_v7();
+    seed(&pool, company).await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    for setting in [
+        format!("SELECT set_config('payroll.purging_company', '{company}', false)"),
+        format!(
+            "SELECT set_config('payroll.purging_company', '{company}:' || (txid_current() - 1), true)"
+        ),
+    ] {
+        sqlx::raw_sql(AssertSqlSafe(setting.clone()))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(
+            sqlstate(
+                &mut conn,
+                format!("DELETE FROM payroll.run_rubric_lines WHERE company_id = '{company}'")
+            )
+            .await
+            .as_deref(),
+            Some(RESTRICT_VIOLATION),
+            "{setting}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn update_stays_refused_while_the_purge_is_authorized(pool: PgPool) {
+    migrate(&pool).await;
+    let company = Uuid::now_v7();
+    seed(&pool, company).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let mut tx = conn.begin().await.unwrap();
+    authorize_purge(&mut tx, company).await.unwrap();
+
+    let error = sqlx::query("UPDATE payroll.run_rubric_lines SET amount = 1 WHERE company_id = $1")
+        .bind(company)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some(RESTRICT_VIOLATION)
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn reference_rows_never_change_company_and_closed_versions_take_no_lines(pool: PgPool) {
+    migrate(&pool).await;
+    let company = Uuid::now_v7();
+    seed(&pool, company).await;
+    let mut conn = pool.acquire().await.unwrap();
+    for table in [
+        "rubrics",
+        "cost_centers",
+        "revenue_codes",
+        "import_mappings",
+    ] {
+        assert_eq!(
+            sqlstate(
+                &mut conn,
+                format!("UPDATE payroll.{table} SET company_id = gen_random_uuid() WHERE company_id = '{company}'")
+            )
+            .await
+            .as_deref(),
+            Some(RESTRICT_VIOLATION),
+            "{table}"
+        );
+    }
+    let (run, employee, rubric): (Uuid, Uuid, Uuid) = sqlx::query_as(
+        "SELECT v.run_id, e.id, (SELECT id FROM payroll.rubrics WHERE company_id = $1)
+         FROM payroll.run_employees e
+         JOIN payroll.run_versions v ON v.company_id = e.company_id AND v.id = e.run_version_id
+         WHERE e.company_id = $1",
+    )
+    .bind(company)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let line = format!(
+        "INSERT INTO payroll.run_rubric_lines (id, company_id, run_employee_id, rubric_id, nature, amount, position)
+         VALUES (gen_random_uuid(), '{company}', '{employee}', '{rubric}', 'earning', 5, 7)"
+    );
+    assert_eq!(
+        sqlstate(&mut conn, line.clone()).await,
+        None,
+        "the current version is open"
+    );
+    sqlx::query(
+        "INSERT INTO payroll.run_versions (id, company_id, run_id, number, kind, source, reason, created_by, created_at)
+         VALUES ($1, $2, $3, 2, 'reversal', 'manual', 'Estorno', $2, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company)
+    .bind(run)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        sqlstate(&mut conn, line).await.as_deref(),
+        Some(RESTRICT_VIOLATION)
+    );
 }
