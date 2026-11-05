@@ -13,7 +13,9 @@ mod guard_tests;
 #[cfg(test)]
 mod october_tests;
 #[cfg(test)]
-mod qa_tests;
+pub(crate) mod qa_p2_tests;
+#[cfg(test)]
+pub(crate) mod qa_tests;
 
 use shared_kernel::{DomainError, RepositoryError};
 

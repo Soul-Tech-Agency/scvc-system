@@ -8,6 +8,8 @@ mod rubric;
 mod run;
 
 #[cfg(test)]
+mod qa_http_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;

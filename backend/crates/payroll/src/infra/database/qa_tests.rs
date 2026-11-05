@@ -30,14 +30,14 @@ use crate::enterprise::value_objects::kinds::ThirdPartyEntity;
 use crate::enterprise::value_objects::rate::{FapFactor, Rate};
 use crate::farm_2026_10 as brief;
 
-const RESTRICT: &str = "23001";
-const CHECK: &str = "23514";
-const UNIQUE: &str = "23505";
-const FOREIGN_KEY: &str = "23503";
+pub(crate) const RESTRICT: &str = "23001";
+pub(crate) const CHECK: &str = "23514";
+pub(crate) const UNIQUE: &str = "23505";
+pub(crate) const FOREIGN_KEY: &str = "23503";
 
 // ---------------------------------------------------------------- helpers
 
-async fn run_sql(pool: &PgPool, sql: String) {
+pub(crate) async fn run_sql(pool: &PgPool, sql: String) {
     sqlx::raw_sql(AssertSqlSafe(sql))
         .execute(pool)
         .await
@@ -45,7 +45,10 @@ async fn run_sql(pool: &PgPool, sql: String) {
 }
 
 /// SQLSTATE and constraint of the first failing statement, always rolled back.
-async fn fails_in_tx(pool: &PgPool, statements: &[String]) -> Option<(String, Option<String>)> {
+pub(crate) async fn fails_in_tx(
+    pool: &PgPool,
+    statements: &[String],
+) -> Option<(String, Option<String>)> {
     let mut tx = pool.begin().await.unwrap();
     let mut outcome = None;
     for statement in statements {
@@ -62,7 +65,10 @@ async fn fails_in_tx(pool: &PgPool, statements: &[String]) -> Option<(String, Op
 }
 
 /// Runs the statements in one transaction and commits; the error (if any) may come from commit.
-async fn commits(pool: &PgPool, statements: &[String]) -> Result<(), (String, Option<String>)> {
+pub(crate) async fn commits(
+    pool: &PgPool,
+    statements: &[String],
+) -> Result<(), (String, Option<String>)> {
     let mut tx = pool.begin().await.unwrap();
     for statement in statements {
         if let Err(error) = sqlx::raw_sql(AssertSqlSafe(statement.clone()))
@@ -75,7 +81,7 @@ async fn commits(pool: &PgPool, statements: &[String]) -> Result<(), (String, Op
     tx.commit().await.map_err(describe)
 }
 
-fn describe(error: sqlx::Error) -> (String, Option<String>) {
+pub(crate) fn describe(error: sqlx::Error) -> (String, Option<String>) {
     match error.as_database_error() {
         Some(db) => (
             db.code().map(|c| c.to_string()).unwrap_or_default(),
@@ -85,23 +91,23 @@ fn describe(error: sqlx::Error) -> (String, Option<String>) {
     }
 }
 
-async fn scalar_i64(pool: &PgPool, sql: String) -> i64 {
+pub(crate) async fn scalar_i64(pool: &PgPool, sql: String) -> i64 {
     sqlx::query_scalar(AssertSqlSafe(sql))
         .fetch_one(pool)
         .await
         .unwrap()
 }
 
-struct Co {
-    id: Uuid,
-    document: Uuid,
-    avg: Uuid,   // earning, in the provision average
-    plain: Uuid, // earning, not in the average
-    ded: Uuid,   // deduction, flagged as average (must still not count: not an earning)
-    center: Uuid,
+pub(crate) struct Co {
+    pub(crate) id: Uuid,
+    pub(crate) document: Uuid,
+    pub(crate) avg: Uuid,   // earning, in the provision average
+    pub(crate) plain: Uuid, // earning, not in the average
+    pub(crate) ded: Uuid,   // deduction, flagged as average (must still not count: not an earning)
+    pub(crate) center: Uuid,
 }
 
-async fn base(pool: &PgPool) -> Co {
+pub(crate) async fn base(pool: &PgPool) -> Co {
     let co = Co {
         id: Uuid::now_v7(),
         document: Uuid::now_v7(),
@@ -138,7 +144,12 @@ async fn base(pool: &PgPool) -> Co {
     co
 }
 
-async fn add_run(pool: &PgPool, co: &Co, competence: &str, run_type: &str) -> (Uuid, Uuid) {
+pub(crate) async fn add_run(
+    pool: &PgPool,
+    co: &Co,
+    competence: &str,
+    run_type: &str,
+) -> (Uuid, Uuid) {
     let (run, version) = (Uuid::now_v7(), Uuid::now_v7());
     let label = if matches!(run_type, "vacation" | "termination") {
         "'X'"
@@ -160,7 +171,13 @@ async fn add_run(pool: &PgPool, co: &Co, competence: &str, run_type: &str) -> (U
     (run, version)
 }
 
-fn add_version_sql(co: &Co, run: Uuid, number: i32, version: Uuid, reversal: bool) -> String {
+pub(crate) fn add_version_sql(
+    co: &Co,
+    run: Uuid,
+    number: i32,
+    version: Uuid,
+    reversal: bool,
+) -> String {
     let (kind, reported) = if reversal {
         ("reversal", "NULL, NULL, NULL")
     } else {
@@ -174,7 +191,7 @@ fn add_version_sql(co: &Co, run: Uuid, number: i32, version: Uuid, reversal: boo
     )
 }
 
-async fn add_employee(
+pub(crate) async fn add_employee(
     pool: &PgPool,
     co: &Co,
     version: Uuid,
@@ -617,7 +634,7 @@ async fn qa_a_new_valid_from_never_alters_past_competences(pool: PgPool) {
 
 // ------------------------------------------------------------ guard triggers
 
-fn seeded_tables() -> Vec<&'static str> {
+pub(crate) fn seeded_tables() -> Vec<&'static str> {
     // leaf first
     vec![
         "run_rubric_lines",
@@ -635,7 +652,7 @@ fn seeded_tables() -> Vec<&'static str> {
     ]
 }
 
-async fn guarded(pool: &PgPool) -> Co {
+pub(crate) async fn guarded(pool: &PgPool) -> Co {
     let co = base(pool).await;
     let (run, version) = add_run(pool, &co, "2026-10-01", "monthly").await;
     add_employee(
@@ -929,7 +946,7 @@ async fn qa_the_database_refuses_another_company_s_parents(pool: PgPool) {
 
 // ----------------------------------------------------------- allocations = 100%
 
-async fn allocate(
+pub(crate) async fn allocate(
     pool: &PgPool,
     co: &Co,
     centers: &[(Uuid, i32)],
@@ -950,7 +967,7 @@ async fn allocate(
     commits(pool, &statements).await
 }
 
-async fn extra_center(pool: &PgPool, co: &Co, name: &str) -> Uuid {
+pub(crate) async fn extra_center(pool: &PgPool, co: &Co, name: &str) -> Uuid {
     let id = Uuid::now_v7();
     run_sql(pool, format!(
         "INSERT INTO payroll.cost_centers (id, company_id, kind, name, name_key, version, created_at)
@@ -1412,7 +1429,7 @@ async fn qa_f2_a_superseded_version_cannot_gain_lines(pool: PgPool) {
 
 // ---------------------------------------------------------------- migrations
 
-async fn shape(pool: &PgPool) -> (i64, i64, i64, i64) {
+pub(crate) async fn shape(pool: &PgPool) -> (i64, i64, i64, i64) {
     let tables = scalar_i64(pool, "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'payroll' AND table_type = 'BASE TABLE' AND table_name <> '_sqlx_migrations'".into()).await;
     let views = scalar_i64(
         pool,
