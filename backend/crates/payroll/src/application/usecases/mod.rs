@@ -38,6 +38,13 @@ pub fn require_write(actor: &Actor, permission: &'static str) -> Result<(), UseC
     actor.require(PAYROLL_READ)
 }
 
+pub fn require_system(actor: &Actor) -> Result<(), UseCaseError> {
+    match actor.caller().kind() {
+        CallerKind::System => Ok(()),
+        _ => Err(UseCaseError::Forbidden("system")),
+    }
+}
+
 pub fn actor_id(actor: &Actor) -> Uuid {
     match actor.caller().kind() {
         CallerKind::User(id) | CallerKind::Integration(id) => *id,

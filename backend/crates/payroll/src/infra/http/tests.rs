@@ -438,3 +438,65 @@ async fn the_accountant_pdf_is_attached_listed_downloaded_and_detached(pool: PgP
     assert_eq!(detail["documents"], json!([]));
     assert_eq!(app.storage.keys().len(), 2);
 }
+
+#[sqlx::test(migrations = false)]
+async fn two_concurrent_commits_of_one_import_return_the_same_version(pool: PgPool) {
+    let app = app(pool, "2026-11-05T12:00:00Z").await;
+    let imported = import_october(&app).await;
+    let import_id = imported["data"]["id"].as_str().unwrap().to_string();
+    let commit = || {
+        json_request(
+            Method::POST,
+            &format!("/payroll/imports/{import_id}/commit"),
+            json!({ "reported": reported() }),
+        )
+    };
+
+    let (first, second) = tokio::join!(
+        call(&app, folha(app.company_id), commit()),
+        call(&app, folha(app.company_id), commit())
+    );
+
+    assert_eq!(first.0, StatusCode::OK, "{}", first.1);
+    assert_eq!(second.0, StatusCode::OK, "{}", second.1);
+    assert_eq!(first.1["data"]["id"], second.1["data"]["id"]);
+    assert_eq!(first.1["data"]["number"], 1);
+    assert_eq!(second.1["data"]["number"], 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_concurrent_commits_onto_an_existing_run_return_the_same_version(pool: PgPool) {
+    let app = app(pool, "2026-11-05T12:00:00Z").await;
+    let first = import_october(&app).await;
+    let first_id = first["data"]["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        folha(app.company_id),
+        json_request(
+            Method::POST,
+            &format!("/payroll/imports/{first_id}/commit"),
+            json!({ "reported": reported() }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let second = import_october(&app).await;
+    let second_id = second["data"]["id"].as_str().unwrap().to_string();
+    let commit = || {
+        json_request(
+            Method::POST,
+            &format!("/payroll/imports/{second_id}/commit"),
+            json!({ "reported": reported(), "base_number": 1 }),
+        )
+    };
+
+    let (a, b) = tokio::join!(
+        call(&app, folha(app.company_id), commit()),
+        call(&app, folha(app.company_id), commit())
+    );
+
+    assert_eq!(a.0, StatusCode::OK, "{}", a.1);
+    assert_eq!(b.0, StatusCode::OK, "{}", b.1);
+    assert_eq!(a.1["data"]["id"], b.1["data"]["id"]);
+    assert_eq!(a.1["data"]["number"], 2);
+}

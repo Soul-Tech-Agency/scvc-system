@@ -4,7 +4,7 @@ use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
 use super::csv::Table;
-use super::numbers::decimal;
+use super::numbers::{decimal, is_ambiguous};
 use crate::application::ports::employee_directory::{DirectoryEmployee, EmployeeDirectory};
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::run::{RubricLineInput, RunEmployeeInput};
@@ -37,6 +37,10 @@ pub fn template_csv() -> String {
         "{}\r\n10/2026;mensal;000.000.000-00;Nome do funcionário;Tratorista;2900,00;220,00;8781;30,000;2900,00;3508,37;3508,37;280,66;3187,92\r\n",
         TEMPLATE_HEADER.join(";")
     )
+}
+
+pub fn echo(value: &str) -> String {
+    value.chars().take(12).collect()
 }
 
 pub struct ImportContext<'a> {
@@ -218,12 +222,34 @@ fn read_groups(
             None => None,
         };
         let cargo = row.required(TemplateField::Cargo);
+        let cargo = match cargo {
+            Some(cargo) if cargo.chars().any(char::is_control) => {
+                row.fail(
+                    TemplateField::Cargo,
+                    "text_invalid",
+                    "O cargo tem caracteres inválidos. Salve o arquivo como CSV UTF-8.".to_string(),
+                );
+                None
+            }
+            other => other,
+        };
         let salario_base = row.number(TemplateField::SalarioBase, 2, false);
         let horas_mes = row
             .number(TemplateField::HorasMes, 2, false)
             .and_then(|hours| i32::try_from(hours).ok());
         let code = row.required(TemplateField::CodigoRubrica);
         let referencia = row.optional_number(TemplateField::Referencia, 3);
+        if table.separator == ',' && is_ambiguous(row.text(TemplateField::Referencia)) {
+            row.problems.push(Problem::warning(
+                Some(row.number),
+                Some(row.mapping.column_for(TemplateField::Referencia)),
+                "number_ambiguous",
+                format!(
+                    "A referência {} foi lida como milhar; confira se não são casas decimais.",
+                    echo(row.text(TemplateField::Referencia))
+                ),
+            ));
+        }
         let valor = row.number(TemplateField::Valor, 2, false);
         let base_inss = row.number(TemplateField::BaseInss, 2, false);
         let base_fgts = row.number(TemplateField::BaseFgts, 2, false);
@@ -386,13 +412,13 @@ pub async fn build_draft(
                     Some(*row),
                     column,
                     "rubric_not_found",
-                    format!("Rubrica {code} não cadastrada."),
+                    format!("Rubrica {} não cadastrada.", echo(code)),
                 )),
                 Some(rubric) if !rubric.usable() => problems.push(Problem::error(
                     Some(*row),
                     column,
                     "rubric_inactive",
-                    format!("Rubrica {code} inativa."),
+                    format!("Rubrica {} inativa.", echo(code)),
                 )),
                 Some(rubric) => {
                     *seen.entry(code.clone()).or_default() += 1;
@@ -409,7 +435,10 @@ pub async fn build_draft(
                 Some(group.row),
                 Some(context.mapping.column_for(TemplateField::CodigoRubrica)),
                 "rubric_repeated",
-                format!("Rubrica {code} aparece {count} vezes para o CPF {masked}."),
+                format!(
+                    "Rubrica {} aparece {count} vezes para o CPF {masked}.",
+                    echo(&code)
+                ),
             ));
         }
         employees.push(RunEmployeeInput {

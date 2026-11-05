@@ -186,15 +186,28 @@ async fn the_october_csv_validates_and_commits_once() {
 async fn a_second_import_of_the_same_month_is_a_new_version() {
     let setup = setup();
     let actor = folha(setup.world.company_id);
-    for _ in 0..2 {
+    for base in [None, Some(1)] {
         let validated = validate(&setup, NOW)
             .handle(&actor, request(october_csv().into_bytes()))
             .await
             .unwrap();
-        commit(&setup, NOW)
+        let without_base = commit(&setup, NOW)
             .handle(&actor, commit_request(validated.data.id()))
-            .await
-            .unwrap();
+            .await;
+        if base.is_some() {
+            assert_eq!(
+                conflict_code(
+                    without_base
+                        .map(|response| matches!(response.data, CommitOutcome::Recorded(_)))
+                ),
+                "run_changed"
+            );
+            let mut onto = commit_request(validated.data.id());
+            onto.base_number = base;
+            commit(&setup, NOW).handle(&actor, onto).await.unwrap();
+        } else {
+            without_base.unwrap();
+        }
     }
 
     let numbers: Vec<i32> = setup
@@ -211,6 +224,63 @@ async fn a_second_import_of_the_same_month_is_a_new_version() {
         setup.world.store.versions.lock().unwrap()[1].reason(),
         Some("Importado de arquivo")
     );
+}
+
+#[tokio::test]
+async fn a_stored_file_that_no_longer_matches_its_hash_records_nothing() {
+    let setup = setup();
+    let actor = folha(setup.world.company_id);
+    let validated = validate(&setup, NOW)
+        .handle(&actor, request(october_csv().into_bytes()))
+        .await
+        .unwrap();
+    let key = setup.storage.keys()[0].clone();
+    setup.storage.insert(&key, b"cpf;valor\n1;2\n");
+
+    assert_eq!(
+        conflict_code(
+            commit(&setup, NOW)
+                .handle(&actor, commit_request(validated.data.id()))
+                .await
+                .map(|response| matches!(response.data, CommitOutcome::Recorded(_)))
+        ),
+        "import_file_changed"
+    );
+    assert!(setup.world.store.runs.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_ambiguous_reference_in_a_comma_file_warns_and_long_codes_are_cut() {
+    let setup = setup();
+    let actor = folha(setup.world.company_id);
+    let employee = &employees()[0];
+    let csv = format!(
+        "competencia,tipo_folha,cpf,nome,cargo,salario_base,horas_mes,codigo_rubrica,referencia,valor,base_inss,base_fgts,valor_fgts,base_irrf\n10/2026,mensal,{},{},Tratorista,2900.00,220.00,8781,30.000,2900.00,2900.00,2900.00,232.00,2900.00\n10/2026,mensal,{},{},Tratorista,2900.00,220.00,{},,1.00,2900.00,2900.00,232.00,2900.00\n",
+        employee.cpf,
+        employee.name,
+        employee.cpf,
+        employee.name,
+        "X".repeat(40)
+    );
+
+    let validated = validate(&setup, NOW)
+        .handle(&actor, request(csv.into_bytes()))
+        .await
+        .unwrap();
+
+    let problems = validated.data.problems();
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.code == "number_ambiguous"),
+        "{problems:?}"
+    );
+    let unknown = problems
+        .iter()
+        .find(|problem| problem.code == "rubric_not_found")
+        .unwrap();
+    assert!(unknown.message.contains(&"X".repeat(12)));
+    assert!(!unknown.message.contains(&"X".repeat(13)));
 }
 
 #[tokio::test]

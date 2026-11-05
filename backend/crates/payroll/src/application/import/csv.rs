@@ -1,16 +1,25 @@
 use crate::enterprise::entities::import::{MAX_IMPORT_ROWS, Problem};
 
+pub const MAX_FIELDS: usize = 64;
+
+const WINDOWS_1252: [char; 32] = [
+    '\u{20AC}', '\u{FFFD}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
+    '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{FFFD}', '\u{017D}', '\u{FFFD}',
+    '\u{FFFD}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
+    '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{FFFD}', '\u{017E}', '\u{0178}',
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encoding {
     Utf8,
-    Latin1,
+    Windows1252,
 }
 
 impl Encoding {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Utf8 => "utf-8",
-            Self::Latin1 => "latin-1",
+            Self::Windows1252 => "windows-1252",
         }
     }
 }
@@ -23,13 +32,20 @@ pub struct Table {
     pub rows: Vec<(u32, Vec<String>)>,
 }
 
+fn windows_1252(byte: u8) -> char {
+    match byte {
+        0x80..=0x9F => WINDOWS_1252[usize::from(byte - 0x80)],
+        _ => char::from(byte),
+    }
+}
+
 pub fn decode(bytes: &[u8]) -> (String, Encoding) {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     match std::str::from_utf8(bytes) {
         Ok(text) => (text.to_string(), Encoding::Utf8),
         Err(_) => (
-            bytes.iter().map(|byte| char::from(*byte)).collect(),
-            Encoding::Latin1,
+            bytes.iter().map(|byte| windows_1252(*byte)).collect(),
+            Encoding::Windows1252,
         ),
     }
 }
@@ -59,51 +75,91 @@ fn detect_separator(text: &str) -> char {
         .map_or(';', |(separator, _)| *separator)
 }
 
-fn records(text: &str, separator: char) -> Vec<(u32, Vec<String>)> {
-    let mut records = Vec::new();
-    let mut record: Vec<String> = Vec::new();
-    let mut field = String::new();
+fn too_many_rows() -> Problem {
+    Problem::error(
+        None,
+        None,
+        "too_many_rows",
+        format!("O arquivo passa de {MAX_IMPORT_ROWS} linhas. Divida a folha em arquivos menores."),
+    )
+}
+
+fn too_many_columns(row: u32) -> Problem {
+    Problem::error(
+        Some(row),
+        None,
+        "too_many_columns",
+        format!("A linha tem mais de {MAX_FIELDS} colunas. Use o modelo da folha."),
+    )
+}
+
+struct Reader {
+    records: Vec<(u32, Vec<String>)>,
+    record: Vec<String>,
+    field: String,
+    start_line: u32,
+}
+
+impl Reader {
+    fn push_field(&mut self) -> Result<(), Problem> {
+        if self.record.len() >= MAX_FIELDS {
+            return Err(too_many_columns(self.start_line));
+        }
+        self.record.push(std::mem::take(&mut self.field));
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<(), Problem> {
+        self.push_field()?;
+        let fields = std::mem::take(&mut self.record);
+        if fields.iter().any(|value| !value.trim().is_empty()) {
+            if self.records.len() > MAX_IMPORT_ROWS {
+                return Err(too_many_rows());
+            }
+            self.records.push((self.start_line, fields));
+        }
+        Ok(())
+    }
+}
+
+fn records(text: &str, separator: char) -> Result<Vec<(u32, Vec<String>)>, Problem> {
+    let mut reader = Reader {
+        records: Vec::new(),
+        record: Vec::new(),
+        field: String::new(),
+        start_line: 1,
+    };
     let mut quoted = false;
     let mut line: u32 = 1;
-    let mut start_line: u32 = 1;
     let mut chars = text.chars().peekable();
-    let mut finish = |record: &mut Vec<String>, field: &mut String, start: u32| {
-        record.push(std::mem::take(field));
-        let fields = std::mem::take(record);
-        if fields.iter().any(|value| !value.trim().is_empty()) {
-            records.push((start, fields));
-        }
-    };
     while let Some(character) = chars.next() {
         match character {
             '"' if quoted && chars.peek() == Some(&'"') => {
                 chars.next();
-                field.push('"');
+                reader.field.push('"');
             }
             '"' if quoted => quoted = false,
-            '"' if field.trim().is_empty() => {
-                field.clear();
+            '"' if reader.field.trim().is_empty() => {
+                reader.field.clear();
                 quoted = true;
             }
             '\n' if !quoted => {
-                finish(&mut record, &mut field, start_line);
+                reader.finish()?;
                 line += 1;
-                start_line = line;
+                reader.start_line = line;
             }
             '\r' if !quoted => {}
-            character if character == separator && !quoted => {
-                record.push(std::mem::take(&mut field));
-            }
+            character if character == separator && !quoted => reader.push_field()?,
             character => {
                 if character == '\n' {
                     line += 1;
                 }
-                field.push(character);
+                reader.field.push(character);
             }
         }
     }
-    finish(&mut record, &mut field, start_line);
-    records
+    reader.finish()?;
+    Ok(reader.records)
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Table, Problem> {
@@ -117,7 +173,7 @@ pub fn parse(bytes: &[u8]) -> Result<Table, Problem> {
         ));
     }
     let separator = detect_separator(&text);
-    let mut rows = records(&text, separator).into_iter();
+    let mut rows = records(&text, separator)?.into_iter();
     let Some((_, header)) = rows.next() else {
         return Err(Problem::error(
             None,
@@ -126,17 +182,6 @@ pub fn parse(bytes: &[u8]) -> Result<Table, Problem> {
             "O arquivo não tem linhas.".to_string(),
         ));
     };
-    let rows: Vec<(u32, Vec<String>)> = rows.collect();
-    if rows.len() > MAX_IMPORT_ROWS {
-        return Err(Problem::error(
-            None,
-            None,
-            "too_many_rows",
-            format!(
-                "O arquivo passa de {MAX_IMPORT_ROWS} linhas. Divida a folha em arquivos menores."
-            ),
-        ));
-    }
     Ok(Table {
         encoding,
         separator,
@@ -144,7 +189,7 @@ pub fn parse(bytes: &[u8]) -> Result<Table, Problem> {
             .into_iter()
             .map(|name| name.trim().to_string())
             .collect(),
-        rows,
+        rows: rows.collect(),
     })
 }
 
@@ -188,7 +233,7 @@ mod tests {
     #[test]
     fn falls_back_to_latin1_and_detects_commas_and_tabs() {
         let latin = parse(b"cargo,valor\nOperador de m\xe1quinas,10.5\n").unwrap();
-        assert_eq!(latin.encoding, Encoding::Latin1);
+        assert_eq!(latin.encoding, Encoding::Windows1252);
         assert_eq!(latin.separator, ',');
         assert_eq!(latin.rows[0].1[0], "Operador de máquinas");
 
@@ -205,5 +250,20 @@ mod tests {
             big.push_str("1\n");
         }
         assert_eq!(parse(big.as_bytes()).unwrap_err().code, "too_many_rows");
+        let wide = format!("{}\n", ";".repeat(MAX_FIELDS));
+        assert_eq!(parse(wide.as_bytes()).unwrap_err().code, "too_many_columns");
+        let exact = format!("{}\n", ";".repeat(MAX_FIELDS - 1));
+        assert!(parse(format!("a{exact}").as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn windows_1252_punctuation_is_decoded() {
+        let table = parse(b"cargo;valor\nOpera\xe7\xe3o \x96 \x93turno\x94;1\n").unwrap();
+
+        assert_eq!(table.encoding, Encoding::Windows1252);
+        assert_eq!(
+            table.rows[0].1[0],
+            "Operação \u{2013} \u{201C}turno\u{201D}"
+        );
     }
 }

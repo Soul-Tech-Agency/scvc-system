@@ -1,3 +1,14 @@
+pub fn is_ambiguous(value: &str) -> bool {
+    let value = value.trim();
+    let marks: Vec<char> = value.chars().filter(|c| *c == '.' || *c == ',').collect();
+    marks.len() == 1
+        && marks[0] == '.'
+        && value
+            .rsplit('.')
+            .next()
+            .is_some_and(|after| after.len() == 3 && after.chars().all(|c| c.is_ascii_digit()))
+}
+
 pub fn decimal(value: &str, scale: u32, signed: bool) -> Option<i64> {
     let cleaned: String = value
         .trim()
@@ -99,6 +110,16 @@ mod tests {
         assert_eq!(decimal("1.234.567", 2, false), Some(123_456_700));
         assert_eq!(decimal("220,00", 2, false), Some(22_000));
         assert_eq!(decimal("0,5", 3, true), Some(500));
+    }
+
+    #[test]
+    fn a_single_dot_before_three_digits_is_ambiguous() {
+        assert!(is_ambiguous("30.000"));
+        assert!(is_ambiguous(" 1.234 "));
+        assert!(!is_ambiguous("30,000"));
+        assert!(!is_ambiguous("1.234,56"));
+        assert!(!is_ambiguous("30.00"));
+        assert!(!is_ambiguous("1.234.567"));
     }
 
     #[test]

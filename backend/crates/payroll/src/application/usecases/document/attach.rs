@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::storage::{FileStorage, MediaKind, MediaPolicy, MediaType};
-use shared_kernel::{Actor, UseCaseError, now};
+use shared_kernel::{Actor, DomainError, UseCaseError, now};
 use uuid::Uuid;
 
 use super::document_json;
@@ -67,15 +67,27 @@ impl AttachRunDocumentUseCase {
         let media = MediaType::sniff_for(&request.bytes, &ACCOUNTANT_REPORT)?;
         ACCOUNTANT_REPORT.check_size(media, request.bytes.len() as u64)?;
         let at = now();
+        let today = at
+            .with_timezone(&chrono_tz::America::Sao_Paulo)
+            .date_naive();
+        let document_date = request
+            .document_date
+            .or_else(|| run.competence().last_day().map(|last| last.min(today)));
+        if document_date.is_some_and(|date| date < run.competence().first_day() || date > today) {
+            return Err(DomainError::Invalid {
+                field: "document_date",
+                message: "A data do relatório vai do primeiro dia da competência até hoje."
+                    .to_string(),
+            }
+            .into());
+        }
         let document = Document::new(NewDocument {
             company_id,
             purpose: DocumentPurpose::AccountantReport,
             media_type: media.mime(),
             size_bytes: request.bytes.len() as u64,
             sha256: &sha256_hex(&request.bytes),
-            document_date: request
-                .document_date
-                .or_else(|| run.competence().last_day()),
+            document_date,
             uploaded_by: actor_id(actor),
             now: at,
         })?;

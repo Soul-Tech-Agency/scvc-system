@@ -20,7 +20,7 @@ use crate::application::usecases::run::{
     ReportedTotalsInput, RunDetail, personal_fields, run_changed, subjects, version_json,
 };
 use crate::application::usecases::{
-    AUDIT_READ_PERMISSION, PAYROLL_CREATE, actor_id, conflict, read_all, require_write,
+    AUDIT_READ_PERMISSION, PAYROLL_CREATE, actor_id, conflict, read_all, require_write, sha256_hex,
 };
 use crate::enterprise::entities::import::{Import, MAX_IMPORT_BYTES, Problem};
 use crate::enterprise::entities::run::{RecordedInput, Run, RunVersion, current};
@@ -157,6 +157,12 @@ impl CommitImportUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("document"))?;
         let bytes = read_all(file, MAX_IMPORT_BYTES).await?;
+        if sha256_hex(&bytes) != document.sha256() {
+            return Err(conflict(
+                "import_file_changed",
+                "O arquivo guardado não confere com o validado. Envie o arquivo de novo.",
+            ));
+        }
         let table = match parser_for(import.format()).and_then(|parser| parser.parse(&bytes)) {
             Ok(table) => table,
             Err(problem) => {
@@ -216,9 +222,7 @@ impl CommitImportUseCase {
             ),
         };
         let base = current(&versions);
-        if let (Some(base), Some(expected)) = (base, request.base_number)
-            && base.number() != expected
-        {
+        if base.is_some_and(|base| request.base_number != Some(base.number())) {
             return Err(run_changed());
         }
         let number = base.map_or(1, |base| base.number() + 1);
@@ -270,19 +274,17 @@ impl CommitImportUseCase {
             Ok(()) => Ok(CommitImportResponse {
                 data: CommitOutcome::Recorded(Box::new(RunDetail::of(run, version, number))),
             }),
-            Err(RepositoryError::Conflict(constraint)) if constraint == IMPORT_RECORDED => {
-                let detail = self
-                    .recorded(company_id, &import)
-                    .await?
-                    .ok_or(UseCaseError::NotFound("payroll_run_version"))?;
-                Ok(CommitImportResponse {
-                    data: CommitOutcome::Recorded(Box::new(detail)),
-                })
-            }
             Err(RepositoryError::Conflict(constraint))
-                if constraint == RUN_CHANGED || constraint == RUN_EXISTS =>
+                if constraint == IMPORT_RECORDED
+                    || constraint == RUN_CHANGED
+                    || constraint == RUN_EXISTS =>
             {
-                Err(run_changed())
+                match self.recorded(company_id, &import).await? {
+                    Some(detail) => Ok(CommitImportResponse {
+                        data: CommitOutcome::Recorded(Box::new(detail)),
+                    }),
+                    None => Err(run_changed()),
+                }
             }
             Err(other) => Err(other.into()),
         }

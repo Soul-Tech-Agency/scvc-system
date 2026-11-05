@@ -6,6 +6,7 @@ use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 
 use crate::application::repositories::traits::purge_repository::{PurgeCounts, PurgeRepository};
+use crate::application::usecases::require_system;
 use crate::enterprise::entities::document::company_folder;
 
 pub struct PurgeCompanyPayrollRequest {
@@ -35,7 +36,7 @@ impl PurgeCompanyPayrollUseCase {
         actor: &Actor,
         request: PurgeCompanyPayrollRequest,
     ) -> Result<PurgeCompanyPayrollResponse, UseCaseError> {
-        actor.require_owner()?;
+        require_system(actor)?;
 
         let company_id = actor.company_id();
         let files = self
@@ -61,7 +62,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, folha, system};
+    use crate::application::usecases::fixtures::{World, folha, owner, system};
     use crate::enterprise::entities::cost_center::CostCenter;
 
     #[tokio::test]
@@ -107,14 +108,13 @@ mod tests {
         assert_eq!(storage.keys().len(), 1);
         assert_eq!(world.store.cost_centers.lock().unwrap().len(), 1);
         assert_eq!(world.store.action_names(), ["payroll.company_purged"]);
-        assert!(matches!(
-            usecase
-                .handle(
-                    &folha(world.company_id),
-                    PurgeCompanyPayrollRequest { inbox: None }
-                )
-                .await,
-            Err(UseCaseError::Forbidden("owner"))
-        ));
+        for actor in [folha(world.company_id), owner(world.company_id)] {
+            assert!(matches!(
+                usecase
+                    .handle(&actor, PurgeCompanyPayrollRequest { inbox: None })
+                    .await,
+                Err(UseCaseError::Forbidden("system"))
+            ));
+        }
     }
 }

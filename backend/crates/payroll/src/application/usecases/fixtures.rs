@@ -7,6 +7,16 @@ use uuid::Uuid;
 use crate::application::ports::fakes::FakeDirectories;
 use crate::application::repositories::fakes::store::FakeStore;
 
+pub fn owner(company_id: Uuid) -> Actor {
+    Actor::user(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        company_id,
+        true,
+        std::collections::BTreeSet::new(),
+    )
+}
+
 pub fn member(company_id: Uuid, granted: &[&str]) -> Actor {
     Actor::user(
         Some(Uuid::now_v7()),

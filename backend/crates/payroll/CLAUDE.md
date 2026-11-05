@@ -17,7 +17,8 @@ The design is ADR 0017 (`docs/adr/0017-payroll-and-employer-charges.md`) with Am
 - **Money** is integer cents capped at R$ 100 bilhões; rates are hundredths of a percent, the FAP ten-thousandths. Charges are computed in `i128` with one rounding at the end (`enterprise/services/charges.rs`).
 - **Defaults are lazy.** `EnsurePayrollDefaultsUseCase` seeds, on a company's first payroll access, the profile by company kind, the farm's October/2026 rubrics and the "Administrativo" cost center, each only once (A3-S). The router layer calls it before every payroll handler.
 - **Router.** `payroll::router(pool, Ports)` runs `EnsurePayrollDefaults` as a route layer before every handler, so `app` must mount it inside its auth and module (company kind) gates. Uploads: the PDF route takes up to 21 MB, the import 6 MB.
-- **Purge.** `PurgeCompanyPayrollUseCase` (owner or System) deletes `payroll/<company>/` files first, then every row through `authorize_purge`, once per event (`payroll.inbox`).
+- **Purge.** `PurgeCompanyPayrollUseCase` (System only, the `CompanyPurged` subscriber) deletes `payroll/<company>/` files first, then every row through `authorize_purge`, once per event (`payroll.inbox`).
+- **Accountant's PDF date** (`document_date`, the start of its 5-year retention) is bounded to the run's competência through today (Brasília); it defaults to the competência's last day, or today if earlier.
 - **`superseded_by`** on `charge_profiles` is the **replacement profile's id**, not a user; the user who superseded is that replacement's `created_by`. `confirmed_by` is a user id.
 - **Audit.** Every write records `payroll.<entity>.<action>`; amounts, job titles, labels and reasons are personal fields with `read_permission payroll:read`, and partners are the subjects.
 
