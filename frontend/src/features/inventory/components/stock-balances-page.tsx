@@ -310,7 +310,7 @@ function BalancesList() {
               </FilterField>
             </>
           )}
-          moreActiveCount={[filters.dono, harvest.harvestId, filters.tipo, filters.zerados].filter(Boolean).length}
+          moreActiveCount={[filters.dono, filters.tipo, filters.zerados].filter(Boolean).length}
           chips={[
             ...stockChip("dono", "Dono", filters.dono && ownerName, setFilters, { dono: null }),
             ...(harvest.harvestId && harvestName

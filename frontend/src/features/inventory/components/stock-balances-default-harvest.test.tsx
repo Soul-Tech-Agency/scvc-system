@@ -51,4 +51,15 @@ describe("the default harvest on the stock balances", () => {
     await waitFor(() => expect(lastQuery(balances).has("harvest_id")).toBe(false));
     await waitFor(() => expect(screen.queryByRole("button", { name: /Limpar filtros/ })).not.toBeInTheDocument());
   });
+
+  it("does not count the main-row safra in the Mais filtros badge", async () => {
+    serveHarvests(() => [soy]);
+    setDefaultHarvestId({ userId: USER, companyId: activeCompany.id }, soy.id);
+    const balances = serveBalances(() => []);
+    renderPage(<StockBalancesPage />, { userId: USER });
+
+    await waitFor(() => expect(lastQuery(balances).get("harvest_id")).toBe(soy.id));
+    const more = await screen.findByRole("button", { name: /Mais filtros/ });
+    expect(more).not.toHaveTextContent(/filtro ativo|filtros ativos/);
+  });
 });
