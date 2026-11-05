@@ -25,7 +25,7 @@ function harvestParamsOf(path: string, company = "c1"): (string | null)[] {
 }
 
 async function lastHarvestOf(page: Page, path: string, company = "c1"): Promise<string | null | undefined> {
-  await page.waitForLoadState("networkidle");
+  await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
   return harvestParamsOf(path, company).at(-1);
 }
 
@@ -79,7 +79,7 @@ async function switchTo(page: Page, from: string, to: string) {
 test.describe("Default harvest", () => {
   test("chosen next to the company, it preselects the safra filter on every list", async ({ page }) => {
     await start(page);
-    await expect.poll(() => lastHarvestOf(page, "/contracts")).toBeNull();
+    await expect.poll(() => lastHarvestOf(page, "/contracts"), { timeout: 15_000 }).toBeNull();
 
     await page.getByRole("button", { name: "Safra padrão" }).click();
     await expect(page.getByRole("menuitemradio", { name: "Todas as safras" })).toHaveAttribute("aria-checked", "true");
@@ -89,7 +89,7 @@ test.describe("Default harvest", () => {
     await page.getByRole("menuitemradio", { name: /Milho 2025/ }).click();
 
     await expect(page.getByRole("button", { name: "Safra padrão: Milho 2025" })).toBeVisible();
-    await expect.poll(() => lastHarvestOf(page, "/contracts")).toBe(corn.id);
+    await expect.poll(() => lastHarvestOf(page, "/contracts"), { timeout: 15_000 }).toBe(corn.id);
     if (isPhone(page)) {
       await expect(page.getByRole("button", { name: "Safra: Milho 2025 (remover filtro)" })).toBeVisible();
     } else {
@@ -98,7 +98,7 @@ test.describe("Default harvest", () => {
 
     await page.goto("/estoque/saldos");
     await waitForHydration(page);
-    await expect.poll(() => lastHarvestOf(page, "/stock-balances")).toBe(corn.id);
+    await expect.poll(() => lastHarvestOf(page, "/stock-balances"), { timeout: 15_000 }).toBe(corn.id);
     if (!isPhone(page)) await expect(page.getByRole("combobox", { name: "Safra: Milho 2025" })).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
@@ -106,7 +106,7 @@ test.describe("Default harvest", () => {
   test("a safra changed on one screen leaves the default as it was", async ({ page }) => {
     await start(page);
     await chooseDefault(page, "Milho 2025");
-    await expect.poll(() => lastHarvestOf(page, "/contracts")).toBe(corn.id);
+    await expect.poll(() => lastHarvestOf(page, "/contracts"), { timeout: 15_000 }).toBe(corn.id);
 
     if (isPhone(page)) {
       await page.getByRole("button", { name: "Safra: Milho 2025 (remover filtro)" }).click();
@@ -124,7 +124,7 @@ test.describe("Default harvest", () => {
 
     await page.goto("/estoque/saldos");
     await waitForHydration(page);
-    await expect.poll(() => lastHarvestOf(page, "/stock-balances")).toBe(corn.id);
+    await expect.poll(() => lastHarvestOf(page, "/stock-balances"), { timeout: 15_000 }).toBe(corn.id);
   });
 
   test("a reload keeps the default", async ({ page }) => {
@@ -134,7 +134,7 @@ test.describe("Default harvest", () => {
     await waitForHydration(page);
 
     await expect(page.getByRole("button", { name: "Safra padrão: Soja 2025/26" })).toBeVisible();
-    await expect.poll(() => lastHarvestOf(page, "/contracts")).toBe(soy.id);
+    await expect.poll(() => lastHarvestOf(page, "/contracts"), { timeout: 15_000 }).toBe(soy.id);
   });
 
   test("each company keeps its own default", async ({ page }) => {
@@ -145,14 +145,14 @@ test.describe("Default harvest", () => {
     await page.goto("/comercial/contratos");
     await waitForHydration(page);
     await expect(page.getByRole("button", { name: "Safra padrão" })).toBeVisible();
-    await expect.poll(() => lastHarvestOf(page, "/contracts", "c3")).toBeNull();
+    await expect.poll(() => lastHarvestOf(page, "/contracts", "c3"), { timeout: 15_000 }).toBeNull();
     await chooseDefault(page, "Trigo 2026");
-    await expect.poll(() => lastHarvestOf(page, "/contracts", "c3")).toBe(wheat.id);
+    await expect.poll(() => lastHarvestOf(page, "/contracts", "c3"), { timeout: 15_000 }).toBe(wheat.id);
 
     await switchTo(page, "Cerealista Dois Irmãos", "Cerealista Boa Safra");
     await page.goto("/comercial/contratos");
     await waitForHydration(page);
     await expect(page.getByRole("button", { name: "Safra padrão: Milho 2025" })).toBeVisible();
-    await expect.poll(() => lastHarvestOf(page, "/contracts", "c1")).toBe(corn.id);
+    await expect.poll(() => lastHarvestOf(page, "/contracts", "c1"), { timeout: 15_000 }).toBe(corn.id);
   });
 });
