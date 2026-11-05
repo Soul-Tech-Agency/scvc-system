@@ -10,7 +10,7 @@ use chrono::{DateTime, FixedOffset, NaiveDate};
 use crate::error::DomainError;
 use crate::value_objects::Document;
 
-pub use access_key::{AccessKey, KeyParts, check_digit};
+pub use access_key::{AccessKey, KeyIssuer, KeyParts, check_digit};
 pub use anchors::TrustAnchors;
 pub use read::{cents, read};
 pub use verdict::{SignatureProblem, SignatureVerdict};

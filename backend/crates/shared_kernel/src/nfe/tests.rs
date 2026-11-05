@@ -541,6 +541,68 @@ fn converts_decimal_amounts_to_cents_exactly() {
     assert_eq!(cents(""), None);
 }
 
+fn namespace_build_up(valid: &str) -> Vec<u8> {
+    let depth = 50;
+    let opening: String = (0..depth)
+        .map(|level| {
+            let declarations: String = (0..4)
+                .map(|index| format!(" xmlns:n{level}x{index}=\"urn:{level}:{index}\""))
+                .collect();
+            format!("<w{level}{declarations}>")
+        })
+        .collect();
+    let closing: String = (0..depth)
+        .rev()
+        .map(|level| format!("</w{level}>"))
+        .collect();
+    let leaf = "<z xmlns:q=\"urn:q\"/>";
+    let budget = MAX_XML_BYTES - valid.len() - opening.len() - closing.len() - 64;
+    let leaves = leaf.repeat(budget / leaf.len());
+    let inner = format!("{opening}{leaves}{closing}");
+    valid
+        .replace(
+            "<xFant>Boa Safra</xFant>",
+            &format!("<xFant>Boa Safra</xFant>{inner}"),
+        )
+        .into_bytes()
+}
+
+fn many_namespaces_on_one_element(valid: &str) -> Vec<u8> {
+    let declarations: String = (0..5)
+        .map(|index| format!(" xmlns:n{index}=\"urn:{index}\""))
+        .collect();
+    valid
+        .replace("<NFe>", &format!("<NFe{declarations}>"))
+        .into_bytes()
+}
+
+fn wide_element() -> Vec<u8> {
+    let attributes: String = (0..60_000)
+        .map(|index| format!(" a{index}=\"1\""))
+        .collect();
+    format!(
+        "<r{}/>",
+        &attributes[..attributes.len().min(MAX_XML_BYTES - 10)]
+    )
+    .into_bytes()
+}
+
+fn siblings() -> Vec<u8> {
+    format!("<r>{}</r>", "<i/>".repeat((MAX_XML_BYTES - 10) / 4)).into_bytes()
+}
+
+fn elements_over_the_cap(valid: &str) -> Vec<u8> {
+    valid
+        .replace(
+            "<xFant>Boa Safra</xFant>",
+            &format!(
+                "<xFant>Boa Safra</xFant><x>{}</x>",
+                "<i/>".repeat(depth::MAX_ELEMENTS)
+            ),
+        )
+        .into_bytes()
+}
+
 fn hostile_set(valid: &str) -> Vec<(&'static str, Vec<u8>)> {
     let body = valid.replace("<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "");
     let laughs = format!(
@@ -584,6 +646,14 @@ fn hostile_set(valid: &str) -> Vec<(&'static str, Vec<u8>)> {
         ("invalid utf-8", not_utf8),
         ("empty", Vec::new()),
         ("only a bom", b"\xEF\xBB\xBF".to_vec()),
+        ("1 MB namespace build-up", namespace_build_up(valid)),
+        (
+            "namespaces on one element",
+            many_namespaces_on_one_element(valid),
+        ),
+        ("1 MB of attributes", wide_element()),
+        ("1 MB of siblings", siblings()),
+        ("elements over the cap", elements_over_the_cap(valid)),
     ]
 }
 
@@ -660,21 +730,220 @@ fn a_deeply_nested_xml_is_refused_instead_of_aborting_the_process() {
 }
 
 #[test]
-fn a_megabyte_of_attributes_or_of_siblings_is_handled_within_a_time_bound() {
-    let attributes: String = (0..60_000)
-        .map(|index| format!(" a{index}=\"1\""))
-        .collect();
-    let wide_element = format!(
-        "<r{}/>",
-        &attributes[..attributes.len().min(MAX_XML_BYTES - 10)]
-    );
-    let siblings = format!("<r>{}</r>", "<i/>".repeat((MAX_XML_BYTES - 10) / 4));
-    for hostile in [wide_element, siblings] {
-        assert!(hostile.len() <= MAX_XML_BYTES);
+fn every_hostile_input_is_refused_in_under_a_second() {
+    let valid = processed(&the_key());
+    for (case, hostile) in hostile_set(&valid) {
+        assert!(hostile.len() <= MAX_XML_BYTES + 1, "{case}");
         let started = Instant::now();
-        assert!(unreadable(read(hostile.as_bytes())));
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(read(&hostile).is_err(), "{case}");
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(1), "{case}: {elapsed:?}");
+        let started = Instant::now();
+        assert!(
+            read_verified(&hostile, &TrustAnchors::empty()).is_err(),
+            "{case}"
+        );
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "{case} verified: {elapsed:?}"
+        );
     }
+}
+
+#[test]
+fn a_real_nfe_with_its_usual_namespace_declarations_is_read() {
+    let key = the_key();
+    let xml = processed(&key)
+        .replace(
+            "<nfeProc xmlns=\"http://www.portalfiscal.inf.br/nfe\" versao=\"4.00\">",
+            "<nfeProc xmlns=\"http://www.portalfiscal.inf.br/nfe\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" versao=\"4.00\">",
+        )
+        .replace("<NFe>", "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\">")
+        .replace(
+            "<infNFe ",
+            "<infNFe xmlns=\"http://www.portalfiscal.inf.br/nfe\" ",
+        )
+        .replace(
+            "<protNFe ",
+            "<protNFe xmlns=\"http://www.portalfiscal.inf.br/nfe\" ",
+        );
+
+    let data = read(xml.as_bytes()).unwrap();
+
+    assert_eq!(data.total, 2_196_050);
+    assert!(data.protocol.unwrap().is_shown());
+}
+
+#[test]
+fn a_leaf_split_by_a_comment_an_instruction_or_an_element_is_refused() {
+    let valid = processed(&the_key());
+    for (case, hostile) in [
+        (
+            "comment in vNF",
+            valid.replace("<vNF>21960.5</vNF>", "<vNF>1<!---->2</vNF>"),
+        ),
+        (
+            "comment in vNF",
+            valid.replace("<vNF>21960.5</vNF>", "<vNF>21960.5<!--x--></vNF>"),
+        ),
+        (
+            "instruction in vNF",
+            valid.replace("<vNF>21960.5</vNF>", "<vNF>1<?p?>2</vNF>"),
+        ),
+        (
+            "element in vNF",
+            valid.replace("<vNF>21960.5</vNF>", "<vNF>1<b/>2</vNF>"),
+        ),
+        (
+            "element only in vNF",
+            valid.replace("<vNF>21960.5</vNF>", "<vNF><b>21960.5</b></vNF>"),
+        ),
+        (
+            "comment in dVenc",
+            valid.replace(
+                "<dVenc>2026-11-01</dVenc>",
+                "<dVenc>2026-11<!---->-01</dVenc>",
+            ),
+        ),
+        (
+            "comment in vDup",
+            valid.replace("<vDup>10980.25</vDup>", "<vDup>1<!---->0980.25</vDup>"),
+        ),
+        (
+            "comment in CNPJ",
+            valid.replace(
+                &format!("<CNPJ>{ISSUER_CNPJ}</CNPJ>"),
+                &format!(
+                    "<CNPJ>{}<!---->{}</CNPJ>",
+                    &ISSUER_CNPJ[..7],
+                    &ISSUER_CNPJ[7..]
+                ),
+            ),
+        ),
+        (
+            "comment in xNome",
+            valid.replace(
+                "<xNome>Cerealista Boa Safra Ltda</xNome>",
+                "<xNome>Cerealista<!---->X</xNome>",
+            ),
+        ),
+        (
+            "comment in tpAmb",
+            valid.replace("<tpAmb>1</tpAmb></ide>", "<tpAmb>1<!----></tpAmb></ide>"),
+        ),
+        (
+            "comment in cStat",
+            valid.replace("<cStat>100</cStat>", "<cStat>10<!---->0</cStat>"),
+        ),
+        (
+            "comment in an address",
+            valid.replace("<xMun>Curitiba</xMun>", "<xMun>Curi<!---->tiba</xMun>"),
+        ),
+    ] {
+        assert!(unreadable(read(hostile.as_bytes())), "{case}");
+    }
+}
+
+#[test]
+fn cdata_and_comments_between_elements_keep_the_note_readable() {
+    let valid = processed(&the_key());
+    let cdata = valid.replace("<vNF>21960.5</vNF>", "<vNF>21960<![CDATA[.5]]></vNF>");
+    let between = valid
+        .replace("<ide>", "<!-- emitido --><ide>")
+        .replace("</emit>", "<!-- fim --></emit>\n  ");
+
+    assert_eq!(read(cdata.as_bytes()).unwrap().total, 2_196_050);
+    assert_eq!(read(between.as_bytes()).unwrap().total, 2_196_050);
+}
+
+#[test]
+fn a_repeated_dest_cobr_address_or_read_leaf_is_refused() {
+    let key = the_key();
+    let valid = processed(&key);
+    let dest_start = valid.find("<dest>").unwrap();
+    let dest_end = valid.find("</dest>").unwrap() + "</dest>".len();
+    let dest = &valid[dest_start..dest_end];
+    let cobr_start = valid.find("<cobr>").unwrap();
+    let cobr_end = valid.find("</cobr>").unwrap() + "</cobr>".len();
+    let cobr = &valid[cobr_start..cobr_end];
+    for (case, hostile) in [
+        ("two dest", valid.replace(dest, &format!("{dest}{dest}"))),
+        ("two cobr", valid.replace(cobr, &format!("{cobr}{cobr}"))),
+        (
+            "two enderEmit",
+            valid.replace(
+                "<IE>9012345678</IE>",
+                "<enderEmit><xMun>X</xMun></enderEmit><IE>9012345678</IE>",
+            ),
+        ),
+        (
+            "two enderDest",
+            valid.replace(
+                "<IE>ISENTO</IE>",
+                "<enderDest><xMun>X</xMun></enderDest><IE>ISENTO</IE>",
+            ),
+        ),
+        (
+            "two serie",
+            valid.replace("<serie>1</serie>", "<serie>1</serie><serie>2</serie>"),
+        ),
+        (
+            "two xFant",
+            valid.replace(
+                "<xFant>Boa Safra</xFant>",
+                "<xFant>A</xFant><xFant>B</xFant>",
+            ),
+        ),
+        (
+            "two infProt",
+            valid.replace("</infProt>", "</infProt><infProt/>"),
+        ),
+    ] {
+        assert!(unreadable(read(hostile.as_bytes())), "{case}");
+    }
+}
+
+#[test]
+fn the_key_in_the_id_is_taken_only_exactly_as_written() {
+    let key = the_key();
+    let valid = processed(&key);
+    let id = format!("Id=\"NFe{key}\"");
+    for written in [
+        format!("Id=\"NFe {key}\""),
+        format!("Id=\"NFe{}.{}\"", &key[..20], &key[20..]),
+        format!("Id=\"NFe{key} \""),
+        format!("Id=\"nfe{key}\""),
+    ] {
+        assert!(
+            read(valid.replace(&id, &written).as_bytes()).is_err(),
+            "{written}"
+        );
+    }
+    let issuer = "12ABC34501DE35";
+    let alphanumeric = nfe_key(issuer, 1234);
+    let lower = processed(&alphanumeric)
+        .replace(
+            &format!("<CNPJ>{ISSUER_CNPJ}</CNPJ>"),
+            &format!("<CNPJ>{issuer}</CNPJ>"),
+        )
+        .replace(
+            &format!("Id=\"NFe{alphanumeric}\""),
+            &format!("Id=\"NFe{}\"", alphanumeric.to_lowercase()),
+        );
+    assert!(read(lower.as_bytes()).is_err());
+}
+
+#[test]
+fn a_protocol_whose_key_is_not_written_exactly_does_not_match() {
+    let key = the_key();
+    let spaced = format!("{} {}", &key[..22], &key[22..]);
+    let xml = processed(&key).replace(
+        &format!("<chNFe>{key}</chNFe>"),
+        &format!("<chNFe>{spaced}</chNFe>"),
+    );
+
+    assert!(!read(xml.as_bytes()).unwrap().protocol.unwrap().key_matches);
 }
 
 #[test]

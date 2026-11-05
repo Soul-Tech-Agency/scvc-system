@@ -3082,6 +3082,7 @@ dependencies = [
  "tower",
  "tracing",
  "unicode-normalization",
+ "unicode-properties",
  "utoipa",
  "uuid",
 ]

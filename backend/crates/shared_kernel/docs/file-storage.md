@@ -74,7 +74,7 @@ The frontend reduces every photo before sending it: at most 2,048 px on the long
 - Who may send is checked before reading the body.
 - The body streams to the bucket, and reading stops at the limit; nothing half sent is stored (the upload is aborted). A photo (at most 10 MB) may be read whole to make its preview (320 px on the long side, JPEG); a video is never held in memory.
 - The screens and the export name files by the system, and the original file name is never used in a key, a path, a header or a log. A module keeps it only where its ADR says so (ADR 0016 Decision 14: finance documents and contract attachments), and only through `storage::OriginalName`:
-  - `OriginalName::new(raw)` keeps the last path segment (after `/` or `\`), NFC-normalizes it, removes control and bidi characters (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), trims it and cuts it to 255 characters (`ORIGINAL_NAME_MAX_CHARS`); an empty result is `None`;
+  - `OriginalName::new(raw)` keeps the last path segment (after `/` or `\`), NFC-normalizes it, removes control characters and every character of the general categories `Cf` (format: bidi controls, zero-width characters, U+FEFF, the soft hyphen, tag characters), `Zl` and `Zp` (U+2028, U+2029), trims it and cuts it to 255 characters (`ORIGINAL_NAME_MAX_CHARS`); an empty result is `None`;
   - `OriginalName::from_content_disposition(header)` reads a multipart part's `filename*` (RFC 5987, UTF-8 only) or, failing that, its `filename`;
   - its `Debug` prints `OriginalName(..)`, so it never lands in a log;
   - `search_text()` turns `.`, `_` and `-` into spaces and applies `text::normalize_for_search`, for a search column computed by the app.

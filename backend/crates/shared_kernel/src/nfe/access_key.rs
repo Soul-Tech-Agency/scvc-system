@@ -3,6 +3,7 @@ use crate::value_objects::{Document, DocumentKind};
 
 const LENGTH: usize = 44;
 const ISSUER: std::ops::Range<usize> = 6..20;
+const ISSUER_LETTERS: std::ops::Range<usize> = 6..18;
 const CPF_PADDING: &str = "000";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -22,15 +23,44 @@ pub struct KeyParts {
     pub check_digit: u8,
 }
 
-impl KeyParts {
-    pub fn issuer_document(&self) -> Option<Document> {
-        if let Ok(document) = Document::new(&self.issuer) {
-            return Some(document);
+/// Who the key's issuer positions name. A key stores a CPF as `000` plus its 11 digits, and a
+/// CNPJ whose root starts with `000` looks the same, so a digit-only key may hold either: the
+/// key alone cannot tell, and the caller compares with the note's `emit`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyIssuer {
+    Cnpj(Document),
+    Cpf(Document),
+    Either { cnpj: Document, cpf: Document },
+    Unknown,
+}
+
+impl KeyIssuer {
+    pub fn names(&self, document: &Document) -> bool {
+        match self {
+            Self::Cnpj(found) | Self::Cpf(found) => found == document,
+            Self::Either { cnpj, cpf } => cnpj == document || cpf == document,
+            Self::Unknown => false,
         }
-        self.issuer
+    }
+}
+
+impl KeyParts {
+    pub fn issuer_document(&self) -> KeyIssuer {
+        let cnpj = Document::new(&self.issuer)
+            .ok()
+            .filter(|document| document.kind() == DocumentKind::Cnpj);
+        let cpf = self
+            .issuer
             .strip_prefix(CPF_PADDING)
-            .and_then(|cpf| Document::new(cpf).ok())
-            .filter(|document| document.kind() == DocumentKind::Cpf)
+            .filter(|digits| digits.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|digits| Document::new(digits).ok())
+            .filter(|document| document.kind() == DocumentKind::Cpf);
+        match (cnpj, cpf) {
+            (Some(cnpj), Some(cpf)) => KeyIssuer::Either { cnpj, cpf },
+            (Some(cnpj), None) => KeyIssuer::Cnpj(cnpj),
+            (None, Some(cpf)) => KeyIssuer::Cpf(cpf),
+            (None, None) => KeyIssuer::Unknown,
+        }
     }
 }
 
@@ -59,7 +89,7 @@ pub fn check_digit(characters: &[u8]) -> u8 {
 fn has_valid_layout(bytes: &[u8]) -> bool {
     bytes.len() == LENGTH
         && bytes.iter().enumerate().all(|(index, byte)| {
-            byte.is_ascii_digit() || (ISSUER.contains(&index) && byte.is_ascii_uppercase())
+            byte.is_ascii_digit() || (ISSUER_LETTERS.contains(&index) && byte.is_ascii_uppercase())
         })
 }
 
@@ -70,6 +100,15 @@ impl AccessKey {
             .filter(|character| !character.is_whitespace() && *character != '.')
             .map(|character| character.to_ascii_uppercase())
             .collect();
+        Self::checked(value)
+    }
+
+    /// The key exactly as written, with no paste cleaning: what an `Id` or a `chNFe` holds.
+    pub fn parse_strict(input: &str) -> Result<Self, DomainError> {
+        Self::checked(input.to_string())
+    }
+
+    fn checked(value: String) -> Result<Self, DomainError> {
         if value.is_empty() {
             return Err(invalid("Informe a chave de acesso."));
         }
@@ -206,8 +245,8 @@ mod tests {
         assert_eq!(parts.month, 7);
         assert_eq!(parts.issuer, "12ABC34501DE35");
         assert_eq!(
-            parts.issuer_document().unwrap(),
-            Document::new("12ABC34501DE35").unwrap()
+            parts.issuer_document(),
+            KeyIssuer::Cnpj(Document::new("12ABC34501DE35").unwrap())
         );
         assert_eq!(parts.model, 55);
         assert_eq!(key.model(), 55);
@@ -278,12 +317,92 @@ mod tests {
     #[test]
     fn the_issuer_of_a_rural_producer_key_is_the_cpf_after_three_zeros() {
         let key = with_check_digit("4126070005299822472555001000000001112345678");
-        let parts = AccessKey::new(&key).unwrap().parts();
+        let issuer = AccessKey::new(&key).unwrap().parts().issuer_document();
 
         assert_eq!(
-            parts.issuer_document().unwrap(),
-            Document::new("52998224725").unwrap()
+            issuer,
+            KeyIssuer::Cpf(Document::new("52998224725").unwrap())
         );
+        assert!(issuer.names(&Document::new("52998224725").unwrap()));
+        assert!(!issuer.names(&Document::new("11222333000181").unwrap()));
+    }
+
+    #[test]
+    fn a_digit_only_key_whose_issuer_reads_as_both_a_cpf_and_a_cnpj_is_never_guessed() {
+        let key = with_check_digit("4126070000012345679755001000000001112345678");
+        let issuer = AccessKey::new(&key).unwrap().parts().issuer_document();
+        let cpf = Document::new("00123456797").unwrap();
+        let cnpj = Document::new("00000123456797").unwrap();
+
+        assert_eq!(
+            issuer,
+            KeyIssuer::Either {
+                cnpj: cnpj.clone(),
+                cpf: cpf.clone()
+            }
+        );
+        assert!(issuer.names(&cpf) && issuer.names(&cnpj));
+    }
+
+    #[test]
+    fn a_cnpj_key_is_never_read_as_a_cpf_and_a_bad_issuer_is_unknown() {
+        let key = with_check_digit("4126071122233300018155001000000001112345678");
+        let cnpj = AccessKey::new(&key).unwrap().parts().issuer_document();
+        let unknown = with_check_digit("4126071111111111111155001000000001112345678");
+
+        assert_eq!(
+            cnpj,
+            KeyIssuer::Cnpj(Document::new("11222333000181").unwrap())
+        );
+        assert_eq!(
+            AccessKey::new(&unknown).unwrap().parts().issuer_document(),
+            KeyIssuer::Unknown
+        );
+        assert!(!KeyIssuer::Unknown.names(&Document::new("11222333000181").unwrap()));
+    }
+
+    #[test]
+    fn letters_in_the_cnpj_check_digit_positions_are_refused() {
+        for position in [18, 19] {
+            let mut key = ALPHANUMERIC.as_bytes().to_vec();
+            key[position] = b'A';
+            let key = String::from_utf8(key).unwrap();
+            let fixed = with_check_digit(&key[..43]);
+
+            assert_eq!(
+                message_of(&key),
+                "A chave de acesso tem 44 números.",
+                "{key}"
+            );
+            assert_eq!(
+                message_of(&fixed),
+                "A chave de acesso tem 44 números.",
+                "{fixed}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_strict_parse_takes_the_key_only_as_written() {
+        let spaced = format!("{} {}", &VALID[..22], &VALID[22..]);
+        let dotted = format!("{}.{}", &VALID[..22], &VALID[22..]);
+
+        assert_eq!(AccessKey::parse_strict(VALID).unwrap().as_str(), VALID);
+        assert_eq!(
+            AccessKey::parse_strict(ALPHANUMERIC).unwrap().as_str(),
+            ALPHANUMERIC
+        );
+        for input in [
+            spaced,
+            dotted,
+            ALPHANUMERIC.to_lowercase(),
+            format!(" {VALID}"),
+            format!("{VALID}\n"),
+        ] {
+            assert!(AccessKey::parse_strict(&input).is_err(), "{input:?}");
+            assert!(AccessKey::new(&input).is_ok(), "{input:?}");
+        }
+        assert!(AccessKey::parse_strict("").is_err());
     }
 
     #[test]
