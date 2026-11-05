@@ -234,7 +234,7 @@ O dump e a cópia criptografada dele ficam um instante juntos em `/tmp` do cont�
 
 ### Postgres: restaurar num banco de teste
 
-Só confie no backup depois de restaurá-lo. A restauração usa o dono `scvc`, cuja senha você digita na hora (assim ela não fica no histórico nem na lista de processos do servidor), e roda pelo próprio contêiner `backup`: ele baixa, descriptografa e carrega num banco novo, sem tocar no `scvc`. Com o nome de um arquivo da listagem:
+Só confie no backup depois de restaurá-lo (e faça isso longe das 06:00 UTC, quando o backup agendado roda: se um estiver em andamento, o comando para dizendo isso). A restauração usa o dono `scvc`, cuja senha você digita na hora (assim ela não fica no histórico nem na lista de processos do servidor), e roda pelo próprio contêiner `backup`: ele baixa, descriptografa e carrega num banco novo, sem tocar no `scvc`. Com o nome de um arquivo da listagem:
 
 ```
 read -rs RESTORE_POSTGRES_PASSWORD; export RESTORE_POSTGRES_PASSWORD
@@ -273,7 +273,9 @@ docker exec -e RESTORE_POSTGRES_PASSWORD -e CONFIRM_REPLACE=scvc scvc-backup sh 
 unset RESTORE_POSTGRES_PASSWORD
 ```
 
-O `replace` só apaga o `scvc` atual **depois** que o backup inteiro carregou sem erro em `scvc_restoring`; se algo falhar, o `scvc` fica como estava. Só então inicie a `api` (ela aplica as migrações mais novas que o backup, se houver), depois `mcp` e `web`, e restaure os arquivos ("Arquivos: restaurar tudo"). Nunca use `replace` no servidor em produção para "voltar no tempo": restaure num banco de teste e decida com calma.
+O `replace` só mexe no `scvc` atual **depois** que o backup inteiro carregou sem erro em `scvc_restoring`. Aí ele renomeia o `scvc` para `scvc_replaced`, o `scvc_restoring` para `scvc` e só então apaga o `scvc_replaced`; se a troca falhar no meio, ele tenta desfazê-la e diz onde está cada cópia. Se sobrar um `scvc_replaced` de uma tentativa anterior, o comando para e explica o que fazer antes de rodar de novo (nunca apaga essa cópia sozinho).
+
+Em seguida, **com `api`, `mcp` e `web` ainda paradas**, restaure os arquivos ("Arquivos: restaurar tudo") e confira que o comando terminou. Só então inicie a `api` (ela aplica as migrações mais novas que o backup, se houver), depois `mcp` e `web`: assim ninguém vê anexos faltando. Não faça a restauração do banco nem a dos arquivos perto das 06:00 e 06:30 UTC (03:00 e 03:30 em Brasília), quando rodam o backup e a cópia agendados: a cópia das 06:30 pode mover para `deleted/` arquivos que ainda não voltaram. Nunca use `replace` no servidor em produção para "voltar no tempo": restaure num banco de teste e decida com calma.
 
 ### Arquivos: como funciona
 
@@ -316,7 +318,7 @@ Para uma versão apagada ou anterior, use a pasta da data: `enc:deleted/<AAAA-MM
 
 ### Arquivos: restaurar tudo
 
-Com o RustFS (ou o bucket externo) no ar e o bucket já criado, e de preferência com a `api` parada:
+Com o RustFS (ou o bucket externo) no ar e o bucket já criado, com a `api` e a `web` paradas (num servidor novo, antes de iniciá-las) e **longe das 06:30 UTC** (03:30 em Brasília), quando a cópia agendada roda e poderia mover para `deleted/` arquivos que ainda não voltaram:
 
 ```
 docker exec scvc-backup-files sh /backup-files.sh rclone copy enc:current "source:<S3_BUCKET>" -v --stats 30s

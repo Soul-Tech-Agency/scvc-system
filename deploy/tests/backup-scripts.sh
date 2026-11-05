@@ -5,6 +5,8 @@
 # Needs: docker compose (only "config"), jq, openssl, curl, busybox (the shell of both images), rclone 1.75, and PG_BIN with initdb, pg_ctl,
 # postgres, psql and pg_dump (PostgreSQL 16). ITBM_DIR holds backup.sh and hooks.sh of
 # itbm/postgresql-backup-s3 v1.4.0 (downloaded when unset).
+# date, awk, grep, sed and the other text tools are busybox applets, as in the images: the rclone image is
+# busybox only; the itbm image adds GNU coreutils, so only its awk, grep, sed and gzip are busybox.
 # Usage: PG_BIN=/usr/lib/postgresql/16/bin RCLONE=rclone sh deploy/tests/backup-scripts.sh
 set -eu
 
@@ -18,7 +20,7 @@ failures=0
 
 cleanup() {
   "$pg_bin/pg_ctl" -D "$tmp/pgdata" -m immediate stop > /dev/null 2>&1 || true
-  rm -rf "$tmp" /tmp/backup-db /tmp/backup-db.lock /tmp/backup-files /tmp/backup-files.lock
+  rm -rf "$tmp"
 }
 trap cleanup EXIT
 
@@ -62,7 +64,13 @@ mkdir -p "$tmp/bin" "$tmp/s3/bucket/scvc" "$tmp/img"
 printf 'owner-pw\n' > "$tmp/pw"
 "$pg_bin/initdb" -D "$tmp/pgdata" -U scvc --pwfile="$tmp/pw" --auth=scram-sha-256 > /dev/null
 "$pg_bin/pg_ctl" -D "$tmp/pgdata" -o "-p $port -k $tmp -c listen_addresses=127.0.0.1" -l "$tmp/pg.log" -w start > /dev/null
-ln -s "$(command -v busybox)" "$tmp/bin/sh"
+busybox=$(command -v busybox)
+for applet in sh awk grep sed gzip gunzip; do ln -s "$busybox" "$tmp/bin/$applet"; done
+mkdir -p "$tmp/bb" "$tmp/run-db" "$tmp/run-files"
+for applet in sh date awk grep sed sort wc head tail cut cat mkdir rm tr basename dirname sleep printf wget; do ln -s "$busybox" "$tmp/bb/$applet"; done
+for applet in date awk grep sed sort wc head cut; do
+  [ "$(readlink "$tmp/bb/$applet")" = "$busybox" ] || { echo "busybox has no $applet"; exit 1; }
+done
 export PATH="$tmp/bin:$pg_bin:$PATH"
 owner() { PGHOST=127.0.0.1 PGPORT=$port PGUSER=scvc PGPASSWORD=owner-pw psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 owner -d postgres -c "CREATE DATABASE scvc"
@@ -103,14 +111,12 @@ else
   for f in backup.sh hooks.sh; do curl -fsSL "https://raw.githubusercontent.com/itbm/postgresql-backup-s3/v1.4.0/$f" -o "$tmp/img/$f"; done
 fi
 
-for tool in curl; do
-  printf '#!/bin/sh\nfor a in "$@"; do last=$a; done\necho "$last" >> "$HEARTBEAT_LOG"\n' > "$tmp/bin/$tool"
-  chmod +x "$tmp/bin/$tool"
-done
+printf '#!/bin/sh\nfor a in "$@"; do last=$a; done\necho "$last" >> "$HEARTBEAT_LOG"\n' > "$tmp/bin/curl"
+chmod +x "$tmp/bin/curl"
 export HEARTBEAT_LOG="$tmp/heartbeats"
 
 db_env() {
-  env FAKE_S3="$tmp/s3" BACKUP_IMAGE_DIR="$tmp/img/" \
+  env FAKE_S3="$tmp/s3" BACKUP_IMAGE_DIR="$tmp/img/" BACKUP_TMP="$tmp/run-db" \
     POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=$port POSTGRES_DATABASE=scvc POSTGRES_USER=backup POSTGRES_PASSWORD=reader-pw \
     POSTGRES_EXTRA_OPTS= POSTGRES_EXTRA_DUMP_OPTS= USE_CUSTOM_FORMAT=no COMPRESSION_CMD=gzip S3_SSL_VERIFY=yes HOOKS_DIR="$tmp/hooks" \
     HOOK_PRE_BACKUP_URL='**None**' HOOK_POST_BACKUP_URL='**None**' HOOK_BACKUP_ERROR_URL='**None**' HOOK_ALLOW_HTTP=no HOOK_INHERIT_ENV=no \
@@ -157,11 +163,17 @@ rm "$small"
 owner -d scvc -c "INSERT INTO app.item (v) SELECT md5(g::text) FROM generate_series(1, 3000) g; INSERT INTO public.ref VALUES (1, (SELECT min(id) FROM app.item))"
 
 sleep 30 & sleeper=$!
-mkdir /tmp/backup-db.lock; echo "$sleeper" > /tmp/backup-db.lock/pid
+mkdir "$tmp/run-db/backup-db.lock"; echo "$sleeper" > "$tmp/run-db/backup-db.lock/pid"
+: > "$HEARTBEAT_LOG"
 check_fails "a second run while one is going refuses to start" db once
 has "another backup or restore is running" && ok "the lock is explained" || not_ok "the lock is explained"
+check "a run refused by the lock pings the heartbeat with /fail" grep -qx 'https://hc.invalid/db/fail' "$HEARTBEAT_LOG"
 kill "$sleeper" 2> /dev/null || true; wait "$sleeper" 2> /dev/null || true
 check "a stale lock is taken over" db once
+mkdir "$tmp/run-db/backup-db.lock"; echo 999999 > "$tmp/run-db/backup-db.lock/pid"
+sleep 1
+check "a lock held by the script's own pid is taken over" db_env sh -c 'echo $$ > "$BACKUP_TMP/backup-db.lock/pid"; exec sh "$0" once' "$tmp/backup-db-script"
+[ ! -e "$tmp/run-db/backup-db.lock" ] && ok "the lock is released after the run" || not_ok "the lock is released after the run"
 
 dump=$(basename "$(dumps | tail -n 1)")
 check_fails "restore without the owner password refuses" db restore "$dump" scvc_teste
@@ -172,6 +184,9 @@ check "counts lists every table" grep -q '^app.item 3000$' "$tmp/counts-live"
 check_fails "restore refuses an existing database" db_env RESTORE_POSTGRES_PASSWORD=owner-pw sh "$tmp/backup-db-script" restore "$dump" scvc
 check_fails "replace without CONFIRM_REPLACE refuses" db_env RESTORE_POSTGRES_PASSWORD=owner-pw sh "$tmp/backup-db-script" restore "$dump" scvc_teste replace
 check_fails "a malformed name is refused" db_env RESTORE_POSTGRES_PASSWORD=owner-pw sh "$tmp/backup-db-script" restore "../x" scvc_teste
+for name in postgres template1 scvc_restoring scvc_replaced; do
+  check_fails "$name is refused as a restore target" db_env RESTORE_POSTGRES_PASSWORD=owner-pw CONFIRM_REPLACE=$name sh "$tmp/backup-db-script" restore "$dump" $name replace
+done
 check_fails "a malformed database name is refused" db_env RESTORE_POSTGRES_PASSWORD=owner-pw sh "$tmp/backup-db-script" restore "$dump" 'x"; DROP'
 
 broken=scvc_2030-01-01T06:00:00Z.sql.gz.enc
@@ -181,6 +196,15 @@ db counts scvc_teste > "$tmp/counts-after"
 check "a failed replace leaves the database as it was" cmp "$tmp/counts-test" "$tmp/counts-after"
 printf 'SET transaction_timeout = 0;\nCREATE TABLE only_one (id int);\n' | gzip | openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass pass:db-passphrase -out "$tmp/s3/bucket/scvc/scvc_2030-01-02T06:00:00Z.sql.gz.enc"
 check "replace with CONFIRM_REPLACE swaps the database (transaction_timeout is skipped)" db_env RESTORE_POSTGRES_PASSWORD=owner-pw CONFIRM_REPLACE=scvc_teste sh "$tmp/backup-db-script" restore scvc_2030-01-02T06:00:00Z.sql.gz.enc scvc_teste replace
+pg_has_db() { PGHOST=127.0.0.1 PGPORT=$port PGUSER=scvc PGPASSWORD=owner-pw psql -X -At -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '$1'" | grep -qx "$2"; }
+pg_has_db scvc_teste_replaced 0 && pg_has_db scvc_teste_restoring 0 && ok "no _replaced or _restoring database is left after a replace" || not_ok "no _replaced or _restoring database is left after a replace"
+owner -d postgres -c "CREATE DATABASE scvc_teste_replaced"
+check_fails "a replace left halfway (target present) blocks a new replace" db_env RESTORE_POSTGRES_PASSWORD=owner-pw CONFIRM_REPLACE=scvc_teste sh "$tmp/backup-db-script" restore "$dump" scvc_teste replace
+has "drop scvc_teste_replaced" && ok "the message says to check and drop _replaced" || not_ok "the message says to check and drop _replaced"
+owner -d postgres -c "ALTER DATABASE scvc_teste RENAME TO scvc_teste_keep"
+check_fails "a replace left halfway (target missing) refuses and keeps the old data" db_env RESTORE_POSTGRES_PASSWORD=owner-pw CONFIRM_REPLACE=scvc_teste sh "$tmp/backup-db-script" restore "$dump" scvc_teste replace
+has "RENAME TO scvc_teste" && pg_has_db scvc_teste_replaced 1 && ok "the message says how to put the old data back" || not_ok "the message says how to put the old data back"
+owner -d postgres -c "DROP DATABASE scvc_teste_replaced" -c "ALTER DATABASE scvc_teste_keep RENAME TO scvc_teste"
 check "the replaced database has the new content" sh -c "$(printf '%s' "PGHOST=127.0.0.1 PGPORT=$port PGUSER=scvc PGPASSWORD=owner-pw psql -X -At -d scvc_teste -c \"SELECT to_regclass('public.only_one') IS NOT NULL AND to_regclass('app.item') IS NULL\" | grep -qx t")"
 check_fails "a wrong passphrase fails the restore" db_env RESTORE_POSTGRES_PASSWORD=owner-pw ENCRYPTION_PASSWORD=wrong sh "$tmp/backup-db-script" restore "$dump" scvc_other
 
@@ -190,12 +214,14 @@ hc_port=${HC_TEST_PORT:-55498}
 python3 -I -m http.server "$hc_port" --bind 127.0.0.1 --directory "$tmp/www" 2> "$tmp/hc.log" > /dev/null &
 hc=$!
 i=1; while [ $i -le 40 ]; do printf 'file %s\n' "$i" > "$tmp/src/scvc/tasks/c1/f$i"; i=$((i + 1)); done
-files() {
+files_self() { files_env sh -c 'echo $$ > "$BACKUP_TMP/backup-files.lock/pid"; exec sh "$0" once' "$tmp/backup-files-script"; }
+files() { files_env sh "$tmp/backup-files-script" "$@"; }
+files_env() {
   env RCLONE_CONFIG=/notfound RCLONE_CONFIG_SOURCE_TYPE=local RCLONE_CONFIG_R2_TYPE=local \
     RCLONE_CONFIG_ENC_TYPE=crypt RCLONE_CONFIG_ENC_REMOTE="r2:$tmp/r2/files" RCLONE_CONFIG_ENC_FILENAME_ENCRYPTION=off RCLONE_CONFIG_ENC_DIRECTORY_NAME_ENCRYPTION=false \
     SOURCE_BUCKET="$tmp/src/scvc" BACKUP_BUCKET="$tmp/r2" BACKUP_PREFIX=files ENCRYPTION_PASSPHRASE=files-passphrase \
-    BACKUP_TIME=06:30 KEEP_DAYS=30 MAX_DELETE_PERCENT=10 HEARTBEAT_URL=http://127.0.0.1:$hc_port/files PATH="$(dirname "$(command -v "$rclone_bin")"):$PATH" \
-    sh "$tmp/backup-files-script" "$@"
+    BACKUP_TIME=06:30 KEEP_DAYS=30 MAX_DELETE_PERCENT=10 HEARTBEAT_URL=http://127.0.0.1:$hc_port/files BACKUP_TMP="$tmp/run-files" \
+    PATH="$tmp/bb:$(dirname "$(command -v "$rclone_bin")"):$PATH" "$@"
 }
 check "files: first run" files once
 [ "$(find "$tmp/r2/files/current" -name '*.bin' | wc -l)" -eq 40 ] && ok "files: 40 encrypted copies" || not_ok "files: 40 encrypted copies"
@@ -227,6 +253,22 @@ files rclone cat enc:current/tasks/c1/f40 > "$tmp/restored" 2> /dev/null || true
 check "files: a file restores with the passphrase" grep -qx 'file 40' "$tmp/restored"
 files rclone cat "enc:deleted/$(ls "$tmp/r2/files/deleted" | grep -E '^[0-9]' | sort | tail -n 1)/tasks/c1/f3" > "$tmp/restored" 2> /dev/null || true
 check "files: a deleted version restores" grep -qx 'file 3' "$tmp/restored"
+sleep 30 & sleeper=$!
+mkdir "$tmp/run-files/backup-files.lock"; echo "$sleeper" > "$tmp/run-files/backup-files.lock/pid"
+before=$(ls "$tmp/r2/files/runs/" | grep -c '\.failed$')
+: > "$tmp/hc.log"
+check_fails "files: a run while another holds the lock is refused" files once
+[ "$(ls "$tmp/r2/files/runs/" | grep -c '\.failed$')" -eq $((before + 1)) ] && ok "files: the refused run writes a .failed marker" || not_ok "files: the refused run writes a .failed marker"
+grep -q 'GET /files/fail ' "$tmp/hc.log" && ok "files: the refused run pings /fail" || not_ok "files: the refused run pings /fail"
+kill "$sleeper" 2> /dev/null || true; wait "$sleeper" 2> /dev/null || true
+rm -rf "$tmp/src/scvc"; mv "$tmp/src/gone" "$tmp/src/scvc"
+echo 999999 > "$tmp/run-files/backup-files.lock/pid"
+sleep 1
+check "files: a lock held by the script's own pid (PID 1 after a restart) is taken over" files_self
+[ ! -e "$tmp/run-files/backup-files.lock" ] && ok "files: the lock is released after the run" || not_ok "files: the lock is released after the run"
+mkdir "$tmp/run-files/backup-files.lock"; echo 1 > "$tmp/run-files/backup-files.lock/pid"
+files_env timeout -s TERM 3 sh "$tmp/backup-files-script" schedule > "$tmp/sched.log" 2>&1 || true
+[ ! -e "$tmp/run-files/backup-files.lock" ] && ok "files: schedule clears a lock left by an earlier container run" || not_ok "files: schedule clears a lock left by an earlier container run"
 check "files: failed runs ping the heartbeat with /fail" grep -q 'GET /files/fail ' "$tmp/hc.log"
 check "files: good runs ping the heartbeat" grep -q 'GET /files ' "$tmp/hc.log"
 kill "$hc" 2> /dev/null || true
