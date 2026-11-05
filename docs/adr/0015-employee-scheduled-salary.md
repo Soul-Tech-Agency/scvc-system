@@ -1,0 +1,365 @@
+# ADR 0015: PJ employees and the scheduled salary (launcher, events, calendar, contract)
+
+**Status:** proposed (2026-11-05, Software Architect), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
+
+## Context
+
+- An employee of kind `Registrado` or the new `PJ` gets a fixed monthly salary. The system keeps the current and the next month launched as payables (`EmployeePayment` of kind `Salário` with its title), one more each month turn, until termination (user Q1). A current month whose due date already passed is launched anyway, overdue (Q2). CLT is due on the 5th business day of the month; PJ on a fixed day per employee (Q3). Business days are Monday to Saturday, without Sundays and national holidays (Q4).
+- The employment (kind, admission, termination) lives in `staff`; the payment and its payable live in `finance`, which "doesn't read `staff`" and records payments as given.
+- Boundary rules (`backend/CLAUDE.md`): no module touches another's tables; **ports only read; anything that changes another module's state goes through an event** (transactional outbox, at least once, unordered, inbox for idempotency). A synchronous "create payable" port from `staff` into `finance` is therefore not allowed, and this ADR does not introduce one.
+- Only `finance` has a business-day function today (`payment_terms::add_business_days`): Monday to Friday, the **banks'** holidays (adds Carnival Monday/Tuesday and Corpus Christi). The salary rule is a different week and a different holiday list.
+- Modules check only their own permissions (no module requires another module's `resource:action` today).
+- The MCP catalog already makes every `/employees*` and `/employee-payments*` route unreachable for the assistant (`mcp/src/catalog.rs` test); new routes under those prefixes inherit that.
+- Payables without a payee (#73, `build/be-payables-payee`) keep the payee on every system-generated payable: these titles keep the employee's partner. No change to the titles model.
+
+## Decision 1: `staff` owns the salary terms and the launcher; `finance` executes launches it receives as events
+
+- The salary terms (amount, PJ pay day, category) are employment data and live in `staff`. `staff` decides **which months** are launched, **with which amount, due date and category**, and keeps an idempotency ledger, `staff.salary_launches`, one row per (company, employee record, reference month).
+- Writing a ledger row and enqueueing `EmployeeSalaryLaunchRequested` happen in the **same transaction** as the employee change that caused it (register, update, terminate undo) or as the job's run for that employee. So "the employee is saved but the launch was lost" cannot happen: the request is durable with the save (answers Q-D3 for the infrastructure part).
+- `finance` subscribes and runs a new `RegisterScheduledSalaryUseCase` as `System` in the event's company: it validates as manual `register` does (partner of type `Employee`, an `Expense` category of the company not removed, amount), creates the `EmployeePayment` (kind `Salary`, `origin = scheduled_salary`, `origin_id = launch_id`, no `paid_from`) and its payable in one transaction, as today, and publishes `ScheduledSalaryRegistered` (with `employee_payment_id`, `title_id`) or, on a business refusal, `ScheduledSalaryRejected` (with the error `code`), in the same transaction as its inbox entry. Transient errors return `Err` and the outbox redelivers.
+- `staff` subscribes to the answers and marks the ledger row `launched` (with the payment and title ids, then records the audit `staff.employee.salary_launch` with the payable id, AC-27) or `rejected` (with the code).
+- Latency: the dispatcher wakes on `LISTEN outbox` (5 s fallback), so payables appear within seconds of the save. AC-19's "in the same operation" holds as "durably requested in the same transaction, visible in seconds"; the design already covers the gap ("Os meses ainda serão lançados. Isso leva alguns instantes.").
+
+Rejected alternatives: (a) a synchronous write port from `staff` to `finance` (breaks "ports only read", couples transactions across schemas); (b) the launcher in `finance` with a copy of the terms (finance would need termination, kind and admission from `staff` through ports plus its own job, and the salary form saves through `staff`'s `/employees`, so the terms would travel by event anyway; two owners of one rule); (c) `finance` reading `staff` tables (forbidden).
+
+## Decision 2: idempotency keys
+
+| Layer | Key | Mechanism |
+|---|---|---|
+| `staff` ledger | `(company_id, employee_id, reference_month)` among rows whose `status <> 'withdrawn'` | partial unique index; the launcher inserts with `INSERT ... ON CONFLICT DO NOTHING ... RETURNING id`, and enqueues the event and the audit **only for rows actually inserted** |
+| `finance` payment | `(company_id, origin_id)` where `origin = 'scheduled_salary'` | partial unique index on `finance.employee_payments`; plus the subscriber's inbox entry. A redelivered request whose payment already exists answers `ScheduledSalaryRegistered` again with the existing ids (no second payment) |
+| events | event id | the kernel inbox of each subscriber |
+
+- `employee_id` is `staff`'s employee **record** id (not the partner): a rehire is a new record and a new schedule. `finance` receives the partner id as its `employee_id` (its existing meaning).
+- A month launched once is never launched again by the system, whatever happens to its payment afterwards: a clerk who cancels a launched payment (AC-6, AC-16) does not get it back from the job. Only a row the system itself withdrew (Decision 6) frees its key.
+
+## Decision 3: which months are launched (the launcher's rule)
+
+`SalarySchedule` is a pure function in `staff`'s `enterprise` layer, used by register, update, terminate, the preview and the job:
+
+```
+today            = Brasília's today
+current          = month of today
+window_end       = current + 1 month
+first            = max(terms.starts_month, month(admitted_on))
+last             = min(window_end, month(terminated_on))   (window_end when not terminated)
+to_launch        = every month M in [first, last] without a ledger row of status <> 'withdrawn'
+due_on(M)        = Registrado: 5th business day of M (Decision 5)
+                   PJ: day pay_day of M, kept as is (Q-E1)
+amount, category = the terms at the moment of the launch (Q-E3)
+```
+
+- `terms.starts_month` is the current month when the salary is first set (on register, or later on an existing employee, AC-26/Q-E7). It prevents backfilling an employee admitted in 2024 and closes gaps if the job did not run for a while (every month from `first` up to `window_end` is covered, so a downtime longer than a month never skips one).
+- A current month whose due date already passed is launched with that date (Q2, AC-20): nothing in the rule skips it.
+- Nothing is launched for a removed employee, a `Diarista`, or one without terms.
+- The `reference_month` of the launch is `M` (the due month), as AC-19 literally says ("Salário 11/2026" due 07/11/2026). See Question U-2: `finance`'s manual rule says the reference month is the month **worked** (September's salary paid on 05/10 is September). This is isolated in one function (`reference_month_for(M)`).
+
+## Decision 4: when the launcher runs (on create, daily job, retry)
+
+| Trigger | What happens |
+|---|---|
+| `register` with terms | ledger rows for `to_launch` (normally current + next) in the register transaction |
+| `update` that sets terms for the first time | same, in the update transaction |
+| `update` that changes amount, pay day or category | nothing relaunched; only months not yet launched use the new terms (Q-E3); rows `rejected` are re-requested with the new terms (below) |
+| `update` with `terminated_on: null`, or `terminate` with a later date | months now inside the window whose rows were `withdrawn` are launched again (new rows) |
+| daily job | `staff`'s `LaunchSalariesUseCase` as `System`, run by `app` **daily at 00:05 Brasília** and once one minute after startup (catch-up), under the job's `pg_try_advisory_lock`; one transaction per employee; one `ActionPerformed` `staff.salary_launch_run` per run with counts |
+| retry of a rejected launch | the job re-requests every `rejected` row of an employee still with terms, once per day (`attempts`, `last_requested_at`), with the current terms; also immediately on any terms update. The page shows the failure with the reason meanwhile (design 1.3 "Saved but launch failed") |
+| transient failures in `finance` | outbox retries with backoff (10 attempts, then `failed_at`, `requeue-failed` by the operator); the row stays `requested` and the page shows "Os meses ainda serão lançados" |
+
+Q-D3 answer: yes, retried. The save never loses a launch; business refusals (category removed, partner no longer `Funcionário` or removed) are retried daily and on every terms change, and shown on the page with their message.
+
+## Decision 5: the business-day calendar lives in `shared_kernel`
+
+- New pure module `shared_kernel::calendar` (no I/O, no tables, no screen): `easter_sunday(year)`, `national_holidays(year) -> BTreeSet<NaiveDate>`, `banking_holidays(year)` (national plus Carnival Monday and Tuesday and Corpus Christi, which `finance` uses today), `BusinessWeek::{MondayToSaturday, MondayToFriday}`, `is_business_day(date, week, holidays)`, and `nth_business_day(year, month, n, week, holidays)`.
+- Salary: `nth_business_day(y, m, 5, MondayToSaturday, national_holidays)`.
+- **Holiday source (Q-E5 confirmed):** the federal law list, computed per year: 01/01, 21/04, 01/05, 07/09, 02/11, 15/11, 25/12 (Lei 662/1949 with Lei 10.607/2002), 12/10 (Lei 6.802/1980), 20/11 (Lei 14.759/2023, national since 2024), plus Sexta-feira Santa (Easter − 2; a religious holiday under Lei 9.093/1995, observed nationwide; PO default). Carnival and Corpus Christi are *pontos facultativos*, not holidays, so they **count as business days** for the salary (unlike finance's banking calendar). State and city holidays don't count. A new federal holiday is a code change with a test.
+- Tests come from the spec: November 2026 → 07/11 (01 Sunday, 02 Finados); December 2026 → 05/12; March 2025 → 06/03 (Carnival 03–04/03 counted as business days).
+- `finance`'s `add_business_days` moves to `calendar` (banking set, Monday–Friday) as a follow-up with identical-output tests; not required for this feature.
+- Rejected: a holiday table maintained per year (needs a screen or yearly work, nobody owns it); the calendar inside `staff` (a second Easter computation beside `finance`'s).
+
+If the user answers Q-E5 otherwise: "also Carnival/Corpus Christi" → salary uses `banking_holidays` with `MondayToSaturday` (one argument); "state or city holidays" → needs the company's municipality and a maintained source: a new ADR.
+
+## Decision 6: termination, removal, purge (Q-E2)
+
+- `terminate` (and an `update` that sets or moves `terminated_on` earlier) marks every ledger row of a month after the termination month as to be withdrawn, in the same transaction:
+  - `launched` → `withdrawing`, and enqueues `EmployeeSalaryLaunchWithdrawn`;
+  - `requested` (finance has not answered yet) → keeps `requested` with `withdrawal_requested_at`; when `ScheduledSalaryRegistered` arrives, the subscriber turns it into `withdrawing` and enqueues the withdrawal; when `ScheduledSalaryRejected` arrives, it becomes `withdrawn`. This handles out-of-order delivery without a withdrawal ever arriving before its payment;
+  - `rejected` → `withdrawn` directly.
+- `finance`'s `CancelScheduledSalaryUseCase` (`System`): payment already canceled → `ScheduledSalaryCanceled`; payable with settlements → **never canceled** (AC-16), `ScheduledSalaryCancelRefused` with `title_has_settlements`; otherwise cancels as `CancelEmployeePaymentUseCase` does (payment `Canceled`, payable removed) and publishes `ScheduledSalaryCanceled`. `staff` marks the row `withdrawn` or `kept`. The termination month and earlier are untouched.
+- `remove` (registered by mistake) withdraws every row the same way. `purge` is refused while any row is `requested`, `launched` or `withdrawing`: 422 `employee_has_salary_launches` ("O funcionário tem salários lançados. Cancele-os ou desligue-o antes.").
+- `PartnerPurged`: `staff` deletes the employee's salary terms (nothing more is launched; `finance` would refuse anyway) and keeps the ledger as history, as `finance` keeps titles. `CompanyPurged`: deletes terms and ledger with the rest of the module's data.
+
+If the user answers Q-E2 otherwise: "keep the future payables" → terminate stops launching and withdraws nothing (drop the withdrawal path; the events remain unused); "cancel also the termination month" → the bound becomes `> month(terminated_on) − 1`. If Q-D4 ("Parar de lançar" without terminating) is answered yes → `PATCH` with `salary: null` deletes the terms and withdraws unpaid months after the current one with the same path (additive).
+
+## Decision 7: permissions (Q-D1, recommendation for the user)
+
+- `staff` adds its own permissions: **`employee_salary:read`** (see the terms, the launched months, the preview's amounts) and **`employee_salary:update`** (set or change the terms, at register or update). Owners have them; `System` passes. Rationale: modules check only their own permissions; the terms create payables, so they are more sensitive than `employee:*`.
+- Without `employee_salary:read`, responses carry `salary`, `pay_day`, `salary_category_id`, `salary_category_name` as `null` and `GET /employees/{id}/salary-launches` answers 403. Sending any salary field without `employee_salary:update` answers 403 `forbidden`.
+- **Recommended answer to Q-D1 (option B):** the terms are optional in the API for `Registrado` and `PJ` (as for existing employees, AC-26). A manager with `employee:create` but without `employee_salary:update` registers any kind; the employee is saved without a salary and nothing is launched until someone with the permission sets it (the page shows "Salário ainda não informado"). For a member who has the permission, the screen requires the group (AC-18 becomes a screen rule). Option A (design default): the API requires the salary for `Registrado`/`PJ`, so such a manager registers only `Diarista`. Option C: reuse `finance`'s `employee_payment:read`/`:create` (no new permissions to grant, but a module checking another's permission, which the project avoids).
+- Note for the user: whoever has `title:read` already sees each salary as a payable with the employee as payee (decision of #37, "nothing hidden from them"); `employee_salary:read` protects the employee record, the schedule and the audit values, not the payables.
+
+## Decision 8: preview of the first due dates (Q-D2: yes)
+
+`GET /employees/salary-preview` computes, without saving, what `SalarySchedule` would launch now: months, due dates, overdue. Pure, no amount needed. Owner, `employee:create` or `employee:update`. The form calls it on kind, pay day or admission change (debounced). This keeps the holiday rule only in the backend (the design's requirement).
+
+## Decision 9: data model and migration outline (additive only; Database Architect review)
+
+`staff` (new migration):
+
+```sql
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE staff.employees DROP CONSTRAINT employees_kind_check;   -- name as generated; widening only
+ALTER TABLE staff.employees ADD CONSTRAINT employees_kind_check
+  CHECK (kind IN ('registered', 'day_laborer', 'contractor'));
+
+CREATE TABLE staff.employee_salaries (            -- 1:1 group, exists only with a salary
+  employee_id   UUID PRIMARY KEY REFERENCES staff.employees (id),
+  company_id    UUID NOT NULL,
+  amount        BIGINT NOT NULL CHECK (amount > 0 AND amount <= 10000000000000),
+  due_rule      TEXT NOT NULL CHECK (due_rule IN ('fifth_business_day', 'fixed_day')),
+  pay_day       SMALLINT CHECK (pay_day BETWEEN 1 AND 28),
+  category_id   UUID NOT NULL,                     -- finance category, checked through the port
+  starts_month  DATE NOT NULL CHECK (starts_month = date_trunc('month', starts_month)::date),
+  updated_at    TIMESTAMPTZ NOT NULL,
+  CONSTRAINT employee_salaries_pay_day_check CHECK ((due_rule = 'fixed_day') = (pay_day IS NOT NULL))
+);
+
+CREATE TABLE staff.salary_launches (
+  id                      UUID PRIMARY KEY,         -- the launch_id sent to finance
+  company_id              UUID NOT NULL,
+  employee_id             UUID NOT NULL REFERENCES staff.employees (id),
+  reference_month         DATE NOT NULL CHECK (reference_month = date_trunc('month', reference_month)::date),
+  amount                  BIGINT NOT NULL CHECK (amount > 0),
+  due_on                  DATE NOT NULL,
+  category_id             UUID NOT NULL,
+  status                  TEXT NOT NULL CHECK (status IN ('requested', 'launched', 'rejected', 'withdrawing', 'withdrawn', 'kept')),
+  rejection_code          TEXT,
+  employee_payment_id     UUID,
+  title_id                UUID,
+  attempts                INT NOT NULL DEFAULT 1,
+  last_requested_at       TIMESTAMPTZ NOT NULL,
+  withdrawal_requested_at TIMESTAMPTZ,
+  version                 BIGINT NOT NULL CHECK (version > 0),
+  created_at              TIMESTAMPTZ NOT NULL,
+  CONSTRAINT salary_launches_rejection_check CHECK ((status = 'rejected') = (rejection_code IS NOT NULL)),
+  CONSTRAINT salary_launches_payment_check CHECK (status NOT IN ('launched', 'withdrawing', 'kept') OR employee_payment_id IS NOT NULL)
+);
+CREATE UNIQUE INDEX salary_launches_month_key
+  ON staff.salary_launches (company_id, employee_id, reference_month) WHERE status <> 'withdrawn';
+CREATE INDEX salary_launches_retry_idx ON staff.salary_launches (company_id, status) WHERE status IN ('requested', 'rejected');
+```
+
+`finance` (new migration):
+
+```sql
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE finance.employee_payments
+  ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual' CHECK (origin IN ('manual', 'scheduled_salary')),
+  ADD COLUMN origin_id UUID;
+ALTER TABLE finance.employee_payments ADD CONSTRAINT employee_payments_origin_check
+  CHECK ((origin = 'manual') = (origin_id IS NULL));   -- every existing row is manual with NULL: holds; DO-block proof per production-data.md
+CREATE UNIQUE INDEX employee_payments_origin_key
+  ON finance.employee_payments (company_id, origin_id) WHERE origin_id IS NOT NULL;
+```
+
+- Existing rows: no `employee_salaries` row (nothing launched, AC-26), `origin = manual`. No data is moved or reinterpreted. The new `CHECK`s only constrain new columns/tables; the Database Architect confirms that `employee_payments_origin_check` needs no approval (it narrows nothing: all rows are `manual`/`NULL`), with the DO block proving it.
+- `finance.employee_payments` is small; no `CONCURRENTLY` needed (DBA confirms).
+- Salary change bumps `staff.employees.version` (the terms are part of the aggregate); the ledger has its own `version`.
+
+## Decision 10: events (new, in `shared_kernel`, catalog updated)
+
+| Event | Publisher → consumer | Payload |
+|---|---|---|
+| `EmployeeSalaryLaunchRequested` | `staff` → `finance` | `company_id`, `launch_id`, `partner_id`, `reference_month` (date, 1st of month), `amount` (cents), `due_on`, `category_id` |
+| `EmployeeSalaryLaunchWithdrawn` | `staff` → `finance` | `company_id`, `launch_id`, `reason` (`terminated` or `removed`) |
+| `ScheduledSalaryRegistered` | `finance` → `staff` | `company_id`, `launch_id`, `employee_payment_id`, `title_id` |
+| `ScheduledSalaryRejected` | `finance` → `staff` | `company_id`, `launch_id`, `code` (`partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`) |
+| `ScheduledSalaryCanceled` | `finance` → `staff` | `company_id`, `launch_id` |
+| `ScheduledSalaryCancelRefused` | `finance` → `staff` | `company_id`, `launch_id`, `code` (`title_has_settlements`) |
+
+- Not `SENSITIVE` (no secret, no single-recipient data); payloads hold an amount and ids only, never a name; logs never include payloads anyway. Payloads only grow (production-data rule).
+- `EmployeeTerminated` (employees slice 2) is independent: Q-E2 acts at `terminate` time, not at the effect day.
+
+## Decision 11: audit and LGPD
+
+- Salary terms are personal data (pay of an identifiable person). They are **not** put in `staff.employee.register`/`.update` records (whose `/job_title` and `/notes` stay readable with the audit permission). A separate record `staff.employee.salary_set` (entity `employee`, before/after of `{amount, due_rule, pay_day, category_id}`), with `personal_fields` `["/amount", "/pay_day"]`, `read_permission("employee_salary:read")`, the partner in `subject_ids`, is written in the same transaction whenever terms are set or changed.
+- `staff.employee.salary_launch` (on `ScheduledSalaryRegistered`): employee, month, `launch_id`, `employee_payment_id`, `title_id`, amount; `/amount` personal, `read_permission("employee_salary:read")`, partner in `subject_ids` (AC-27). `staff.employee.salary_launch_cancel` on the withdrawal outcome (`withdrawn` or `kept`). The job's run record carries counts only.
+- `finance` records `finance.employee_payment.register` / `.cancel` with actor `System` as today (amount unmarked, unchanged finance rule).
+- The salary is kept out of the frontend form draft (design 1.2). The MCP assistant cannot reach `/employees*` or `/employee-payments*` (existing catalog test must keep passing with the new routes).
+- Export: `funcionarios/funcionarios.csv` gains (appended) `salario`, `dia_do_pagamento`, `categoria_do_salario_id`, kind `PJ`; new `funcionarios/salarios_lancados.csv` (launch id, employee id, month `mm/aaaa`, amount, due date, category id, status in words, payment id, title id, created at); `financeiro/pagamentos_a_funcionarios.csv` gains `lancado_automaticamente` (`Sim`/`Não`) and `lancamento_id` (AC-17).
+
+## Decision 12: company isolation and concurrency
+
+- Every staff query filters by `actor.company_id()`; the job iterates companies and runs each employee with `Actor::system(request_id, company_id)`. Every event carries `company_id`; subscribers build `Actor::system` with it and look up by `(company_id, launch_id)`. `finance` checks the partner and the category **in that company** (the category's own `company_id`, not only the FK), so a malformed event can never create a payable in another company. Staff's port calls pass the actor's `company_id`.
+- Job vs manual edit: the launcher, inside its transaction, locks the employee row (`SELECT ... FOR UPDATE`, as punches already do), reads the terms and the ledger, and inserts with `ON CONFLICT DO NOTHING`. `register`/`update`/`terminate` write the employee with the version check (which takes the same row lock) and insert their launches the same way in the same transaction. Whoever comes second sees the first one's rows and terms; a month inserted by the job just before a salary change keeps the old amount, which is exactly Q-E3. The job does not bump the employee's version, so a manager's `PATCH` with the version he read is not refused because the job ran.
+- Ledger status changes by subscribers use the row's `version`; a conflict fails the event and the outbox redelivers.
+
+## Decision 13: ports
+
+- `staff` declares `FinanceDirectory` (`application/ports/finance_directory.rs`):
+  - `categories(company_id, ids)` → `id`, `name`, `kind` (validates `salary_category_id`: missing → 422 `invalid`; `income` → 422 `category_kind_mismatch`). `app` implements it with the existing `finance::find_categories`.
+  - `salary_payments(company_id, launch_ids)` → per launch: `employee_payment_id`, `payment_status`, `title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`. `app` implements it with the new public query `finance::find_scheduled_salary_payments(pool, company_id, launch_ids)`.
+- Reads only; one call per list.
+
+## API contract (OpenAPI sketch)
+
+All money in cents; months `yyyy-mm`; dates `yyyy-mm-dd`; Brasília dates. Only the delta is shown.
+
+```yaml
+components:
+  schemas:
+    EmploymentKind:
+      type: string
+      enum: [registered, day_laborer, contractor]        # contractor = "PJ"
+    SalaryDueRule:
+      type: string
+      enum: [fifth_business_day, fixed_day]
+    EmployeeSalaryFields:                                 # added to Employee (response)
+      type: object
+      properties:
+        salary:               { type: integer, format: int64, nullable: true }   # null: not set, or caller lacks employee_salary:read
+        pay_day:              { type: integer, minimum: 1, maximum: 28, nullable: true }  # PJ only
+        salary_due_rule:      { $ref: SalaryDueRule, nullable: true }
+        salary_category_id:   { type: string, format: uuid, nullable: true }
+        salary_category_name: { type: string, nullable: true }
+        salary_starts_month:  { type: string, example: "2026-11", nullable: true }
+    LaunchedMonth:                                        # in register/update/terminate answers
+      type: object
+      properties:
+        reference_month: { type: string, example: "2026-11" }
+        due_on:          { type: string, format: date }
+        status:          { $ref: SalaryLaunchStatus }
+    SalaryLaunchStatus:
+      type: string
+      enum: [pending, launched, failed, canceling, canceled, kept]
+      # pending = requested (or requested with withdrawal pending), failed = rejected,
+      # canceling = withdrawing, canceled = withdrawn, kept = cancel refused (paid)
+    SalaryLaunch:
+      type: object
+      properties:
+        id:                  { type: string, format: uuid }
+        reference_month:     { type: string, example: "2026-11" }
+        amount:              { type: integer, format: int64 }
+        due_on:              { type: string, format: date }
+        status:              { $ref: SalaryLaunchStatus }
+        failure_code:        { type: string, nullable: true }   # partner_not_employee | not_found | category_kind_mismatch | invalid
+        failure_message:     { type: string, nullable: true }   # pt-BR, e.g. "A categoria do salário foi removida. Escolha outra no cadastro do funcionário."
+        cancel_reason:       { type: string, enum: [terminated, removed], nullable: true }
+        employee_payment_id: { type: string, format: uuid, nullable: true }
+        payment_status:      { type: string, enum: [registered, canceled], nullable: true }  # canceled by a clerk shows here
+        title_id:            { type: string, format: uuid, nullable: true }
+        title_status:        { type: string, nullable: true }   # as finance titles: open | partial | settled
+        open_amount:         { type: integer, format: int64, nullable: true }
+        title_next_due_on:   { type: string, format: date, nullable: true }
+        title_overdue:       { type: boolean, nullable: true }
+        created_at:          { type: string, format: date-time }
+
+paths:
+  /employees:
+    post:   # register; adds to the body:
+      requestBody:
+        properties:
+          kind:               { $ref: EmploymentKind }
+          salary:             { type: integer, format: int64 }          # optional (see Decision 7); > 0, <= R$ 100 bi
+          pay_day:            { type: integer, minimum: 1, maximum: 28 } # PJ with salary: required; others: refused
+          salary_category_id: { type: string, format: uuid }            # required with salary
+      responses:
+        "201":
+          data: Employee + EmployeeSalaryFields + { launched_months: [LaunchedMonth] }   # usually current + next, status pending
+        "403": forbidden            # salary fields without employee_salary:update
+        "422":
+          - invalid (salary): "Informe um valor maior que zero." | Diarista: "Diarista é pago por dia trabalhado."
+          - invalid (pay_day): "Escolha o dia do pagamento, de 1 a 28." | Registrado: "O Registrado recebe no 5º dia útil do mês." | Diarista: "Diarista é pago por dia trabalhado."
+          - invalid (salary_category_id): "Escolha a categoria."   # missing with salary, or not found
+          - category_kind_mismatch: "Escolha uma categoria de despesa."
+          - invalid (<missing group field>): when only part of the group is sent ("Informe o salário." etc.)
+    get:    # list: kind filter accepts contractor
+  /employees/{id}:
+    patch:
+      requestBody:   # optional, only changed fields; kind still refused (400)
+        properties:
+          salary:             { type: integer, format: int64 }   # null → 422 invalid "Para parar de lançar, desligue o funcionário." (Q-D4 default)
+          pay_day:            { type: integer, minimum: 1, maximum: 28 }
+          salary_category_id: { type: string, format: uuid }
+          version:            { type: integer }
+      responses:
+        "200": Employee + EmployeeSalaryFields + { launched_months: [LaunchedMonth] }   # rows created by this change (first terms, or termination undone)
+        "403": salary fields without employee_salary:update
+        "409": conflict (version)
+        "422": as register; setting terms on a terminated employee: invalid (salary) "Funcionário desligado: nenhum mês novo é lançado."
+  /employees/{id}/terminate:
+    post:
+      responses:
+        "200": Employee + { canceled_months: ["2026-12"] }   # months whose withdrawal started (status canceling/canceled)
+  /employees/salary-preview:
+    get:    # owner, employee:create or employee:update; nothing saved
+      parameters:
+        - kind:        { $ref: EmploymentKind, required: true }       # day_laborer → { months: [] }
+        - pay_day:     { type: integer, minimum: 1, maximum: 28 }     # required for contractor
+        - admitted_on: { type: string, format: date, required: true }
+        - employee_id: { type: string, format: uuid }                 # edit page: excludes months already launched, keeps its starts_month
+      responses:
+        "200":
+          data:
+            today: "2026-11-05"
+            months:
+              - { reference_month: "2026-11", due_on: "2026-11-07", overdue: false }
+              - { reference_month: "2026-12", due_on: "2026-12-05", overdue: false }
+        "422": invalid (pay_day | kind | admitted_on)
+  /employees/{id}/salary-launches:
+    get:    # owner, or employee:read + employee_salary:read; 404 for another company's employee
+      parameters:
+        - page, per_page   # standard pagination; default order: reference_month DESC
+      responses:
+        "200": { data: [SalaryLaunch], meta: { pagination } }
+        "403": forbidden
+  /employee-payments:
+    get:
+      parameters:
+        - origin: { type: string, enum: [manual, scheduled_salary] }   # new filter (AC-14 warning, AC-15 mark)
+      responses:
+        "200": items gain { origin: manual | scheduled_salary }        # "Lançado automaticamente"
+    # POST unchanged: a manual Salário for a launched month is allowed (AC-14)
+  /employee-payments/{id}/cancel:
+    post:   # unchanged: a clerk may cancel a launched payment (AC-24); the system never relaunches it
+```
+
+## Slice plan and file ownership (contract-first, parallel)
+
+| Wave | Slice | Owner (suggested) | Owns | Depends on |
+|---|---|---|---|---|
+| 0 | S0 shared kernel: `calendar` + tests (AC-19 dates, March 2025), the six events, `docs/events.md` catalog, `docs/calendar.md` | Backend Developer (Integration) | `backend/crates/shared_kernel/` | this ADR |
+| 1 | S1 staff: `Contractor` kind; `employee_salaries`, `salary_launches` migrations; `SalarySchedule`; register/update/terminate/remove/purge changes; preview and launches routes; `FinanceDirectory` port + fake; subscribers for the four `ScheduledSalary*` events; job entry `staff::launch_salaries(pool, request_id)`; audit; `PartnerPurged`/`CompanyPurged`; export; permissions; docs (`CLAUDE.md`, `docs/employees.md`, `docs/integration.md`) | Backend Developer A (top tier: concurrency, money) | `backend/crates/staff/` | S0 (may start against local copies of the event structs, swapped at S0 merge) |
+| 1 | S2 finance: `origin`/`origin_id` migration; `RegisterScheduledSalaryUseCase`, `CancelScheduledSalaryUseCase` and their subscribers; `find_scheduled_salary_payments`; `origin` field/filter on the list; export columns; docs (`employee-payments.md`, `integration.md`) | Backend Developer B | `backend/crates/finance/` | S0 |
+| 1 | S3 frontend: kind PJ, step 3, edit section, preview alert, "Salário lançado" section, finance list mark and AC-14 warning, all against this contract with MSW | Frontend Developer | `frontend/src/features/staff/`, `frontend/src/app/(app)/funcionarios/`, the employee-payments files of `frontend/src/features/finance/` and `frontend/src/app/(app)/financeiro/pagamentos-a-funcionarios/` (Maestro confirms no other writer there) | this ADR |
+| 2 | S4 integration: adapters (`staff::FinanceDirectory`), subscriber registration, the job in `app` (00:05 Brasília + startup), permissions catalog, `app/docs/jobs.md` and `port-adapters.md`, `openapi.json`; then frontend `schema.ts` regenerate | Backend Developer (Integration), then Frontend Developer (Integration) | `backend/app/`, `backend/Cargo.*`, `backend/openapi.json`, `frontend/src/lib/api/schema.ts` | S1, S2 |
+
+Gates: QA [Backend] on S1 and S2; Code Reviewer on all; QA [Security] (personal data, new permissions, generated payables, company isolation in subscribers); Database Architect (both migrations); QA [Frontend] on S3; QA [Integration & E2E]: register Registrado on 04/11/2026 → two payables in Contas a pagar with 07/11 and 05/12; register on 20/11 → November overdue; terminate 30/11 → December canceled, a settled December kept; job on 01/12 → January appears once.
+
+## Defaults built and what changes if the user answers otherwise
+
+| Question | Built default | If answered otherwise |
+|---|---|---|
+| Q-E1 PJ day on Sunday/holiday | kept as is | shift to next business day: one call to `calendar` in `due_on(M)`; preview follows |
+| Q-E2 termination | stop; withdraw unpaid months after the termination month | see Decision 6 |
+| Q-E3 salary change | only months not yet launched | "also open launched months": `update` withdraws unpaid future launches and relaunches them (withdraw + new rows; `finance` keeps total fixed) |
+| Q-E4 category | one category on the employee, required with salary | per-month category: no schema change needed (the ledger stores it); a default per company: `finance` setting + port |
+| Q-E5 holidays | federal list + Sexta-feira Santa, computed | Decision 5 |
+| Q-E6 PJ day 1–28 | 1–28 | "last day of month": `due_rule = last_day` (new enum value, additive) |
+| Q-E7 existing employees | manager sets salary; nothing automatic | nothing else changes |
+| Q-D1 permissions | option B (Decision 7) | A: API requires terms for Registrado/PJ (validation only); C: swap permission strings |
+| Q-D4 stop without terminating | not offered (`salary: null` → 422) | accept `null` and withdraw (Decision 6) |
+| Q-P1 duplicate month warning | warning only | none in the backend |
+| Admission in a future month | first launched month = admission month, due date as the rule says, even before admission | prorating or starting the month after: change in `SalarySchedule` only |
+
+## Questions for the user
+
+- **U-1 (Q-D1), before the form's step 3 is finalized:** who sets and sees salaries. Recommended: new permissions "Ver salários" / "Alterar salários" (`employee_salary:read`/`:update`), and a manager without them registers any kind without a salary, completed later by the owner (option B).
+- **U-2, before release (implementation proceeds with the default):** the salary due on 07/11 is the salary of **November** (as AC-19 says, built) or of **October** (the month worked, as the manual "Pagamento a funcionário" rule and CLT do)? With "month worked", the description becomes "Salário 10/2026", the reports count it in October, and a new hire would get his first payable in the month after admission; the window of the two open months shifts accordingly.
+
+## Consequences
+
+- No cross-module write path is added; the rule "ports only read" holds. The cost is eventual consistency of seconds and a small status machine in `staff`.
+- `finance` stays "record what is given"; it learns only an `origin`.
+- Two calendars exist until the follow-up moves `finance`'s to `shared_kernel`; the holiday sets differ on purpose (legal vs banking).
+- Follow-ups: move `add_business_days` to `calendar`; `EmployeeTerminated` (employees slice 2) unaffected.
