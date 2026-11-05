@@ -36,7 +36,7 @@ Today nothing in the specs says that text, because no partner could be without a
 
 | Screen | Behavior |
 |---|---|
-| Employee page, "Acesso ao sistema" / `Dar acesso` | the dialog types the account's celular (`employee-access-dialog.md`), so it keeps working. When it offers "Enviar pelo WhatsApp" and the employee has no celular, the button is replaced by the muted line "Cadastre um telefone para enviar a mensagem." with the link "Adicionar celular" only for members with `partner:update` |
+| Employee page, "Acesso ao sistema" / `Dar acesso` | no change and no line needed: the dialog asks for "Celular da conta" (required there, prefilled from the partner's phone when it exists), and "Enviar pelo WhatsApp" uses that typed number, so it always has one (confirmed in `employee-access-dialog.tsx`) |
 | Payment-account notice (`payment-accounts.md`, the owners are told by e-mail and WhatsApp) | not about the partner's phone (it goes to the owners), unchanged |
 | Any "Enviar pelo WhatsApp" action on a partner (e.g. a contract or a notice sent to him) | disabled (`aria-disabled`, not `disabled`, so it keeps focus) with the line above tied by `aria-describedby`, and a link to add the phone; it never fails with an error after the click |
 
@@ -59,4 +59,4 @@ The text is a `FieldDescription`-style line (`text-sm text-muted-foreground`), n
 
 ## 6. Open points
 
-- None new. Q-PH1 (the employee's phone optional) is assumed; if the user wants the employee's phone required, step 1 of the employee form goes back to "Celular" required and section 3 loses its first row.
+- None new. Q-PH1 (the employee's phone optional) is assumed; if the user wants the employee's phone required, step 1 of the employee form goes back to "Celular" required and section 3 stays as is (the dialog already requires its own celular).
