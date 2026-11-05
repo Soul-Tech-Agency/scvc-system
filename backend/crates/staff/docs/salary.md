@@ -74,11 +74,11 @@ Checked only in `application/usecases/salary/access.rs` (`staff` checks `finance
 | Action | Needs |
 |---|---|
 | register a `Registrado` or `PJ`; any salary field on update | `employee_payment:read` + `employee_payment:create` (owner passes) |
-| on an employee with a salary: undo a termination or move it later, or change `admitted_on` (`PATCH`), which launch months again (Sec L-1) | `employee_payment:read` + `employee_payment:create` |
+| on an employee with a salary: undo a termination or move it later (`PATCH`, or `POST /terminate` on an existing termination), or change `admitted_on` (`PATCH`), which launch months again (Sec L-1) | `employee_payment:read` + `employee_payment:create` |
 | see the salary fields, `launched_months`, `canceled_months` | `employee_payment:read`; without it they are `null` |
 | `GET /employees/{id}/salary-launches` | `employee:read` + `employee_payment:read` |
 | `GET /employees/salary-preview` | `employee:create` or `employee:update`, + `employee_payment:read`; with `employee_id` also `employee:read` (Sec L-2) |
-| terminate, remove | unchanged: stopping payables needs no finance permission |
+| terminate (a first termination, or moved earlier), remove | unchanged: stopping payables needs no finance permission |
 
 ## Routes
 

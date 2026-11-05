@@ -1506,3 +1506,65 @@ async fn stuck_requested_resend_never_follows_a_withdrawal() {
     assert!(kit.launch("2026-12").awaits_withdrawal());
     assert_eq!(kit.launch("2026-11").status(), Launched);
 }
+
+/// Maestro ruling (delta 1b): POST /terminate moving a termination later is a salary write.
+#[tokio::test]
+async fn terminate_moving_a_termination_later_needs_the_salary_permissions() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    let usecase = |day: &str| {
+        TerminateEmployeeUseCase::new(
+            kit.world.store.clone(),
+            kit.world.store.clone(),
+            Arc::new(kit.world.partners()),
+            Arc::new(kit.world.memberships()),
+            kit.world.salary_ports_at(clock(day)),
+        )
+    };
+    let manager = member(kit.world.company_id, &["employee:update"]);
+    let terminate = |id, day: &str| TerminateEmployeeRequest {
+        id,
+        terminated_on: Some(date(day)),
+    };
+
+    let first = usecase("2026-11-10")
+        .handle(&manager, terminate(carlos.id(), "2026-10-31"))
+        .await;
+    let later = usecase("2026-11-10")
+        .handle(&manager, terminate(carlos.id(), "2026-11-30"))
+        .await;
+    let earlier = usecase("2026-11-10")
+        .handle(&manager, terminate(carlos.id(), "2026-10-30"))
+        .await;
+    let allowed = usecase("2026-11-10")
+        .handle(
+            &member(
+                kit.world.company_id,
+                &[
+                    "employee:update",
+                    "employee_payment:read",
+                    "employee_payment:create",
+                ],
+            ),
+            terminate(carlos.id(), "2026-11-30"),
+        )
+        .await;
+    let diarista = usecase("2026-11-10")
+        .handle(&manager, terminate(kit.world.antonio.id(), "2026-11-30"))
+        .await;
+    let diarista_later = usecase("2026-11-10")
+        .handle(&manager, terminate(kit.world.antonio.id(), "2026-12-15"))
+        .await;
+
+    assert!(first.is_ok(), "a first termination stays free");
+    assert!(matches!(
+        later,
+        Err(UseCaseError::Forbidden("employee_payment:read"))
+    ));
+    assert!(earlier.is_ok(), "moving it earlier stays free");
+    assert!(allowed.is_ok());
+    assert!(
+        diarista.is_ok() && diarista_later.is_ok(),
+        "no salary, no finance permission"
+    );
+}

@@ -144,11 +144,9 @@ impl UpdateEmployeeUseCase {
                 admission_changed: request
                     .admitted_on
                     .is_some_and(|day| day != before.admitted_on()),
-                termination_reopened: match (before.terminated_on(), request.terminated_on) {
-                    (Some(_), Some(None)) => true,
-                    (Some(old), Some(Some(new))) => new > old,
-                    _ => false,
-                },
+                termination_reopened: request.terminated_on.is_some_and(|requested| {
+                    access::reopens_termination(before.terminated_on(), requested)
+                }),
             },
         )?;
         if !change.is_empty()

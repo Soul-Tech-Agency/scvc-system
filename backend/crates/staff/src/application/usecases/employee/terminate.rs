@@ -10,6 +10,7 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
+use crate::application::usecases::salary::access;
 use crate::application::usecases::subjects;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::services::salary_ledger::LedgerCommand;
@@ -66,6 +67,18 @@ impl TerminateEmployeeUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("employee"))?;
         let before = employee.clone();
+        // Decision 7 keeps terminating free; moving a termination later on a salaried
+        // employee launches months again, so it is a salary write (Maestro 2026-11-05).
+        access::require_schedule_change(
+            actor,
+            &access::ScheduleChange {
+                has_salary: before.salary().is_some(),
+                admission_changed: false,
+                termination_reopened: request.terminated_on.is_some_and(|requested| {
+                    access::reopens_termination(before.terminated_on(), Some(requested))
+                }),
+            },
+        )?;
         let span = punch_span(self.time_punch_repository.as_ref(), &employee).await?;
         employee.terminate(request.terminated_on, span)?;
         let same_person = self

@@ -45,6 +45,19 @@ pub struct ScheduleChange {
     pub termination_reopened: bool,
 }
 
+/// Whether a new `terminated_on` (`None`: undone) reopens months: undoing a termination
+/// or moving it later. A first termination, or one moved earlier, only withdraws.
+pub fn reopens_termination(
+    current: Option<chrono::NaiveDate>,
+    requested: Option<chrono::NaiveDate>,
+) -> bool {
+    match (current, requested) {
+        (Some(_), None) => true,
+        (Some(old), Some(new)) => new > old,
+        (None, _) => false,
+    }
+}
+
 pub fn require_schedule_change(actor: &Actor, change: &ScheduleChange) -> Result<(), UseCaseError> {
     if change.has_salary && (change.admission_changed || change.termination_reopened) {
         require_write(actor)
@@ -80,6 +93,17 @@ mod tests {
             assert!(require_schedule_change(&manager, &change(has, admission, reopened)).is_ok());
         }
         assert!(require_schedule_change(&owner(company_id), &change(true, true, true)).is_ok());
+    }
+
+    #[test]
+    fn only_undoing_or_moving_a_termination_later_reopens_months() {
+        let day = |text: &str| text.parse::<chrono::NaiveDate>().ok();
+
+        assert!(reopens_termination(day("2026-10-31"), None));
+        assert!(reopens_termination(day("2026-10-31"), day("2026-11-30")));
+        assert!(!reopens_termination(day("2026-10-31"), day("2026-10-30")));
+        assert!(!reopens_termination(day("2026-10-31"), day("2026-10-31")));
+        assert!(!reopens_termination(None, day("2026-10-31")));
     }
 
     #[test]
