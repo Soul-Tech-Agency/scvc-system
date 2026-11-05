@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarRange } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { harvestOptionLine } from "@/components/shared/harvest-select";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ export const DEFAULT_HARVEST_TEXTS = {
 } as const;
 
 const ALL_VALUE = "__todas__";
+const HELP_ID = "default-harvest-help";
 
 export function defaultHarvestAnnouncement(name: string | null): string {
   return `${DEFAULT_HARVEST_TEXTS.label}: ${name ?? DEFAULT_HARVEST_TEXTS.all}`;
@@ -50,9 +51,10 @@ export function DefaultHarvestMenu() {
     );
   };
 
-  let options;
+  let options: ReactNode = null;
+  let aside: ReactNode = null;
   if (platform.listStatus === "pending") {
-    options = (
+    aside = (
       <div className="flex flex-col gap-1 p-1" aria-busy="true">
         <span className="sr-only">{DEFAULT_HARVEST_TEXTS.loading}</span>
         <Skeleton className="h-8" />
@@ -60,7 +62,7 @@ export function DefaultHarvestMenu() {
       </div>
     );
   } else if (platform.listStatus === "error") {
-    options = (
+    aside = (
       <DropdownMenuItem
         onSelect={(event) => {
           event.preventDefault();
@@ -71,7 +73,7 @@ export function DefaultHarvestMenu() {
       </DropdownMenuItem>
     );
   } else if (platform.harvests.length === 0) {
-    options = <p className="px-2 py-1.5 text-sm text-muted-foreground">{DEFAULT_HARVEST_TEXTS.empty}</p>;
+    aside = <p className="px-2 py-1.5 text-sm text-muted-foreground">{DEFAULT_HARVEST_TEXTS.empty}</p>;
   } else {
     options = platform.harvests.map((harvest) => (
       <DropdownMenuRadioItem key={harvest.id} value={harvest.id} textValue={harvest.name} className="max-md:min-h-11">
@@ -94,7 +96,16 @@ export function DefaultHarvestMenu() {
             title={triggerLabel}
             className="min-w-0 gap-1.5 px-2 max-md:size-11 max-md:px-0"
           >
-            <CalendarRange aria-hidden="true" className="text-muted-foreground" />
+            <span className="relative inline-flex">
+              <CalendarRange aria-hidden="true" className="text-muted-foreground" />
+              {platform.id !== null ? (
+                <span
+                  aria-hidden="true"
+                  data-testid="default-harvest-dot"
+                  className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-primary"
+                />
+              ) : null}
+            </span>
             {name ? <span className="max-w-32 truncate max-md:hidden">{name}</span> : null}
           </Button>
         </DropdownMenuTrigger>
@@ -104,11 +115,14 @@ export function DefaultHarvestMenu() {
         >
           <DropdownMenuLabel className="flex flex-col gap-0.5 font-normal">
             <span className="font-medium text-foreground">{DEFAULT_HARVEST_TEXTS.label}</span>
-            <span className="text-muted-foreground">{DEFAULT_HARVEST_TEXTS.help}</span>
+            <span id={HELP_ID} className="text-muted-foreground">
+              {DEFAULT_HARVEST_TEXTS.help}
+            </span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuRadioGroup
             aria-label={DEFAULT_HARVEST_TEXTS.label}
+            aria-describedby={HELP_ID}
             value={platform.id ?? ALL_VALUE}
             onValueChange={choose}
           >
@@ -117,6 +131,12 @@ export function DefaultHarvestMenu() {
             </DropdownMenuRadioItem>
             {options}
           </DropdownMenuRadioGroup>
+          {aside ? (
+            <>
+              <DropdownMenuSeparator />
+              {aside}
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       <p aria-live="polite" className="sr-only">

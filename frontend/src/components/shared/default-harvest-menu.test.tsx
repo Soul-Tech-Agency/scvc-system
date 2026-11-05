@@ -54,6 +54,30 @@ describe("DefaultHarvestMenu", () => {
     expect(screen.getByRole("button", { name: "Safra padrão" })).toBeInTheDocument();
   });
 
+  it("marks the button with a dot while a default is set, and ties the help text to the group", async () => {
+    serveHarvests();
+    setDefaultHarvestId(scope, soy.id);
+    const user = userEvent.setup();
+    renderInCompany(<DefaultHarvestMenu />, { company, userId: USER });
+
+    expect(await screen.findByTestId("default-harvest-dot")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Safra padrão: Soja 2025/26" }));
+    const group = await screen.findByRole("group", { name: "Safra padrão" });
+    const help = document.getElementById(group.getAttribute("aria-describedby") ?? "");
+    expect(help).toHaveTextContent("A safra que as telas mostram ao abrir");
+  });
+
+  it("shows no dot for all harvests and keeps the retry item outside the radio group", async () => {
+    server.use(http.get("/harvests", ({ response }) => response(500).json({ title: "Erro", status: 500 })));
+    const user = userEvent.setup();
+    renderInCompany(<DefaultHarvestMenu />, { company, userId: USER });
+
+    expect(screen.queryByTestId("default-harvest-dot")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Safra padrão" }));
+    const retry = await screen.findByRole("menuitem", { name: /Tentar de novo/ });
+    expect(screen.getByRole("group", { name: "Safra padrão" })).not.toContainElement(retry);
+  });
+
   it("is hidden from a member who cannot read harvests", () => {
     renderInCompany(<DefaultHarvestMenu />, { company, userId: USER, membership: restrictedTo("contract:read") });
 
