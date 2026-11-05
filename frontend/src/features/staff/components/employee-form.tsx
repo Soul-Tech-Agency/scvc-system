@@ -140,11 +140,6 @@ function kindOf(value: string): SalaryKind {
   return value === "registered" || value === "contractor" ? value : "day_laborer";
 }
 
-/**
- * The category of the most recently registered employee with a salary (Q-E4 default: the last one used).
- * Looks at the first 100 employees only (the API has no "newest with a salary" query); it is just a
- * pre-selected default the user can change.
- */
 function useLastSalaryCategory(enabled: boolean): string | null {
   const list = useEmployees({ status: "all", per_page: 100 }, { enabled });
   const latest = [...(list.data?.data ?? [])]
@@ -264,8 +259,6 @@ function EmployeeCreate() {
           ? "Nenhum cadastro com este CPF."
           : "";
 
-  // U-2 (user, 2026-11-05): the salary due in a month is the PREVIOUS month's work; the API names the
-  // reference month. Without the preview, the two launched payables are those worked last month and this one.
   const forbiddenAlert =
     failure?.code === "forbidden" ? (
       <Alert variant="destructive" role="alert" ref={forbiddenRef} tabIndex={-1}>
@@ -530,7 +523,7 @@ function EmployeeCreate() {
       router.push(employeeHref(employee.id));
     } catch (error) {
       if (!isApiError(error)) throw error;
-      setFailure({ code: error.code, partnerId: person.id, salary: withSalary });
+      setFailure({ code: error.code, partnerId: person.id, salary: error.reason === "salary_permission" });
       if (error.code === "invalid" || error.status === 401) throw error;
       throw new ApiError({ ...error, message: `O cadastro de ${person.name} foi salvo, mas o funcionário não. ${error.message}` });
     }

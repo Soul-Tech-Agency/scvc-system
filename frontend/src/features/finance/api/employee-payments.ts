@@ -98,7 +98,6 @@ export function useEmploymentKind(partnerId: string | null, { enabled }: { enabl
   });
 }
 
-/** AC-14: true when the system already launched a salary for this employee and month. */
 export function useScheduledSalaryLaunched(employeeId: string | null, month: string | null) {
   const params: EmployeePaymentListParams | null =
     employeeId && month && /^\d{4}-\d{2}$/.test(month)

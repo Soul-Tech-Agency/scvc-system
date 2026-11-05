@@ -11431,7 +11431,7 @@
             }
           },
           "403": {
-            "description": "Missing `employee:create`, `time_punch:update` with a `user_id`, or `employee_payment:read` and `employee_payment:create` for a `registered` or `contractor` (`forbidden`)",
+            "description": "Missing `employee:create`, `time_punch:update` with a `user_id`, or `employee_payment:read` and `employee_payment:create` for a `registered` or `contractor` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11817,6 +11817,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "partner_id",
+            "in": "query",
+            "description": "On register: the person, so a reference month finance already paid moves the start\nto next month (Erratum 4).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -11851,7 +11861,7 @@
             }
           },
           "403": {
-            "description": "Missing `employee:create` or `employee:update`, or `employee_payment:read` (`forbidden`)",
+            "description": "Missing `employee:create` or `employee:update`, or `employee_payment:read` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12176,7 +12186,7 @@
             }
           },
           "403": {
-            "description": "Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`)",
+            "description": "Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12428,7 +12438,7 @@
             }
           },
           "403": {
-            "description": "Missing `employee:read` or `employee_payment:read` (`forbidden`)",
+            "description": "Missing `employee:read` or `employee_payment:read` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12544,7 +12554,7 @@
             }
           },
           "403": {
-            "description": "Missing `employee:update` (`forbidden`)",
+            "description": "Missing `employee:update`, or `employee_payment:read` and `employee_payment:create` to move an existing termination later on an employee with a salary (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -56175,7 +56185,8 @@
         "type": "object",
         "required": [
           "today",
-          "months"
+          "months",
+          "paid_reference_month"
         ],
         "properties": {
           "months": {
@@ -56183,6 +56194,14 @@
             "items": {
               "$ref": "#/components/schemas/PreviewMonthData"
             }
+          },
+          "paid_reference_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`yyyy-mm`: the salary already paid in finance, so the launches start next month\n(\"11/2026 já pago manualmente\"); `null` otherwise.",
+            "example": "2026-10"
           },
           "today": {
             "type": "string",

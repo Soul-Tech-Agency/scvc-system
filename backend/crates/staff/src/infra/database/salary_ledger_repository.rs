@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
-use shared_kernel::{Actor, Page, PageRequest, RepositoryError, inbox, outbox};
+use shared_kernel::{Actor, Page, PageRequest, RepositoryError, UseCaseError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -211,9 +211,9 @@ pub(super) async fn run(
     command: &LedgerCommand,
     origin: &Actor,
     now: DateTime<Utc>,
-) -> Result<LedgerEffects, RepositoryError> {
+) -> Result<LedgerEffects, UseCaseError> {
     let rows = lock_rows(conn, employee.company_id(), employee.id()).await?;
-    let effects = decide(employee, &rows, command, origin, now).map_err(corrupt)?;
+    let effects = decide(employee, &rows, command, origin, now)?;
     for launch in &effects.changed {
         update_launch(conn, launch).await?;
     }
@@ -228,6 +228,15 @@ pub(super) async fn run(
         .collect();
     outbox::enqueue_events(conn, &envelopes).await?;
     Ok(effects)
+}
+
+/// For callers that answer `RepositoryError` (the job, finance's answers, purges): a
+/// domain refusal there is a broken invariant, an error to redeliver or log.
+pub(super) fn into_repository(error: UseCaseError) -> RepositoryError {
+    match error {
+        UseCaseError::Repository(error) => error,
+        other => RepositoryError::Unexpected(Box::new(other)),
+    }
 }
 
 pub struct PgSalaryLedgerRepository {
@@ -249,7 +258,7 @@ pub(crate) async fn save_in(
     command: &LedgerCommand,
     origin: &Actor,
     now: DateTime<Utc>,
-) -> Result<LedgerEffects, RepositoryError> {
+) -> Result<LedgerEffects, UseCaseError> {
     update_employee(conn, employee).await?;
     write_salary(conn, employee, now).await?;
     run(conn, employee, actions, command, origin, now).await
@@ -283,7 +292,9 @@ pub(crate) async fn answer_in(
     let Some(employee) = lock_employee_any(conn, company_id, employee_id).await? else {
         return Ok(false);
     };
-    let effects = run(conn, &employee, &[], command, origin, now).await?;
+    let effects = run(conn, &employee, &[], command, origin, now)
+        .await
+        .map_err(into_repository)?;
     Ok(!effects.is_empty())
 }
 
@@ -296,12 +307,12 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
         command: &LedgerCommand,
         origin: &Actor,
         now: DateTime<Utc>,
-    ) -> Result<LedgerEffects, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
+    ) -> Result<LedgerEffects, UseCaseError> {
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
         insert_employee(&mut tx, employee).await?;
         write_salary(&mut tx, employee, now).await?;
         let effects = run(&mut tx, employee, actions, command, origin, now).await?;
-        tx.commit().await?;
+        tx.commit().await.map_err(RepositoryError::from)?;
         Ok(effects)
     }
 
@@ -312,10 +323,10 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
         command: &LedgerCommand,
         origin: &Actor,
         now: DateTime<Utc>,
-    ) -> Result<LedgerEffects, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
+    ) -> Result<LedgerEffects, UseCaseError> {
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
         let effects = save_in(&mut tx, employee, actions, command, origin, now).await?;
-        tx.commit().await?;
+        tx.commit().await.map_err(RepositoryError::from)?;
         Ok(effects)
     }
 
@@ -332,7 +343,9 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
             tx.commit().await?;
             return Ok(None);
         };
-        let effects = run(&mut tx, &employee, &[], command, origin, now).await?;
+        let effects = run(&mut tx, &employee, &[], command, origin, now)
+            .await
+            .map_err(into_repository)?;
         tx.commit().await?;
         Ok(Some(effects))
     }

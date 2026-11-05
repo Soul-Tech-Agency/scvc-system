@@ -8,6 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use super::error::StaffError;
 use super::salary::{LaunchedMonthData, SalaryDueRuleData};
 use super::{StaffState, present};
 use crate::application::usecases::employee::EmployeeLabels;
@@ -279,7 +280,7 @@ pub struct EmployeeListQuery {
         (status = 201, description = "The employee, `active`, with `launched_months` (normally the current and the next month, `pending`); `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read`", body = EmployeeBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `employee:create`, `time_punch:update` with a `user_id`, or `employee_payment:read` and `employee_payment:create` for a `registered` or `contractor` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:create`, `time_punch:update` with a `user_id`, or `employee_payment:read` and `employee_payment:create` for a `registered` or `contractor` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such partner in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
         (status = 409, description = "The person is already an active employee (`employee_exists`), the account is linked to another employee (`employee_account_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap)", body = ErrorBody),
@@ -290,7 +291,7 @@ pub async fn register(
     State(usecases): StaffState,
     actor: Actor,
     ApiJson(body): ApiJson<RegisterEmployeeBody>,
-) -> Result<(StatusCode, Json<EmployeeBody>), UseCaseError> {
+) -> Result<(StatusCode, Json<EmployeeBody>), StaffError> {
     let response = usecases
         .register_employee
         .handle(
@@ -337,7 +338,7 @@ pub async fn list(
     State(usecases): StaffState,
     actor: Actor,
     ApiQuery(query): ApiQuery<EmployeeListQuery>,
-) -> Result<Json<EmployeeListBody>, UseCaseError> {
+) -> Result<Json<EmployeeListBody>, StaffError> {
     let response = usecases
         .list_employees
         .handle(
@@ -406,7 +407,7 @@ pub async fn get(
     State(usecases): StaffState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-) -> Result<Json<EmployeeBody>, UseCaseError> {
+) -> Result<Json<EmployeeBody>, StaffError> {
     let response = usecases
         .get_employee
         .handle(&actor, GetEmployeeRequest { id })
@@ -429,7 +430,7 @@ pub async fn get(
         (status = 200, description = "The employee with the changes and `launched_months` (the months this change requested); `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read`", body = EmployeeBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), or another `version` (`conflict`)", body = ErrorBody),
         (status = 422, description = "The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`)", body = ErrorBody),
@@ -441,7 +442,7 @@ pub async fn update(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateEmployeeBody>,
-) -> Result<Json<EmployeeBody>, UseCaseError> {
+) -> Result<Json<EmployeeBody>, StaffError> {
     let response = usecases
         .update_employee
         .handle(
@@ -478,7 +479,7 @@ pub async fn update(
         (status = 200, description = "The employee with `terminated_on` and `canceled_months` (the months after the one that pays the termination month, whose withdrawal started); his linked `user_id` stays, for the screen to offer removing the member; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `employee:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:update`, or `employee_payment:read` and `employee_payment:create` to move an existing termination later on an employee with a salary (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The employee was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "A date missing, before the admission, before the last valid punch, or on or after the admission of the person's next record (`invalid`, with `field` `terminated_on`)", body = ErrorBody),
@@ -490,7 +491,7 @@ pub async fn terminate(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<TerminateEmployeeBody>,
-) -> Result<Json<EmployeeBody>, UseCaseError> {
+) -> Result<Json<EmployeeBody>, StaffError> {
     let response = usecases
         .terminate_employee
         .handle(
@@ -529,7 +530,7 @@ pub async fn remove(
     State(usecases): StaffState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-) -> Result<Json<EmployeeBody>, UseCaseError> {
+) -> Result<Json<EmployeeBody>, StaffError> {
     let response = usecases
         .remove_employee
         .handle(&actor, RemoveEmployeeRequest { id })

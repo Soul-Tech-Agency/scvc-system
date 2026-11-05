@@ -33,6 +33,15 @@ impl FinanceDirectory for UnwiredFinanceDirectory {
         Err(unwired())
     }
 
+    async fn salary_payment_months(
+        &self,
+        _company_id: Uuid,
+        _partner_ids: &[Uuid],
+        _months: &[chrono::NaiveDate],
+    ) -> Result<HashSet<(Uuid, chrono::NaiveDate)>, shared_kernel::UseCaseError> {
+        Err(unwired())
+    }
+
     async fn salary_payments(
         &self,
         _company_id: Uuid,
@@ -1679,4 +1688,216 @@ mod qa {
             .unwrap();
         assert_eq!(amount, 250_000);
     }
+}
+
+// QA [Backend], delta 1 recheck over HTTP: the admission refusal (M-1) and the schedule
+// permissions (Sec L-1, delta 1b).
+mod qa_delta1 {
+    use super::*;
+
+    const WRITER: &[&str] = &[
+        "employee:update",
+        "employee_payment:read",
+        "employee_payment:create",
+    ];
+
+    async fn salaried(api: &Api) -> String {
+        let (status, created) = api
+            .owner(Method::POST, "/employees", Some(salaried_body(api)))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        created["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn qa_d1_a_later_admission_past_a_launched_month_is_422_on_admitted_on(pool: PgPool) {
+        let api = salary_api(&pool).await;
+        let id = salaried(&api).await;
+        // The current month (previous month's salary) is launched; an admission in the
+        // current month puts it before the first due month.
+        let current = Month::of(days_ago(0));
+        let new_admission = current.first_day();
+        let latest = current.previous().last_day();
+
+        let (refused, body) = api
+            .owner(
+                Method::PATCH,
+                &format!("/employees/{id}"),
+                Some(json!({ "admitted_on": new_admission })),
+            )
+            .await;
+        let (allowed, ok) = api
+            .owner(
+                Method::PATCH,
+                &format!("/employees/{id}"),
+                Some(json!({ "admitted_on": latest })),
+            )
+            .await;
+
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "admitted_on");
+        assert_eq!(
+            body["error"]["message"],
+            format!(
+                "O salário de {} já está nos lançamentos deste funcionário. A admissão pode ir até {}.",
+                current.previous().first_day().format("%m/%Y"),
+                latest.format("%d/%m/%Y")
+            )
+        );
+        assert_eq!(allowed, StatusCode::OK, "{ok}");
+        let live: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM staff.salary_launches WHERE status <> 'withdrawn'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(live, 2, "no third open month");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn qa_d1_reopening_a_termination_needs_read_and_create_on_both_routes(pool: PgPool) {
+        let api = salary_api(&pool).await;
+        let id = salaried(&api).await;
+        let previous_end = Month::of(days_ago(0)).previous().last_day();
+        let earlier = previous_end - Duration::days(1);
+        let later = Month::of(days_ago(0)).last_day();
+        let terminate = |day: chrono::NaiveDate| Some(json!({ "terminated_on": day }));
+        let terminate_uri = format!("/employees/{id}/terminate");
+        let patch_uri = format!("/employees/{id}");
+        let manager = As::Member(&["employee:update"]);
+
+        let (first, _) = api
+            .call(
+                manager,
+                Method::POST,
+                &terminate_uri,
+                terminate(previous_end),
+            )
+            .await;
+        let (post_later, _) = api
+            .call(
+                As::Member(&["employee:update"]),
+                Method::POST,
+                &terminate_uri,
+                terminate(later),
+            )
+            .await;
+        let (patch_later, _) = api
+            .call(
+                As::Member(&["employee:update"]),
+                Method::PATCH,
+                &patch_uri,
+                Some(json!({ "terminated_on": later })),
+            )
+            .await;
+        let (patch_undo, _) = api
+            .call(
+                As::Member(&["employee:update"]),
+                Method::PATCH,
+                &patch_uri,
+                Some(json!({ "terminated_on": null })),
+            )
+            .await;
+        let (read_only, _) = api
+            .call(
+                As::Member(&["employee:update", "employee_payment:read"]),
+                Method::PATCH,
+                &patch_uri,
+                Some(json!({ "terminated_on": null })),
+            )
+            .await;
+        let (post_earlier, _) = api
+            .call(
+                As::Member(&["employee:update"]),
+                Method::POST,
+                &terminate_uri,
+                terminate(earlier),
+            )
+            .await;
+        let (post_later_writer, body) = api
+            .call(
+                As::Member(WRITER),
+                Method::POST,
+                &terminate_uri,
+                terminate(later),
+            )
+            .await;
+        let (patch_undo_writer, undone) = api
+            .call(
+                As::Member(WRITER),
+                Method::PATCH,
+                &patch_uri,
+                Some(json!({ "terminated_on": null })),
+            )
+            .await;
+
+        assert_eq!(first, StatusCode::OK, "a first termination stays free");
+        assert_eq!(post_later, StatusCode::FORBIDDEN);
+        assert_eq!(patch_later, StatusCode::FORBIDDEN);
+        assert_eq!(patch_undo, StatusCode::FORBIDDEN);
+        assert_eq!(read_only, StatusCode::FORBIDDEN);
+        assert_eq!(post_earlier, StatusCode::OK, "moving it earlier stays free");
+        assert_eq!(post_later_writer, StatusCode::OK, "{body}");
+        assert_eq!(patch_undo_writer, StatusCode::OK, "{undone}");
+        assert_eq!(undone["data"]["terminated_on"], Value::Null);
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_missing_salary_permission_answers_403_with_its_reason(pool: PgPool) {
+    let api = salary_api(&pool).await;
+
+    let (salary, salary_body) = api
+        .call(
+            As::Member(&["employee:create"]),
+            Method::POST,
+            "/employees",
+            Some(salaried_body(&api)),
+        )
+        .await;
+    let (other, other_body) = api
+        .call(As::Member(&[]), Method::GET, "/employees", None)
+        .await;
+
+    assert_eq!(salary, StatusCode::FORBIDDEN);
+    assert_eq!(salary_body["error"]["code"], "forbidden");
+    assert_eq!(salary_body["error"]["reason"], "salary_permission");
+    assert_eq!(other, StatusCode::FORBIDDEN);
+    assert!(other_body["error"].get("reason").is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_preview_with_a_partner_shows_the_salary_already_paid(pool: PgPool) {
+    let mut api = salary_api(&pool).await;
+    let reference = Month::of(days_ago(0)).previous();
+    api.router = router_with_finance(
+        pool.clone(),
+        Arc::new(api.world.partners()),
+        Arc::new(api.world.memberships()),
+        Arc::new(api.world.companies()),
+        Arc::new(api.world.finance().salary_paid(
+            api.world.company_id,
+            api.world.carlos_partner,
+            reference.first_day(),
+        )),
+    );
+
+    let (status, preview) = api
+        .owner(
+            Method::GET,
+            &format!(
+                "/employees/salary-preview?kind=registered&admitted_on=2020-01-01&partner_id={}",
+                api.world.carlos_partner
+            ),
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["data"]["paid_reference_month"], reference.label());
+    assert_eq!(
+        preview["data"]["months"][0]["due_month"],
+        Month::of(days_ago(0)).next().label()
+    );
 }

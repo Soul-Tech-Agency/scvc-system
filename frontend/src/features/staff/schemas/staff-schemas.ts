@@ -64,10 +64,6 @@ export function hasSalary(kind: SalaryKind): boolean {
 type SalaryInput = { salary: NumberFieldValue; pay_day: string; salary_category_id: string };
 export type SalaryValues = { salary: number | null; pay_day: number | null; salary_category_id: string | null };
 
-/**
- * Validates the salary group for `kind`. `optionalGroup` (an existing employee with no salary yet, AC-26):
- * all empty is fine; once any field is filled, every field that applies is required.
- */
 export function checkSalary(
   kind: SalaryKind,
   input: SalaryInput,

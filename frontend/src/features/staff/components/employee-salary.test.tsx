@@ -138,7 +138,7 @@ describe("EmployeeCreatePage, salary", () => {
       http.get("/employees", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } })),
       http.get("/partners", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 5, total: 0 } })),
       http.post("/partners", ({ response }) => response(201).json({ data: aPartner({ id: "new-partner", types: ["employee"] }) })),
-      http.post("/employees", ({ response }) => response(403).json(errorBody("forbidden", "Sem permissão."))),
+      http.post("/employees", ({ response }) => response(403).json({ error: { code: "forbidden", message: "Sem permissão.", field: null, reason: "salary_permission" } } as never)),
     );
     renderPage(<EmployeeCreatePage />);
     const user = userEvent.setup();

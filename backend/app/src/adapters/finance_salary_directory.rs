@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use chrono_tz::America::Sao_Paulo;
 use shared_kernel::UseCaseError;
 use sqlx::PgPool;
@@ -44,6 +44,18 @@ impl staff::FinanceDirectory for FinanceSalaryDirectory {
                 ))
             })
             .collect())
+    }
+
+    async fn salary_payment_months(
+        &self,
+        company_id: Uuid,
+        partner_ids: &[Uuid],
+        months: &[NaiveDate],
+    ) -> Result<HashSet<(Uuid, NaiveDate)>, UseCaseError> {
+        Ok(
+            finance::find_salary_payment_months(&self.pool, company_id, partner_ids, months)
+                .await?,
+        )
     }
 
     async fn salary_payments(

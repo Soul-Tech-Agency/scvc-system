@@ -67,7 +67,6 @@ export function SalaryCategoryField<T extends SalaryForm & FieldValues, O>({
   );
 }
 
-/** The three salary questions (design employee-salary 1.2). Used in step 3 of the form and in the edit section. */
 export function SalaryFields<T extends SalaryForm & FieldValues, O>({
   control,
   kind,
