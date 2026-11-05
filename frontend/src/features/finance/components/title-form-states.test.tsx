@@ -384,6 +384,31 @@ describe("TitleEditPage: the states", () => {
     );
   });
 
+  it("announces the cleared payee politely", async () => {
+    setup();
+    serveTitle(() => aTitle());
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
+    await userEvent.click(screen.getByRole("button", { name: "Limpar favorecido" }));
+    expect(screen.getAllByRole("status").some((node) => node.textContent === "Favorecido removido.")).toBe(true);
+  });
+
+  it("puts the refusal of a cleared payee in the Alert and restores the stored payee", async () => {
+    setup();
+    serveTitle(() => aTitle());
+    server.use(
+      http.patch("/titles/{id}", ({ response }) =>
+        response(422).json(errorBody("title_has_settlements", "A conta já tem baixa e o favorecido não pode ser removido.")),
+      ),
+    );
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
+    await userEvent.click(screen.getByRole("button", { name: "Limpar favorecido" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("A conta já tem baixa e o favorecido não pode ser removido.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL");
+  });
+
   it("puts the API's refusal for a baixa in an Alert with the link to the conta", async () => {
     setup();
     serveTitle(() => aTitle());

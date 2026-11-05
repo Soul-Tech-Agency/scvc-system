@@ -166,6 +166,15 @@ function changesOf(title: TitleDetail, values: TitleFormValues): UpdateTitleBody
   return body;
 }
 
+type PayeeRule = { optional: boolean; clearable: boolean; locked: boolean };
+
+function payeeRule(kind: TitleKind, current: TitleDetail | null): PayeeRule {
+  const manualPayable = kind === "payable" && (current === null || current.origin === "manual");
+  if (!manualPayable) return { optional: false, clearable: false, locked: current !== null };
+  const settled = current?.has_settlements === true;
+  return { optional: true, clearable: !settled, locked: settled && current?.partner_id != null };
+}
+
 function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -179,10 +188,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const generated = current !== null && current.origin !== "manual";
   const fromBrokerage = current?.origin === BROKERAGE_ORIGIN;
   const locked = current?.has_settlements === true || fromBrokerage;
-  const manualPayable = kind === "payable" && (current === null || current.origin === "manual");
-  const optionalPartner = manualPayable;
-  const clearablePartner = manualPayable && current?.has_settlements !== true;
-  const partnerLocked = current !== null && (!manualPayable || (current.has_settlements && current.partner_id !== null));
+  const { optional: optionalPartner, clearable: clearablePartner, locked: partnerLocked } = payeeRule(kind, current);
   const fixedTotal = generated && current ? current.amount : null;
   const schema = useMemo(
     () =>
@@ -251,6 +257,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     if (!isApiError(error)) return;
     if (error.code === "category_kind_mismatch" || error.status === 404) void refreshPickers();
     if (error.code === "conflict") setBlocking({ message: error.message, conflict: true });
+    if (error.code === "title_has_settlements") form.resetField("partner");
     if (error.code === "title_total_fixed" || error.code === "title_has_settlements") {
       setBlocking({ message: error.message, conflict: false });
     }
@@ -396,14 +403,18 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
             <FormField
               control={form.control}
               name="partner"
-              label={optionalPartner ? `${kindTexts.partnerLabel} (opcional)` : kindTexts.partnerLabel}
+              label={kindTexts.partnerLabel}
+              optional={optionalPartner}
               description={optionalPartner ? TITLE_FORM_TEXTS.payeeHelp : undefined}
               render={({ field, controlProps }) => (
                 <PartnerCombobox
                   {...controlProps}
                   ref={field.ref}
                   value={field.value}
-                  onChange={(next) => field.onChange(next)}
+                  onChange={(next) => {
+                    if (next === null && field.value !== null) setStatus(TITLE_FORM_TEXTS.payeeCleared);
+                    field.onChange(next);
+                  }}
                   onBlur={field.onBlur}
                   {...(optionalPartner
                     ? {

@@ -149,6 +149,17 @@ describe("TitleCreatePage", () => {
     expect(screen.getByRole("button", { name: "Registrar conta a receber" })).toBeDisabled();
   });
 
+  it("marks the payee optional (not required) on a payable and required on a receivable", async () => {
+    setup();
+    const { unmount } = renderPage(<TitleCreatePage kind="payable" />);
+    expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).not.toHaveAttribute("aria-required", "true");
+    unmount();
+    renderPage(<TitleCreatePage kind="receivable" />);
+    expect(screen.getByRole("combobox", { name: "Receber de" })).toHaveAttribute("aria-required", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a receber" }));
+    expect(await screen.findByText("Escolha o parceiro.")).toBeInTheDocument();
+  });
+
   it("does not block a payable without permission to read the partners", () => {
     setup();
     renderPage(<TitleCreatePage kind="payable" />, { membership: restrictedTo("title:create", "category:read") });
